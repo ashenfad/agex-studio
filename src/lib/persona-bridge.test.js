@@ -249,6 +249,15 @@ describe("the turn that takes it", () => {
         expect(appends(sent, "instructions")).toEqual([]);
     });
 
+    it("passes on a short request that came with sites allowed out loud", async () => {
+        const { bridge, session } = setup();
+        bridge.handled("e1", ["github.com"]);
+        bridge.event(heard("Allow GitHub and make it blue.", "e1"));
+        bridge.event(handOff("del_1"));
+        await flush();
+        expect(session.said).toEqual([`${MARKER}\nPerson: Allow GitHub and make it blue. (The studio has already allowed github.com.)`]);
+    });
+
     it("tells the agent the sites were allowed when the hand-off asks for more", async () => {
         const { bridge, session } = setup();
         bridge.handled("e1", ["github.com"]);

@@ -18,6 +18,17 @@ const STEP_MAX = 200;
 const TWO_PART = new Set(["co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp", "co.kr", "co.in", "co.za", "com.br", "com.cn", "com.mx", "com.sg"]);
 
 const ALLOWS = /\b(allow|allowed|approve|approved|grant|granted|permit|permitted)\b/;
+/** Words a line may hold besides the sites and still only allow them:
+ *  the verbs, assent, courtesy, fillers and the words that join them. */
+const ALLOWING_WORDS = new Set(
+    (
+        "allow allowed approve approved grant granted permit permitted access " +
+        "yes yeah yep yup ok okay sure fine good great please thanks thank go ahead " +
+        "uh um umm er erm hmm mm " +
+        "i you we can could let lets let's just now do it its it's them they that that's this those these " +
+        "and also too both all the a an to for site sites website websites dot"
+    ).split(" "),
+);
 const REFUSES = /\b(no|not|nope|never|deny|denied|refuse|block|stop|wait|cancel)\b|\b(don't|dont|doesn't|won't|can't|shouldn't|do not)\b|n't\b/;
 
 /**
@@ -139,8 +150,21 @@ export function revokedNote(domains) {
     return `The person took back the builder's permission to reach ${sitesWords(domains)}.`;
 }
 
-/** A line that only allows: a few words, with nothing else to hand on.
- *  @param {string} text */
-export function onlyAllows(text) {
-    return text.trim().split(/\s+/).length <= 6;
+/**
+ * Whether the person's line `text`, which allowed `domains`, says only
+ * that: every word one of the sites (or part of one's name), or one of
+ * allowing's own words. Anything else ("and make it blue") is a request
+ * for the agent.
+ *
+ * @param {string} text
+ * @param {string[]} domains
+ */
+export function onlyAllows(text, domains) {
+    let said = heard(text);
+    for (const domain of domains) said = said.split(domain.toLowerCase()).join(" ");
+    const names = domains.flatMap((domain) => [siteName(domain), ...domain.toLowerCase().split(".")]).filter((name) => name !== "");
+    return said
+        .split(/[^a-z0-9'-]+/)
+        .filter((word) => word !== "")
+        .every((word) => ALLOWING_WORDS.has(word) || names.some((name) => name.includes(word)));
 }
