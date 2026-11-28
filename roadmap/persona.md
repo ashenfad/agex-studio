@@ -5,6 +5,7 @@ A live persona (Nuance Live: a voice and an animated face in a LiveKit
 room) as another way into a session. The person talks with the persona;
 it hands their requests to the session's agent and tells them what the
 agent did, while the preview stays beside it. The chat stays, smaller.
+[calls-design.md](calls-design.md) is the design it leads to.
 
 ## Why
 

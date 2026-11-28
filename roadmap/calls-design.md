@@ -1,0 +1,231 @@
+# Calls: talking to a session
+
+Status: design, 2026-11-28. The spike on `spike/persona-call`
+([persona.md](persona.md)) built a call with one service (Nuance Live)
+and proved the hard part: a voice in front of the agent that hands it
+the person's requests and says its answers. This document is where
+that goes: what a call is, how it starts and ends, what happens as the
+person moves between sessions, and how other services fit.
+
+## What a call is
+
+A call is a way of talking in a session, as the composer is a way of
+typing in one: not a session of its own. The person talks while they
+watch the preview; what they ask reaches the session's agent; what it
+does is told back to them. Everything that lasts is the session's: its
+record, its workspace, its history. A call's own memory is the voice
+service's, and is thrown away when it ends.
+
+The agent's turns run for minutes, so a voice wired straight to it is
+silent while it works: no "got it", no "what's it doing?", no back and
+forth. A second, fast model in front of it fixes that: it takes the
+turns of the conversation and hands real work to the agent. Handling
+interruptions is not what it adds; any voice pipeline can stop
+speaking when the person starts.
+
+## The shapes
+
+Three shapes, each a step up from the last, all behind one seam (below):
+
+1. **Direct.** Speech in and out on the agent itself: the person's
+   words become a message (held to talk, or an open microphone), and
+   what the agent `say`s, its progress and its replies' first lines are
+   read out. Speaking while a turn runs is a note, as typing is. Speech
+   to text and text to speech run in the browser (Whisper or Moonshine,
+   Kokoro or KittenTTS, Silero for voice detection, on WebGPU): no key,
+   no server. It is the baseline any front has to beat.
+2. **A front.** A conversational model in front of the agent, which
+   hands work off and talks meanwhile. Built from a speech-to-speech
+   service (OpenAI's Realtime protocol, which xAI's voice API also
+   speaks and Azure's Voice Live nearly does; Gemini Live), or from
+   parts: speech to text, a small fast model on the person's OpenRouter
+   key, text to speech.
+3. **A face.** A front with an animated persona: Nuance Live; Tavus and
+   Anam work the same way.
+
+Local models fit the direct shape and the parts of a front, not its
+brain: open full-duplex models (Moshi, NVIDIA's PersonaPlex, Nemotron
+VoiceChat) need a GPU and a server of their own, and trail the hosted
+ones as assistants.
+
+## The seam
+
+What the studio needs of a voice service, whichever it is:
+
+- **Out of the call:** what was said, by whom, as it settles; and that
+  the front handed something off, with an id.
+- **Into the call:** quiet context (the recap, the person stepped
+  away); progress on a hand-off; its answer, which closes it; something
+  to say now (a key asked for on screen); something to tell unprompted.
+- **Media:** the voice's audio, its video when it has a face, and the
+  person's microphone, muted and unmuted.
+
+| Service | A hand-off | Quiet context and progress | An answer |
+|---|---|---|---|
+| Nuance Live | `session.delegation.created` | `thinking` append, with the id | `commentary` append, with the id |
+| OpenAI Realtime (and xAI) | a tool the model calls; it talks on while the call is pending | a conversation item, no reply asked | the tool's output, then a reply |
+| Gemini Live | a tool call, non-blocking | a function response, `SILENT` | a function response, `WHEN_IDLE` |
+| ElevenLabs Agents | a client tool, run in the page | `sendContextualUpdate` | the tool's return |
+| Tavus | `conversation.tool_call` | `conversation.append_llm_context` | `conversation.echo` |
+| Anam | a client tool | (its own model, or ours) | (its own model, or ours) |
+
+Where the front writes the request into a tool's arguments, the bridge
+still sends the call's own words (the lines since the last hand-off),
+and the arguments only as a hint: the agent reads what the person
+said, not a model's rewording.
+
+What the spike built that is the studio's, not Nuance's: which session
+a hand-off goes to, the lines it carries, following the agent's turns,
+progress at most every 20 seconds, words made speakable, the `say`
+tool, the primer's section, the `[via: voice call]` marker and the
+title. What is Nuance's: the SDK, its events, the shape of its appends,
+the minter's call to it, its words for a failed start. The seam is a
+channel object with the calls above, and an adapter per service.
+
+## Keys and servers
+
+A server is needed only where a service refuses pages:
+
+- **Nuance** refuses every page's request for a token, and its key is
+  the account's: the local minter holds it and mints one per call.
+- **OpenAI and Gemini** answer pages (probed from the studio's page,
+  2026-11-28): with the person's own key in settings, beside their
+  OpenRouter key, the page mints a short-lived token for each call and
+  the live connection never carries the key. No server. (OpenAI's
+  WebRTC offer answered a fake key without CORS; its WebSocket opens
+  from a page either way.)
+- **OpenRouter** has no live sessions: chat with audio in and out, and
+  transcription. It can be a front's model, not a front.
+
+## Decisions
+
+1. **A call belongs to one session.** It starts in the session it was
+   called from; its hand-offs go there, whatever the person is looking
+   at; the call's band and chip name it. Browsing never changes it;
+   only moving it does (decision 7).
+2. **The session is the only state kept.** No service lets a call be
+   paused and taken up again: Nuance's ends with it, OpenAI's lasts an
+   hour at most, Gemini's can be resumed for a couple of hours after a
+   dropped connection. So pausing is hanging up and resuming is calling
+   again. The hand-off messages and the agent's replies are in the
+   record already; what was said on the call besides is logged in the
+   session at hang-up (`calls/<id>.jsonl`, through its gate), as a
+   record to read, never state to restore.
+3. **A call starts fast.** Its token, joining and face take seconds, and
+   the recap is made meanwhile. The front greets the person at once,
+   told a recap is coming and to say it is catching up: the pattern it
+   follows with every answer from the agent.
+4. **A call opens with a recap, never written down.** Facts from the
+   code, always right: the session's title, whether a turn is running
+   and what it is doing. Then, for a session with a history, a few
+   sentences for a listener: what is being built, where it stands, what
+   was last asked and answered, what is pending. It is one small
+   request on the person's model, as a title is, over the latest
+   fold's summary, the turns since and the end of the last call's log;
+   not a turn, so nothing is committed and the workspace is not held.
+   It is kept in the page for the session's head, so calling straight
+   back costs nothing. A new session's recap is a fixed line.
+5. **Work outlives a call.** A turn still running when the person hangs
+   up is told on their next call in that session, as it ends or in the
+   recap.
+6. **Leaving the call's session puts it on hold.** The microphone mutes
+   (what is said while looking at another session is likely about that
+   one); the front is told the person stepped away, hears nothing, and
+   should keep what it says short and ask nothing; it still tells its
+   session's news. Coming back unmutes (unless the person had muted)
+   and tells the front. A call left on hold with nothing pending hangs
+   up after a few minutes: calls are paid by the minute and capped.
+7. **One call at a time; moving it is explicit.** Calling from another
+   session while a call runs offers to move it there or keep it. Moved,
+   the front is told the person moved and given the new session's
+   recap; new hand-offs go there, and the old session's open ones are
+   still told, by its name. Deleting the call's session ends the call.
+8. **The chat stays.** Exact text is easier typed; what is typed during
+   a call goes straight to the agent, and the front is told. The key,
+   site and confirmation cards stay on screen, and a key is never said
+   aloud. While the design settles, the whole chat stays in view, so
+   the person sees what the front sends and what comes back.
+9. **One face slot.** A service with video fills it with its persona; one
+   without fills it with a mark that moves with the audio: a pulse with
+   the person's voice while listening, a shimmer while a hand-off is
+   open, motion with the voice while speaking, dimmed on hold. A picture
+   can sit at its centre. The front is a name and a voice, whichever
+   service is behind it.
+10. **The service is chosen in settings.** Settings has a Calls section
+    (the spike's Voice tab, grown): calls on or off, then one tab per
+    service, the one in use marked. Each tab holds that service's own
+    options and a Check that tries them: Nuance's minter address (and
+    the setups it offers); OpenAI's and Gemini's key, model and voice,
+    each key kept in the browser as the OpenRouter key is and checked
+    by minting a token; the direct shape's speech models (downloaded on
+    first use, their size shown), its voice, and holding to talk or an
+    open microphone. Under the tabs, what every service shares: the
+    front's name, how long a hold lasts, whether news is told on hold.
+
+## What it looks like
+
+- **The call band**, above the session: the face slot, the captions,
+  Mute and Hang up. The captions also show, faintly, what the front was
+  told (the recap, progress, answers, instructions), so the whole round
+  trip is visible.
+- **A chip in the header** while a call runs: "On a call · Clock app",
+  "· on hold" when away, with Back and Hang up. On a narrow screen,
+  where the session list is a closed drawer, it is the only sign.
+- **A phone mark in the session list**, after the title of the call's
+  session: the accent colour while live, muted on hold. Its row opens
+  the session, which takes the call off hold.
+- **Settings → Calls**: calls on or off, a tab per service with its
+  options and a Check, and what they share below (decision 10).
+- **Later:** the face in the chat's place, with the activity and the
+  composer under it ([persona.md](persona.md)'s parked slice).
+
+## Plan
+
+1. **Calls belong to a session**: the call's session, hold on leaving
+   it (muted, the front told), the chip, the mark in the list, move or
+   keep when calling from elsewhere, the hold timeout, the front's
+   notes in the captions.
+2. **Starting fast**: the greeting at once, the facts, the recap and
+   its cache.
+3. **Calls end and the session remembers**: the call's log at hang-up,
+   work outliving a call, the recap reading the last call's end.
+4. **The seam**: the channel object and a Nuance adapter; the minter's
+   setups name their service; Settings → Calls with its tabs, Nuance's
+   the first.
+5. **A second front**: OpenAI's Realtime protocol on the person's key,
+   minted in the page, with the moving mark and its settings tab.
+6. **Direct**: speech in and out in the browser, the baseline, with its
+   tab.
+7. **Later**: Gemini Live; a front built from parts on OpenRouter; the
+   layout with the face in the chat's place; showing the front the
+   preview.
+
+## Open questions
+
+- **How long a hand-off waits.** Nuance says nothing of how long a
+  client hand-off waits for its answer, and a build takes minutes.
+- **What is said on hold.** Whether news waits until the person is
+  back, and how long a hold lasts before the call ends.
+- **How chatty progress is**, and whether the recap's few sentences are
+  the right size, are for calls to show.
+- **The recap's model.** The person's model, as titles use, or a cheaper
+  one for speed.
+- **Calls in two tabs.** One tab's call, told to the others
+  (`BroadcastChannel`), which offer to take it over.
+- **Showing the front the preview**, as the camera's track: only some
+  services take video in, and Nuance checks the camera for a face.
+- **Safari**, and OpenAI's WebRTC offer from a page with a real key.
+
+## References
+
+- OpenAI: [Realtime with WebRTC](https://developers.openai.com/api/docs/guides/realtime-webrtc),
+  [async tool calling](https://developers.openai.com/api/docs/guides/async-tool-calling),
+  [conversations](https://developers.openai.com/api/docs/guides/realtime-conversations)
+- Gemini: [Live API tools](https://ai.google.dev/gemini-api/docs/live-tools),
+  [session management](https://ai.google.dev/gemini-api/docs/live-api/session-management)
+- xAI: [Grok Voice Agent API](https://x.ai/news/grok-voice-agent-api)
+- ElevenLabs: [client tools](https://elevenlabs.io/docs/eleven-agents/customization/tools/client-tools),
+  [JavaScript SDK](https://elevenlabs.io/docs/agents-platform/libraries/javascript)
+- Tavus: [interactions](https://docs.tavus.io/api-reference/interactions-protocol)
+- Anam: [custom LLMs](https://anam.ai/docs/personas/llms/custom-llms)
+- OpenRouter: [audio](https://openrouter.ai/docs/features/multimodal/audio)
