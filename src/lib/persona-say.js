@@ -9,14 +9,14 @@
  * like a phone number, said in an append, can end the call).
  */
 
-import { PERSONA_NAME } from "./calls.js";
 import { NO_CALL, liveCall, speakable } from "./persona-bridge.js";
 
 /** The most the agent may say at once. */
 export const SAY_MAX = 600;
 
-export const SAY_DESCRIPTION =
-    `Have ${PERSONA_NAME}, the assistant on the person's voice call, tell them something, in its own words. ` +
+/** What the tool says it does, naming the voice on the call. @param {string} name */
+export const sayDescription = (name) =>
+    `Have ${name}, the assistant on the person's voice call, tell them something, in its own words. ` +
     "A sentence or two of plain English: what you did or what you need from them, as you finish; in a turn that will take a while, a short word as you start. " +
     "No code, file paths, addresses or long numbers: those are for your reply, on screen.";
 
@@ -38,14 +38,15 @@ export function unsayable(text) {
 }
 
 /**
- * The tool, for `session`'s turns while a call runs.
+ * The tool, for `session`'s turns while a call runs with the voice `name`.
  *
  * @param {import("./persona-bridge.js").BridgeSession} session
+ * @param {string} [name]
  */
-export function sayTool(session) {
+export function sayTool(session, name = "the voice") {
     return {
         name: "say",
-        description: SAY_DESCRIPTION,
+        description: sayDescription(name),
         parameters: {
             type: "object",
             properties: {

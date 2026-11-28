@@ -3,16 +3,21 @@
      * Something the person wrote: its words, the files attached to it as
      * chips (each opening the file), the tabs it shared as chips too, and a
      * label when it wasn't an
-     * ordinary message (sent mid-turn, or waiting to be).
+     * ordinary message (sent mid-turn, or waiting to be). One that came by
+     * voice shows what the person said, with the voice's side of the call
+     * quieter between, under a label saying so.
      */
     import FileModal from './FileModal.svelte'
     import { attachmentsOf, sharesOf } from './notes.js'
+    import { voiceLines } from './persona-bridge.js'
 
     /** @type {{ session: import('./session.svelte.js').ChatSession, text: string, label?: string, faded?: boolean, onWithdraw?: () => void }} */
     let { session, text, label = '', faded = false, onWithdraw } = $props()
 
     const attachedTo = $derived(attachmentsOf(text))
     const parts = $derived({ paths: attachedTo.paths, ...sharesOf(attachedTo.text) })
+    /** What was said, when it came by voice. */
+    const spoken = $derived(voiceLines(parts.text))
     /** @type {string | null} */
     let opened = $state(null)
 
@@ -21,9 +26,9 @@
 </script>
 
 <div class="bubble" class:faded>
-    {#if label || onWithdraw}
+    {#if label || onWithdraw || spoken}
         <div class="label">
-            {label}
+            {label || 'By voice'}
             {#if onWithdraw}<button class="withdraw" onclick={onWithdraw} title="Take it back" aria-label="Take it back">✕</button>{/if}
         </div>
     {/if}
@@ -37,7 +42,13 @@
             {/each}
         </div>
     {/if}
-    {#if parts.text.trim() !== ''}<div class="text">{parts.text}</div>{/if}
+    {#if spoken}
+        <div class="spoken">
+            {#each spoken as line, i (i)}
+                <div class={line.who}>{#if line.who === 'voice'}<span class="tag">voice</span>{/if}{line.text}</div>
+            {/each}
+        </div>
+    {:else if parts.text.trim() !== ''}<div class="text">{parts.text}</div>{/if}
 </div>
 
 {#if opened !== null}
@@ -59,6 +70,22 @@
     .text {
         white-space: pre-wrap;
         overflow-wrap: anywhere;
+    }
+    .spoken {
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+        overflow-wrap: anywhere;
+    }
+    .spoken .voice {
+        font-size: 0.82rem;
+        color: var(--text-muted);
+    }
+    .spoken .tag {
+        font-size: 0.66rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        margin-right: 0.35rem;
     }
     .label {
         display: flex;

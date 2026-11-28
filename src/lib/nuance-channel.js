@@ -38,6 +38,10 @@ export { appendOf };
  * @typedef {import("@nuancelabs/js-sdk").CreateNuanceConversationOptions} CreateOptions
  */
 
+/** The voice's name: the builder setup's persona, as its prompt names
+ *  it (a setup fixes its persona and prompt, reviewed by Nuance). */
+export const NUANCE_NAME = "Sam";
+
 /**
  * Why a call couldn't start, in words for the person.
  *
@@ -180,6 +184,7 @@ export function nuanceChannel({ token, create = createNuanceConversation }) {
         if (event.type === "tracks-changed" || (event.type === "state-changed" && event.state === "connected")) play();
     });
     return {
+        name: NUANCE_NAME,
         hasFace: true,
         listen(handler) {
             const offChange = conversation.onChange((event) => {

@@ -7,8 +7,17 @@
  * and `call-services.js` lists the services.
  */
 
-/** The voice's name, as the person hears it. */
-export const PERSONA_NAME = "Sam";
+/**
+ * A voice's name, from what its service calls it (`marin` is Marin). A
+ * name belongs to one call: the next may be another voice, so none is
+ * kept in a session, which says `Voice` for whichever it was.
+ *
+ * @param {string} voice
+ */
+export function voiceName(voice) {
+    const name = voice.trim();
+    return name === "" ? "the voice" : name.charAt(0).toUpperCase() + name.slice(1);
+}
 
 /**
  * What the studio tells the voice:
@@ -62,6 +71,7 @@ export const PERSONA_NAME = "Sam";
  * One call on a service.
  *
  * @typedef {object} Channel
+ * @property {string} name  the voice's name on this call, as the person hears it
  * @property {boolean} hasFace  whether the voice comes with video
  * @property {(handler: (event: ChannelEvent) => void) => () => void} listen  subscribed before `connect`, it sees the call's first events
  * @property {() => Promise<void>} connect  rejects when the call can't start (`explain` says why)

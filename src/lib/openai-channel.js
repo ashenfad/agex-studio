@@ -19,7 +19,7 @@
  * person is speaking, nor while a response is under way.
  */
 
-import { PERSONA_NAME } from "./calls.js";
+import { voiceName } from "./calls.js";
 import { errorText } from "./errors.js";
 
 /** OpenAI's API. */
@@ -35,8 +35,9 @@ const SECRET_SECONDS = 60;
 /** How long after the person stops speaking a held response waits for the reply their words start. */
 const OPENING_MS = 1500;
 
-/** What the persona is told it is, and how to work with the studio. */
-export const FRONT_INSTRUCTIONS = `You are ${PERSONA_NAME}, the voice of agex studio, a workbench where a builder, an AI agent, makes apps and does tasks in the person's workspace while they watch a live preview of the app. You talk with the person; the builder does the work.
+/** What the persona is told it is, by the name of its voice, and how to
+ *  work with the studio. @param {string} name */
+export const frontInstructions = (name) => `You are ${name}, the voice of agex studio, a workbench where a builder, an AI agent, makes apps and does tasks in the person's workspace while they watch a live preview of the app. You talk with the person; the builder does the work.
 
 Hand off to the builder, with the ${HAND_OFF} tool, every request to make, change, check, fix, explain or look into anything in the app or the workspace. Hand off as soon as you know what the person wants. Ask one short question first only when a request is too unclear to act on. As you hand off, say that you are passing it on, as in "I'll get the builder on that", never that it is done. The builder's answer comes back later as the tool's result: keep talking with the person meanwhile.
 
@@ -72,7 +73,7 @@ export function sessionConfig({ model, voice }) {
     return {
         type: "realtime",
         model,
-        instructions: FRONT_INSTRUCTIONS,
+        instructions: frontInstructions(voiceName(voice)),
         audio: {
             input: { transcription: { model: "gpt-4o-mini-transcribe" } },
             output: { voice },
@@ -334,6 +335,7 @@ export function openaiChannel({
     };
 
     return {
+        name: voiceName(voice),
         hasFace: false,
         listen(handler) {
             handlers.add(handler);

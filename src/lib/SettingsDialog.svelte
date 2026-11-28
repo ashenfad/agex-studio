@@ -25,7 +25,6 @@
     import { VaultError, sessionsOf, vault } from './vault.svelte.js'
     import { browserExtension } from './browser-extension.svelte.js'
     import { EXTENSION_DOWNLOAD } from '../../extension/src/protocol.js'
-    import { PERSONA_NAME } from './calls.js'
     import { SERVICES } from './call-services.js'
     import { checkMinter, minterSetups } from './minter-client.js'
     import { DEFAULT_MODEL, VOICES, checkOpenAI } from './openai-channel.js'
@@ -305,7 +304,7 @@
             <input type="checkbox" bind:checked={s.personaCalls} />
             Offer calls about a session
         </label>
-        <p class="hint">Talk to the studio instead of typing: {PERSONA_NAME}, a voice in front of the session's agent, hears what you ask, hands it on, and tells you what the agent did. A call is about the session it's made from. Calls are made on one of these services:</p>
+        <p class="hint">Talk to the studio instead of typing: a voice in front of the session's agent hears what you ask, hands it on, and tells you what the agent did. A call is about the session it's made from. Calls are made on one of these services:</p>
         <div class="services" role="tablist" aria-label="Call services">
             {#each SERVICES as service (service.id)}
                 <button role="tab" class="service" class:on={serviceTab === service.id} aria-selected={serviceTab === service.id} onclick={() => (serviceTab = service.id)}>
@@ -393,7 +392,7 @@
                 minutes, then the call ends
             </span>
         </label>
-        <p class="hint">A call waits on hold while you look at another session, your microphone muted, and {PERSONA_NAME} still tells you its session's news. With nothing pending, it ends after this long.</p>
+        <p class="hint">A call waits on hold while you look at another session, your microphone muted, and the voice still tells you its session's news. With nothing pending, it ends after this long.</p>
     {:else if tab === 'keys'}
         <h3>Your keys</h3>
         <p class="hint">Keys you give apps and your agents for other services, like Stripe. They're kept on this device only: not synced, not published, never shown to an app or an agent. One is used only once you grant it, or make it available to your agents, and only with the origins listed. Changes here are kept at once, without waiting for Save.</p>

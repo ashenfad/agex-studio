@@ -21,7 +21,7 @@
  * when they pause.
  */
 
-import { PERSONA_NAME } from "./calls.js";
+import { voiceName } from "./calls.js";
 import { errorText } from "./errors.js";
 import { appendOf, handOffOf } from "./live-protocol.js";
 
@@ -44,8 +44,9 @@ const GATHER_MS = 10_000;
 /** How long a hang-up waits for GPT-Live's last word. */
 const CLOSE_MS = 3_000;
 
-/** What the persona is told it is, and how to work with the studio. */
-export const LIVE_INSTRUCTIONS = `You are ${PERSONA_NAME}, the voice of agex studio, a workbench where a builder, an AI agent, makes apps and does tasks in the person's workspace while they watch a live preview of the app. You talk with the person; the builder does the work.
+/** What the persona is told it is, by the name of its voice, and how to
+ *  work with the studio. @param {string} name */
+export const liveInstructions = (name) => `You are ${name}, the voice of agex studio, a workbench where a builder, an AI agent, makes apps and does tasks in the person's workspace while they watch a live preview of the app. You talk with the person; the builder does the work.
 
 Hand off to the builder every request to make, change, check, fix, explain or look into anything in the app or the workspace. Hand off as soon as you know what the person wants. Ask one short question first only when a request is too unclear to act on. When you hand off, say that you are passing it on, as in "I'll get the builder on that", never that it is done.
 
@@ -65,7 +66,7 @@ Keep your replies short: the person is building, not chatting. Exact things, lik
  * @param {{ model: string, voice: string }} options
  */
 export function sessionConfig({ model, voice }) {
-    return { model, instructions: LIVE_INSTRUCTIONS, audio: { output: { voice } }, delegation: { type: "client" } };
+    return { model, instructions: liveInstructions(voiceName(voice)), audio: { output: { voice } }, delegation: { type: "client" } };
 }
 
 /** GPT-Live turned a call away, in words for the person, with its
@@ -330,6 +331,7 @@ export function liveChannel({
     };
 
     return {
+        name: voiceName(voice),
         hasFace: false,
         listen(handler) {
             handlers.add(handler);

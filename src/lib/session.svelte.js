@@ -14,7 +14,7 @@ import { DELEGATE_TOOL_CALLS, StudioRunner, WAKES, cancelRunning, depthOf, openi
 import { buildModel, foldBudgetOf, thinkingOf } from "./model.js";
 import { wordsOf } from "./notes.js";
 import { lastReply, lastWords, notifyTurnEnded } from "./notify.js";
-import { liveCall } from "./persona-bridge.js";
+import { heardByVoice, liveCall } from "./persona-bridge.js";
 import { sayTool } from "./persona-say.js";
 import { primer } from "./primer.js";
 import { profileFor, toolOptionsNow } from "./profile.js";
@@ -565,7 +565,7 @@ export class ChatSession {
         const s = getSettings();
         return new Agent({
             model: scriptedNow(s) ?? buildModel(s, { session: opts.session ?? this.name }),
-            primer: primer(s, { voice: !opts.delegate && this.#onCall() }),
+            primer: primer(s, { heard: heardByVoice(this.runs), voice: !opts.delegate && this.#onCall() ? liveCall.name || "the voice" : null }),
             settings: { thinking: thinkingOf(s), maxTokens: 16000 },
             compaction: foldBudgetOf(s) > 0 ? new Policy(foldBudgetOf(s)) : null,
             ...(opts.delegate && { maxToolCalls: DELEGATE_TOOL_CALLS }),
@@ -630,7 +630,7 @@ export class ChatSession {
                 ...(browserExtension.status === "found" ? [requestSitesTool(this), browserTool(this)] : []),
                 ...(helper !== null ? [studioSessionsTool(helper, depthOf(this.name), publishedNow)] : []),
                 // what the person should hear, while they're on a call about this session
-                ...(this.#onCall() ? [sayTool(this)] : []),
+                ...(this.#onCall() ? [sayTool(this, liveCall.name || "the voice")] : []),
             ],
             toolOptions: toolOptionsNow(),
         });

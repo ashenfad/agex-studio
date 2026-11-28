@@ -156,8 +156,17 @@ A server is needed only where a service refuses pages:
    without fills it with a mark that moves with the audio: a pulse with
    the person's voice while listening, a shimmer while a hand-off is
    open, motion with the voice while speaking, dimmed on hold. A picture
-   can sit at its centre. The front is a name and a voice, whichever
-   service is behind it.
+   can sit at its centre.
+11. **A voice's name belongs to its call.** The next call may be another
+    service or voice, so nothing a session keeps names one: a hand-off's
+    message labels its lines `Person` and `Voice`, and the primer
+    explains them in any session that has heard by voice, call or no
+    call (delegates too, whose history holds them). Within a call, whose
+    voice can't change, the voice goes by its own name: its prompt ("You
+    are Meridian"), the primer's call-time part, `say`, and the chip and
+    captions. Nuance's is its setup's persona (Sam); OpenAI's, the voice
+    chosen. The chat shows a voice message as what the person said, the
+    voice's side quieter between.
 10. **The service is chosen in settings.** Settings has a Calls section
     (the spike's Voice tab, grown): calls on or off, then one tab per
     service, the one in use marked. Each tab holds that service's own
@@ -166,8 +175,8 @@ A server is needed only where a service refuses pages:
     each key kept in the browser as the OpenRouter key is and checked
     by minting a token; the direct shape's speech models (downloaded on
     first use, their size shown), its voice, and holding to talk or an
-    open microphone. Under the tabs, what every service shares: the
-    front's name, how long a hold lasts, whether news is told on hold.
+    open microphone. Under the tabs, what every service shares: how long
+    a hold lasts, whether news is told on hold.
 
 ## What it looks like
 
@@ -225,8 +234,7 @@ A server is needed only where a service refuses pages:
    holds its words for a failed start or an end; `call-services.js`
    lists the services. The call, the bridge, the transcript and the
    views name no service. Of the shared settings, the hold time came
-   now; the front's name and news on hold wait for a service that can
-   use them.
+   now; news on hold waits for a service that can use it.
 5. **A second front** (done, on `spike/persona-call`; not yet on a
    real call): OpenAI's Realtime protocol on the person's key, minted
    in the page, with the moving mark and its settings tab

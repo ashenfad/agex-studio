@@ -13,7 +13,6 @@
      */
     import { errorText } from './errors.js'
     import { formatDate } from './format-time.js'
-    import { PERSONA_NAME } from './calls.js'
     import { personaCall } from './persona-call.svelte.js'
     import PhoneIcon from './PhoneIcon.svelte'
     import { STATUS_TITLES, statusOf } from './status.js'
@@ -139,8 +138,8 @@
                                 class="call"
                                 class:held={personaCall.held}
                                 role="img"
-                                aria-label={personaCall.held ? 'Call on hold' : `On a call with ${PERSONA_NAME}`}
-                                title={personaCall.held ? 'Call on hold: open the session to go on' : `On a call with ${PERSONA_NAME}`}
+                                aria-label={personaCall.held ? 'Call on hold' : `On a call with ${personaCall.name}`}
+                                title={personaCall.held ? 'Call on hold: open the session to go on' : `On a call with ${personaCall.name}`}
                             ><PhoneIcon size={12} /></span>
                         {/if}
                         {#if mark(s.name)}

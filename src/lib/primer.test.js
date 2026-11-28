@@ -47,13 +47,17 @@ describe("primer", () => {
         expect(text).toContain("takes no images");
     });
 
-    it("tells the agent about the call, and say, only while the person is on one", () => {
+    it("explains voice messages once a session has them, and the call and say only while one runs", () => {
         expect(primer(DEFAULTS)).not.toContain("[via: voice call]");
-        const text = primer(DEFAULTS, { voice: true });
-        expect(text).toContain("The person is on a voice call with Sam");
-        expect(text).toContain("starts with `[via: voice call]`");
-        expect(text).toContain("goes through `say`");
-        expect(text).toContain("not someone you work for or write to");
+        const heard = primer(DEFAULTS, { heard: true });
+        expect(heard).toContain("starts with `[via: voice call]`");
+        expect(heard).toContain("`Voice` is the assistant they talked with on the call");
+        expect(heard).toContain("not someone you work for or write to");
+        expect(heard).not.toContain("goes through `say`");
+        const onCall = primer(DEFAULTS, { voice: "Meridian" });
+        expect(onCall).toContain("starts with `[via: voice call]`");
+        expect(onCall).toContain("The person is on a voice call with Meridian right now");
+        expect(onCall).toContain("goes through `say`, which Meridian tells them");
     });
 
     it("offers web and media beside a model of the person's own, given an OpenRouter key", () => {
