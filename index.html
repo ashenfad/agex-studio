@@ -8,7 +8,10 @@
       `namespaceResolver` lets the agent dynamic-import from arbitrary
       esm.sh URLs (subject to CSP's `script-src` check), and future
       Phase-2 fetch-origin grants need `connect-src` open for the
-      runtime to actually reach approved destinations.
+      runtime to actually reach approved destinations. `wss:` sits
+      beside `https:` because a CSP `https:` source doesn't match
+      `wss:` URLs; the live persona's call room (LiveKit) is a
+      WebSocket, and it opens nothing an `https:` fetch couldn't reach.
 
       Risk profile by component (revisit if changing):
         - TS agent code: bounded by agex-ts's interpreter sandbox.
@@ -54,7 +57,7 @@
       img-src 'self' data: blob: https:;
       media-src 'self' data: blob: https:;
       font-src 'self' data: https:;
-      connect-src 'self' blob: data: https: http://localhost:* http://127.0.0.1:*;
+      connect-src 'self' blob: data: https: wss: http://localhost:* http://127.0.0.1:*;
       frame-src 'self' blob: https://apps.agex.studio https://agex-studio.github.io http://localhost:* http://127.0.0.1:* https://*.google.com https://*.googleusercontent.com https://accounts.google.com;
       object-src 'none';
       base-uri 'self';

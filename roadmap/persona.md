@@ -121,6 +121,11 @@ agent that runs for minutes is that kind of work.
 - **A dev origin reaches the minter without a prompt**: a page on
   `localhost` asking `127.0.0.1` is local to local, which Chrome doesn't
   ask about. Only a page on `agex.studio` would show its prompt.
+- **The studio's CSP needs `wss:`.** The call's room is a LiveKit
+  WebSocket, and a CSP `https:` source doesn't match `wss:` URLs, so
+  `connect-src` refused it and LiveKit said only "could not establish
+  signal connection: Encountered websocket error". The minter and
+  Nuance's `POST /conversation` had both answered by then.
 
 ## Open questions
 
