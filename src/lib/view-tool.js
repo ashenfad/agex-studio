@@ -6,7 +6,7 @@
  * on hold, its session out of view, leaves the page as it is.
  */
 
-import { VIEWS } from "./layout.svelte.js";
+import { VIEWS, layout as pageLayout } from "./layout.svelte.js";
 
 /** What each view shows, said plainly. */
 const SHOWS = {
@@ -83,9 +83,9 @@ async function hasEntry(ws) {
     }
 }
 
-/** The page's layout and the session on screen; imported when needed,
- *  so this module loads without the studio's. @returns {Promise<ViewDeps>} */
+/** The page's layout and the session on screen; the studio imported
+ *  when needed, so this module loads without it. @returns {Promise<ViewDeps>} */
 async function pageDeps() {
-    const [{ layout }, { studio }] = await Promise.all([import("./layout.svelte.js"), import("./studio.svelte.js")]);
-    return { layout, onScreen: async () => studio.current?.name ?? null };
+    const { studio } = await import("./studio.svelte.js");
+    return { layout: pageLayout, onScreen: async () => studio.current?.name ?? null };
 }

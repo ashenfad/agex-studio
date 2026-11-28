@@ -19,7 +19,7 @@ import {
     voiceLines,
     withoutFillers,
 } from "./persona-bridge.js";
-import { appendOf } from "./nuance-channel.js";
+import { appendOf } from "./live-protocol.js";
 import { allowedAnswer, allowedNote } from "./call-asks.js";
 
 /** @typedef {import("./calls.js").ChannelEvent} ChannelEvent */

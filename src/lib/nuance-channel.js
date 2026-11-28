@@ -11,7 +11,8 @@
  *
  * Nuance's events become the channel's, and the studio's notes its
  * appends, by the protocol it shares with OpenAI's GPT-Live
- * (`live-protocol.js`).
+ * (`live-protocol.js`). Loaded only as a call connects
+ * (`nuance-service.js`): the SDK is large.
  */
 
 import {
@@ -27,9 +28,8 @@ import {
 } from "@nuancelabs/js-sdk";
 import { errorText } from "./errors.js";
 import { appendOf, handOffOf } from "./live-protocol.js";
-import { MinterError, mintToken } from "./minter-client.js";
-
-export { appendOf };
+import { MinterError } from "./minter-client.js";
+import { NUANCE_NAME } from "./nuance-service.js";
 
 /**
  * @typedef {import("./calls.js").ChannelEvent} ChannelEvent
@@ -37,10 +37,6 @@ export { appendOf };
  * @typedef {import("@nuancelabs/js-sdk").ConversationEvent} ConversationEvent
  * @typedef {import("@nuancelabs/js-sdk").CreateNuanceConversationOptions} CreateOptions
  */
-
-/** The voice's name: the builder setup's persona, as its prompt names
- *  it (a setup fixes its persona and prompt, reviewed by Nuance). */
-export const NUANCE_NAME = "Sam";
 
 /**
  * Why a call couldn't start, in words for the person.
@@ -216,11 +212,3 @@ export function nuanceChannel({ token, create = createNuanceConversation }) {
         explain: startFailure,
     };
 }
-
-/** Nuance Live, its tokens from the minter in the settings, minted for
- *  its setup there. @type {import("./calls.js").CallService} */
-export const nuanceService = {
-    id: "nuance",
-    label: "Nuance Live",
-    open: (settings) => nuanceChannel({ token: () => mintToken(settings.minterUrl, fetch, settings.callSetup) }),
-};
