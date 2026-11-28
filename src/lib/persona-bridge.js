@@ -43,7 +43,7 @@
  */
 
 import { errorText } from "./errors.js";
-import { allowedAnswer, allowedAside, allowedNote, onlyAllows } from "./call-asks.js";
+import { allowedAnswer, allowedAside, allowedNote } from "./call-asks.js";
 import { applyEvent } from "./persona-transcript.js";
 
 /** The first line of a message that came by voice. */
@@ -313,8 +313,9 @@ export class PersonaBridge {
      *  @type {Set<BridgeSession>} */
     #spoke = new Set();
     /** The person's lines the studio acted on itself, by id: the sites
-     *  they allowed, until a hand-off carries them or the wait for one ends.
-     *  @type {Map<string, { domains: string[], timer: ReturnType<typeof setTimeout> }>} */
+     *  they allowed, and whether the line said only that, until a hand-off
+     *  carries them or the wait for one ends.
+     *  @type {Map<string, { domains: string[], only: boolean, timer: ReturnType<typeof setTimeout> }>} */
     #handled = new Map();
     #closed = false;
 
@@ -362,21 +363,23 @@ export class PersonaBridge {
 
     /**
      * The person's line `id` allowed `domains`, which the studio has done:
-     * not a request for the agent. Called before the line's own event.
+     * not a request for the agent, if it said `only` that. Called before
+     * the line's own event.
      *
      * @param {string} id
      * @param {string[]} domains
+     * @param {boolean} only  whether the line said nothing else
      */
-    handled(id, domains) {
+    handled(id, domains, only) {
         if (this.#closed) return;
         const timer = setTimeout(() => {
             if (this.#handled.get(id)?.timer !== timer) return;
             this.#handled.delete(id);
             // no hand-off carried it: the line is done with, and the persona told
-            this.#lines = this.#lines.filter((line) => !(line.id === id && onlyAllows(line.text, domains)));
+            if (only) this.#lines = this.#lines.filter((line) => line.id !== id);
             void this.#note("instruct", allowedNote(domains));
         }, HANDLED_MS);
-        this.#handled.set(id, { domains, timer });
+        this.#handled.set(id, { domains, only, timer });
     }
 
     /** The hand-offs not yet answered, oldest first. */
@@ -473,7 +476,7 @@ export class PersonaBridge {
             clearTimeout(handled.timer);
             this.#handled.delete(/** @type {string} */ (line.id));
             for (const domain of handled.domains) if (!domains.includes(domain)) domains.push(domain);
-            if (!onlyAllows(line.text, handled.domains)) onlyHandled = false;
+            if (!handled.only) onlyHandled = false;
             return { ...line, text: `${line.text.trim()} ${allowedAside(handled.domains)}` };
         });
         return { domains, lines: told, onlyHandled: any && onlyHandled };

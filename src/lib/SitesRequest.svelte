@@ -10,7 +10,6 @@
     import AskCard from './AskCard.svelte'
     import { errorText } from './errors.js'
     import { siteRequests } from './site-requests.svelte.js'
-    import { siteName } from './call-asks.js'
     import { personaCall } from './persona-call.svelte.js'
     import { settingsStore } from './settings.js'
 
@@ -25,7 +24,22 @@
     const byVoice = $derived(
         $settingsStore.callVoiceApprovals && personaCall.phase === 'live' && personaCall.session === session && !personaCall.held,
     )
-    const spoken = $derived([...new Set(question.domains.map(siteName))].join(' and '))
+    /** What to say to allow them, loaded when a call can hear it (the suffix list is large). */
+    let spoken = $state('')
+    $effect(() => {
+        if (!byVoice) return
+        const domains = question.domains
+        let current = true
+        import('./spoken-sites.js').then(
+            (m) => {
+                if (current) spoken = m.spokenNames(domains).join(' and ')
+            },
+            () => {},
+        )
+        return () => {
+            current = false
+        }
+    })
     /** @type {string[]} */
     let errors = $state([])
 
@@ -47,7 +61,7 @@
         {/each}
     </ul>
     {#snippet note()}
-        {#if byVoice}<strong class="say">Or say "allow {spoken}".</strong>{/if}
+        {#if byVoice && spoken}<strong class="say">Or say "allow {spoken}".</strong>{/if}
         For this session and its delegates, in tabs of their own: pages on these domains and their subdomains, signed in wherever you are in this browser. A step there that books, pays or sends asks you first.
     {/snippet}
     {#snippet actions()}
