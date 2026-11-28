@@ -184,6 +184,19 @@ describe("a GPT-Live call", () => {
         expect(failed.heard.slice(-2)).toEqual([{ type: "ended", why: "The connection was lost." }, { type: "closed" }]);
     });
 
+    it("starts no session when the call is hung up while the offer gathers", async () => {
+        const { channel, fetch, pc, track } = setup();
+        pc.iceGatheringState = "gathering";
+        const connecting = channel.connect();
+        await vi.waitFor(() => expect(pc.setLocalDescription).toHaveBeenCalled());
+        await channel.disconnect();
+        pc.iceGatheringState = "complete";
+        pc.fire("icegatheringstatechange", {});
+        await connecting;
+        expect(fetch).not.toHaveBeenCalled();
+        expect(track.stop).toHaveBeenCalled();
+    });
+
     it("stops a microphone that opens after the call was hung up", async () => {
         const { channel, getUserMedia, track, fetch } = setup();
         /** @type {(mic: any) => void} */
