@@ -23,3 +23,8 @@ done.
   face) as another way into a session: it hands the person's requests
   to the agent and speaks its answers, with a local minter for the
   tokens a static site can't mint.
+- [calls-design.md](calls-design.md): where that spike goes: a call
+  as a way of talking in one session, its shapes (direct, a front, a
+  face), the seam other voice services fit, how a call starts with a
+  recap, holds as the person moves between sessions, and ends with the
+  session remembering.
