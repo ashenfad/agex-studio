@@ -243,7 +243,11 @@ describe("GPT-Live's terms", () => {
             delegation: { type: "client" },
         });
         expect(liveInstructions("Meridian")).toMatch(/^You are Meridian, the voice of agex studio/);
-        expect(liveInstructions("Meridian")).toContain("Each request you hand off is its own task.");
+        // OpenAI's template for GPT-Live, and the rule that fixed second requests
+        for (const heading of ["Backchannel policy:", "Interruption policy:", "Delegation policy:", "Backend tools:", "Delegate to the backend when:", "Do not delegate when:"]) {
+            expect(liveInstructions("Meridian")).toContain(heading);
+        }
+        expect(liveInstructions("Meridian")).toContain("Each request you hand off is its own task");
     });
 
     it("start a session, saying why one was refused", async () => {
