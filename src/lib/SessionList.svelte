@@ -2,7 +2,8 @@
     /**
      * The sessions: newest first, the one looked at marked, each with a
      * dot for its status (working; ended while the person was away,
-     * gone wrong or not: see status.js). A name is
+     * gone wrong or not: see status.js), and a phone on the one a call
+     * with the live persona is in (muted while it holds). A name is
      * renamed by a double-click; a row's tray, on hover, forks it (⑂,
      * with its conversation) or opens its dialog (⋯: its name, the
      * other forks, export, publish, delete). A bundle (.agex) opens as a
@@ -12,6 +13,9 @@
      */
     import { errorText } from './errors.js'
     import { formatDate } from './format-time.js'
+    import { PERSONA_NAME } from './minter-client.js'
+    import { personaCall } from './persona-call.svelte.js'
+    import PhoneIcon from './PhoneIcon.svelte'
     import { STATUS_TITLES, statusOf } from './status.js'
     import PublishDialog from './PublishDialog.svelte'
     import SessionDialog from './SessionDialog.svelte'
@@ -129,6 +133,15 @@
                             {#if working || waiting}
                                 <span class="delegates" title={`${working} delegate(s) working, ${waiting} answer(s) unread`}>⑂{working || waiting}</span>
                             {/if}
+                        {/if}
+                        {#if personaCall.active && personaCall.session === s.name}
+                            <span
+                                class="call"
+                                class:held={personaCall.held}
+                                role="img"
+                                aria-label={personaCall.held ? 'Call on hold' : `On a call with ${PERSONA_NAME}`}
+                                title={personaCall.held ? 'Call on hold: open the session to go on' : `On a call with ${PERSONA_NAME}`}
+                            ><PhoneIcon size={12} /></span>
                         {/if}
                         {#if mark(s.name)}
                             {@const m = mark(s.name)}
@@ -443,6 +456,15 @@
         color: var(--accent);
         font-size: 0.75rem;
         padding: 0 0.2rem;
+    }
+    .call {
+        display: inline-flex;
+        align-items: center;
+        color: var(--accent);
+        padding: 0 0.2rem;
+    }
+    .call.held {
+        color: var(--text-muted);
     }
     .sync {
         color: var(--text-muted);

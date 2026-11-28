@@ -1,21 +1,24 @@
 <script>
-    /** The call with the live persona, as a band above the session: its
-     *  face, what was said, and the call's controls. It stays as the
-     *  person moves between sessions, as the call does, and keeps the
-     *  last call's transcript until they close it. */
+    /** The call with the live persona, as a band above its session: its
+     *  face, what was said, what the studio told the persona, and the
+     *  call's controls. It shows in the call's session only (the header's
+     *  chip shows the call elsewhere), and keeps the last call's
+     *  transcript until the person closes it. Its voice plays from the
+     *  page, not here, so it is heard from any session. */
     import { PERSONA_NAME } from './minter-client.js'
     import { personaCall } from './persona-call.svelte.js'
 
     /** @type {HTMLVideoElement | undefined} */
     let video = $state()
-    /** @type {HTMLAudioElement | undefined} */
-    let audio = $state()
     /** @type {HTMLOListElement | undefined} */
     let captions = $state()
 
     $effect(() => {
-        if (video && audio) return personaCall.attach({ video, audio })
+        if (video) return personaCall.attachVideo(video)
     })
+
+    /** What each note was, as a label. */
+    const NOTE_KINDS = { thinking: 'context', instructions: 'to say now', commentary: 'to tell you' }
 
     // the latest words in view as they arrive
     $effect(() => {
@@ -37,16 +40,23 @@
 <section class="call" aria-label="Call with {PERSONA_NAME}">
     <div class="face" class:speaking={personaCall.personaSpeaking}>
         <video bind:this={video} autoplay playsinline muted></video>
-        <audio bind:this={audio} autoplay></audio>
         {#if veil}<div class="veil">{veil}</div>{/if}
     </div>
     <div class="side">
         <ol class="captions" bind:this={captions} aria-live="polite">
             {#each personaCall.lines as line, i (i)}
-                <li class={line.who} class:live={line.live}>
-                    <span class="who">{line.who === 'you' ? 'You' : PERSONA_NAME}</span>
-                    {line.text}{line.cut ? '…' : ''}
-                </li>
+                {#if line.who === 'note'}
+                    <li class="note" title="What the studio told {PERSONA_NAME}">
+                        <span class="who">→ {PERSONA_NAME}</span>
+                        <span class="kind">{NOTE_KINDS[line.kind ?? 'thinking']}</span>
+                        {line.text}
+                    </li>
+                {:else}
+                    <li class={line.who} class:live={line.live}>
+                        <span class="who">{line.who === 'you' ? 'You' : PERSONA_NAME}</span>
+                        {line.text}{line.cut ? '…' : ''}
+                    </li>
+                {/if}
             {:else}
                 {#if personaCall.phase === 'live'}<li class="hint">Say something: {PERSONA_NAME} is listening.</li>{/if}
             {/each}
@@ -58,7 +68,7 @@
                 </button>
                 <button class="btn hang" onclick={() => personaCall.hangUp()} disabled={personaCall.phase === 'ending'}>Hang up</button>
             {:else}
-                <button class="btn" onclick={() => personaCall.start()}>Call again</button>
+                <button class="btn" onclick={() => personaCall.session !== null && personaCall.start(personaCall.session)}>Call again</button>
                 <button class="btn secondary" onclick={() => personaCall.dismiss()}>Close</button>
             {/if}
             {#if status}
@@ -144,6 +154,22 @@
     }
     .captions li.persona .who {
         color: var(--accent);
+    }
+    .captions li.note {
+        color: var(--text-muted);
+        font-size: 0.8rem;
+        font-style: italic;
+    }
+    .captions li.note .who {
+        font-weight: 500;
+    }
+    .note .kind {
+        font-style: normal;
+        font-size: 0.7rem;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 0 0.3rem;
+        margin-right: 0.3rem;
     }
     .controls {
         display: flex;

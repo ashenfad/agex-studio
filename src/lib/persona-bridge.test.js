@@ -259,6 +259,15 @@ describe("the turn that takes it", () => {
         expect(bridge.speak(session, "Hello?")).toBe(NO_CALL);
     });
 
+    it("tells quiet context about no hand-off", async () => {
+        const { bridge, sent } = setup();
+        bridge.context("The person stepped away.");
+        expect(sent).toEqual([{ type: "session.thinking.append", delegation_id: null, content: "The person stepped away." }]);
+        bridge.close();
+        bridge.context("Anyone?");
+        expect(sent).toHaveLength(1);
+    });
+
     it("reports on nothing once the call is over", async () => {
         const { bridge, sent, session } = setup();
         bridge.event(handOff("del_1"));

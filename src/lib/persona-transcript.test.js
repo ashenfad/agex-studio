@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_LINES, applyEvent } from "./persona-transcript.js";
+import { MAX_LINES, applyEvent, withNote } from "./persona-transcript.js";
 
 /** @param {Record<string, unknown>[]} events */
 const replay = (events) => events.reduce(applyEvent, /** @type {import("./persona-transcript.js").Line[]} */ ([]));
@@ -84,5 +84,14 @@ describe("a call's transcript", () => {
         const lines = replay(events);
         expect(lines).toHaveLength(MAX_LINES);
         expect(lines.at(-1)?.text).toBe(`line ${MAX_LINES + 4}`);
+    });
+
+    it("keeps notes of what the studio told the persona beside what was said", () => {
+        const said = replay([{ type: "session.output_transcript.delta", delta: "Hi" }]);
+        const noted = withNote(said, "commentary", "The builder says: done.");
+        expect(noted.at(-1)).toEqual({ who: "note", kind: "commentary", text: "The builder says: done.", live: false });
+        expect(withNote(said, "thinking", "")).toBe(said);
+        // the persona's reply still arriving goes on after a note
+        expect(applyEvent(noted, { type: "session.output_transcript.delta", delta: " there" })[0].text).toBe("Hi there");
     });
 });

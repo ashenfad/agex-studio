@@ -1,8 +1,12 @@
 import { ApiError, JoinTimeoutError, LegalRequiredError, MediaAccessError } from "@nuancelabs/js-sdk";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MinterError } from "./minter-client.js";
 import { liveCall } from "./persona-bridge.js";
-import { GREETING, PersonaCall, endText, startFailure } from "./persona-call.svelte.js";
+import { BACK, GREETING, HOLD_CHECK_MS, HOLD_MS, MOVED, PersonaCall, STEPPED_AWAY, endText, startFailure } from "./persona-call.svelte.js";
+
+afterEach(() => {
+    vi.useRealTimers();
+});
 
 /**
  * A stand-in for the SDK's conversation: connect() waits until the test
@@ -28,12 +32,18 @@ function fakeConversation() {
             conversation.state = "disconnected";
             for (const fn of changes) fn({ type: "state-changed", state: "disconnected" });
         }),
-        sendInterfaceEvent: vi.fn(async () => {}),
+        sendInterfaceEvent: vi.fn(async (/** @type {any} */ _event) => {}),
         avatar: { videoTrack: video, audioTrack: audio },
         user: {
-            muteAudio: vi.fn(async () => { muted = true; }),
-            unmuteAudio: vi.fn(async () => { muted = false; }),
-            get isMuted() { return muted; },
+            muteAudio: vi.fn(async () => {
+                muted = true;
+            }),
+            unmuteAudio: vi.fn(async () => {
+                muted = false;
+            }),
+            get isMuted() {
+                return muted;
+            },
         },
     };
     return {
@@ -53,9 +63,37 @@ function fakeConversation() {
             this.change({ type: "state-changed", state: "connected" });
             connecting.resolve();
         },
+        live() {
+            this.connected();
+            this.change({ type: "avatar-presented" });
+        },
         /** @param {unknown} error */
         fail(error) {
             connecting.reject(error);
+        },
+        /** The appends sent, as [kind, delegation id, content]. */
+        appends() {
+            return conversation.sendInterfaceEvent.mock.calls
+                .map(([e]) => e)
+                .filter((e) => /^session\..*\.append$/.test(e.type))
+                .map((e) => [e.type.split(".")[1], e.delegation_id, e.content]);
+        },
+    };
+}
+
+/** A session open in the page, as the bridge sees it. @param {string} name @param {string} title */
+function fakeSession(name, title) {
+    /** @type {Set<(happening: any) => void>} */
+    const watchers = new Set();
+    return {
+        name,
+        title,
+        watchers,
+        say: vi.fn(async (/** @type {string} */ _text) => {}),
+        watchTurns: (/** @type {any} */ fn) => (watchers.add(fn), () => watchers.delete(fn)),
+        /** @param {any} happening */
+        tell(happening) {
+            for (const fn of watchers) fn(happening);
         },
     };
 }
@@ -64,17 +102,23 @@ function setup() {
     const fake = fakeConversation();
     const token = vi.fn(async () => "st_1");
     const create = vi.fn((/** @type {any} */ options) => ((fake.conversation.options = options), /** @type {any} */ (fake.conversation)));
-    const call = new PersonaCall({ create, token });
-    return { call, fake, create, token };
+    const sessions = { s1: fakeSession("s1", "Clock app"), s2: fakeSession("s2", "Second") };
+    const find = vi.fn(async (/** @type {string} */ name) => /** @type {any} */ (sessions)[name] ?? null);
+    const call = new PersonaCall({ create, token, find });
+    return { call, fake, create, token, sessions };
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+const settle = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+};
 
 describe("a call", () => {
-    it("starts with the minter's token and no camera", async () => {
+    it("starts in its session, with the minter's token and no camera", async () => {
         const { call, fake, create, token } = setup();
-        const started = call.start();
+        const started = call.start("s1");
         expect(call.phase).toBe("connecting");
+        expect(call.session).toBe("s1");
+        expect(liveCall.session).toBe("s1");
         expect(create).toHaveBeenCalledOnce();
         expect(fake.conversation.options.mediaDevices).toEqual({ cameraEnabled: false });
         expect(fake.conversation.options.token).toBe(token);
@@ -85,7 +129,7 @@ describe("a call", () => {
 
     it("asks the persona to open once it is in view", async () => {
         const { call, fake } = setup();
-        void call.start();
+        void call.start("s1");
         fake.change({ type: "avatar-preparing" });
         expect(call.phase).toBe("preparing");
         fake.connected();
@@ -95,34 +139,40 @@ describe("a call", () => {
         expect(fake.conversation.sendInterfaceEvent).toHaveBeenCalledWith({ type: "response.create", response: { instructions: GREETING } });
     });
 
-    it("plays the persona in the screen attached, before or after its tracks come", async () => {
+    it("plays the persona's face and voice in what's attached, before or after its tracks come", async () => {
         const { call, fake } = setup();
-        const screen = /** @type {any} */ ({ video: { id: "v" }, audio: { id: "a" } });
-        void call.start();
+        const video = /** @type {any} */ ({ id: "v" });
+        const audio = /** @type {any} */ ({ id: "a" });
+        void call.start("s1");
         fake.connected();
         fake.change({ type: "tracks-changed" });
         expect(fake.video.attach).not.toHaveBeenCalled();
-        const detach = call.attach(screen);
-        expect(fake.video.attach).toHaveBeenCalledWith(screen.video);
-        expect(fake.audio.attach).toHaveBeenCalledWith(screen.audio);
+        const offAudio = call.attachAudio(audio);
+        expect(fake.audio.attach).toHaveBeenCalledWith(audio);
+        expect(fake.video.attach).not.toHaveBeenCalled();
+        const offVideo = call.attachVideo(video);
+        expect(fake.video.attach).toHaveBeenCalledWith(video);
         fake.change({ type: "tracks-changed" });
         expect(fake.video.attach).toHaveBeenCalledTimes(2);
-        detach();
+        // the face's pane goes (another session looked at); the voice stays
+        offVideo();
         fake.change({ type: "tracks-changed" });
         expect(fake.video.attach).toHaveBeenCalledTimes(2);
+        expect(fake.audio.attach).toHaveBeenLastCalledWith(audio);
+        offAudio();
     });
 
     it("keeps the transcript", async () => {
         const { call, fake } = setup();
-        void call.start();
+        void call.start("s1");
         fake.event({ type: "session.input_transcript.done", transcript: "Hello.", event_id: "e1" });
         fake.event({ type: "session.output_transcript.delta", delta: "Hi there." });
         expect(call.lines.map((line) => line.text)).toEqual(["Hello.", "Hi there."]);
     });
 
-    it("hangs up, keeping the transcript until dismissed", async () => {
+    it("hangs up, keeping the transcript and its session until dismissed", async () => {
         const { call, fake } = setup();
-        void call.start();
+        void call.start("s1");
         fake.connected();
         fake.event({ type: "session.output_transcript.delta", delta: "Bye" });
         await call.hangUp();
@@ -130,14 +180,17 @@ describe("a call", () => {
         expect(call.phase).toBe("idle");
         expect(call.ended).toBe("You hung up.");
         expect(call.lines).toEqual([{ who: "persona", text: "Bye", live: false }]);
+        expect(call.session).toBe("s1");
+        expect(liveCall.session).toBeNull();
         call.dismiss();
         expect(call.lines).toEqual([]);
         expect(call.ended).toBeNull();
+        expect(call.session).toBeNull();
     });
 
     it("says why it ended when Nuance ends it", async () => {
         const { call, fake } = setup();
-        void call.start();
+        void call.start("s1");
         fake.connected();
         fake.change({ type: "session-ended", reason: "ended", endReason: "end_call" });
         fake.change({ type: "state-changed", state: "disconnected" });
@@ -147,7 +200,7 @@ describe("a call", () => {
 
     it("says why it couldn't start, once", async () => {
         const { call, fake } = setup();
-        const started = call.start();
+        const started = call.start("s1");
         fake.change({ type: "session-ended", reason: "refused", error: new MinterError("The minter has no key.") });
         fake.fail(new MinterError("The minter has no key."));
         await started;
@@ -158,7 +211,7 @@ describe("a call", () => {
 
     it("says why it couldn't start when the SDK said it failed first", async () => {
         const { call, fake } = setup();
-        const started = call.start();
+        const started = call.start("s1");
         fake.change({ type: "state-changed", state: "failed" });
         expect(call.phase).toBe("idle");
         fake.fail(new MediaAccessError(Object.assign(new Error("denied"), { name: "NotAllowedError" }), "microphone"));
@@ -168,11 +221,11 @@ describe("a call", () => {
 
     it("leaves a newer call alone when an older start fails late", async () => {
         const { call, fake, create } = setup();
-        const first = call.start();
+        const first = call.start("s1");
         fake.change({ type: "state-changed", state: "failed" });
         const second = fakeConversation();
         create.mockImplementationOnce(() => /** @type {any} */ (second.conversation));
-        void call.start();
+        void call.start("s1");
         fake.fail(new Error("the first call's"));
         await first;
         expect(call.failure).toBeNull();
@@ -181,11 +234,10 @@ describe("a call", () => {
 
     it("mutes and unmutes the microphone while live", async () => {
         const { call, fake } = setup();
-        void call.start();
+        void call.start("s1");
         await call.toggleMute();
         expect(fake.conversation.user.muteAudio).not.toHaveBeenCalled();
-        fake.connected();
-        fake.change({ type: "avatar-presented" });
+        fake.live();
         await call.toggleMute();
         expect(call.muted).toBe(true);
         await call.toggleMute();
@@ -194,7 +246,7 @@ describe("a call", () => {
 
     it("notes what is worth knowing while it runs", async () => {
         const { call, fake } = setup();
-        void call.start();
+        void call.start("s1");
         fake.change({ type: "state-changed", state: "queued" });
         expect(call.note).toMatch(/busy/);
         fake.connected();
@@ -209,41 +261,149 @@ describe("a call", () => {
         expect(call.secondsLeft).toBe(300);
     });
 
-    it("hands what the persona passes on to the session being looked at, until it hangs up", async () => {
-        const fake = fakeConversation();
-        const watchers = new Set();
-        const session = {
-            name: "s1",
-            say: vi.fn(async () => {}),
-            watchTurns: (/** @type {any} */ fn) => (watchers.add(fn), () => watchers.delete(fn)),
-        };
-        const call = new PersonaCall({ create: () => /** @type {any} */ (fake.conversation), token: async () => "st_1", session: async () => session });
-        void call.start();
-        fake.connected();
+    it("hands what the persona passes on to its own session, until it hangs up", async () => {
+        const { call, fake, sessions } = setup();
+        void call.start("s1");
+        call.looking("s2");
+        fake.live();
         fake.event({ type: "session.input_transcript.done", transcript: "Build a clock.", event_id: "e1" });
         fake.event({ type: "session.delegation.created", delegation: { id: "del_1", type: "delegation", target: "client" } });
-        await flush();
-        expect(session.say).toHaveBeenCalledWith("[via: voice call]\nPerson: Build a clock.");
-        expect(watchers.size).toBe(1);
+        await settle();
+        // the call's session, not the one looked at
+        expect(sessions.s1.say).toHaveBeenCalledWith("[via: voice call]\nPerson: Build a clock.");
+        expect(sessions.s2.say).not.toHaveBeenCalled();
+        expect(sessions.s1.watchers.size).toBe(1);
         expect(liveCall.bridge).not.toBeNull();
         await call.hangUp();
-        expect(watchers.size).toBe(0);
+        expect(sessions.s1.watchers.size).toBe(0);
         expect(liveCall.bridge).toBeNull();
+    });
+
+    it("keeps what the studio told the persona in the transcript", async () => {
+        const { call, fake } = setup();
+        void call.start("s1");
+        fake.live();
+        call.looking("s2");
+        await settle();
+        expect(call.lines.at(-1)).toEqual({ who: "note", kind: "thinking", text: STEPPED_AWAY, live: false });
     });
 
     it("starts one call at a time, and a new one from a clean slate", async () => {
         const { call, fake, create } = setup();
-        void call.start();
-        void call.start();
+        void call.start("s1");
+        void call.start("s2");
         expect(create).toHaveBeenCalledOnce();
+        expect(call.session).toBe("s1");
         fake.connected();
         fake.event({ type: "session.output_transcript.delta", delta: "Old." });
         await call.hangUp();
-        void call.start();
+        void call.start("s2");
         expect(create).toHaveBeenCalledTimes(2);
         expect(call.lines).toEqual([]);
         expect(call.ended).toBeNull();
-        await flush();
+        expect(call.session).toBe("s2");
+    });
+});
+
+describe("a call on hold", () => {
+    it("holds while the person looks at another session, and goes on when they're back", async () => {
+        const { call, fake } = setup();
+        void call.start("s1");
+        call.looking("s1");
+        fake.live();
+        call.looking("s2");
+        await settle();
+        expect(call.held).toBe(true);
+        expect(call.muted).toBe(true);
+        expect(fake.appends()).toEqual([["thinking", null, STEPPED_AWAY]]);
+        call.looking("s1");
+        await settle();
+        expect(call.held).toBe(false);
+        expect(call.muted).toBe(false);
+        expect(fake.appends()).toEqual([
+            ["thinking", null, STEPPED_AWAY],
+            ["thinking", null, BACK],
+        ]);
+    });
+
+    it("leaves a microphone the person muted muted", async () => {
+        const { call, fake } = setup();
+        void call.start("s1");
+        call.looking("s1");
+        fake.live();
+        await call.toggleMute();
+        call.looking("s2");
+        await settle();
+        call.looking("s1");
+        await settle();
+        expect(fake.conversation.user.muteAudio).toHaveBeenCalledOnce();
+        expect(fake.conversation.user.unmuteAudio).not.toHaveBeenCalled();
+        expect(call.muted).toBe(true);
+    });
+
+    it("holds once it's live, if the person looked away while it connected", async () => {
+        const { call, fake } = setup();
+        void call.start("s1");
+        call.looking("s2");
+        await settle();
+        expect(call.held).toBe(false);
+        fake.live();
+        await settle();
+        expect(call.held).toBe(true);
+    });
+
+    it("moves to the session looked at when asked, and the persona is told", async () => {
+        const { call, fake } = setup();
+        void call.start("s1");
+        call.looking("s1");
+        fake.live();
+        call.looking("s2");
+        await settle();
+        await call.move("s2");
+        expect(call.session).toBe("s2");
+        expect(liveCall.session).toBe("s2");
+        expect(call.held).toBe(false);
+        expect(call.muted).toBe(false);
+        expect(fake.appends()).toEqual([
+            ["thinking", null, STEPPED_AWAY],
+            ["thinking", null, MOVED("Second")],
+        ]);
+    });
+
+    it("names the session a late answer comes from, once the call has moved", async () => {
+        const { call, fake, sessions } = setup();
+        void call.start("s1");
+        call.looking("s1");
+        fake.live();
+        fake.event({ type: "session.input_transcript.done", transcript: "A clock.", event_id: "e1" });
+        fake.event({ type: "session.delegation.created", delegation: { id: "del_1", type: "delegation", target: "client" } });
+        await settle();
+        sessions.s1.tell({ type: "started", prompt: sessions.s1.say.mock.calls[0][0] });
+        call.looking("s2");
+        await call.move("s2");
+        sessions.s1.tell({ type: "ended", status: "completed", reply: "The clock is ready.", error: null });
+        expect(fake.appends().at(-1)).toEqual(["commentary", "del_1", 'In the session "Clock app": The builder says: The clock is ready.']);
+    });
+
+    it("ends after a while on hold, once nothing is pending", async () => {
+        vi.useFakeTimers();
+        const { call, fake, sessions } = setup();
+        void call.start("s1");
+        call.looking("s1");
+        fake.live();
+        fake.event({ type: "session.delegation.created", delegation: { id: "del_1", type: "delegation", target: "client" } });
+        await settle();
+        sessions.s1.tell({ type: "started", prompt: sessions.s1.say.mock.calls[0][0] });
+        call.looking("s2");
+        await settle();
+        // a hand-off still open: the call waits for its answer
+        vi.advanceTimersByTime(HOLD_MS + HOLD_CHECK_MS);
+        expect(fake.conversation.disconnect).not.toHaveBeenCalled();
+        sessions.s1.tell({ type: "ended", status: "completed", reply: "Done.", error: null });
+        vi.advanceTimersByTime(HOLD_CHECK_MS);
+        await settle();
+        expect(fake.conversation.disconnect).toHaveBeenCalledOnce();
+        expect(call.ended).toMatch(/on hold/);
     });
 });
 

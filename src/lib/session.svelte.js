@@ -573,10 +573,10 @@ export class ChatSession {
     }
 
     /** Whether the person is on a call with the live persona about this
-     *  session: one runs, and this is the session they're looking at,
-     *  where its hand-offs go. */
+     *  session: one runs, and this is its session, where its hand-offs
+     *  go (on hold or not). */
     #onCall() {
-        return liveCall.bridge !== null && this.studio.current?.name === this.name;
+        return liveCall.bridge !== null && liveCall.session === this.name;
     }
 
     /** The agent a delegate of this session runs on: this one's, its
