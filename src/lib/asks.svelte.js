@@ -29,6 +29,20 @@ export class Asks {
     /** The asks open, by session. @type {Record<string, Ask>} */
     asking = $state({});
     #questions = new Questions(this.asking);
+    /** @type {Set<(session: string, ask: Ask) => void>} */
+    #listeners = new Set();
+
+    /**
+     * Call `fn` with each ask as it opens, until the returned function is
+     * called: a call tells the person what waits on screen.
+     *
+     * @param {(session: string, ask: Ask) => void} fn
+     * @returns {() => void}
+     */
+    listen(fn) {
+        this.#listeners.add(fn);
+        return () => this.#listeners.delete(fn);
+    }
 
     /**
      * Ask the person `fields`, as a card of `kind`, for session
@@ -45,7 +59,19 @@ export class Asks {
         if (open !== undefined) {
             return Promise.reject(new Error(`${KIND_NAMES[open.kind] ?? "another question"} of this session's is waiting on the person`));
         }
-        return this.#questions.wait(session, { ...fields, kind }, signal);
+        const answered = this.#questions.wait(session, { ...fields, kind }, signal);
+        // opened as it was asked, unless its signal had aborted already
+        const opened = this.asking[session];
+        if (opened !== undefined) {
+            for (const fn of this.#listeners) {
+                try {
+                    fn(session, opened);
+                } catch (e) {
+                    console.warn("an ask's listener failed:", e);
+                }
+            }
+        }
+        return answered;
     }
 
     /** Session `session`'s open ask, if it is of `kind`.

@@ -347,6 +347,11 @@
             </span>
         </label>
         <p class="hint">In another session, a call waits on hold: your mic muted, its news still told. With nothing pending, it ends after this long.</p>
+        <label class="check">
+            <input type="checkbox" bind:checked={s.callVoiceApprovals} />
+            Allow sites by voice
+        </label>
+        <p class="hint">When the agent asks to reach a site, say "allow" and its name instead of using the card. Keys, steps to confirm and logins stay on screen.</p>
     {:else if tab === 'keys'}
         <h3>Your keys</h3>
         <p class="hint">Keys you give apps and your agents for other services, like Stripe. They're kept on this device only: not synced, not published, never shown to an app or an agent. One is used only once you grant it, or make it available to your agents, and only with the origins listed. Changes here are kept at once, without waiting for Save.</p>

@@ -19,12 +19,39 @@
  * up, told the recap is on its way, and is given it when it comes (asked
  * to tell it, unless the person has started talking). A call moved to
  * another session is given that session's recap the same way.
+ *
+ * What the call's session's agent asks on screen (a key, sites, a step to
+ * confirm) is told to the persona as it opens. With the setting on, the
+ * agent's request for sites is answered out loud too: the person's own
+ * settled words, while the call's session is in view and not spoken over
+ * the persona, judged by `call-asks.js`; Undo takes it back for a while.
  */
 
+import { asks as pageAsks } from "./asks.svelte.js";
+import { askNote, revokedNote, voiceApproval } from "./call-asks.js";
 import { serviceOf } from "./call-services.js";
 import { PersonaBridge, liveCall } from "./persona-bridge.js";
 import { applyEvent, withNote } from "./persona-transcript.js";
 import { getSettings } from "./settings.js";
+
+/** How long sites allowed out loud can be taken back from the call's band. */
+export const UNDO_MS = 15_000;
+/** How long after the persona's last words its voice may still be heard:
+ *  a line of the person's this near is spoken over it. */
+const VOICE_TAIL_MS = 600;
+/** A pause in the persona's words longer than this ends a stretch of speech. */
+const VOICE_GAP_MS = 1_000;
+
+/**
+ * The page's requests for sites, as a call answers them: the open one,
+ * answered with the sites allowed, and where grants are kept.
+ *
+ * @typedef {{
+ *   open: (session: string) => { domains: string[] } | undefined,
+ *   answer: (session: string, allowed: string[]) => void,
+ *   vault: { revokeSites: (session: string, domain?: string) => void },
+ * }} CallSites
+ */
 
 /** What the persona is asked to open with: in a new session; with the
  *  session's recap in hand; or while the recap is still on its way. */
@@ -114,6 +141,9 @@ export class PersonaCall {
     /** The call's voice, by name: its own for this call, which the next
      *  may not share. Kept with the transcript after the call. */
     name = $state("");
+    /** Sites the person allowed out loud, which Undo takes back for a
+     *  while. @type {{ session: string, domains: string[] } | null} */
+    allowed = $state(null);
 
     /** The call in progress, until it is over. @type {Channel | null} */
     #channel = null;
@@ -155,10 +185,24 @@ export class PersonaCall {
     #partAt = 0;
     /** @type {string | undefined} */
     #movedFrom = undefined;
+    /** Stops hearing of asks as they open. @type {(() => void) | null} */
+    #stopAsks = null;
+    /** The page's requests for sites, once loaded. @type {CallSites | null} */
+    #sitesNow = null;
+    /** When the persona's recent stretches of speech began and ended.
+     *  @type {{ from: number, to: number }[]} */
+    #voiceSpans = [];
+    /** When the person's line still settling began and last grew. @type {{ from: number, to: number } | null} */
+    #youSpan = null;
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    #allowedTimer = null;
     #open;
     #find;
     #brief;
     #holdFor;
+    #askQueue;
+    #sites;
+    #approvals;
 
     /**
      * @param {object} [deps]
@@ -166,6 +210,9 @@ export class PersonaCall {
      * @param {(name: string) => Promise<CallSession | null>} [deps.find]  a session open in this page, by name
      * @param {(name: string) => Promise<import("./call-recap.js").Recap | null>} [deps.brief]  a session's recap, by name
      * @param {() => number} [deps.holdFor]  how long a call may wait on hold, with nothing pending, in ms
+     * @param {import("./asks.svelte.js").Asks} [deps.asks]  what agents ask the person on screen
+     * @param {() => Promise<CallSites>} [deps.sites]  the page's requests for sites
+     * @param {() => boolean} [deps.approvals]  whether sites may be allowed out loud
      */
     constructor({
         open = () => {
@@ -180,11 +227,17 @@ export class PersonaCall {
             return session === undefined ? null : recapNow(session);
         },
         holdFor = () => Math.max(1, getSettings().callHoldMinutes) * 60_000,
+        asks = pageAsks,
+        sites = async () => (await import("./site-requests.svelte.js")).siteRequests,
+        approvals = () => getSettings().callVoiceApprovals === true,
     } = {}) {
         this.#open = open;
         this.#find = find;
         this.#brief = brief;
         this.#holdFor = holdFor;
+        this.#askQueue = asks;
+        this.#sites = sites;
+        this.#approvals = approvals;
     }
 
     /** Whether a call is starting, running or ending. */
@@ -249,10 +302,28 @@ export class PersonaCall {
         this.#partAt = Date.now();
         this.#movedFrom = undefined;
         void this.#attend(session, bridge);
+        this.#voiceSpans = [];
+        this.#youSpan = null;
+        this.#stopAsks?.();
+        this.#stopAsks = this.#askQueue.listen((name, ask) => {
+            if (this.#bridge === bridge && name === this.session) {
+                bridge.instruct(askNote(ask, { byVoice: ask.kind === "sites" && this.#approvals() }));
+            }
+        });
+        if (this.#sitesNow === null) {
+            this.#sites().then(
+                (sites) => (this.#sitesNow = sites),
+                (e) => console.warn("couldn't load the requests for sites:", e),
+            );
+        }
         // subscribed before connect(), to see the call's first events
         channel.listen((event) => {
             if (this.#channel !== channel) return;
             this.lines = applyEvent(this.lines, event);
+            const at = Date.now();
+            this.#timeWords(event, at);
+            // before the bridge hears the line, so a hand-off carrying it knows what was done
+            if (event.type === "you-done") this.#allowOutLoud(event, bridge, at);
             bridge.event(event);
             this.#changed(event);
         });
@@ -337,6 +408,74 @@ export class PersonaCall {
         this.#heardBefore = this.#heard();
         void this.#prepare(name, channel);
         await this.#applyHold({ tell: false });
+    }
+
+    /** Takes back the sites the person allowed out loud. */
+    undoAllowed() {
+        const allowed = this.allowed;
+        if (allowed === null) return;
+        this.#clearAllowed();
+        for (const domain of allowed.domains) this.#sitesNow?.vault.revokeSites(allowed.session, domain);
+        this.#bridge?.context(revokedNote(allowed.domains));
+    }
+
+    /**
+     * When each side's words came: the persona's in stretches of speech,
+     * the person's line while it settles.
+     *
+     * @param {ChannelEvent} event
+     * @param {number} at
+     */
+    #timeWords(event, at) {
+        if (event.type === "persona" && event.delta !== "") {
+            const last = this.#voiceSpans.at(-1);
+            if (last !== undefined && at - last.to <= VOICE_GAP_MS) last.to = at;
+            else this.#voiceSpans = [...this.#voiceSpans.slice(-19), { from: at, to: at }];
+        } else if (event.type === "you" && event.delta !== "") {
+            if (this.#youSpan === null) this.#youSpan = { from: at, to: at };
+            else this.#youSpan.to = at;
+        }
+    }
+
+    /**
+     * The person's settled line `event`, as an answer to the open request
+     * for sites: what it allows is granted, and the bridge told, unless
+     * the setting is off, the call's session is out of view, or the
+     * persona was speaking as they spoke.
+     *
+     * @param {Extract<ChannelEvent, { type: "you-done" }>} event
+     * @param {PersonaBridge} bridge
+     * @param {number} at
+     */
+    #allowOutLoud(event, bridge, at) {
+        const span = this.#youSpan ?? { from: at, to: at };
+        this.#youSpan = null;
+        const session = this.session;
+        const sites = this.#sitesNow;
+        if (session === null || sites === null || this.held || !this.#approvals()) return;
+        const ask = sites.open(session);
+        if (ask === undefined) return;
+        // spoken over the persona: it may be the persona's own words, heard back
+        const over = this.#voiceSpans.some((voice) => voice.from <= span.to && span.from <= voice.to + VOICE_TAIL_MS);
+        if (over) return;
+        const allowed = voiceApproval(event.text, ask.domains);
+        if (allowed.length === 0) return;
+        try {
+            sites.answer(session, allowed);
+        } catch (e) {
+            console.warn("couldn't allow the sites:", e);
+            return;
+        }
+        bridge.handled(event.id, allowed);
+        this.#clearAllowed();
+        this.allowed = { session, domains: allowed };
+        this.#allowedTimer = setTimeout(() => this.#clearAllowed(), UNDO_MS);
+    }
+
+    #clearAllowed() {
+        if (this.#allowedTimer !== null) clearTimeout(this.#allowedTimer);
+        this.#allowedTimer = null;
+        this.allowed = null;
     }
 
     /** The transcript of the last call, cleared away. */
@@ -575,6 +714,9 @@ export class PersonaCall {
     /** The call is over, however it ended. */
     #over() {
         this.#channel = null;
+        this.#stopAsks?.();
+        this.#stopAsks = null;
+        this.#clearAllowed();
         // hand-offs still open go unanswered: the turns they started go on
         this.#bridge?.close();
         if (liveCall.bridge === this.#bridge) {
