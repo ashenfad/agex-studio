@@ -217,9 +217,11 @@
         untrack(() => void personaCall.hangUp("The call's session was deleted."))
     })
     /** The call's band shows in the call's session: while it runs, and
-     *  after, with its transcript, until closed. */
+     *  after an end the person didn't choose, with its transcript, until
+     *  closed. Hanging up closes it. */
     const showCall = $derived(
-        personaCall.session !== null &&
+        !personaCall.closed &&
+            personaCall.session !== null &&
             studio.current?.name === personaCall.session &&
             (personaCall.active || personaCall.lines.length > 0 || personaCall.failure !== null || personaCall.ended !== null),
     )

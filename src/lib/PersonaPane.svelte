@@ -3,8 +3,9 @@
      *  face (its video, or for a voice alone a mark that moves with the
      *  call's audio), what was said, what the studio told the persona, and the
      *  call's controls. It shows in the call's session only (the header's
-     *  chip shows the call elsewhere), and keeps the last call's
-     *  transcript until the person closes it. Its voice plays from the
+     *  chip shows the call elsewhere). Hanging up closes it; a call the
+     *  studio or the service ended keeps its transcript here, saying why,
+     *  until the person closes it. Its voice plays from the
      *  page, not here, so it is heard from any session. */
     import { personaCall } from './persona-call.svelte.js'
     import VoiceMark from './VoiceMark.svelte'

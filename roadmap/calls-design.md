@@ -169,7 +169,7 @@ A server is needed only where a service refuses pages:
     voice's side quieter between.
 10. **The service is chosen in settings.** Settings has a Calls section
     (the spike's Voice tab, grown): calls on or off, then one tab per
-    service, the one in use marked. Each tab holds that service's own
+    service, the chosen tab being the one calls use. Each holds its own
     options and a Check that tries them: Nuance's minter address (and
     the setups it offers); OpenAI's and Gemini's key, model and voice,
     each key kept in the browser as the OpenRouter key is and checked
@@ -183,7 +183,9 @@ A server is needed only where a service refuses pages:
 - **The call band**, above the session: the face slot, the captions,
   Mute and Hang up. The captions also show, faintly, what the front was
   told (the recap, progress, answers, instructions), so the whole round
-  trip is visible.
+  trip is visible. Hanging up closes it (the session keeps the call); a
+  call the studio or the service ended stays, saying why, with Call
+  again and Close.
 - **A chip in the header** while a call runs: "On a call · Clock app",
   "· on hold" when away, with Back and Hang up. On a narrow screen,
   where the session list is a closed drawer, it is the only sign.

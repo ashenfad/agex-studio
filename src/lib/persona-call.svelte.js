@@ -93,6 +93,9 @@ export class PersonaCall {
     /** The person is looking at another session: the call waits, their
      *  microphone muted. */
     held = $state(false);
+    /** The person hung up: the call's band is gone at once, though the
+     *  call may still be finishing. */
+    closed = $state(false);
     /** @type {import("./persona-transcript.js").Line[]} */
     lines = $state([]);
     /** Why the last call couldn't start, or null. @type {string | null} */
@@ -118,6 +121,8 @@ export class PersonaCall {
      *  its channel has said the call is over is still this call's to
      *  report. @type {Channel | null} */
     #latest = null;
+    /** The call last hung up on. @type {Channel | null} */
+    #hungUp = null;
     /** @type {HTMLVideoElement | null} */
     #video = null;
     /** @type {HTMLAudioElement | null} */
@@ -254,7 +259,8 @@ export class PersonaCall {
         try {
             await channel.connect();
         } catch (error) {
-            if (this.#latest !== channel) return;
+            // a connect the person hung up on failed as it should: nothing to tell
+            if (this.#latest !== channel || this.#hungUp === channel) return;
             this.failure = channel.explain(error);
             // the failure says it; an end the channel reported on the way would say it twice
             this.ended = null;
@@ -263,15 +269,19 @@ export class PersonaCall {
     }
 
     /**
-     * Ends the call in progress.
+     * Ends the call in progress. The person's own hang-up (no `why`)
+     * closes the call's band too; an end the studio makes keeps it,
+     * saying why.
      *
      * @param {string} [why]  what the person is told
      */
-    async hangUp(why = "You hung up.") {
+    async hangUp(why) {
         const channel = this.#channel;
         if (channel === null) return;
         this.phase = "ending";
-        this.ended = why;
+        this.ended = why ?? "You hung up.";
+        this.#hungUp = channel;
+        if (why === undefined) this.closed = true;
         try {
             await channel.disconnect();
         } finally {
@@ -584,6 +594,11 @@ export class PersonaCall {
         // its session keeps it: a start that failed said nothing, and isn't kept
         if (this.session !== null && this.#callId !== "") void this.#keep(this.session, this.ended ?? this.failure ?? "The call ended.");
         this.#callId = "";
+        // kept above: what's shown goes with the band
+        if (this.closed) {
+            this.closed = false;
+            this.dismiss();
+        }
     }
 }
 

@@ -173,18 +173,52 @@ describe("a call", () => {
         expect(call.lines.map((line) => line.text)).toEqual(["Hello.", "Hi there."]);
     });
 
-    it("hangs up, keeping the transcript and its session until dismissed", async () => {
+    it("hangs up, closing the call's band at once", async () => {
         const { call, fake } = setup();
         void call.start("s1");
         fake.connected();
         fake.emit({ type: "persona", delta: "Bye" });
-        await call.hangUp();
+        // the voice's last words take a moment
+        /** @type {() => void} */
+        let finish = () => {};
+        fake.channel.disconnect.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve(undefined))));
+        const hanging = call.hangUp();
+        expect(call.phase).toBe("ending");
+        expect(call.closed).toBe(true);
+        finish();
+        await hanging;
         expect(fake.channel.disconnect).toHaveBeenCalledOnce();
         expect(call.phase).toBe("idle");
-        expect(call.ended).toBe("You hung up.");
+        expect(call.closed).toBe(false);
+        expect(call.lines).toEqual([]);
+        expect(call.ended).toBeNull();
+        expect(call.session).toBeNull();
+        expect(liveCall.session).toBeNull();
+    });
+
+    it("stays closed when the person hangs up while it connects", async () => {
+        const { call, fake } = setup();
+        const starting = call.start("s1");
+        await call.hangUp();
+        fake.fail(new Error("The connection closed."));
+        await starting;
+        expect(call.failure).toBeNull();
+        expect(call.closed).toBe(false);
+        expect(call.session).toBeNull();
+        expect(call.lines).toEqual([]);
+    });
+
+    it("keeps the transcript and its session, until dismissed, when the studio ends it", async () => {
+        const { call, fake } = setup();
+        void call.start("s1");
+        fake.connected();
+        fake.emit({ type: "persona", delta: "Bye" });
+        await call.hangUp("The call's session was deleted.");
+        expect(call.phase).toBe("idle");
+        expect(call.closed).toBe(false);
+        expect(call.ended).toBe("The call's session was deleted.");
         expect(call.lines).toEqual([{ who: "persona", text: "Bye", live: false }]);
         expect(call.session).toBe("s1");
-        expect(liveCall.session).toBeNull();
         call.dismiss();
         expect(call.lines).toEqual([]);
         expect(call.ended).toBeNull();
