@@ -21,6 +21,13 @@ describe("allowing sites out loud", () => {
         expect(voiceApproval("Allow news dot y combinator dot com", ["news.ycombinator.com"])).toEqual(["news.ycombinator.com"]);
     });
 
+    it("allows nothing for another site whose name holds one asked for", () => {
+        expect(voiceApproval("Allow notgithub.com.", asked)).toEqual([]);
+        expect(voiceApproval("Allow notgithub dot com", asked)).toEqual([]);
+        expect(voiceApproval("Allow evilstripe", asked)).toEqual([]);
+        expect(voiceApproval("Allow git hub", asked)).toEqual(["github.com", "api.github.com"]);
+    });
+
     it("allows nothing without a site named", () => {
         expect(voiceApproval("Allow it.", asked)).toEqual([]);
         expect(voiceApproval("Yes, go ahead.", asked)).toEqual([]);

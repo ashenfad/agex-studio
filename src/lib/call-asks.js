@@ -59,14 +59,26 @@ function heard(text) {
         .replace(/\s*\.\s*(?=[a-z])/g, ".");
 }
 
-/** @param {string} said @param {string} domain */
+/**
+ * Whether the person's words name `domain`: the whole domain, or its
+ * spoken name, each as a word of its own. "notgithub.com" names neither
+ * github.com nor GitHub.
+ *
+ * @param {string} said
+ * @param {string} domain
+ */
 function names(said, domain) {
-    if (said.includes(domain.toLowerCase())) return true;
+    const tokens = said.split(/[^a-z0-9.-]+/).map((token) => token.replace(/^\.+|\.+$/g, ""));
+    if (tokens.includes(domain.toLowerCase())) return true;
     const name = siteName(domain);
     if (name === "") return false;
-    if (said.split(/[^a-z0-9-]+/).includes(name)) return true;
-    // a name heard as two words ("y combinator"), when long enough not to turn up by chance
-    return name.length >= 5 && said.replace(/[^a-z0-9]/g, "").includes(name);
+    const words = said.split(/[^a-z0-9-]+/).filter((word) => word !== "");
+    if (words.includes(name)) return true;
+    // a name heard as two or three words ("y combinator"), which join to it exactly
+    for (let i = 0; i < words.length; i++) {
+        for (let n = 2; n <= 3 && i + n <= words.length; n++) if (words.slice(i, i + n).join("") === name) return true;
+    }
+    return false;
 }
 
 /**
