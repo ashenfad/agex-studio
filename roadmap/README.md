@@ -19,3 +19,7 @@ done.
   whose agent, running inside it, writes a filter for each site the
   person submits a page from (native ads, a site's own clutter), which
   they preview, accept, and turn on or off.
+- [persona.md](persona.md): a live persona (Nuance Live, a voice and a
+  face) as another way into a session: it hands the person's requests
+  to the agent and speaks its answers, with a local minter for the
+  tokens a static site can't mint.
