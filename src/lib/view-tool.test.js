@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { Layout } from "./layout.svelte.js";
+import { viewTool } from "./view-tool.js";
+
+/** A session's workspace holding `files`. @param {string[]} files */
+function workspace(files) {
+    return /** @type {any} */ ({
+        session: "s1",
+        files: {
+            list: async () => files.map((f) => f.replace(/^app\//, "")),
+            read: async () => new TextEncoder().encode("<!doctype html>"),
+            readText: async () => "<!doctype html>",
+        },
+    });
+}
+
+/** @param {{ files?: string[], onScreen?: string | null, narrow?: boolean }} [opts] */
+function setup({ files = ["app/index.html"], onScreen = "s1", narrow = false } = {}) {
+    const layout = new Layout();
+    layout.narrow = narrow;
+    layout.setShowApp(false);
+    const tool = viewTool({ name: "s1", ws: workspace(files) }, { layout, onScreen: async () => onScreen });
+    return { layout, tool };
+}
+
+describe("the page's layout", () => {
+    it("shows each view, and says which it shows", () => {
+        const layout = new Layout();
+        layout.show("split");
+        expect([layout.view, layout.showApp, layout.fullscreen]).toEqual(["split", true, false]);
+        layout.show("app");
+        expect([layout.view, layout.fullscreen]).toEqual(["app", true]);
+        layout.show("chat");
+        expect([layout.view, layout.showApp, layout.fullscreen]).toEqual(["chat", false, false]);
+    });
+
+    it("shows one pane at a time on a narrow screen", () => {
+        const layout = new Layout();
+        layout.narrow = true;
+        layout.show("split");
+        expect([layout.view, layout.mobileView]).toEqual(["split", "app"]);
+        layout.show("chat");
+        expect(layout.mobileView).toBe("chat");
+    });
+});
+
+describe("the view tool", () => {
+    it("shows what it's asked for, in the session on screen", async () => {
+        const { layout, tool } = setup();
+        expect((await tool.call({ show: "app" })).text).toMatch(/^Now showing the app alone, full screen/);
+        expect(layout.fullscreen).toBe(true);
+        expect((await tool.call({ show: "split" })).text).toBe("Now showing the app beside the chat.");
+        expect(layout.view).toBe("split");
+        expect((await tool.call({ show: "split" })).text).toBe("Already showing the app beside the chat.");
+    });
+
+    it("leaves another session's view alone", async () => {
+        const { layout, tool } = setup({ onScreen: "s2" });
+        const out = await tool.call({ show: "app" });
+        expect(out.isError).toBe(false);
+        expect(out.text).toMatch(/looking at another session/);
+        expect(layout.fullscreen).toBe(false);
+    });
+
+    it("shows no app full screen when there's none yet", async () => {
+        const { layout, tool } = setup({ files: [] });
+        const out = await tool.call({ show: "app" });
+        expect(out.isError).toBe(true);
+        expect(out.text).toMatch(/no app yet/);
+        expect(layout.fullscreen).toBe(false);
+    });
+
+    it("says a narrow screen shows the app's pane for the two side by side", async () => {
+        const { layout, tool } = setup({ narrow: true });
+        expect((await tool.call({ show: "split" })).text).toMatch(/narrow/);
+        expect(layout.mobileView).toBe("app");
+    });
+
+    it("refuses a view it doesn't know", async () => {
+        const { tool } = setup();
+        expect((await tool.call({ show: "sideways" })).isError).toBe(true);
+    });
+});
