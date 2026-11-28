@@ -124,6 +124,35 @@ describe("a GPT-Live call", () => {
         expect(refused.channel.explain(failed)).toBe("Your OpenAI key can't use GPT-Live: no access");
     });
 
+    it("leaves nothing open when a start fails after the microphone opened", async () => {
+        const refused = setup({ answer: () => Response.json({ error: { message: "bad key", code: "invalid_api_key" } }, { status: 401 }) });
+        await refused.channel.connect().catch(() => {});
+        expect(refused.track.stop).toHaveBeenCalled();
+        expect(refused.pc.close).toHaveBeenCalled();
+        expect(refused.dc.close).toHaveBeenCalled();
+        expect(refused.heard).toContainEqual({ type: "closed" });
+
+        const unreachable = setup();
+        unreachable.fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+        await expect(unreachable.channel.connect()).rejects.toThrow();
+        expect(unreachable.track.stop).toHaveBeenCalled();
+        expect(unreachable.pc.close).toHaveBeenCalled();
+    });
+
+    it("stops a microphone that opens after the call was hung up", async () => {
+        const { channel, getUserMedia, track, fetch } = setup();
+        /** @type {(mic: any) => void} */
+        let grant = () => {};
+        const asked = new Promise((resolve) => (grant = resolve));
+        getUserMedia.mockImplementationOnce(() => /** @type {any} */ (asked));
+        const connecting = channel.connect();
+        await channel.disconnect();
+        grant({ getTracks: () => [track], getAudioTracks: () => [track] });
+        await connecting;
+        expect(track.stop).toHaveBeenCalled();
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
     it("sends the studio's notes as Live appends, and has the persona speak by instruction", async () => {
         const { channel, dc, connected } = setup();
         await connected();

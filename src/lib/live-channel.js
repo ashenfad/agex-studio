@@ -354,6 +354,67 @@ export function liveChannel({
         emit({ type: "closed" });
     };
 
+    /** The microphone, the connection and GPT-Live's session, in turn. */
+    const start = async () => {
+        const opened = await getUserMedia({ audio: true });
+        mic = opened;
+        // hung up while the browser asked: nothing else opens, and the microphone stops
+        if (over) {
+            for (const track of opened.getTracks()) track.stop();
+            return;
+        }
+        const connection = peer();
+        pc = connection;
+        connection.addEventListener("track", (/** @type {RTCTrackEvent} */ e) => {
+            remote = e.streams[0] ?? (typeof MediaStream === "function" ? new MediaStream([e.track]) : null);
+            play();
+        });
+        for (const track of opened.getAudioTracks()) connection.addTrack(track, opened);
+        const channel = connection.createDataChannel("oai-events");
+        dc = channel;
+        /** @type {Promise<void>} */
+        const started = new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new LiveError("GPT-Live didn't start the call in time.")), START_MS);
+            channel.addEventListener("message", (e) => {
+                let event;
+                try {
+                    event = JSON.parse(String(e.data));
+                } catch {
+                    console.warn("GPT-Live: an event the studio couldn't read");
+                    return;
+                }
+                if (event.type === "session.started") {
+                    clearTimeout(timer);
+                    resolve();
+                }
+                read(event);
+                if (event.type === "session.closed") {
+                    lastWord();
+                    close();
+                }
+            });
+            channel.addEventListener("close", () => {
+                clearTimeout(timer);
+                reject(new LiveError("The call closed before it started."));
+                close();
+            });
+        });
+        // awaited once the answer is in; a call that closes first isn't left unheard
+        started.catch(() => {});
+        connection.addEventListener("connectionstatechange", () => {
+            if (connection.connectionState === "failed" || connection.connectionState === "closed") close();
+        });
+        const offer = await connection.createOffer();
+        await connection.setLocalDescription(offer);
+        await gathered(connection);
+        const { answer } = await startSession(key, sessionConfig({ model, voice }), connection.localDescription?.sdp ?? offer.sdp ?? "", fetchImpl);
+        if (over) return;
+        await connection.setRemoteDescription({ type: "answer", sdp: answer });
+        await started;
+        emit({ type: "connected" });
+        emit({ type: "ready" });
+    };
+
     return {
         name: voiceName(voice),
         hasFace: false,
@@ -364,58 +425,13 @@ export function liveChannel({
             };
         },
         async connect() {
-            mic = await getUserMedia({ audio: true });
-            if (over) return;
-            const connection = peer();
-            pc = connection;
-            connection.addEventListener("track", (/** @type {RTCTrackEvent} */ e) => {
-                remote = e.streams[0] ?? (typeof MediaStream === "function" ? new MediaStream([e.track]) : null);
-                play();
-            });
-            for (const track of mic.getAudioTracks()) connection.addTrack(track, mic);
-            const channel = connection.createDataChannel("oai-events");
-            dc = channel;
-            /** @type {Promise<void>} */
-            const started = new Promise((resolve, reject) => {
-                const timer = setTimeout(() => reject(new LiveError("GPT-Live didn't start the call in time.")), START_MS);
-                channel.addEventListener("message", (e) => {
-                    let event;
-                    try {
-                        event = JSON.parse(String(e.data));
-                    } catch {
-                        console.warn("GPT-Live: an event the studio couldn't read");
-                        return;
-                    }
-                    if (event.type === "session.started") {
-                        clearTimeout(timer);
-                        resolve();
-                    }
-                    read(event);
-                    if (event.type === "session.closed") {
-                        lastWord();
-                        close();
-                    }
-                });
-                channel.addEventListener("close", () => {
-                    clearTimeout(timer);
-                    reject(new LiveError("The call closed before it started."));
-                    close();
-                });
-            });
-            // awaited once the answer is in; a call that closes first isn't left unheard
-            started.catch(() => {});
-            connection.addEventListener("connectionstatechange", () => {
-                if (connection.connectionState === "failed" || connection.connectionState === "closed") close();
-            });
-            const offer = await connection.createOffer();
-            await connection.setLocalDescription(offer);
-            await gathered(connection);
-            const { answer } = await startSession(key, sessionConfig({ model, voice }), connection.localDescription?.sdp ?? offer.sdp ?? "", fetchImpl);
-            if (over) return;
-            await connection.setRemoteDescription({ type: "answer", sdp: answer });
-            await started;
-            emit({ type: "connected" });
-            emit({ type: "ready" });
+            try {
+                await start();
+            } catch (error) {
+                // a start that fails leaves nothing open: the microphone stops, and the connection goes
+                close();
+                throw error;
+            }
         },
         async disconnect() {
             if (over) return;
