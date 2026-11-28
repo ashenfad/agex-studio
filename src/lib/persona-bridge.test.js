@@ -18,6 +18,7 @@ import {
     personWords,
     speakable,
     voiceLines,
+    withoutFillers,
 } from "./persona-bridge.js";
 import { appendOf } from "./nuance-channel.js";
 
@@ -393,6 +394,20 @@ describe("words for the persona", () => {
     it("hand off with something said, always, the voice by its role", () => {
         expect(handOffMessage([])).toBe(`${MARKER}\n(The voice passed this on with nothing new said since the last request.)`);
         expect(handOffMessage([{ who: "persona", text: "Hang on", live: false, cut: true }])).toBe(`${MARKER}\nVoice: Hang on…`);
+    });
+
+    it("pass on the person's words without their fillers, and nothing else changed", () => {
+        expect(withoutFillers("Uh, no, I'd like to see what the builder can do")).toBe("No, I'd like to see what the builder can do");
+        expect(withoutFillers("Hmm. Make it blue, umm, please.")).toBe("Make it blue, please.");
+        expect(withoutFillers("The hummingbird and the umbrella, er, the parasol")).toBe("The hummingbird and the umbrella, the parasol");
+        expect(withoutFillers("Umm")).toBe("");
+        const message = handOffMessage([
+            { who: "persona", text: "Uh, anything specific?", live: false },
+            { who: "you", text: "Uh, no.", live: false },
+            { who: "you", text: "Um.", live: false },
+        ]);
+        // the voice's words as said; the person's without fillers, a line of nothing else gone
+        expect(message).toBe(`${MARKER}\nVoice: Uh, anything specific?\nPerson: No.`);
     });
 
     it("read back line by line for the chat, a voice an earlier call named too", () => {
