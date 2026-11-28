@@ -181,7 +181,7 @@ A server is needed only where a service refuses pages:
 ## What it looks like
 
 - **The call band**, above the session: the face slot, the captions,
-  Mute and Hang up. The captions also show, faintly, what the front was
+  a microphone that toggles mute, and Hang up. The captions also show, faintly, what the front was
   told (the recap, progress, answers, instructions), so the whole round
   trip is visible. Hanging up closes it (the session keeps the call); a
   call the studio or the service ended stays, saying why, with Call
