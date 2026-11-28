@@ -1,6 +1,7 @@
 import { ApiError, JoinTimeoutError, LegalRequiredError, MediaAccessError } from "@nuancelabs/js-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { MinterError } from "./minter-client.js";
+import { liveCall } from "./persona-bridge.js";
 import { GREETING, PersonaCall, endText, startFailure } from "./persona-call.svelte.js";
 
 /**
@@ -224,8 +225,10 @@ describe("a call", () => {
         await flush();
         expect(session.say).toHaveBeenCalledWith("[via: voice call]\nPerson: Build a clock.");
         expect(watchers.size).toBe(1);
+        expect(liveCall.bridge).not.toBeNull();
         await call.hangUp();
         expect(watchers.size).toBe(0);
+        expect(liveCall.bridge).toBeNull();
     });
 
     it("starts one call at a time, and a new one from a clean slate", async () => {

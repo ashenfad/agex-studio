@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     APPEND_MAX,
     MARKER,
+    NO_CALL,
     NO_SESSION,
     PROGRESS_EVERY_MS,
     PersonaBridge,
+    SAID,
     SETTLE_MS,
     SPOKEN_MAX,
     TOGETHER,
@@ -233,6 +235,28 @@ describe("the turn that takes it", () => {
         session.tell({ type: "started", prompt: session.said[0] });
         session.event({ kind: "ToolStarted", callId: "c1", name: "request_secret", args: { name: "OPENAI_KEY" } });
         expect(appends(sent, "instructions")).toEqual([{ type: "session.instructions.append", delegation_id: null, content: onScreenAsk("request_secret") }]);
+    });
+
+    it("answers with what the agent says, and not again at the turn's end", async () => {
+        const { bridge, sent, session } = setup();
+        bridge.event(heard("A clock."));
+        bridge.event(handOff("del_1"));
+        await flush();
+        // before a turn has the message, words are told, not an answer
+        expect(bridge.speak(session, "One moment.")).toBe(SAID);
+        expect(bridge.open).toEqual(["del_1"]);
+        session.tell({ type: "started", prompt: session.said[0] });
+        expect(bridge.speak(session, "Your clock is ready.")).toBe(SAID);
+        expect(bridge.open).toEqual([]);
+        expect(bridge.speak(session, "It ticks, too.")).toBe(SAID);
+        session.tell({ type: "ended", status: "completed", reply: "Built a clock in app/.", error: null });
+        expect(appends(sent, "commentary").map((e) => [e.delegation_id, e.content])).toEqual([
+            [null, "One moment."],
+            ["del_1", "Your clock is ready."],
+            [null, "It ticks, too."],
+        ]);
+        bridge.close();
+        expect(bridge.speak(session, "Hello?")).toBe(NO_CALL);
     });
 
     it("reports on nothing once the call is over", async () => {

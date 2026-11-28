@@ -47,6 +47,15 @@ describe("primer", () => {
         expect(text).toContain("takes no images");
     });
 
+    it("tells the agent about the call, and say, only while the person is on one", () => {
+        expect(primer(DEFAULTS)).not.toContain("[via: voice call]");
+        const text = primer(DEFAULTS, { voice: true });
+        expect(text).toContain("The person is on a voice call with Sam");
+        expect(text).toContain("starts with `[via: voice call]`");
+        expect(text).toContain("goes through `say`");
+        expect(text).toContain("not someone you work for or write to");
+    });
+
     it("offers web and media beside a model of the person's own, given an OpenRouter key", () => {
         const text = primer({ ...DEFAULTS, accessMode: "custom", baseUrl: "http://localhost:3456", routerKey: "sk-or-k" });
         expect(text).toContain("await web.search");

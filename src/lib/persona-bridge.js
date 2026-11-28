@@ -18,6 +18,12 @@
  * closes the hand-off. What the agent asks for on screen (a key, sites)
  * is put to the persona at once, as an instruction: those are answered
  * on screen, never aloud.
+ *
+ * While a call runs, the agent of the session the person is looking at
+ * can say something itself (the `say` tool, `persona-say.js`): it answers
+ * the hand-offs its turn has taken, which then end; with none open it is
+ * told to the person all the same. A turn that ends without saying
+ * anything answers with its reply's first lines.
  */
 
 import { errorText } from "./errors.js";
@@ -39,6 +45,18 @@ export const WINDOW_LINES = 40;
 
 export const NO_SESSION = "There's no session open in the studio to pass this to. Ask the person to open one, or start a new one, and then ask again.";
 export const TOGETHER = "The builder took this request together with the one after it, and answers both there.";
+/** What the `say` tool tells the agent once its words are on their way. */
+export const SAID = `${PERSONA_NAME} will tell the person, in its own words.`;
+/** What it tells the agent when the call ended before it spoke. */
+export const NO_CALL = "The call has ended: nothing was said. The person reads your reply on screen.";
+
+/**
+ * The bridge of the call in progress, while there is one: what the
+ * session's turns speak through. Set and cleared by the call.
+ *
+ * @type {{ bridge: PersonaBridge | null }}
+ */
+export const liveCall = { bridge: null };
 
 /**
  * @typedef {import("./session.svelte.js").TurnHappening} TurnHappening
@@ -252,6 +270,23 @@ export class PersonaBridge {
         this.#takeArrived(false);
     }
 
+    /**
+     * Words of `session`'s agent for the person (made speakable by the
+     * caller): they answer the hand-offs its turn has taken, which end,
+     * or, with none open, are told all the same. What to tell the agent.
+     *
+     * @param {BridgeSession} session
+     * @param {string} words
+     * @returns {string}
+     */
+    speak(session, words) {
+        if (this.#closed) return NO_CALL;
+        const taken = this.#open.filter((handOff) => handOff.session === session && handOff.taken);
+        if (taken.length > 0) this.#answer(taken, words);
+        else void this.#append("commentary", null, words);
+        return SAID;
+    }
+
     /** The call is over: nothing more is sent, and no session watched. */
     close() {
         this.#closed = true;
@@ -384,11 +419,21 @@ export class PersonaBridge {
         // a turn that didn't complete leaves what it missed with the person,
         // to edit: every hand-off to the session ends with it
         const done = status === "completed" ? mine.filter((handOff) => handOff.taken) : mine;
-        const last = done.at(-1);
-        if (last === undefined) return;
+        if (done.length > 0) this.#answer(done, outcome(status, reply, error));
+    }
+
+    /**
+     * End `done`, oldest first: the last with `content`, the rest with a
+     * line saying it answers them too.
+     *
+     * @param {HandOff[]} done
+     * @param {string} content
+     */
+    #answer(done, content) {
         for (const handOff of done) this.#drop(handOff);
         for (const handOff of done.slice(0, -1)) void this.#append("commentary", handOff.id, TOGETHER);
-        void this.#append("commentary", last.id, outcome(status, reply, error));
+        const last = done.at(-1);
+        if (last !== undefined) void this.#append("commentary", last.id, content);
     }
 
     /** @param {HandOff} handOff */
