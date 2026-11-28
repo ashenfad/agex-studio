@@ -143,19 +143,14 @@ function load() {
  *   which is never sent to that endpoint again); a custom endpoint's
  *   own, to `endpointKey`.
  * - `model`: to the model of the service it was saved with.
- * - calls on OpenAI Realtime (`callService: "openai"`, its model and
- *   voice), which the studio dropped: calls on OpenAI GPT-Live, on the
- *   same key.
  *
- * @param {Settings & { apiKey?: unknown, model?: unknown, openaiModel?: unknown, openaiVoice?: unknown }} s
+ * @param {Settings & { apiKey?: unknown, model?: unknown }} s
  * @returns {Settings}
  */
 export function migrate(s) {
-    const { apiKey, model, openaiModel: _model, openaiVoice: _voice, ...rest } = s;
+    const { apiKey, model, ...rest } = s;
     /** @type {Settings} */
     let out = rest;
-    // calls on OpenAI's Realtime API gave way to its GPT-Live, on the same key
-    if (out.callService === "openai") out = { ...out, callService: "gpt-live" };
     // a saved model, even a blank one the person cleared, overrides the default
     if (typeof model === "string") {
         if (rest.accessMode === "custom") out = { ...out, endpointModel: rest.endpointModel || model };

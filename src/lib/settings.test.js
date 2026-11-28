@@ -44,15 +44,6 @@ describe('settings', () => {
         expect(migrate(saved({ apiKey: 'x' }))).not.toHaveProperty('apiKey')
     })
 
-    it('move calls on OpenAI Realtime, which went, to GPT-Live on the same key', async () => {
-        const { DEFAULTS, migrate } = await import('./settings.js')
-        const out = migrate({ ...DEFAULTS, callService: 'openai', openaiKey: 'sk-x', openaiModel: 'gpt-realtime-2.1', openaiVoice: 'cedar' })
-        expect(out).toMatchObject({ callService: 'gpt-live', openaiKey: 'sk-x' })
-        expect(out).not.toHaveProperty('openaiModel')
-        expect(out).not.toHaveProperty('openaiVoice')
-        expect(migrate({ ...DEFAULTS, callService: 'nuance' }).callService).toBe('nuance')
-    })
-
     it('read saved settings with one apiKey as two keys', async () => {
         localStorage.setItem('agex-studio-settings', JSON.stringify({ accessMode: 'custom', baseUrl: 'http://localhost:3456', apiKey: 'sk-or-v1-abc', model: 'm' }))
         const { getSettings } = await import('./settings.js')

@@ -25,7 +25,7 @@
     import { VaultError, sessionsOf, vault } from './vault.svelte.js'
     import { browserExtension } from './browser-extension.svelte.js'
     import { EXTENSION_DOWNLOAD } from '../../extension/src/protocol.js'
-    import { SERVICES } from './call-services.js'
+    import { SERVICES, serviceOf } from './call-services.js'
     import { checkMinter, minterSetups } from './minter-client.js'
     import { LIVE_MODEL, LIVE_VOICES, checkLive } from './live-channel.js'
 
@@ -72,6 +72,8 @@
         s.notifyOnFinish = permission === 'granted'
     }
 
+    /** The service calls use, by id: the one saved, or the first for one this studio doesn't know. */
+    const service = $derived(serviceOf(s).id)
     let checking = $state(false)
     /** @type {{ ok: boolean, text: string } | null} */
     let minterCheck = $state(null)
@@ -294,11 +296,11 @@
         </label>
         <p class="hint">Talk instead of typing: a voice hands your requests to the session's agent and tells you what it did.</p>
         <div class="services" role="tablist" aria-label="Call service">
-            {#each SERVICES as service (service.id)}
-                <button role="tab" class="service" class:on={s.callService === service.id} aria-selected={s.callService === service.id} onclick={() => (s.callService = service.id)}>{service.label}</button>
+            {#each SERVICES as one (one.id)}
+                <button role="tab" class="service" class:on={service === one.id} aria-selected={service === one.id} onclick={() => (s.callService = one.id)}>{one.label}</button>
             {/each}
         </div>
-        {#if s.callService === 'nuance'}
+        {#if service === 'nuance'}
             <p class="hint">A voice and a face. Needs the minter, a local server holding your Nuance key: run <code>pnpm minter</code> in a studio checkout, with <code>NUANCE_API_KEY</code> in its <code>.env</code>.</p>
             <label class="row">
                 <span class="name">Minter</span>
@@ -317,7 +319,7 @@
                 {#if minterCheck}<span class="hint" class:warn={!minterCheck.ok}>{minterCheck.text}</span>{/if}
             </div>
             <p class="hint">If your browser asks to let this page reach your device, that's the minter.</p>
-        {:else if s.callService === 'gpt-live'}
+        {:else if service === 'gpt-live'}
             <p class="hint">A voice only, on your OpenAI key (kept in this browser). OpenAI bills by the minute.</p>
             <label class="row">
                 <span class="name">Key</span>
