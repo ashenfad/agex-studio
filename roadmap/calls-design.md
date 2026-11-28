@@ -63,6 +63,7 @@ What the studio needs of a voice service, whichever it is:
 | Service | A hand-off | Quiet context and progress | An answer |
 |---|---|---|---|
 | Nuance Live | `session.delegation.created` | `thinking` append, with the id | `commentary` append, with the id |
+| OpenAI GPT-Live | the same, event for event | the same | the same |
 | OpenAI Realtime (and xAI) | a tool the model calls; it talks on while the call is pending | a conversation item, no reply asked | the tool's output, then a reply |
 | Gemini Live | a tool call, non-blocking | a function response, `SILENT` | a function response, `WHEN_IDLE` |
 | ElevenLabs Agents | a client tool, run in the page | `sendContextualUpdate` | the tool's return |
@@ -92,8 +93,14 @@ A server is needed only where a service refuses pages:
   2026-11-28): with the person's own key in settings, beside their
   OpenRouter key, the page mints a short-lived token for each call and
   the live connection never carries the key. No server. (OpenAI's
-  WebRTC offer answered a fake key without CORS; its WebSocket opens
-  from a page either way.)
+  WebRTC offer answers pages with a valid key; a fake one's refusal
+  carried no CORS headers, which is all the first probe saw.)
+- **OpenAI's GPT-Live** answers pages too (`/v1/live/sessions`, checked
+  with a real key and a page's `Origin`), but has no short-lived keys:
+  the page starts each call with the person's own key, in that one
+  request, and the call never carries it. Fine for the person's own
+  key; a key that isn't theirs would need the minter. Its WebSocket
+  takes no key a page can give, so a page uses WebRTC.
 - **OpenRouter** has no live sessions: chat with audio in and out, and
   transcription. It can be a front's model, not a front.
 
@@ -233,11 +240,55 @@ A server is needed only where a service refuses pages:
    should be spoken asks for a response at the next opening: not while
    the person speaks, nor while a response is under way. The mark reads
    both directions' audio with the Web Audio API.
+   **OpenAI's GPT-Live** came after it (`live-channel.js`), and is the
+   better front (below). It speaks client delegation's protocol, as
+   Nuance does: the two adapters share `live-protocol.js`, and the
+   bridge is unchanged. The page starts the call on the person's key,
+   WebRTC to `/v1/live/sessions`; the greeting and recap go as appends
+   once `session.started` comes. Its transcripts have no ends, so a
+   speaker's words settle on a pause (1 s for the person, 1.2 s for the
+   persona; within a turn its deltas come under half a second apart).
+   Its settings tab checks the key with an empty offer, which GPT-Live
+   refuses after checking the key and model, so nothing starts.
 6. **Direct**: speech in and out in the browser, the baseline, with its
    tab.
 7. **Later**: Gemini Live; a front built from parts on OpenRouter; the
    layout with the face in the chat's place; showing the front the
    preview.
+
+## GPT-Live against Realtime
+
+Measured 2026-11-28 from Node over WebSockets, one scripted
+conversation on each (the person's side speech synthesized and streamed
+at real-time pace, the builder's notes sent on cue): a build request, a
+progress note and "what's it doing?", the answer, a correction spoken
+over it, small talk, "change it", and a second request while the first
+was pending. Two runs of the main script and four of the second request
+on each.
+
+- **Both** answered in about a second, stopped when spoken over and
+  handed off the correction, told an answer within half a second, and
+  kept out of small talk.
+- **GPT-Live** handed off within a second of the person stopping, before
+  its own transcript of them was done; Realtime after saying it would,
+  two or three seconds on. GPT-Live's replies were short ("They're
+  writing the timer's page right now."); Realtime's padded, with
+  suggestions nobody asked for.
+- **A second request while the first ran**: Realtime refused one ("I
+  can't send an update mid-flight") and refused "change it" twice;
+  GPT-Live once said the pending one was done, inventing how it worked.
+  One sentence in each prompt fixed both, in every run after: each
+  request is its own task, hand off new ones while others run, never
+  say one is done before its own answer. Every service's prompt has it
+  (Nuance's setup too, which Nuance reviews again on its next mint).
+- **Cost**: about 4¢ for 50 seconds of talk on GPT-Live ($0.05 a
+  minute), about 10¢ on Realtime (most of it its own speech, $64 per
+  million audio tokens). Silence costs Realtime next to nothing and
+  GPT-Live its minute rate, or $0.02 on standby.
+
+What it didn't cover: WebRTC in a browser, a real microphone, playback
+(over a WebSocket the server doesn't know what was heard), and more
+than a handful of runs.
 
 ## Open questions
 
@@ -253,7 +304,10 @@ A server is needed only where a service refuses pages:
   (`BroadcastChannel`), which offer to take it over.
 - **Showing the front the preview**, as the camera's track: only some
   services take video in, and Nuance checks the camera for a face.
-- **Safari**, and OpenAI's WebRTC offer from a page with a real key.
+- **Safari.**
+- **GPT-Live's standby** for a call on hold: $0.02 a minute while it
+  waits, waking on speech. Whether an answer that comes during standby
+  is spoken before the person speaks is to try.
 
 ## References
 

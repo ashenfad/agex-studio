@@ -9,12 +9,9 @@
  * in the elements it is shown, once it is connected and again whenever
  * its tracks change.
  *
- * Nuance's events become the channel's. The studio's notes become
- * Nuance's appends: context and progress are `thinking`, an answer and
- * something to tell are `commentary`, each naming its hand-off where
- * there is one, and something to act on now is `instructions`. A hand-off
- * is a `client` delegation's: one to Nuance's own backend isn't the
- * studio's to answer.
+ * Nuance's events become the channel's, and the studio's notes its
+ * appends, by the protocol it shares with OpenAI's GPT-Live
+ * (`live-protocol.js`).
  */
 
 import {
@@ -29,11 +26,13 @@ import {
     createNuanceConversation,
 } from "@nuancelabs/js-sdk";
 import { errorText } from "./errors.js";
+import { appendOf, handOffOf } from "./live-protocol.js";
 import { MinterError, mintToken } from "./minter-client.js";
+
+export { appendOf };
 
 /**
  * @typedef {import("./calls.js").ChannelEvent} ChannelEvent
- * @typedef {import("./calls.js").NoteKind} NoteKind
  * @typedef {import("@nuancelabs/js-sdk").Conversation} Conversation
  * @typedef {import("@nuancelabs/js-sdk").ConversationEvent} ConversationEvent
  * @typedef {import("@nuancelabs/js-sdk").CreateNuanceConversationOptions} CreateOptions
@@ -94,20 +93,6 @@ export function endText(event) {
     return "The call ended.";
 }
 
-/** Each note's append. @type {Record<NoteKind, "thinking" | "commentary" | "instructions">} */
-const APPENDS = { context: "thinking", progress: "thinking", answer: "commentary", tell: "commentary", instruct: "instructions" };
-
-/**
- * The Nuance Live event a note is sent as.
- *
- * @param {NoteKind} kind
- * @param {string} text
- * @param {string | null} [handOff]  the delegation it reports on
- */
-export function appendOf(kind, text, handOff = null) {
-    return { type: `session.${APPENDS[kind]}.append`, delegation_id: handOff, content: text };
-}
-
 /**
  * A Nuance Live event as the channel's, or null for one the studio
  * doesn't use.
@@ -131,8 +116,8 @@ export function fromNuance(event) {
         case "session.output_audio.done":
             return { type: "persona-done", cut: event.reason === "interrupted" || event.reason === "revised" };
         case "session.delegation.created": {
-            const delegation = /** @type {{ id?: unknown, target?: unknown } | undefined} */ (event.delegation);
-            return delegation?.target === "client" && typeof delegation.id === "string" ? { type: "hand-off", id: delegation.id } : null;
+            const id = handOffOf(event);
+            return id === null ? null : { type: "hand-off", id };
         }
         default:
             return null;

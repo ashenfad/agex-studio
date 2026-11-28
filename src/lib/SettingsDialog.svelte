@@ -29,6 +29,7 @@
     import { SERVICES } from './call-services.js'
     import { checkMinter, minterSetups } from './minter-client.js'
     import { DEFAULT_MODEL, VOICES, checkOpenAI } from './openai-channel.js'
+    import { LIVE_MODEL, LIVE_VOICES, checkLive } from './live-channel.js'
 
     /** @type {{ onClose: () => void, tab?: 'model' | 'notify' | 'sync' | 'keys' | 'calls' }} */
     let { onClose, tab: firstTab = 'model' } = $props()
@@ -90,6 +91,15 @@
     async function checkTheKey() {
         checking = true
         openaiCheck = await checkOpenAI({ key: s.openaiKey, model: s.openaiModel || DEFAULT_MODEL, voice: s.openaiVoice })
+        checking = false
+    }
+    /** @type {{ ok: boolean, text: string } | null} */
+    let liveCheck = $state(null)
+    /** Offers GPT-Live an empty connection with the OpenAI key, which it
+     *  checks the key and model for and refuses: nothing starts. */
+    async function checkGptLive() {
+        checking = true
+        liveCheck = await checkLive({ key: s.openaiKey, model: s.liveModel || LIVE_MODEL, voice: s.liveVoice })
         checking = false
     }
     async function checkTheMinter() {
@@ -326,6 +336,30 @@
                 {#if minterCheck}<span class="hint" class:warn={!minterCheck.ok}>{minterCheck.text}</span>{/if}
             </div>
             <p class="hint">Your browser may ask whether this page can reach other apps on your device: that's the minter.</p>
+        {:else if serviceTab === 'gpt-live'}
+            <label class="check">
+                <input type="radio" bind:group={s.callService} value="gpt-live" />
+                Make calls on OpenAI GPT-Live
+            </label>
+            <p class="hint">A voice alone, made to hand work to a builder and talk meanwhile: it listens while it speaks. On your own OpenAI key, with no server between: the page starts each call with it, as it sends your OpenRouter key to your model, and the call itself never carries it. It's kept in this browser, shared with OpenAI Realtime, and billed by OpenAI by the minute.</p>
+            <label class="row">
+                <span class="name">Key</span>
+                <input class="input" type="password" bind:value={s.openaiKey} placeholder="sk-…" autocomplete="off" spellcheck="false" />
+            </label>
+            <label class="row">
+                <span class="name">Model</span>
+                <input class="input" bind:value={s.liveModel} placeholder={LIVE_MODEL} spellcheck="false" autocomplete="off" />
+            </label>
+            <label class="row">
+                <span class="name">Voice</span>
+                <select class="input" bind:value={s.liveVoice}>
+                    {#each LIVE_VOICES as voice (voice)}<option value={voice}>{voice}</option>{/each}
+                </select>
+            </label>
+            <div class="actions-row">
+                <button class="btn secondary" onclick={checkGptLive} disabled={checking || s.openaiKey.trim() === ''}>{checking ? 'Checking…' : 'Check'}</button>
+                {#if liveCheck}<span class="hint" class:warn={!liveCheck.ok}>{liveCheck.text}</span>{/if}
+            </div>
         {:else if serviceTab === 'openai'}
             <label class="check">
                 <input type="radio" bind:group={s.callService} value="openai" />
