@@ -18,9 +18,14 @@
  * note, or the next when it came too late for that one) reports back
  * under the hand-off's id: progress notes while it runs, at most one
  * per `PROGRESS_EVERY_MS`, and an answer when it ends, which closes the
- * hand-off. What the agent asks for on screen (a key, sites)
- * is put to the persona at once, as an instruction: those are answered
- * on screen, never aloud.
+ * hand-off. What the agent asks for on screen (a key, sites, a step to
+ * confirm) is put to the persona by the call, as the ask opens
+ * (`call-asks.js`).
+ *
+ * A line of the person's the studio has acted on itself (sites allowed
+ * out loud) is `handled`: a hand-off carrying only such lines is
+ * answered without the agent, one carrying more tells the agent it was
+ * done, and with no hand-off for it the persona is told.
  *
  * While a call runs, the agent of the call's session can say something
  * itself (the `say` tool, `persona-say.js`): it answers
@@ -38,6 +43,7 @@
  */
 
 import { errorText } from "./errors.js";
+import { allowedAnswer, allowedAside, allowedNote, onlyAllows } from "./call-asks.js";
 import { applyEvent } from "./persona-transcript.js";
 
 /** The first line of a message that came by voice. */
@@ -50,6 +56,9 @@ export const SETTLE_MS = 2_000;
 export const APPEND_MAX = 2_000;
 /** The most of an answer given to the persona to say. */
 export const SPOKEN_MAX = 600;
+/** How long a line the studio acted on waits for a hand-off to carry it,
+ *  before the persona is told of it instead. */
+const HANDLED_MS = 2000;
 /** The most lines of the call a hand-off sends. */
 export const WINDOW_LINES = 40;
 
@@ -266,19 +275,6 @@ export function doingWords(name, args) {
 }
 
 /**
- * What the persona is told to say at once when the agent asks for
- * something on screen; null for any other tool.
- *
- * @param {string} name
- * @returns {string | null}
- */
-export function onScreenAsk(name) {
-    if (name === "request_secret") return "The builder is asking for a key on screen. Tell the person to type it into the card there, and never to say it aloud.";
-    if (name === "request_sites") return "The builder is asking on screen for permission to reach some websites. Tell the person to answer the card there.";
-    return null;
-}
-
-/**
  * What the persona is given to say when a turn ends.
  *
  * @param {string} status  the turn's
@@ -316,6 +312,10 @@ export class PersonaBridge {
     /** Sessions whose turn running now has said something itself.
      *  @type {Set<BridgeSession>} */
     #spoke = new Set();
+    /** The person's lines the studio acted on itself, by id: the sites
+     *  they allowed, until a hand-off carries them or the wait for one ends.
+     *  @type {Map<string, { domains: string[], timer: ReturnType<typeof setTimeout> }>} */
+    #handled = new Map();
     #closed = false;
 
     /**
@@ -358,6 +358,25 @@ export class PersonaBridge {
      */
     attend(session) {
         if (!this.#closed) this.#watch(session);
+    }
+
+    /**
+     * The person's line `id` allowed `domains`, which the studio has done:
+     * not a request for the agent. Called before the line's own event.
+     *
+     * @param {string} id
+     * @param {string[]} domains
+     */
+    handled(id, domains) {
+        if (this.#closed) return;
+        const timer = setTimeout(() => {
+            if (this.#handled.get(id)?.timer !== timer) return;
+            this.#handled.delete(id);
+            // no hand-off carried it: the line is done with, and the persona told
+            this.#lines = this.#lines.filter((line) => !(line.id === id && onlyAllows(line.text)));
+            void this.#note("instruct", allowedNote(domains));
+        }, HANDLED_MS);
+        this.#handled.set(id, { domains, timer });
     }
 
     /** The hand-offs not yet answered, oldest first. */
@@ -403,6 +422,8 @@ export class PersonaBridge {
         for (const handOff of this.#open) if (handOff.timer !== null) clearTimeout(handOff.timer);
         this.#open = [];
         this.#arrived = [];
+        for (const { timer } of this.#handled.values()) clearTimeout(timer);
+        this.#handled.clear();
         if (this.#settle !== null) clearTimeout(this.#settle);
         this.#settle = null;
     }
@@ -430,8 +451,40 @@ export class PersonaBridge {
         return taken.slice(-WINDOW_LINES);
     }
 
-    /** @param {string} id @param {Line[]} lines */
-    async #handOff(id, lines) {
+    /**
+     * The lines of a hand-off the studio acted on, claimed: what it did,
+     * and the lines with the agent told of it.
+     *
+     * @param {Line[]} lines
+     * @returns {{ domains: string[], lines: Line[], onlyHandled: boolean }}
+     */
+    #claim(lines) {
+        /** @type {string[]} */
+        const domains = [];
+        let onlyHandled = true;
+        let any = false;
+        const told = lines.map((line) => {
+            const handled = line.who === "you" && line.id !== undefined ? this.#handled.get(line.id) : undefined;
+            if (handled === undefined) {
+                if (line.who === "you") onlyHandled = false;
+                return line;
+            }
+            any = true;
+            clearTimeout(handled.timer);
+            this.#handled.delete(/** @type {string} */ (line.id));
+            for (const domain of handled.domains) if (!domains.includes(domain)) domains.push(domain);
+            if (!onlyAllows(line.text)) onlyHandled = false;
+            return { ...line, text: `${line.text.trim()} ${allowedAside(handled.domains)}` };
+        });
+        return { domains, lines: told, onlyHandled: any && onlyHandled };
+    }
+
+    /** @param {string} id @param {Line[]} said */
+    async #handOff(id, said) {
+        const claimed = this.#claim(said);
+        // only sites allowed out loud, which the studio has done: no request for the agent
+        if (claimed.onlyHandled) return this.#note("answer", allowedAnswer(claimed.domains), id);
+        const lines = claimed.lines;
         const session = await this.#current();
         if (this.#closed) return;
         if (session === null) return this.#note("answer", NO_SESSION, id);
@@ -520,8 +573,6 @@ export class PersonaBridge {
             return;
         }
         if (event.kind !== "ToolStarted") return;
-        const ask = onScreenAsk(event.name);
-        if (ask !== null) void this.#note("instruct", ask);
         const said = firstSentence(speakable(handOff.said));
         handOff.said = "";
         handOff.doing = `The builder is ${doingWords(event.name, event.args)}.${said ? ` It said: ${said}` : ""}`;

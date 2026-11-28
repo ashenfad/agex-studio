@@ -3,12 +3,16 @@
      * The session's agent asks to open sites in its browser tabs
      * (`request_sites`): the domains, each ticked, and why. Allow grants
      * the ticked ones to this session's agent, each with its subdomains;
-     * Not now answers the agent so its turn goes on.
+     * Not now answers the agent so its turn goes on. On a call in this
+     * session, with sites allowed by voice, it says what to say.
      */
     import { untrack } from 'svelte'
     import AskCard from './AskCard.svelte'
     import { errorText } from './errors.js'
     import { siteRequests } from './site-requests.svelte.js'
+    import { siteName } from './call-asks.js'
+    import { personaCall } from './persona-call.svelte.js'
+    import { settingsStore } from './settings.js'
 
     /** @type {{ session: string, question: import('./site-requests.svelte.js').SitesQuestion }} */
     let { session, question } = $props()
@@ -17,6 +21,11 @@
      *  (the card is made again for each question). @type {Record<string, boolean>} */
     let ticked = $state(untrack(() => Object.fromEntries(question.domains.map((d) => [d, true]))))
     const allowed = $derived(question.domains.filter((d) => ticked[d]))
+    /** A call that can hear this answered: live, in this session, in view. */
+    const byVoice = $derived(
+        $settingsStore.callVoiceApprovals && personaCall.phase === 'live' && personaCall.session === session && !personaCall.held,
+    )
+    const spoken = $derived([...new Set(question.domains.map(siteName))].join(' and '))
     /** @type {string[]} */
     let errors = $state([])
 
@@ -38,6 +47,7 @@
         {/each}
     </ul>
     {#snippet note()}
+        {#if byVoice}<strong class="say">Or say "allow {spoken}".</strong>{/if}
         For this session and its delegates, in tabs of their own: pages on these domains and their subdomains, signed in wherever you are in this browser. A step there that books, pays or sends asks you first.
     {/snippet}
     {#snippet actions()}
@@ -54,6 +64,12 @@
         display: flex;
         flex-wrap: wrap;
         gap: 0.2rem 0.9rem;
+    }
+    .say {
+        display: block;
+        color: var(--text);
+        font-weight: 500;
+        margin-bottom: 0.2rem;
     }
     label {
         display: inline-flex;

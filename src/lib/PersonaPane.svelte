@@ -89,6 +89,10 @@
                 <button class="btn" onclick={() => personaCall.session !== null && personaCall.start(personaCall.session)}>Call again</button>
                 <button class="btn secondary" onclick={() => personaCall.dismiss()}>Close</button>
             {/if}
+            {#if personaCall.allowed}
+                <span class="status allowed">Allowed {personaCall.allowed.domains.join(', ')} by voice</span>
+                <button class="btn secondary small" onclick={() => personaCall.undoAllowed()}>Undo</button>
+            {/if}
             {#if status}
                 <span class="status" class:warn={personaCall.failure !== null}>{status}</span>
             {:else if minutesLeft !== null}
@@ -230,6 +234,13 @@
     }
     .status.warn {
         color: var(--error);
+    }
+    .status.allowed {
+        color: var(--text);
+    }
+    .btn.small {
+        padding: 0.15rem 0.6rem;
+        font-size: 0.8rem;
     }
     .you-speaking {
         color: var(--success);

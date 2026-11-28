@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { liveCall } from "./persona-bridge.js";
+import { Asks } from "./asks.svelte.js";
+import { askNote, revokedNote } from "./call-asks.js";
 import {
     BACK,
     GREETINGS,
@@ -11,6 +13,7 @@ import {
     RECAP_MISSING,
     RECAP_READY,
     STEPPED_AWAY,
+    UNDO_MS,
 } from "./persona-call.svelte.js";
 
 afterEach(() => {
@@ -94,17 +97,34 @@ function fakeSession(name, title) {
  * A call on fakes. Each session's recap waits until the test gives it
  * (`give`), unless `recaps` are given up front.
  *
- * @param {{ recaps?: Record<string, import("./call-recap.js").Recap | null> }} [opts]
+ * @param {{ recaps?: Record<string, import("./call-recap.js").Recap | null>, approvals?: boolean }} [opts]
  */
-function setup({ recaps = {} } = {}) {
+function setup({ recaps = {}, approvals = false } = {}) {
     const fake = fakeChannel();
+    const asks = new Asks();
+    /** The page's requests for sites, on `asks`: answers granted in `granted`, by session. */
+    const granted = /** @type {Record<string, string[]>} */ ({});
+    const sites = {
+        open: (/** @type {string} */ session) => /** @type {any} */ (asks.of(session, "sites")),
+        answer: vi.fn((/** @type {string} */ session, /** @type {string[]} */ allowed) => {
+            const q = asks.of(session, "sites");
+            if (q === undefined) return;
+            granted[session] = [...(granted[session] ?? []), ...allowed];
+            q.answer(allowed.length > 0);
+        }),
+        vault: {
+            revokeSites: vi.fn((/** @type {string} */ session, /** @type {string} */ domain) => {
+                granted[session] = (granted[session] ?? []).filter((d) => d !== domain);
+            }),
+        },
+    };
     const open = vi.fn(() => /** @type {any} */ (fake.channel));
     const sessions = { s1: fakeSession("s1", "Clock app"), s2: fakeSession("s2", "Second") };
     const find = vi.fn(async (/** @type {string} */ name) => /** @type {any} */ (sessions)[name] ?? null);
     /** @type {Record<string, (recap: import("./call-recap.js").Recap | null) => void>} */
     const waiting = {};
     const brief = vi.fn(async (/** @type {string} */ name) => (name in recaps ? recaps[name] : new Promise((resolve) => (waiting[name] = resolve))));
-    const call = new PersonaCall({ open, find, brief: /** @type {any} */ (brief), holdFor: () => HOLD_MS });
+    const call = new PersonaCall({ open, find, brief: /** @type {any} */ (brief), holdFor: () => HOLD_MS, asks, sites: async () => sites, approvals: () => approvals });
     // the person looks at the session they call from, as the page tells the call
     call.looking("s1");
     /** @param {string} name @param {import("./call-recap.js").Recap | null} recap */
@@ -112,7 +132,7 @@ function setup({ recaps = {} } = {}) {
         waiting[name]?.(recap);
         await settle();
     };
-    return { call, fake, open, sessions, brief, give };
+    return { call, fake, open, sessions, brief, give, asks, sites, granted };
 }
 
 const RECAP = { fresh: false, text: 'About the session "Clock app": A clock, ticking.' };
@@ -560,5 +580,99 @@ describe("a call's record", () => {
         void call.start("s1");
         await settle();
         expect(sessions.s1.watchers.size).toBe(1);
+    });
+});
+
+describe("a call and what its agent asks on screen", () => {
+    it("tells the persona as an ask opens in the call's session, and not one in another", async () => {
+        const { call, fake, asks } = setup({ recaps: { s1: RECAP } });
+        void call.start("s1");
+        fake.live();
+        await settle();
+        void asks.ask("s1", "confirm", { step: "Pay $40 to Acme", tab: 1, title: "", url: "" });
+        void asks.ask("s2", "key", { name: "K", origins: [], why: "" });
+        const instructions = fake.notes().filter(([kind]) => kind === "instruct").map(([, , text]) => text);
+        expect(instructions).toContain(askNote({ kind: "confirm", step: "Pay $40 to Acme" }));
+        expect(instructions).not.toContain(askNote({ kind: "key" }));
+    });
+
+    it("says sites can be allowed out loud only with the setting on", async () => {
+        const off = setup({ recaps: { s1: RECAP } });
+        void off.call.start("s1");
+        off.fake.live();
+        await settle();
+        void off.asks.ask("s1", "sites", { domains: ["github.com"], why: "" });
+        expect(off.fake.notes().at(-1)?.[2]).toBe(askNote({ kind: "sites", domains: ["github.com"] }));
+        const on = setup({ recaps: { s1: RECAP }, approvals: true });
+        void on.call.start("s1");
+        on.fake.live();
+        await settle();
+        void on.asks.ask("s1", "sites", { domains: ["github.com"], why: "" });
+        expect(on.fake.notes().at(-1)?.[2]).toBe(askNote({ kind: "sites", domains: ["github.com"] }, { byVoice: true }));
+    });
+
+    it("allows the sites the person names out loud, and takes them back on Undo", async () => {
+        vi.useFakeTimers();
+        const { call, fake, asks, sites, granted } = setup({ recaps: { s1: RECAP }, approvals: true });
+        void call.start("s1");
+        fake.live();
+        await settle();
+        const answered = asks.ask("s1", "sites", { domains: ["github.com", "stripe.com"], why: "" });
+        vi.advanceTimersByTime(3000);
+        fake.emit({ type: "you", delta: "Allow GitHub." });
+        fake.emit({ type: "you-done", text: "Allow GitHub.", id: "e1" });
+        await expect(answered).resolves.toBe(true);
+        expect(granted.s1).toEqual(["github.com"]);
+        expect(call.allowed).toEqual({ session: "s1", domains: ["github.com"] });
+        call.undoAllowed();
+        expect(sites.vault.revokeSites).toHaveBeenCalledWith("s1", "github.com");
+        expect(granted.s1).toEqual([]);
+        expect(call.allowed).toBeNull();
+        expect(fake.notes().at(-1)).toEqual(["context", null, revokedNote(["github.com"])]);
+    });
+
+    it("lets Undo lapse", async () => {
+        vi.useFakeTimers();
+        const { call, fake, asks } = setup({ recaps: { s1: RECAP }, approvals: true });
+        void call.start("s1");
+        fake.live();
+        await settle();
+        void asks.ask("s1", "sites", { domains: ["github.com"], why: "" });
+        fake.emit({ type: "you-done", text: "Allow GitHub.", id: "e1" });
+        expect(call.allowed).not.toBeNull();
+        vi.advanceTimersByTime(UNDO_MS);
+        expect(call.allowed).toBeNull();
+    });
+
+    it("allows nothing out loud with the setting off, on hold, or spoken over the persona", async () => {
+        vi.useFakeTimers();
+        const off = setup({ recaps: { s1: RECAP } });
+        void off.call.start("s1");
+        off.fake.live();
+        await settle();
+        void off.asks.ask("s1", "sites", { domains: ["github.com"], why: "" });
+        off.fake.emit({ type: "you-done", text: "Allow GitHub.", id: "e1" });
+        expect(off.sites.answer).not.toHaveBeenCalled();
+
+        const held = setup({ recaps: { s1: RECAP }, approvals: true });
+        void held.call.start("s1");
+        held.fake.live();
+        await settle();
+        held.call.looking("s2");
+        await settle();
+        void held.asks.ask("s1", "sites", { domains: ["github.com"], why: "" });
+        held.fake.emit({ type: "you-done", text: "Allow GitHub.", id: "e1" });
+        expect(held.sites.answer).not.toHaveBeenCalled();
+
+        const over = setup({ recaps: { s1: RECAP }, approvals: true });
+        void over.call.start("s1");
+        over.fake.live();
+        await settle();
+        void over.asks.ask("s1", "sites", { domains: ["github.com"], why: "" });
+        over.fake.emit({ type: "persona", delta: "You can say allow GitHub" });
+        vi.advanceTimersByTime(300);
+        over.fake.emit({ type: "you", delta: "Allow GitHub" });
+        over.fake.emit({ type: "you-done", text: "Allow GitHub.", id: "e1" });
+        expect(over.sites.answer).not.toHaveBeenCalled();
     });
 });

@@ -13,7 +13,6 @@ import {
     doingWords,
     handOffMessage,
     heardByVoice,
-    onScreenAsk,
     outcome,
     personWords,
     speakable,
@@ -21,6 +20,7 @@ import {
     withoutFillers,
 } from "./persona-bridge.js";
 import { appendOf } from "./nuance-channel.js";
+import { allowedAnswer, allowedNote } from "./call-asks.js";
 
 /** @typedef {import("./calls.js").ChannelEvent} ChannelEvent */
 
@@ -236,13 +236,38 @@ describe("the turn that takes it", () => {
         expect(bridge.open).toEqual([]);
     });
 
-    it("has the persona send the person to the screen for a key, at once", async () => {
+    it("answers a hand-off of sites allowed out loud itself, without the agent", async () => {
         const { bridge, sent, session } = setup();
+        bridge.event({ type: "you", delta: "Allow GitHub." });
+        bridge.event(handOff("del_1"));
+        bridge.handled("e1", ["github.com"]);
+        bridge.event(heard("Allow GitHub.", "e1"));
+        await flush();
+        expect(session.said).toEqual([]);
+        expect(appends(sent, "commentary").map((e) => [e.delegation_id, e.content])).toEqual([["del_1", allowedAnswer(["github.com"])]]);
+        vi.advanceTimersByTime(5000);
+        expect(appends(sent, "instructions")).toEqual([]);
+    });
+
+    it("tells the agent the sites were allowed when the hand-off asks for more", async () => {
+        const { bridge, session } = setup();
+        bridge.handled("e1", ["github.com"]);
+        bridge.event(heard("Allow GitHub, and then make the header blue.", "e1"));
         bridge.event(handOff("del_1"));
         await flush();
-        session.tell({ type: "started", prompt: session.said[0] });
-        session.event({ kind: "ToolStarted", callId: "c1", name: "request_secret", args: { name: "OPENAI_KEY" } });
-        expect(appends(sent, "instructions")).toEqual([{ type: "session.instructions.append", delegation_id: null, content: onScreenAsk("request_secret") }]);
+        expect(session.said).toEqual([`${MARKER}\nPerson: Allow GitHub, and then make the header blue. (The studio has already allowed github.com.)`]);
+    });
+
+    it("tells the persona of sites allowed out loud that no hand-off carried, and leaves them out of the next", async () => {
+        const { bridge, sent, session } = setup();
+        bridge.handled("e1", ["github.com"]);
+        bridge.event(heard("Allow GitHub.", "e1"));
+        vi.advanceTimersByTime(2500);
+        expect(appends(sent, "instructions").map((e) => e.content)).toEqual([allowedNote(["github.com"])]);
+        bridge.event(heard("Make the header blue."));
+        bridge.event(handOff("del_1"));
+        await flush();
+        expect(session.said).toEqual([`${MARKER}\nPerson: Make the header blue.`]);
     });
 
     it("answers with what the agent says, and not again at the turn's end", async () => {
@@ -363,7 +388,6 @@ describe("words for the persona", () => {
         expect(doingWords("file_write", { path: "app/main.ts" })).toBe("writing the code");
         expect(doingWords("run_ts", {})).toBe("running code");
         expect(doingWords("something_new", {})).toBe("working");
-        expect(onScreenAsk("terminal")).toBeNull();
     });
 
     it("say how a turn ended", () => {

@@ -80,6 +80,9 @@ export const STORAGE_KEY = "agex-studio-settings";
  *     are minted for.
  * @property {number} callHoldMinutes — how long a call may wait on hold,
  *     with nothing pending, before it ends.
+ * @property {boolean} callVoiceApprovals — on a call, the agent's request
+ *     for sites can be answered out loud ("allow github"), as well as on
+ *     its card. Keys, browser steps to confirm and handoffs stay on screen.
  * @property {string} openaiKey — OpenAI GPT-Live's: the person's own
  *     OpenAI key, kept in this browser as the OpenRouter key is; the page
  *     starts each call with it, and the call never carries it.
@@ -112,6 +115,7 @@ export const DEFAULTS = {
     minterUrl: "http://127.0.0.1:8791",
     callSetup: "builder",
     callHoldMinutes: 5,
+    callVoiceApprovals: false,
     openaiKey: "",
     liveModel: "gpt-live-1.1",
     liveVoice: "marin",
