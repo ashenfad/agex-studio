@@ -80,13 +80,10 @@ export const STORAGE_KEY = "agex-studio-settings";
  *     are minted for.
  * @property {number} callHoldMinutes — how long a call may wait on hold,
  *     with nothing pending, before it ends.
- * @property {string} openaiKey — OpenAI Realtime's: the person's own
- *     OpenAI key, kept in this browser as the OpenRouter key is; each
- *     call mints a short-lived key with it, so the call never carries it.
- * @property {string} openaiModel — OpenAI Realtime's: the realtime model.
- * @property {string} openaiVoice — OpenAI Realtime's: the persona's voice.
- * @property {string} liveModel — OpenAI GPT-Live's: its model. GPT-Live
- *     uses the same OpenAI key.
+ * @property {string} openaiKey — OpenAI GPT-Live's: the person's own
+ *     OpenAI key, kept in this browser as the OpenRouter key is; the page
+ *     starts each call with it, and the call never carries it.
+ * @property {string} liveModel — OpenAI GPT-Live's: its model.
  * @property {string} liveVoice — OpenAI GPT-Live's: the persona's voice.
  */
 
@@ -116,8 +113,6 @@ export const DEFAULTS = {
     callSetup: "builder",
     callHoldMinutes: 5,
     openaiKey: "",
-    openaiModel: "gpt-realtime-2.1",
-    openaiVoice: "marin",
     liveModel: "gpt-live-1.1",
     liveVoice: "marin",
 };
@@ -144,14 +139,19 @@ function load() {
  *   which is never sent to that endpoint again); a custom endpoint's
  *   own, to `endpointKey`.
  * - `model`: to the model of the service it was saved with.
+ * - calls on OpenAI Realtime (`callService: "openai"`, its model and
+ *   voice), which the studio dropped: calls on OpenAI GPT-Live, on the
+ *   same key.
  *
- * @param {Settings & { apiKey?: unknown, model?: unknown }} s
+ * @param {Settings & { apiKey?: unknown, model?: unknown, openaiModel?: unknown, openaiVoice?: unknown }} s
  * @returns {Settings}
  */
 export function migrate(s) {
-    const { apiKey, model, ...rest } = s;
+    const { apiKey, model, openaiModel: _model, openaiVoice: _voice, ...rest } = s;
     /** @type {Settings} */
     let out = rest;
+    // calls on OpenAI's Realtime API gave way to its GPT-Live, on the same key
+    if (out.callService === "openai") out = { ...out, callService: "gpt-live" };
     // a saved model, even a blank one the person cleared, overrides the default
     if (typeof model === "string") {
         if (rest.accessMode === "custom") out = { ...out, endpointModel: rest.endpointModel || model };
