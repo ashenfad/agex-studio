@@ -112,6 +112,16 @@ agent that runs for minutes is that kind of work.
 5. **The layout**: the persona in the chat's place, the composer and
    the activity strip under it; then the spike below.
 
+## Found so far
+
+- **The SDK asks for the microphone before it asks for a token,** so a
+  call the browser refuses the microphone to mints nothing. It says the
+  call failed before `connect()` rejects with why; the reason is the
+  rejection's.
+- **A dev origin reaches the minter without a prompt**: a page on
+  `localhost` asking `127.0.0.1` is local to local, which Chrome doesn't
+  ask about. Only a page on `agex.studio` would show its prompt.
+
 ## Open questions
 
 - **Does a client hand-off wait as long as a turn runs?** Nuance says
