@@ -39,9 +39,13 @@ describe("allowing sites out loud", () => {
         expect(voiceApproval("Wait, allow GitHub", asked)).toEqual([]);
     });
 
-    it("tells a line that only allows from one that asks for more", () => {
-        expect(onlyAllows("Yes, allow GitHub please.")).toBe(true);
-        expect(onlyAllows("Allow GitHub and then make the header blue.")).toBe(false);
+    it("tells a line that only allows from one that asks for more, however short", () => {
+        expect(onlyAllows("Yes, allow GitHub please.", ["github.com"])).toBe(true);
+        expect(onlyAllows("Okay, you can allow both GitHub and Stripe now.", ["github.com", "stripe.com"])).toBe(true);
+        expect(onlyAllows("Allow news dot y combinator dot com", ["news.ycombinator.com"])).toBe(true);
+        expect(onlyAllows("Um, allow api.github.com.", ["api.github.com"])).toBe(true);
+        expect(onlyAllows("Allow GitHub and make it blue.", ["github.com"])).toBe(false);
+        expect(onlyAllows("Allow GitHub and then make the header blue.", ["github.com"])).toBe(false);
     });
 });
 

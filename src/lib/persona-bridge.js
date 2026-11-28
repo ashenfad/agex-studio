@@ -373,7 +373,7 @@ export class PersonaBridge {
             if (this.#handled.get(id)?.timer !== timer) return;
             this.#handled.delete(id);
             // no hand-off carried it: the line is done with, and the persona told
-            this.#lines = this.#lines.filter((line) => !(line.id === id && onlyAllows(line.text)));
+            this.#lines = this.#lines.filter((line) => !(line.id === id && onlyAllows(line.text, domains)));
             void this.#note("instruct", allowedNote(domains));
         }, HANDLED_MS);
         this.#handled.set(id, { domains, timer });
@@ -473,7 +473,7 @@ export class PersonaBridge {
             clearTimeout(handled.timer);
             this.#handled.delete(/** @type {string} */ (line.id));
             for (const domain of handled.domains) if (!domains.includes(domain)) domains.push(domain);
-            if (!onlyAllows(line.text)) onlyHandled = false;
+            if (!onlyAllows(line.text, handled.domains)) onlyHandled = false;
             return { ...line, text: `${line.text.trim()} ${allowedAside(handled.domains)}` };
         });
         return { domains, lines: told, onlyHandled: any && onlyHandled };
