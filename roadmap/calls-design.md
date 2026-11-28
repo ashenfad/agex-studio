@@ -109,8 +109,8 @@ A server is needed only where a service refuses pages:
    dropped connection. So pausing is hanging up and resuming is calling
    again. The hand-off messages and the agent's replies are in the
    record already; what was said on the call besides is logged in the
-   session at hang-up (`calls/<id>.jsonl`, through its gate), as a
-   record to read, never state to restore.
+   session at hang-up (`calls/<id>` on its plane), as a record to read,
+   never state to restore.
 3. **A call starts fast.** Its token, joining and face take seconds, and
    the recap is made meanwhile. The front greets the person at once,
    told a recap is coming and to say it is catching up: the pattern it
@@ -197,8 +197,17 @@ A server is needed only where a service refuses pages:
    moved call is told it moved, then given the new session's recap.
    Without a model (or on the scripted one) the recap is the person's
    last request and the agent's last words.
-3. **Calls end and the session remembers**: the call's log at hang-up,
-   work outliving a call, the recap reading the last call's end.
+3. **Calls end and the session remembers** (done, on
+   `spike/persona-call`): the call's log at hang-up, work outliving a
+   call, the recap reading the last call's end. The log is on the
+   session's plane (`calls/<id>`, the latest's id at `calls/last`),
+   not a file: the agent's code and tools never see it, and commits,
+   forks and undos carry it. A moved call leaves its part in the
+   session it left. Work outlives a call because the bridge follows the
+   call's session from the start: a turn no hand-off started and that
+   said nothing (running when the call began, typed, woken) is told as
+   it ends, and what the person types during a call is told to the
+   front (decision 8).
 4. **The seam**: the channel object and a Nuance adapter; the minter's
    setups name their service; Settings → Calls with its tabs, Nuance's
    the first.

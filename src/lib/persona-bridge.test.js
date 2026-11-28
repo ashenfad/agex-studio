@@ -284,6 +284,61 @@ describe("the turn that takes it", () => {
     });
 });
 
+describe("the call's own session", () => {
+    /** A bridge whose call is in `session`, following it. */
+    function attended() {
+        const session = fakeSession("s1");
+        /** @type {any[]} */
+        const sent = [];
+        const bridge = new PersonaBridge({ send: async (event) => void sent.push(event), current: () => session, home: () => "s1" });
+        bridge.attend(session);
+        return { bridge, sent, session };
+    }
+
+    it("is followed from the start: what the person types is told, and a turn's end", () => {
+        const { sent, session } = attended();
+        session.tell({ type: "started", prompt: '[attached: ["/workspace/uploads/a.png"]]\nMake it **blue**.' });
+        session.event({ kind: "Delivered", notes: [{ id: "n1", kind: "principal", label: "person", text: "And bigger." }] });
+        session.tell({ type: "ended", status: "completed", reply: "It's blue, and bigger.", error: null });
+        expect(sent.map((e) => [e.type, e.delegation_id, e.content])).toEqual([
+            ["session.thinking.append", null, 'The person typed to the builder, not aloud: "Make it blue."'],
+            ["session.thinking.append", null, 'The person typed to the builder, not aloud: "And bigger."'],
+            ["session.commentary.append", null, "The builder says: It's blue, and bigger."],
+        ]);
+    });
+
+    it("tells a turn already running when the call began as it ends", () => {
+        const { sent, session } = attended();
+        session.event({ kind: "ToolStarted", callId: "c1", name: "terminal", args: {} });
+        session.tell({ type: "ended", status: "completed", reply: "The timer has sounds now.", error: null });
+        expect(sent).toEqual([{ type: "session.commentary.append", delegation_id: null, content: "The builder says: The timer has sounds now." }]);
+    });
+
+    it("tells a turn's end once: by its hand-off, or by what the agent said", async () => {
+        const { bridge, sent, session } = attended();
+        bridge.event(heard("A clock."));
+        bridge.event(handOff("del_1"));
+        await flush();
+        session.tell({ type: "started", prompt: session.said[0] });
+        session.tell({ type: "ended", status: "completed", reply: "A clock.", error: null });
+        expect(appends(sent, "commentary")).toEqual([{ type: "session.commentary.append", delegation_id: "del_1", content: "The builder says: A clock." }]);
+        session.tell({ type: "started", prompt: "Typed." });
+        bridge.speak(session, "Done, it ticks.");
+        session.tell({ type: "ended", status: "completed", reply: "Long reply.", error: null });
+        expect(appends(sent, "commentary").map((e) => e.content)).toEqual(["The builder says: A clock.", "Done, it ticks."]);
+        expect(appends(sent, "thinking").map((e) => e.content)).toEqual(['The person typed to the builder, not aloud: "Typed."']);
+    });
+
+    it("isn't told of another session's own turns", async () => {
+        const { bridge, sent } = attended();
+        const other = fakeSession("s2");
+        bridge.attend(other);
+        other.tell({ type: "started", prompt: "Typed elsewhere." });
+        other.tell({ type: "ended", status: "completed", reply: "Done.", error: null });
+        expect(sent).toEqual([]);
+    });
+});
+
 describe("words for the persona", () => {
     it("are speakable", () => {
         expect(speakable("See [the docs](https://x.dev) and `app/main.js`.")).toBe("See the docs and app/main.js.");
