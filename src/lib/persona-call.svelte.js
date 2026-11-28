@@ -105,6 +105,8 @@ export class PersonaCall {
     muted = $state(false);
     /** Seconds left when the call is capped, as last told. @type {number | null} */
     secondsLeft = $state(null);
+    /** Whether the call's voice comes with a face (video), or moves a mark. */
+    hasFace = $state(true);
 
     /** The call in progress, until it is over. @type {Channel | null} */
     #channel = null;
@@ -181,6 +183,17 @@ export class PersonaCall {
         return this.phase !== "idle";
     }
 
+    /** How many hand-offs await their answers. */
+    get pending() {
+        return this.#bridge?.open.length ?? 0;
+    }
+
+    /** The call's audio both ways, for a voice without a face to move
+     *  with; null when its channel doesn't offer it. */
+    streams() {
+        return this.#channel?.streams?.() ?? null;
+    }
+
     /**
      * Starts a call in session `session`, from a click: browsers play
      * audio only after one.
@@ -201,6 +214,7 @@ export class PersonaCall {
         const channel = this.#open();
         this.#channel = channel;
         this.#latest = channel;
+        this.hasFace = channel.hasFace;
         const bridge = new PersonaBridge({
             channel: {
                 // what the persona is told is kept in the transcript too

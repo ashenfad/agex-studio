@@ -220,8 +220,19 @@ A server is needed only where a service refuses pages:
    views name no service. Of the shared settings, the hold time came
    now; the front's name and news on hold wait for a service that can
    use them.
-5. **A second front**: OpenAI's Realtime protocol on the person's key,
-   minted in the page, with the moving mark and its settings tab.
+5. **A second front** (done, on `spike/persona-call`; not yet on a
+   real call): OpenAI's Realtime protocol on the person's key, minted
+   in the page, with the moving mark and its settings tab
+   (`openai-channel.js`, `VoiceMark.svelte`). The microphone is asked
+   for first, then a short-lived key is minted (`client_secrets`) for a
+   session carrying the persona's instructions, input transcription and
+   one tool, `hand_off`; the call is WebRTC to `/v1/realtime/calls` on
+   that key alone. A hand-off is a `hand_off` call, left pending while
+   the builder works (the realtime models' async function calling) and
+   answered with its output. Other notes are system messages. What
+   should be spoken asks for a response at the next opening: not while
+   the person speaks, nor while a response is under way. The mark reads
+   both directions' audio with the Web Audio API.
 6. **Direct**: speech in and out in the browser, the baseline, with its
    tab.
 7. **Later**: Gemini Live; a front built from parts on OpenRouter; the

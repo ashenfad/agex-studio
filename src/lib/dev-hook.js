@@ -77,7 +77,7 @@ export function installDevHook(studio, sync) {
         /** @param {Partial<import("./settings.js").Settings>} patch */
         configure(patch) {
             updateSettings(patch);
-            const { routerKey, endpointKey, syncToken, publishToken, ...rest } = getSettings();
+            const { routerKey, endpointKey, syncToken, publishToken, openaiKey, ...rest } = getSettings();
             const masked = (/** @type {string} */ key) => (key === "" ? "" : "(set)");
             return {
                 ...rest,
@@ -85,6 +85,7 @@ export function installDevHook(studio, sync) {
                 endpointKey: masked(endpointKey),
                 syncToken: masked(syncToken),
                 publishToken: masked(publishToken),
+                openaiKey: masked(openaiKey),
             };
         },
         /** The scripted model's next steps (accessMode 'scripted').

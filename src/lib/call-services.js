@@ -4,9 +4,10 @@
  */
 
 import { nuanceService } from "./nuance-channel.js";
+import { openaiService } from "./openai-channel.js";
 
 /** @type {import("./calls.js").CallService[]} */
-export const SERVICES = [nuanceService];
+export const SERVICES = [nuanceService, openaiService];
 
 /**
  * The service the settings choose; the first, for one this studio

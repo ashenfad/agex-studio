@@ -1,12 +1,14 @@
 <script>
     /** The call with the live persona, as a band above its session: its
-     *  face, what was said, what the studio told the persona, and the
+     *  face (its video, or for a voice alone a mark that moves with the
+     *  call's audio), what was said, what the studio told the persona, and the
      *  call's controls. It shows in the call's session only (the header's
      *  chip shows the call elsewhere), and keeps the last call's
      *  transcript until the person closes it. Its voice plays from the
      *  page, not here, so it is heard from any session. */
     import { PERSONA_NAME } from './calls.js'
     import { personaCall } from './persona-call.svelte.js'
+    import VoiceMark from './VoiceMark.svelte'
 
     /** @type {HTMLVideoElement | undefined} */
     let video = $state()
@@ -39,7 +41,11 @@
 
 <section class="call" aria-label="Call with {PERSONA_NAME}">
     <div class="face" class:speaking={personaCall.personaSpeaking}>
-        <video bind:this={video} autoplay playsinline muted></video>
+        {#if personaCall.hasFace}
+            <video bind:this={video} autoplay playsinline muted></video>
+        {:else}
+            <VoiceMark />
+        {/if}
         {#if veil}<div class="veil">{veil}</div>{/if}
     </div>
     <div class="side">
