@@ -1,0 +1,106 @@
+/**
+ * A call's transcript, from the session's events: what the person said,
+ * as the persona settled it, and what the persona said, as it played.
+ *
+ * The person's words arrive as live chunks (`session.input_transcript.delta`),
+ * then once the persona opens a reply, settled (`.done`), which may differ
+ * from the chunks joined and is the record of the turn; a later `.done`
+ * can replace an earlier one (`replaces_event_id`). The persona's words
+ * arrive as chunks while it speaks (`session.output_transcript.delta`),
+ * and its reply ends when its audio does (`session.output_audio.done`),
+ * cut short when the person spoke over it or a revise cut it. Chunks
+ * carry their own spaces, so they join as they are. Words typed are
+ * never in these events.
+ */
+
+/** The most lines kept: a long call's earliest go first. */
+export const MAX_LINES = 400;
+
+/**
+ * @typedef {object} Line
+ * @property {"you" | "persona"} who
+ * @property {string} text
+ * @property {boolean} live  still arriving
+ * @property {boolean} [cut]  a reply of the persona's that stopped short
+ * @property {string} [id]  the event that settled one of the person's turns
+ */
+
+/**
+ * @param {Line[]} lines
+ * @param {"you" | "persona"} who
+ */
+function lastLive(lines, who) {
+    for (let i = lines.length - 1; i >= 0; i--) {
+        if (lines[i].who === who && lines[i].live) return i;
+    }
+    return -1;
+}
+
+/**
+ * @param {Line[]} lines
+ * @param {number} at
+ * @param {Partial<Line>} patch
+ */
+function patched(lines, at, patch) {
+    return lines.map((line, i) => (i === at ? { ...line, ...patch } : line));
+}
+
+/** @param {Line[]} lines */
+function bounded(lines) {
+    return lines.length > MAX_LINES ? lines.slice(lines.length - MAX_LINES) : lines;
+}
+
+/**
+ * The transcript after `event`; the same array when the event changes
+ * nothing in it.
+ *
+ * @param {Line[]} lines
+ * @param {Record<string, unknown>} event
+ * @returns {Line[]}
+ */
+export function applyEvent(lines, event) {
+    switch (event.type) {
+        case "session.input_transcript.delta": {
+            const delta = String(event.delta ?? "");
+            if (delta === "") return lines;
+            const at = lastLive(lines, "you");
+            if (at >= 0) return patched(lines, at, { text: lines[at].text + delta });
+            return bounded([...lines, { who: "you", text: delta, live: true }]);
+        }
+        case "session.input_transcript.done": {
+            const text = String(event.transcript ?? "").trim();
+            const id = typeof event.event_id === "string" ? event.event_id : undefined;
+            const replaces = event.replaces_event_id;
+            const earlier = typeof replaces === "string" ? lines.findIndex((line) => line.id === replaces) : -1;
+            if (earlier >= 0) {
+                // the later reading covers the whole turn, live chunks included
+                const live = lastLive(lines, "you");
+                const out = patched(lines, earlier, { text, id, live: false });
+                return live >= 0 && live !== earlier ? out.filter((_, i) => i !== live) : out;
+            }
+            const at = lastLive(lines, "you");
+            if (at >= 0) return text === "" ? lines.filter((_, i) => i !== at) : patched(lines, at, { text, id, live: false });
+            return text === "" ? lines : bounded([...lines, { who: "you", text, id, live: false }]);
+        }
+        case "session.output_transcript.delta": {
+            const delta = String(event.delta ?? "");
+            if (delta === "") return lines;
+            const at = lastLive(lines, "persona");
+            if (at >= 0) return patched(lines, at, { text: lines[at].text + delta });
+            return bounded([...lines, { who: "persona", text: delta, live: true }]);
+        }
+        case "session.output_audio.done": {
+            const at = lastLive(lines, "persona");
+            if (at < 0) return lines;
+            // a reason it doesn't know is the reply's end too
+            const cut = event.reason === "interrupted" || event.reason === "revised";
+            return patched(lines, at, { live: false, ...(cut && { cut: true }) });
+        }
+        case "session.closed": {
+            // whatever was arriving when the call ended is all there is of it
+            return lines.some((line) => line.live) ? lines.map((line) => (line.live ? { ...line, live: false } : line)) : lines;
+        }
+        default:
+            return lines;
+    }
+}

@@ -1,0 +1,284 @@
+/**
+ * A call with a live persona (Nuance Live: a voice and a face in a
+ * LiveKit room), one at a time for the whole page: it goes on while the
+ * person moves between sessions.
+ *
+ * Each call asks the minter (`minter-client.js`) for a session token,
+ * through the SDK, which asks again on each retry after a start Nuance
+ * turned away. The SDK opens the microphone (never the camera: the
+ * builder setup keeps the persona from using it); the persona's video
+ * and audio play in whatever elements the call's pane attaches. The
+ * persona never speaks first, so once it is in view the call asks it to
+ * open.
+ */
+
+import {
+    ActiveSessionError,
+    ApiError,
+    JoinTimeoutError,
+    LegalRequiredError,
+    MaintenanceError,
+    MediaAccessError,
+    PolicyCurfewError,
+    WebRTCUnavailableError,
+    createNuanceConversation,
+} from "@nuancelabs/js-sdk";
+import { errorText } from "./errors.js";
+import { MinterError, mintToken } from "./minter-client.js";
+import { applyEvent } from "./persona-transcript.js";
+import { getSettings } from "./settings.js";
+
+/** What the persona is asked to open with. */
+export const GREETING = "Greet the person in one short sentence and ask what they'd like to work on.";
+
+/**
+ * @typedef {"idle" | "connecting" | "preparing" | "live" | "ending"} Phase
+ * @typedef {import("@nuancelabs/js-sdk").Conversation} Conversation
+ * @typedef {import("@nuancelabs/js-sdk").ConversationEvent} ConversationEvent
+ * @typedef {import("@nuancelabs/js-sdk").CreateNuanceConversationOptions} CreateOptions
+ */
+
+/**
+ * Why a call couldn't start, in words for the person.
+ *
+ * @param {unknown} error
+ * @returns {string}
+ */
+export function startFailure(error) {
+    if (error instanceof MinterError) return error.message;
+    if (error instanceof LegalRequiredError) {
+        return "Nuance needs the account that made the key to accept its developer agreement and acceptable use policy, on its platform.";
+    }
+    if (error instanceof PolicyCurfewError || error instanceof MaintenanceError) return error.message;
+    if (error instanceof MediaAccessError) {
+        if (error.reason === "permission-denied") return "The browser didn't allow the microphone: allow it for this site and call again.";
+        if (error.reason === "device-not-found") return "No microphone found.";
+        if (error.reason === "device-in-use") return "The microphone is in use by another app.";
+        return "The microphone couldn't be opened.";
+    }
+    if (error instanceof ActiveSessionError) return "Your Nuance account already has as many calls running as its plan allows: end one first.";
+    if (error instanceof WebRTCUnavailableError) return "This browser can't make calls: its WebRTC is off, by a setting, a policy or an extension.";
+    if (error instanceof JoinTimeoutError) {
+        return `The call didn't connect within a minute (it got as far as ${error.stage}). A VPN or a privacy extension can block calls.`;
+    }
+    if (error instanceof ApiError) {
+        if (error.code === "credits_spent") return "Today's Nuance credits are spent.";
+        if (error.code === "capacity_unavailable" || error.code === "busy") {
+            return `Nuance has no room for a call right now${error.retryAfterSeconds ? `: try again in ${error.retryAfterSeconds}s` : ""}.`;
+        }
+        if (error.code === "start_limit") return "Your Nuance account has started as many calls this hour as its plan allows.";
+        return `Nuance refused the call (${error.status}${error.code ? `, ${error.code}` : ""}): ${error.message}`;
+    }
+    return errorText(error);
+}
+
+/**
+ * Why a call ended, in words for the person.
+ *
+ * @param {Extract<ConversationEvent, { type: "session-ended" }>} event
+ * @returns {string}
+ */
+export function endText(event) {
+    // a policy end and an age check come with words Nuance wants shown as they are
+    if ((event.reason === "policy-violation" || event.reason === "age-check") && event.message) return event.message;
+    if (event.reason === "time-limit" || event.endReason === "expired") return "The call reached its time limit.";
+    if (event.reason === "refused") {
+        const why = event.message ?? (event.error ? startFailure(event.error) : null);
+        return `The call couldn't start${why ? `: ${why}` : "."}`;
+    }
+    if (event.reason === "connection-lost" || event.endReason === "connection_lost") return "The connection was lost.";
+    if (event.endReason === "end_call") return "The persona ended the call.";
+    if (event.endReason === "close_requested") return "You hung up.";
+    if (event.endReason === "error") return "The call ended on Nuance's side.";
+    return "The call ended.";
+}
+
+/**
+ * One `<video>` and one `<audio>` the persona plays in.
+ * @typedef {{ video: HTMLVideoElement, audio: HTMLAudioElement }} Screen
+ */
+
+export class PersonaCall {
+    /** @type {Phase} */
+    phase = $state("idle");
+    /** @type {import("./persona-transcript.js").Line[]} */
+    lines = $state([]);
+    /** Why the last call couldn't start, or null. @type {string | null} */
+    failure = $state(null);
+    /** Why the last call ended, or null while one runs. @type {string | null} */
+    ended = $state(null);
+    /** Something worth knowing about the call in progress, or null. @type {string | null} */
+    note = $state(null);
+    personaSpeaking = $state(false);
+    youSpeaking = $state(false);
+    muted = $state(false);
+    /** Seconds left when the call is capped, as last told. @type {number | null} */
+    secondsLeft = $state(null);
+
+    /** The call in progress, until it is over. @type {Conversation | null} */
+    #conversation = null;
+    /** The call started last, over or not: a start that fails after
+     *  the SDK has said the call failed is still this call's to report.
+     *  @type {Conversation | null} */
+    #latest = null;
+    /** @type {Screen | null} */
+    #screen = null;
+    #create;
+    #token;
+
+    /**
+     * @param {object} [deps]
+     * @param {(options: CreateOptions) => Conversation} [deps.create]
+     * @param {() => Promise<string>} [deps.token]  a session token for one call
+     */
+    constructor({ create = createNuanceConversation, token = () => mintToken(getSettings().minterUrl) } = {}) {
+        this.#create = create;
+        this.#token = token;
+    }
+
+    /** Whether a call is starting, running or ending. */
+    get active() {
+        return this.phase !== "idle";
+    }
+
+    /** Starts a call, from a click: browsers play audio only after one. */
+    async start() {
+        if (this.active) return;
+        this.phase = "connecting";
+        this.lines = [];
+        this.failure = null;
+        this.ended = null;
+        this.note = null;
+        this.muted = false;
+        this.secondsLeft = null;
+        const conversation = this.#create({
+            token: this.#token,
+            mediaDevices: { cameraEnabled: false },
+        });
+        this.#conversation = conversation;
+        this.#latest = conversation;
+        // subscribed before connect(), to see the session's first events
+        conversation.onChange((event) => {
+            if (this.#conversation === conversation) this.#changed(event);
+        });
+        conversation.onInterfaceEvent((event) => {
+            if (this.#conversation === conversation) this.lines = applyEvent(this.lines, event);
+        });
+        try {
+            await conversation.connect();
+        } catch (error) {
+            if (this.#latest !== conversation) return;
+            this.failure = startFailure(error);
+            // the failure says it; an end the SDK reported on the way would say it twice
+            this.ended = null;
+            this.#over();
+        }
+    }
+
+    /** Ends the call in progress. */
+    async hangUp() {
+        const conversation = this.#conversation;
+        if (conversation === null) return;
+        this.phase = "ending";
+        this.ended = "You hung up.";
+        try {
+            await conversation.disconnect();
+        } finally {
+            if (this.#conversation === conversation) this.#over();
+        }
+    }
+
+    /** Mutes the microphone, or unmutes it. */
+    async toggleMute() {
+        const conversation = this.#conversation;
+        if (conversation === null || this.phase !== "live") return;
+        if (this.muted) await conversation.user.unmuteAudio();
+        else await conversation.user.muteAudio();
+        this.muted = conversation.user.isMuted;
+    }
+
+    /** The transcript of the last call, cleared away. */
+    dismiss() {
+        if (this.active) return;
+        this.lines = [];
+        this.failure = null;
+        this.ended = null;
+    }
+
+    /**
+     * Plays the persona in `screen` until the returned function is called.
+     *
+     * @param {Screen} screen
+     * @returns {() => void}
+     */
+    attach(screen) {
+        this.#screen = screen;
+        this.#showTracks();
+        return () => {
+            if (this.#screen === screen) this.#screen = null;
+        };
+    }
+
+    #showTracks() {
+        const conversation = this.#conversation;
+        const screen = this.#screen;
+        if (conversation === null || screen === null || conversation.state !== "connected") return;
+        conversation.avatar.videoTrack?.attach(screen.video);
+        conversation.avatar.audioTrack?.attach(screen.audio);
+    }
+
+    /** @param {ConversationEvent} event */
+    #changed(event) {
+        switch (event.type) {
+            case "state-changed":
+                if (event.state === "queued") this.note = "Nuance is busy: trying again.";
+                else if (event.state === "connected") this.note = null;
+                else if (event.state === "disconnected" || event.state === "failed") this.#over();
+                break;
+            case "avatar-preparing":
+                this.phase = "preparing";
+                break;
+            case "tracks-changed":
+                this.#showTracks();
+                break;
+            case "avatar-presented":
+                this.phase = "live";
+                void this.#conversation
+                    ?.sendInterfaceEvent({ type: "response.create", response: { instructions: GREETING } })
+                    .catch(() => {});
+                break;
+            case "speaking-changed":
+                if (event.participant === "avatar") this.personaSpeaking = event.isSpeaking;
+                else this.youSpeaking = event.isSpeaking;
+                break;
+            case "time-remaining":
+                this.secondsLeft = event.secondsRemaining;
+                break;
+            case "join-slow":
+                this.note = "Still connecting: a VPN or a privacy extension can block calls.";
+                break;
+            case "mic-silent-changed":
+                this.note = event.silent ? "Your microphone is on, but no sound from it reaches the call." : null;
+                break;
+            case "network-changed":
+                this.note = event.quality === "good" ? null : event.quality === "poor" ? "The connection is poor." : "The connection dropped.";
+                break;
+            case "session-ended":
+                if (this.ended === null) this.ended = endText(event);
+                break;
+        }
+    }
+
+    /** The call is over, however it ended. */
+    #over() {
+        this.#conversation = null;
+        this.phase = "idle";
+        this.note = null;
+        this.personaSpeaking = false;
+        this.youSpeaking = false;
+        this.lines = applyEvent(this.lines, { type: "session.closed" });
+    }
+}
+
+/** The page's call. */
+export const personaCall = new PersonaCall();

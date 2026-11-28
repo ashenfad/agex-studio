@@ -8,7 +8,9 @@
      *  writes gists with. Keys: the vault of keys the person gives apps
      *  and their agents, each with whether every agent has it, and the
      *  apps and sessions' agents granted it; and the sites each
-     *  session's agent may open in this browser's tabs.
+     *  session's agent may open in this browser's tabs. Voice: whether
+     *  the header offers calls with a live persona, and the minter
+     *  that mints their tokens.
      *  The header and the buttons stay put; the tab's content scrolls. */
     import { tick, untrack } from 'svelte'
     import { errorText } from './errors.js'
@@ -22,8 +24,9 @@
     import { VaultError, sessionsOf, vault } from './vault.svelte.js'
     import { browserExtension } from './browser-extension.svelte.js'
     import { EXTENSION_DOWNLOAD } from '../../extension/src/protocol.js'
+    import { checkMinter } from './minter-client.js'
 
-    /** @type {{ onClose: () => void, tab?: 'model' | 'notify' | 'sync' | 'keys' }} */
+    /** @type {{ onClose: () => void, tab?: 'model' | 'notify' | 'sync' | 'keys' | 'voice' }} */
     let { onClose, tab: firstTab = 'model' } = $props()
 
     let tab = $state(untrack(() => firstTab))
@@ -64,6 +67,17 @@
             asked = true
         }
         s.notifyOnFinish = permission === 'granted'
+    }
+
+    let checking = $state(false)
+    /** @type {{ ok: boolean, text: string } | null} */
+    let minterCheck = $state(null)
+    /** Asks the minter whether it can mint: only on this click, since
+     *  Chrome asks the person before a public page reaches their machine. */
+    async function checkTheMinter() {
+        checking = true
+        minterCheck = await checkMinter(s.minterUrl)
+        checking = false
     }
 
     let token = $state('')
@@ -237,6 +251,7 @@
             <button role="tab" class="tab" class:on={tab === 'notify'} aria-selected={tab === 'notify'} onclick={() => (tab = 'notify')}>Notifications</button>
             <button role="tab" class="tab" class:on={tab === 'sync'} aria-selected={tab === 'sync'} onclick={() => (tab = 'sync')}>Sync &amp; sharing</button>
             <button role="tab" class="tab" class:on={tab === 'keys'} aria-selected={tab === 'keys'} onclick={() => (tab = 'keys')}>Keys</button>
+            <button role="tab" class="tab" class:on={tab === 'voice'} aria-selected={tab === 'voice'} onclick={() => (tab = 'voice')}>Voice</button>
         </div>
     {/snippet}
 
@@ -255,6 +270,21 @@
             <p class="hint">This browser doesn't show notifications.</p>
         {/if}
         <p class="hint">Away: in another session, another tab or another app. They come only while the studio's tab is open. Apps can notify you too, once you've allowed it here.</p>
+    {:else if tab === 'voice'}
+        <label class="check" title="A call button in the header, beside settings.">
+            <input type="checkbox" bind:checked={s.personaCalls} />
+            Offer calls with a live persona
+        </label>
+        <p class="hint">Talk to the studio instead of typing: a persona (Nuance Live, a voice and a face) hears what you say and answers. Its session tokens come from the minter, a small server on your machine that holds your Nuance key, so this page never does: run <code>pnpm minter</code> in a checkout of the studio, with <code>NUANCE_API_KEY</code> in its <code>.env</code>.</p>
+        <label class="row">
+            <span class="name">Minter</span>
+            <input class="input" bind:value={s.minterUrl} placeholder="http://127.0.0.1:8791" spellcheck="false" autocomplete="off" />
+        </label>
+        <div class="actions-row">
+            <button class="btn secondary" onclick={checkTheMinter} disabled={checking || s.minterUrl.trim() === ''}>{checking ? 'Checking…' : 'Check'}</button>
+            {#if minterCheck}<span class="hint" class:warn={!minterCheck.ok}>{minterCheck.text}</span>{/if}
+        </div>
+        <p class="hint">Your browser may ask whether this page can reach other apps on your device: that's the minter.</p>
     {:else if tab === 'keys'}
         <h3>Your keys</h3>
         <p class="hint">Keys you give apps and your agents for other services, like Stripe. They're kept on this device only: not synced, not published, never shown to an app or an agent. One is used only once you grant it, or make it available to your agents, and only with the origins listed. Changes here are kept at once, without waiting for Save.</p>

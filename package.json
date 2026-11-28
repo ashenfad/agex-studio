@@ -36,6 +36,7 @@
     "@agex-ts/world": "^0.1.8",
     "@ai-sdk/anthropic": "4.0.79",
     "@ai-sdk/openai-compatible": "3.0.68",
+    "@nuancelabs/js-sdk": "0.40.1",
     "@openrouter/ai-sdk-provider": "3.1.0",
     "agex-ts": "^0.6.3",
     "dompurify": "^3.4.12",
