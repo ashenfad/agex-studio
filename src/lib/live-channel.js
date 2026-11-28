@@ -428,6 +428,8 @@ export function liveChannel({
         const offer = await connection.createOffer();
         await connection.setLocalDescription(offer);
         await gathered(connection);
+        // hung up while the offer was made: no session is started for a call that's over
+        if (over) return;
         // the request too must answer in time, or the call never leaves "Calling…"
         const request = new AbortController();
         asking = request;
