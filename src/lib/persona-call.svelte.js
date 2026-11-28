@@ -1,16 +1,19 @@
 /**
  * A call with a live persona (Nuance Live: a voice and a face in a
- * LiveKit room), one at a time for the whole page: it goes on while the
- * person moves between sessions.
+ * LiveKit room), one at a time for the whole page, in one session: the
+ * one it was started in, or moved to. What the persona hands off goes
+ * there (`persona-bridge.js`). While the person looks at another session
+ * the call holds: their microphone is muted, the persona is told, and it
+ * still tells that session's news; back in it, the call goes on. A call
+ * left on hold with nothing pending ends.
  *
  * Each call asks the minter (`minter-client.js`) for a session token,
  * through the SDK, which asks again on each retry after a start Nuance
  * turned away. The SDK opens the microphone (never the camera: the
  * builder setup keeps the persona from using it); the persona's video
- * and audio play in whatever elements the call's pane attaches. The
- * persona never speaks first, so once it is in view the call asks it to
- * open. What it hands off goes to the session the person is looking at
- * (`persona-bridge.js`).
+ * plays in the call's pane, its voice in an element kept while the call
+ * runs, wherever the person looks. The persona never speaks first, so
+ * once it is in view the call asks it to open.
  */
 
 import {
@@ -27,7 +30,7 @@ import {
 import { errorText } from "./errors.js";
 import { MinterError, mintToken } from "./minter-client.js";
 import { PersonaBridge, liveCall } from "./persona-bridge.js";
-import { applyEvent } from "./persona-transcript.js";
+import { applyEvent, withNote } from "./persona-transcript.js";
 import { getSettings } from "./settings.js";
 
 /** What the persona is asked to open with. */
@@ -95,14 +98,29 @@ export function endText(event) {
     return "The call ended.";
 }
 
-/**
- * One `<video>` and one `<audio>` the persona plays in.
- * @typedef {{ video: HTMLVideoElement, audio: HTMLAudioElement }} Screen
- */
+/** What the persona is told when the person leaves the call's session. */
+export const STEPPED_AWAY =
+    "The person stepped away to another session in the studio: they can hear you, but you can't hear them. Keep anything you say short, and ask nothing until they're back.";
+/** What the persona is told when they come back. */
+export const BACK = "The person is back on the call.";
+/** @param {string} title */
+export const MOVED = (title) =>
+    `The person moved the call to another session, "${title}": what they ask from now on goes there. A request still open in the session before is told by its name when it's done.`;
+/** How long a call may wait on hold, with nothing pending, before it ends. */
+export const HOLD_MS = 5 * 60_000;
+/** How often a call on hold looks whether it has waited long enough. */
+export const HOLD_CHECK_MS = 30_000;
 
 export class PersonaCall {
     /** @type {Phase} */
     phase = $state("idle");
+    /** The call's session, by name: where it was started or moved to,
+     *  and where its hand-offs go. Kept after the call ends, with its
+     *  transcript, until dismissed. @type {string | null} */
+    session = $state(null);
+    /** The person is looking at another session: the call waits, their
+     *  microphone muted. */
+    held = $state(false);
     /** @type {import("./persona-transcript.js").Line[]} */
     lines = $state([]);
     /** Why the last call couldn't start, or null. @type {string | null} */
@@ -123,29 +141,39 @@ export class PersonaCall {
      *  the SDK has said the call failed is still this call's to report.
      *  @type {Conversation | null} */
     #latest = null;
-    /** @type {Screen | null} */
-    #screen = null;
+    /** @type {HTMLVideoElement | null} */
+    #video = null;
+    /** @type {HTMLAudioElement | null} */
+    #audio = null;
     /** The call in progress's bridge to the studio. @type {PersonaBridge | null} */
     #bridge = null;
+    /** The session the person is looking at, by name. @type {string | null} */
+    #looking = null;
+    /** The hold muted the microphone, so coming back unmutes it. */
+    #holdMuted = false;
+    /** When the hold began. */
+    #heldSince = 0;
+    /** @type {ReturnType<typeof setInterval> | null} */
+    #holdTimer = null;
     #create;
     #token;
-    #session;
+    #find;
 
     /**
      * @param {object} [deps]
      * @param {(options: CreateOptions) => Conversation} [deps.create]
      * @param {() => Promise<string>} [deps.token]  a session token for one call
-     * @param {() => Promise<import("./persona-bridge.js").BridgeSession | null>} [deps.session]  the session the person is looking at
+     * @param {(name: string) => Promise<(import("./persona-bridge.js").BridgeSession) | null>} [deps.find]  a session open in this page, by name
      */
     constructor({
         create = createNuanceConversation,
         token = () => mintToken(getSettings().minterUrl),
         // imported when a hand-off comes, so this module loads without the studio's
-        session = async () => (await import("./studio.svelte.js")).studio.current,
+        find = async (name) => (await import("./studio.svelte.js")).studio.opened(name) ?? null,
     } = {}) {
         this.#create = create;
         this.#token = token;
-        this.#session = session;
+        this.#find = find;
     }
 
     /** Whether a call is starting, running or ending. */
@@ -153,10 +181,17 @@ export class PersonaCall {
         return this.phase !== "idle";
     }
 
-    /** Starts a call, from a click: browsers play audio only after one. */
-    async start() {
+    /**
+     * Starts a call in session `session`, from a click: browsers play
+     * audio only after one.
+     *
+     * @param {string} session
+     */
+    async start(session) {
         if (this.active) return;
         this.phase = "connecting";
+        this.session = session;
+        this.held = false;
         this.lines = [];
         this.failure = null;
         this.ended = null;
@@ -169,9 +204,17 @@ export class PersonaCall {
         });
         this.#conversation = conversation;
         this.#latest = conversation;
-        const bridge = new PersonaBridge({ send: (event) => conversation.sendInterfaceEvent(event), current: this.#session });
+        const bridge = new PersonaBridge({
+            send: (event) => {
+                this.#noted(event);
+                return conversation.sendInterfaceEvent(event);
+            },
+            current: () => (this.session === null ? null : this.#find(this.session)),
+            home: () => this.session,
+        });
         this.#bridge = bridge;
         liveCall.bridge = bridge;
+        liveCall.session = session;
         // subscribed before connect(), to see the session's first events
         conversation.onChange((event) => {
             if (this.#conversation === conversation) this.#changed(event);
@@ -192,12 +235,16 @@ export class PersonaCall {
         }
     }
 
-    /** Ends the call in progress. */
-    async hangUp() {
+    /**
+     * Ends the call in progress.
+     *
+     * @param {string} [why]  what the person is told
+     */
+    async hangUp(why = "You hung up.") {
         const conversation = this.#conversation;
         if (conversation === null) return;
         this.phase = "ending";
-        this.ended = "You hung up.";
+        this.ended = why;
         try {
             await conversation.disconnect();
         } finally {
@@ -212,6 +259,34 @@ export class PersonaCall {
         if (this.muted) await conversation.user.unmuteAudio();
         else await conversation.user.muteAudio();
         this.muted = conversation.user.isMuted;
+        // the person's own choice now: coming back from a hold leaves it
+        this.#holdMuted = false;
+    }
+
+    /**
+     * The person is looking at session `name` (null for none): away from
+     * the call's session the call holds, and back in it, goes on.
+     *
+     * @param {string | null} name
+     */
+    looking(name) {
+        this.#looking = name;
+        void this.#applyHold();
+    }
+
+    /**
+     * Moves the call to session `name`: what the person asks from now on
+     * goes there, and the persona is told.
+     *
+     * @param {string} name
+     */
+    async move(name) {
+        if (!this.active || name === this.session) return;
+        this.session = name;
+        liveCall.session = name;
+        const title = (await this.#find(name))?.title || "a new session";
+        this.#bridge?.context(MOVED(title));
+        await this.#applyHold({ tell: false });
     }
 
     /** The transcript of the last call, cleared away. */
@@ -220,28 +295,99 @@ export class PersonaCall {
         this.lines = [];
         this.failure = null;
         this.ended = null;
+        this.session = null;
     }
 
     /**
-     * Plays the persona in `screen` until the returned function is called.
+     * Plays the persona's video in `video` until the returned function is
+     * called.
      *
-     * @param {Screen} screen
+     * @param {HTMLVideoElement} video
      * @returns {() => void}
      */
-    attach(screen) {
-        this.#screen = screen;
+    attachVideo(video) {
+        this.#video = video;
         this.#showTracks();
         return () => {
-            if (this.#screen === screen) this.#screen = null;
+            if (this.#video === video) this.#video = null;
+        };
+    }
+
+    /**
+     * Plays the persona's voice in `audio` until the returned function is
+     * called: an element kept while the call runs, wherever the person
+     * looks.
+     *
+     * @param {HTMLAudioElement} audio
+     * @returns {() => void}
+     */
+    attachAudio(audio) {
+        this.#audio = audio;
+        this.#showTracks();
+        return () => {
+            if (this.#audio === audio) this.#audio = null;
         };
     }
 
     #showTracks() {
         const conversation = this.#conversation;
-        const screen = this.#screen;
-        if (conversation === null || screen === null || conversation.state !== "connected") return;
-        conversation.avatar.videoTrack?.attach(screen.video);
-        conversation.avatar.audioTrack?.attach(screen.audio);
+        if (conversation === null || conversation.state !== "connected") return;
+        if (this.#video !== null) conversation.avatar.videoTrack?.attach(this.#video);
+        if (this.#audio !== null) conversation.avatar.audioTrack?.attach(this.#audio);
+    }
+
+    /** What the studio told the persona, kept in the transcript.
+     *  @param {Record<string, unknown>} event */
+    #noted(event) {
+        const kind = /^session\.(thinking|instructions|commentary)\.append$/.exec(String(event.type))?.[1];
+        if (kind !== undefined && typeof event.content === "string") {
+            this.lines = withNote(this.lines, /** @type {"thinking" | "instructions" | "commentary"} */ (kind), event.content);
+        }
+    }
+
+    /**
+     * Holds the call while the person looks at another session, and goes
+     * on when they're back; the persona is told either way, unless `tell`
+     * is false (a move says so itself).
+     *
+     * @param {{ tell?: boolean }} [options]
+     */
+    async #applyHold({ tell = true } = {}) {
+        const conversation = this.#conversation;
+        if (conversation === null || this.phase !== "live") return;
+        const away = this.#looking !== this.session;
+        if (away && !this.held) {
+            this.held = true;
+            this.#heldSince = Date.now();
+            this.#holdTimer ??= setInterval(() => this.#holdTooLong(), HOLD_CHECK_MS);
+            if (tell) this.#bridge?.context(STEPPED_AWAY);
+            if (!this.muted) {
+                this.#holdMuted = true;
+                await conversation.user.muteAudio();
+                this.muted = conversation.user.isMuted;
+            }
+        } else if (!away && this.held) {
+            this.held = false;
+            this.#stopHoldTimer();
+            if (tell) this.#bridge?.context(BACK);
+            if (this.#holdMuted) {
+                this.#holdMuted = false;
+                await conversation.user.unmuteAudio();
+                this.muted = conversation.user.isMuted;
+            }
+        }
+    }
+
+    /** A call on hold long enough, with nothing still to be told, ends. */
+    #holdTooLong() {
+        if (!this.held || Date.now() - this.#heldSince < HOLD_MS) return;
+        if ((this.#bridge?.open.length ?? 0) > 0) return;
+        void this.hangUp(`The call ended after ${Math.round(HOLD_MS / 60_000)} minutes on hold.`);
+    }
+
+    #stopHoldTimer() {
+        if (this.#holdTimer !== null) clearInterval(this.#holdTimer);
+        this.#holdTimer = null;
     }
 
     /** @param {ConversationEvent} event */
@@ -263,6 +409,8 @@ export class PersonaCall {
                 void this.#conversation
                     ?.sendInterfaceEvent({ type: "response.create", response: { instructions: GREETING } })
                     .catch(() => {});
+                // the person may have looked away while it connected
+                void this.#applyHold();
                 break;
             case "speaking-changed":
                 if (event.participant === "avatar") this.personaSpeaking = event.isSpeaking;
@@ -275,7 +423,8 @@ export class PersonaCall {
                 this.note = "Still connecting: a VPN or a privacy extension can block calls.";
                 break;
             case "mic-silent-changed":
-                this.note = event.silent ? "Your microphone is on, but no sound from it reaches the call." : null;
+                // a muted microphone is silent by choice
+                this.note = event.silent && !this.muted ? "Your microphone is on, but no sound from it reaches the call." : null;
                 break;
             case "network-changed":
                 this.note = event.quality === "good" ? null : event.quality === "poor" ? "The connection is poor." : "The connection dropped.";
@@ -291,8 +440,14 @@ export class PersonaCall {
         this.#conversation = null;
         // hand-offs still open go unanswered: the turns they started go on
         this.#bridge?.close();
-        if (liveCall.bridge === this.#bridge) liveCall.bridge = null;
+        if (liveCall.bridge === this.#bridge) {
+            liveCall.bridge = null;
+            liveCall.session = null;
+        }
         this.#bridge = null;
+        this.#stopHoldTimer();
+        this.#holdMuted = false;
+        this.held = false;
         this.phase = "idle";
         this.note = null;
         this.personaSpeaking = false;

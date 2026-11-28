@@ -70,7 +70,7 @@ agent that runs for minutes is that kind of work.
    first line. Sessions mix spoken and typed turns, and the marker
    says which was which through folds, undos and forks.
 5. **What is spoken is its own channel.** While a call is live the
-   agent of the session being looked at (never a delegate) has a `say`
+   agent of the call's session (never a delegate) has a `say`
    tool: plain English, no code, paths or long numbers, which it
    refuses saying why. Its reply stays whole, for the screen and the
    record. What it says answers the hand-offs its turn has taken,
@@ -134,7 +134,9 @@ agent that runs for minutes is that kind of work.
   to build something, it said it passed the request on, and, with
   nothing answering yet, waited.
 - **How the bridge settles what's open** (slice 3): a hand-off goes to
-  the session being looked at when it comes. The turn that takes its
+  the call's session (at first it went to the session being looked
+  at; [calls-design.md](calls-design.md) bound calls to a session).
+  The turn that takes its
   message (the one it starts, the one it reaches as a note, or the
   next when it came after that turn's last tool call) answers it; a
   turn that takes several answers the last with its reply and the rest
@@ -145,8 +147,8 @@ agent that runs for minutes is that kind of work.
   Checked against a real turn on the scripted model, not yet on a
   call.
 - **The agent's side** (slice 4): the primer's voice section and
-  `say` come and go together, for turns of the session being looked
-  at while a call runs. On the scripted model, a `say` naming a path
+  `say` come and go together, for turns of the call's session while
+  a call runs, on hold or not. On the scripted model, a `say` naming a path
   was refused, the next answered the hand-off, and the turn's end
   didn't speak again; a turn with no call has no `say`. Whether a
   real model uses it well is for a call to show.

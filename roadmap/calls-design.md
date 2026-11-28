@@ -181,10 +181,14 @@ A server is needed only where a service refuses pages:
 
 ## Plan
 
-1. **Calls belong to a session**: the call's session, hold on leaving
-   it (muted, the front told), the chip, the mark in the list, move or
-   keep when calling from elsewhere, the hold timeout, the front's
-   notes in the captions.
+1. **Calls belong to a session** (done, on `spike/persona-call`): the
+   call's session, hold on leaving it (muted, the front told), the
+   chip, the mark in the list, move or keep when calling from
+   elsewhere, the hold timeout, the front's notes in the captions. The
+   chip offers the move (Move here) rather than the call button, which
+   shows only when no call runs. On a phone's header it fits only the
+   phone, Back and End: the muted phone says it holds, and moving waits
+   for a wider screen.
 2. **Starting fast**: the greeting at once, the facts, the recap and
    its cache.
 3. **Calls end and the session remembers**: the call's log at hang-up,

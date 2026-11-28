@@ -11,6 +11,10 @@
  * cut short when the person spoke over it or a revise cut it. Chunks
  * carry their own spaces, so they join as they are. Words typed are
  * never in these events.
+ *
+ * What the studio told the persona (context, progress, answers,
+ * instructions) is kept beside them as notes, so the person sees the
+ * whole round trip.
  */
 
 /** The most lines kept: a long call's earliest go first. */
@@ -18,12 +22,25 @@ export const MAX_LINES = 400;
 
 /**
  * @typedef {object} Line
- * @property {"you" | "persona"} who
+ * @property {"you" | "persona" | "note"} who  a note is what the studio told the persona
  * @property {string} text
  * @property {boolean} live  still arriving
  * @property {boolean} [cut]  a reply of the persona's that stopped short
  * @property {string} [id]  the event that settled one of the person's turns
+ * @property {"thinking" | "instructions" | "commentary"} [kind]  a note's
  */
+
+/**
+ * The transcript with a note of what the studio told the persona.
+ *
+ * @param {Line[]} lines
+ * @param {"thinking" | "instructions" | "commentary"} kind
+ * @param {string} text
+ * @returns {Line[]}
+ */
+export function withNote(lines, kind, text) {
+    return text === "" ? lines : bounded([...lines, { who: "note", kind, text, live: false }]);
+}
 
 /**
  * @param {Line[]} lines

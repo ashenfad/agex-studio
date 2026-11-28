@@ -1,8 +1,10 @@
 /**
  * The bridge between a call with the live persona and the studio's
- * sessions: a hand-off becomes a message to the session the person is
- * looking at, the turn that takes it is told to the persona quietly as
- * it runs, and its answer is given to the persona to say.
+ * sessions: a hand-off becomes a message to the call's session (the one
+ * it was started in, or moved to), the turn that takes it is told to the
+ * persona quietly as it runs, and its answer is given to the persona to
+ * say. A hand-off made before the call moved is still answered, named by
+ * its session's title.
  *
  * The persona hands off with no task named (`client` delegation), so the
  * message is what was said on the call since the previous hand-off, each
@@ -19,8 +21,8 @@
  * is put to the persona at once, as an instruction: those are answered
  * on screen, never aloud.
  *
- * While a call runs, the agent of the session the person is looking at
- * can say something itself (the `say` tool, `persona-say.js`): it answers
+ * While a call runs, the agent of the call's session can say something
+ * itself (the `say` tool, `persona-say.js`): it answers
  * the hand-offs its turn has taken, which then end; with none open it is
  * told to the person all the same. A turn that ends without saying
  * anything answers with its reply's first lines.
@@ -51,12 +53,13 @@ export const SAID = `${PERSONA_NAME} will tell the person, in its own words.`;
 export const NO_CALL = "The call has ended: nothing was said. The person reads your reply on screen.";
 
 /**
- * The bridge of the call in progress, while there is one: what the
- * session's turns speak through. Set and cleared by the call.
+ * The call in progress, while there is one: its bridge, what the turns
+ * of its session speak through, and its session's name. Set and cleared
+ * by the call.
  *
- * @type {{ bridge: PersonaBridge | null }}
+ * @type {{ bridge: PersonaBridge | null, session: string | null }}
  */
-export const liveCall = { bridge: null };
+export const liveCall = { bridge: null, session: null };
 
 /**
  * @typedef {import("./session.svelte.js").TurnHappening} TurnHappening
@@ -68,6 +71,7 @@ export const liveCall = { bridge: null };
  *
  * @typedef {object} BridgeSession
  * @property {string} name
+ * @property {string} [title]
  * @property {(text: string) => Promise<void>} say
  * @property {(watcher: (happening: TurnHappening) => void) => () => void} watchTurns
  */
@@ -133,7 +137,7 @@ const PERSON = "Person: ";
  */
 export function handOffMessage(lines) {
     const said = lines
-        .filter((line) => line.text.trim() !== "")
+        .filter((line) => line.who !== "note" && line.text.trim() !== "")
         .map((line) => `${line.who === "you" ? PERSON : `${PERSONA_NAME}: `}${line.text.trim()}${line.cut ? "…" : ""}`);
     if (said.length === 0) said.push(`(${PERSONA_NAME} passed this on with nothing new said since the last request.)`);
     return `${MARKER}\n${said.join("\n")}`;
@@ -228,6 +232,7 @@ function clip(content) {
 export class PersonaBridge {
     #send;
     #current;
+    #home;
     /** What was said since the last hand-off. @type {Line[]} */
     #lines = [];
     /** Hand-offs waiting for the person's words to settle. @type {string[]} */
@@ -243,11 +248,23 @@ export class PersonaBridge {
     /**
      * @param {object} deps
      * @param {(event: Record<string, unknown>) => Promise<void>} deps.send  an event to the call
-     * @param {() => BridgeSession | null | Promise<BridgeSession | null>} deps.current  the session the person is looking at
+     * @param {() => BridgeSession | null | Promise<BridgeSession | null>} deps.current  the call's session, where hand-offs go
+     * @param {() => string | null} [deps.home]  the call's session's name now: news from any other is named
      */
-    constructor({ send, current }) {
+    constructor({ send, current, home = () => null }) {
         this.#send = send;
         this.#current = current;
+        this.#home = home;
+    }
+
+    /**
+     * Quiet context for the persona, about no hand-off: the person
+     * stepped away, came back, moved the call.
+     *
+     * @param {string} text
+     */
+    context(text) {
+        if (!this.#closed) void this.#append("thinking", null, text);
     }
 
     /** The hand-offs not yet answered, oldest first. */
@@ -283,7 +300,7 @@ export class PersonaBridge {
         if (this.#closed) return NO_CALL;
         const taken = this.#open.filter((handOff) => handOff.session === session && handOff.taken);
         if (taken.length > 0) this.#answer(taken, words);
-        else void this.#append("commentary", null, words);
+        else void this.#append("commentary", null, this.#named(session, words));
         return SAID;
     }
 
@@ -408,7 +425,18 @@ export class PersonaBridge {
         }
         handOff.sent = handOff.doing;
         handOff.sentAt = Date.now();
-        void this.#append("thinking", handOff.id, handOff.doing);
+        void this.#append("thinking", handOff.id, this.#named(handOff.session, handOff.doing));
+    }
+
+    /**
+     * `text` about `session`, named when the call has moved on from it.
+     *
+     * @param {BridgeSession} session
+     * @param {string} text
+     */
+    #named(session, text) {
+        const home = this.#home();
+        return home === null || home === session.name ? text : `In the session "${session.title || session.name}": ${text}`;
     }
 
     /**
@@ -431,9 +459,9 @@ export class PersonaBridge {
      */
     #answer(done, content) {
         for (const handOff of done) this.#drop(handOff);
-        for (const handOff of done.slice(0, -1)) void this.#append("commentary", handOff.id, TOGETHER);
+        for (const handOff of done.slice(0, -1)) void this.#append("commentary", handOff.id, this.#named(handOff.session, TOGETHER));
         const last = done.at(-1);
-        if (last !== undefined) void this.#append("commentary", last.id, content);
+        if (last !== undefined) void this.#append("commentary", last.id, this.#named(last.session, content));
     }
 
     /** @param {HandOff} handOff */

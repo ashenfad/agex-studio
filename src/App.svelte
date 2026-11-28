@@ -5,7 +5,7 @@
      * app and the files), split where the person drags it; the app full
      * screen; and the settings for the model.
      */
-    import { onMount } from 'svelte'
+    import { onMount, untrack } from 'svelte'
     import { errorText } from './lib/errors.js'
     import { readLocal, writeLocal } from './lib/local.js'
     import { loadModels } from './lib/openrouter-models.js'
@@ -25,7 +25,10 @@
     import { studio } from './lib/studio.svelte.js'
     import { sync } from './lib/sync.svelte.js'
     import Workbench from './lib/Workbench.svelte'
+    import CallChip from './lib/CallChip.svelte'
+    import { PERSONA_NAME } from './lib/minter-client.js'
     import PersonaPane from './lib/PersonaPane.svelte'
+    import PhoneIcon from './lib/PhoneIcon.svelte'
     import { personaCall } from './lib/persona-call.svelte.js'
 
     /** @param {string} key @param {boolean} on */
@@ -196,6 +199,31 @@
         if (states.some((s) => s === 'syncing')) return { glyph: '↻', title: 'Syncing' }
         return null
     })
+
+    /** Where the call's voice plays: kept while the call runs, whichever
+     *  session the person looks at. @type {HTMLAudioElement | undefined} */
+    let callAudio = $state()
+    $effect(() => {
+        if (callAudio) return personaCall.attachAudio(callAudio)
+    })
+    // the call holds while the person looks at another session
+    $effect(() => {
+        const name = studio.current?.name ?? null
+        untrack(() => personaCall.looking(name))
+    })
+    // a call whose session was deleted ends
+    $effect(() => {
+        const name = personaCall.session
+        if (!personaCall.active || personaCall.phase === 'ending' || name === null || studio.opened(name) !== undefined) return
+        untrack(() => void personaCall.hangUp("The call's session was deleted."))
+    })
+    /** The call's band shows in the call's session: while it runs, and
+     *  after, with its transcript, until closed. */
+    const showCall = $derived(
+        personaCall.session !== null &&
+            studio.current?.name === personaCall.session &&
+            (personaCall.active || personaCall.lines.length > 0 || personaCall.failure !== null || personaCall.ended !== null),
+    )
 </script>
 
 {#if playing && fetchingGist}
@@ -236,15 +264,17 @@
         <a class="icon" href="/docs/" target="_blank" rel="noreferrer" aria-label="Help: the docs" title="Help: how the studio works (opens the docs)">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
         </a>
-        {#if $settingsStore.personaCalls || personaCall.active}
+        {#if personaCall.active}
+            <CallChip />
+        {:else if $settingsStore.personaCalls}
             <button
                 class="icon"
-                class:on={personaCall.active}
-                onclick={() => (personaCall.active ? personaCall.hangUp() : personaCall.start())}
-                aria-label={personaCall.active ? 'Hang up' : 'Call the persona'}
-                title={personaCall.active ? 'Hang up' : 'Talk instead of typing: a call with a live persona'}
+                onclick={() => studio.current !== null && personaCall.start(studio.current.name)}
+                disabled={studio.current === null}
+                aria-label="Call {PERSONA_NAME}"
+                title="Talk instead of typing: a call with a live persona about this session"
             >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>
+                <PhoneIcon />
             </button>
         {/if}
         <button class="icon" onclick={openSettings} aria-label="Settings" title="Settings: the model, sync, publishing and keys for apps">
@@ -259,7 +289,7 @@
             <SessionList onPicked={() => (drawerOpen = false)} />
         </aside>
         <main>
-            {#if personaCall.active || personaCall.lines.length > 0 || personaCall.failure || personaCall.ended}
+            {#if showCall}
                 <PersonaPane />
             {/if}
             {#if failed}
@@ -289,6 +319,11 @@
     </div>
 </div>
 
+{/if}
+
+{#if personaCall.active}
+    <!-- the call's voice, heard from any session -->
+    <audio bind:this={callAudio} autoplay></audio>
 {/if}
 
 {#if fullscreen}
