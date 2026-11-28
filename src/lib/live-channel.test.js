@@ -139,6 +139,51 @@ describe("a GPT-Live call", () => {
         expect(unreachable.pc.close).toHaveBeenCalled();
     });
 
+    it("gives up on a session request that doesn't answer in time, leaving nothing open", async () => {
+        vi.useFakeTimers();
+        const { channel, fetch, track, pc } = setup();
+        fetch.mockImplementationOnce(
+            (_url, init) => new Promise((_resolve, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason))),
+        );
+        const connecting = channel.connect().catch((e) => e);
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+        await vi.advanceTimersByTimeAsync(20_000);
+        const failed = await connecting;
+        expect(failed).toBeInstanceOf(LiveError);
+        expect(channel.explain(failed)).toMatch(/didn't answer in time/);
+        expect(track.stop).toHaveBeenCalled();
+        expect(pc.close).toHaveBeenCalled();
+        vi.useRealTimers();
+    });
+
+    it("stops the session request when the call is hung up while it waits", async () => {
+        const { channel, fetch } = setup();
+        /** @type {AbortSignal | undefined} */
+        let signal;
+        fetch.mockImplementationOnce((_url, init) => {
+            signal = init.signal;
+            return new Promise((_resolve, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason)));
+        });
+        const connecting = channel.connect().catch((e) => e);
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+        await channel.disconnect();
+        expect(signal?.aborted).toBe(true);
+        expect(await connecting).toBeInstanceOf(LiveError);
+    });
+
+    it("says the connection was lost when the call drops without GPT-Live's word", async () => {
+        const dropped = setup();
+        await dropped.connected();
+        dropped.dc.fire("close");
+        expect(dropped.heard.slice(-2)).toEqual([{ type: "ended", why: "The connection was lost." }, { type: "closed" }]);
+
+        const failed = setup();
+        await failed.connected();
+        failed.pc.connectionState = "failed";
+        failed.pc.fire("connectionstatechange", {});
+        expect(failed.heard.slice(-2)).toEqual([{ type: "ended", why: "The connection was lost." }, { type: "closed" }]);
+    });
+
     it("stops a microphone that opens after the call was hung up", async () => {
         const { channel, getUserMedia, track, fetch } = setup();
         /** @type {(mic: any) => void} */

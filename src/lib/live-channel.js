@@ -126,10 +126,11 @@ function refusal(status, body) {
  * @param {object} session  its configuration (`sessionConfig`)
  * @param {string} sdp
  * @param {typeof fetch} [fetchImpl]
+ * @param {AbortSignal} [signal]  aborted, the request stops, rejecting with its reason when that is a LiveError
  * @returns {Promise<{ id: string, answer: string }>}
  * @throws {LiveError}
  */
-export async function startSession(key, session, sdp, fetchImpl = fetch) {
+export async function startSession(key, session, sdp, fetchImpl = fetch, signal) {
     if (key.trim() === "") throw new LiveError("There's no OpenAI key in Settings → Calls.");
     let response;
     try {
@@ -138,14 +139,24 @@ export async function startSession(key, session, sdp, fetchImpl = fetch) {
             headers: { Authorization: `Bearer ${key.trim()}`, "Content-Type": "application/json" },
             body: JSON.stringify({ session, transport: { type: "webrtc", sdp } }),
             credentials: "omit",
+            ...(signal !== undefined && { signal }),
         });
     } catch {
-        throw new LiveError("The studio couldn't reach OpenAI.");
+        throw stopped(signal) ?? new LiveError("The studio couldn't reach OpenAI.");
     }
     const body = await response.json().catch(() => null);
+    const stop = stopped(signal);
+    if (stop !== null) throw stop;
     if (!response.ok) throw new LiveError(refusal(response.status, body), { status: response.status, code: body?.error?.code });
     if (typeof body?.transport?.sdp !== "string") throw new LiveError("OpenAI answered without a way to connect the call.");
     return { id: String(body.session?.id ?? ""), answer: body.transport.sdp };
+}
+
+/** Why a request was stopped, when its signal says so in words for the
+ *  person. @param {AbortSignal | undefined} signal @returns {LiveError | null} */
+function stopped(signal) {
+    if (signal?.aborted !== true) return null;
+    return signal.reason instanceof LiveError ? signal.reason : new LiveError("The call was stopped before it started.");
 }
 
 /**
@@ -336,6 +347,8 @@ export function liveChannel({
     let over = false;
     /** Resolves on `session.closed`, GPT-Live's last word. */
     let lastWord = () => {};
+    /** Stops the session request still on its way. @type {AbortController | null} */
+    let asking = null;
 
     /** @param {Record<string, unknown>} event */
     const send = (event) => {
@@ -347,11 +360,19 @@ export function liveChannel({
     const close = () => {
         if (over) return;
         over = true;
+        asking?.abort(new LiveError("The call closed before it started."));
         read.flush();
         dc?.close();
         pc?.close();
         for (const track of mic?.getTracks() ?? []) track.stop();
         emit({ type: "closed" });
+    };
+    /** The call went without GPT-Live saying why: the person is told the
+     *  connection was lost (an end GPT-Live gave is told by `read`). */
+    const lost = () => {
+        if (over) return;
+        emit({ type: "ended", why: endWords("connection_lost") });
+        close();
     };
 
     /** The microphone, the connection and GPT-Live's session, in turn. */
@@ -396,18 +417,28 @@ export function liveChannel({
             channel.addEventListener("close", () => {
                 clearTimeout(timer);
                 reject(new LiveError("The call closed before it started."));
-                close();
+                lost();
             });
         });
         // awaited once the answer is in; a call that closes first isn't left unheard
         started.catch(() => {});
         connection.addEventListener("connectionstatechange", () => {
-            if (connection.connectionState === "failed" || connection.connectionState === "closed") close();
+            if (connection.connectionState === "failed" || connection.connectionState === "closed") lost();
         });
         const offer = await connection.createOffer();
         await connection.setLocalDescription(offer);
         await gathered(connection);
-        const { answer } = await startSession(key, sessionConfig({ model, voice }), connection.localDescription?.sdp ?? offer.sdp ?? "", fetchImpl);
+        // the request too must answer in time, or the call never leaves "Calling…"
+        const request = new AbortController();
+        asking = request;
+        const deadline = setTimeout(() => request.abort(new LiveError("OpenAI didn't answer in time to start the call.")), START_MS);
+        let answer;
+        try {
+            ({ answer } = await startSession(key, sessionConfig({ model, voice }), connection.localDescription?.sdp ?? offer.sdp ?? "", fetchImpl, request.signal));
+        } finally {
+            clearTimeout(deadline);
+            asking = null;
+        }
         if (over) return;
         await connection.setRemoteDescription({ type: "answer", sdp: answer });
         await started;
