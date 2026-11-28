@@ -121,7 +121,7 @@ describe("what it says of itself", () => {
 
     it("describes each setup without its prompt", async () => {
         const listed = await body(await minter().handle(request("/setups")));
-        expect(listed).toEqual([{ name: "builder", description: "a test persona", persona: "mira", delegation: "client" }]);
+        expect(listed).toEqual([{ name: "builder", service: "nuance", description: "a test persona", persona: "mira", delegation: "client" }]);
     });
 
     it("refuses other methods on its routes, and other routes", async () => {
@@ -250,6 +250,8 @@ describe("setups", () => {
         expect(problems({ personality: prompt, interface_setup: { runtime_tools: { switch_identity: true } } })).toHaveLength(1);
         expect(setupProblems("ok", { token: [] })).toHaveLength(1);
         expect(setupProblems("ok", "builder")).toHaveLength(1);
+        expect(setupProblems("ok", { service: "openai", token: { personality: prompt } })).toHaveLength(1);
+        expect(setupProblems("ok", { service: "nuance", token: { personality: prompt } })).toEqual([]);
     });
 
     it("won't start over a setup Nuance would refuse", () => {

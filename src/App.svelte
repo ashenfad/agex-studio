@@ -26,7 +26,7 @@
     import { sync } from './lib/sync.svelte.js'
     import Workbench from './lib/Workbench.svelte'
     import CallChip from './lib/CallChip.svelte'
-    import { PERSONA_NAME } from './lib/minter-client.js'
+    import { PERSONA_NAME } from './lib/calls.js'
     import PersonaPane from './lib/PersonaPane.svelte'
     import PhoneIcon from './lib/PhoneIcon.svelte'
     import { personaCall } from './lib/persona-call.svelte.js'

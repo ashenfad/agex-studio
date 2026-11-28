@@ -67,13 +67,19 @@ export const STORAGE_KEY = "agex-studio-settings";
  *     publish sessions; the sync token is tried when empty.
  * @property {boolean} notifyOnFinish — a desktop notification when a
  *     turn ends while the person isn't looking (see `notify.js`).
- * @property {boolean} personaCalls — calls with a live persona (Nuance
- *     Live) offered in the header. Off, the studio asks the minter
- *     nothing: Chrome asks the person before a public page reaches
- *     their machine, and nobody without a minter should be asked.
- * @property {string} minterUrl — the local minter that mints the
- *     persona's session tokens (`pnpm minter`), which holds the Nuance
- *     key so the page never does.
+ * @property {boolean} personaCalls — calls with a live persona offered
+ *     in the header. Off, the studio asks no call service anything (nor
+ *     the minter: Chrome asks the person before a public page reaches
+ *     their machine, and nobody without a minter should be asked).
+ * @property {string} callService — the service calls are made on, by id
+ *     (`call-services.js`).
+ * @property {string} minterUrl — Nuance Live's: the local minter that
+ *     mints the persona's session tokens (`pnpm minter`), which holds the
+ *     Nuance key so the page never does.
+ * @property {string} callSetup — Nuance Live's: the minter's setup calls
+ *     are minted for.
+ * @property {number} callHoldMinutes — how long a call may wait on hold,
+ *     with nothing pending, before it ends.
  */
 
 /** @type {Settings} */
@@ -97,7 +103,10 @@ export const DEFAULTS = {
     publishToken: "",
     notifyOnFinish: false,
     personaCalls: false,
+    callService: "nuance",
     minterUrl: "http://127.0.0.1:8791",
+    callSetup: "builder",
+    callHoldMinutes: 5,
 };
 
 /** @type {((s: Settings) => void)[]} */

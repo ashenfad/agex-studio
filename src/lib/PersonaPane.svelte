@@ -5,7 +5,7 @@
      *  chip shows the call elsewhere), and keeps the last call's
      *  transcript until the person closes it. Its voice plays from the
      *  page, not here, so it is heard from any session. */
-    import { PERSONA_NAME } from './minter-client.js'
+    import { PERSONA_NAME } from './calls.js'
     import { personaCall } from './persona-call.svelte.js'
 
     /** @type {HTMLVideoElement | undefined} */
@@ -18,7 +18,7 @@
     })
 
     /** What each note was, as a label. */
-    const NOTE_KINDS = { thinking: 'context', instructions: 'to say now', commentary: 'to tell you' }
+    const NOTE_KINDS = { context: 'context', progress: 'progress', answer: 'to tell you', tell: 'to tell you', instruct: 'to say now' }
 
     // the latest words in view as they arrive
     $effect(() => {
@@ -48,7 +48,7 @@
                 {#if line.who === 'note'}
                     <li class="note" title="What the studio told {PERSONA_NAME}">
                         <span class="who">→ {PERSONA_NAME}</span>
-                        <span class="kind">{NOTE_KINDS[line.kind ?? 'thinking']}</span>
+                        <span class="kind">{NOTE_KINDS[line.kind ?? 'context']}</span>
                         {line.text}
                     </li>
                 {:else}

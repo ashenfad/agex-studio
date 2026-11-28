@@ -13,7 +13,7 @@
      */
     import { errorText } from './errors.js'
     import { formatDate } from './format-time.js'
-    import { PERSONA_NAME } from './minter-client.js'
+    import { PERSONA_NAME } from './calls.js'
     import { personaCall } from './persona-call.svelte.js'
     import PhoneIcon from './PhoneIcon.svelte'
     import { STATUS_TITLES, statusOf } from './status.js'

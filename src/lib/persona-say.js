@@ -9,7 +9,7 @@
  * like a phone number, said in an append, can end the call).
  */
 
-import { PERSONA_NAME } from "./minter-client.js";
+import { PERSONA_NAME } from "./calls.js";
 import { NO_CALL, liveCall, speakable } from "./persona-bridge.js";
 
 /** The most the agent may say at once. */

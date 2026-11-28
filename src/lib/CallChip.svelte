@@ -3,7 +3,7 @@
      *  whose session it is in, whether it is on hold, and its controls.
      *  Away from the call's session it offers to go back, or to move the
      *  call to the session being looked at. */
-    import { PERSONA_NAME } from './minter-client.js'
+    import { PERSONA_NAME } from './calls.js'
     import { personaCall } from './persona-call.svelte.js'
     import PhoneIcon from './PhoneIcon.svelte'
     import { studio } from './studio.svelte.js'

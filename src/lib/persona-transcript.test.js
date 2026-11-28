@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { MAX_LINES, applyEvent, withNote } from "./persona-transcript.js";
 
-/** @param {Record<string, unknown>[]} events */
+/** @typedef {import("./calls.js").ChannelEvent} ChannelEvent */
+
+/** @param {ChannelEvent[]} events */
 const replay = (events) => events.reduce(applyEvent, /** @type {import("./persona-transcript.js").Line[]} */ ([]));
 
-const you = (delta) => ({ type: "session.input_transcript.delta", delta });
-const settled = (transcript, event_id, more = {}) => ({ type: "session.input_transcript.done", transcript, event_id, ...more });
-const persona = (delta) => ({ type: "session.output_transcript.delta", delta });
-const replyEnd = (reason = "completed") => ({ type: "session.output_audio.done", reason });
+/** @param {string} delta @returns {ChannelEvent} */
+const you = (delta) => ({ type: "you", delta });
+/** @param {string} text @param {string} id @param {{ replaces?: string }} [more] @returns {ChannelEvent} */
+const settled = (text, id, more = {}) => ({ type: "you-done", text, id, ...more });
+/** @param {string} delta @returns {ChannelEvent} */
+const persona = (delta) => ({ type: "persona", delta });
+/** @param {boolean} [cut] @returns {ChannelEvent} */
+const replyEnd = (cut = false) => ({ type: "persona-done", cut });
 
 describe("a call's transcript", () => {
     it("joins the person's live chunks, then settles them", () => {
@@ -26,10 +32,9 @@ describe("a call's transcript", () => {
     });
 
     it("marks a reply that stopped short", () => {
-        expect(replay([persona("So the"), replyEnd("interrupted")])[0].cut).toBe(true);
-        expect(replay([persona("So the"), replyEnd("revised")])[0].cut).toBe(true);
-        expect(replay([persona("Done."), replyEnd("completed")])[0].cut).toBeUndefined();
-        expect(replay([persona("Done."), replyEnd("something new")])[0]).toEqual({ who: "persona", text: "Done.", live: false });
+        expect(replay([persona("So the"), replyEnd(true)])[0].cut).toBe(true);
+        expect(replay([persona("Done."), replyEnd()])[0].cut).toBeUndefined();
+        expect(replay([persona("Done."), replyEnd()])[0]).toEqual({ who: "persona", text: "Done.", live: false });
     });
 
     it("starts a new line for each reply and each turn", () => {
@@ -38,7 +43,7 @@ describe("a call's transcript", () => {
     });
 
     it("keeps the person talking over the persona apart from it", () => {
-        const lines = replay([persona("Let me"), you("Wait"), replyEnd("interrupted"), settled("Wait, stop.", "e2"), persona("Sure.")]);
+        const lines = replay([persona("Let me"), you("Wait"), replyEnd(true), settled("Wait, stop.", "e2"), persona("Sure.")]);
         expect(lines).toEqual([
             { who: "persona", text: "Let me", live: false, cut: true },
             { who: "you", text: "Wait, stop.", live: false, id: "e2" },
@@ -52,7 +57,7 @@ describe("a call's transcript", () => {
             settled("Make it", "e1"),
             replyEnd(),
             you(" bigger"),
-            settled("Make it bigger.", "e2", { replaces_event_id: "e1" }),
+            settled("Make it bigger.", "e2", { replaces: "e1" }),
         ]);
         expect(lines).toEqual([{ who: "you", text: "Make it bigger.", live: false, id: "e2" }]);
     });
@@ -67,13 +72,13 @@ describe("a call's transcript", () => {
     });
 
     it("ends whatever was arriving when the call closes", () => {
-        const lines = replay([persona("Goodb"), { type: "session.closed", reason: "end_call" }]);
+        const lines = replay([persona("Goodb"), { type: "closed" }]);
         expect(lines).toEqual([{ who: "persona", text: "Goodb", live: false }]);
     });
 
     it("leaves the transcript as it was for other events", () => {
         const lines = replay([settled("Hi.", "e1")]);
-        expect(applyEvent(lines, { type: "session.started" })).toBe(lines);
+        expect(applyEvent(lines, { type: "connected" })).toBe(lines);
         expect(applyEvent(lines, persona(""))).toBe(lines);
         expect(applyEvent(lines, replyEnd())).toBe(lines);
     });
@@ -87,11 +92,11 @@ describe("a call's transcript", () => {
     });
 
     it("keeps notes of what the studio told the persona beside what was said", () => {
-        const said = replay([{ type: "session.output_transcript.delta", delta: "Hi" }]);
-        const noted = withNote(said, "commentary", "The builder says: done.");
-        expect(noted.at(-1)).toEqual({ who: "note", kind: "commentary", text: "The builder says: done.", live: false });
-        expect(withNote(said, "thinking", "")).toBe(said);
+        const said = replay([persona("Hi")]);
+        const noted = withNote(said, "answer", "The builder says: done.");
+        expect(noted.at(-1)).toEqual({ who: "note", kind: "answer", text: "The builder says: done.", live: false });
+        expect(withNote(said, "context", "")).toBe(said);
         // the persona's reply still arriving goes on after a note
-        expect(applyEvent(noted, { type: "session.output_transcript.delta", delta: " there" })[0].text).toBe("Hi there");
+        expect(applyEvent(noted, persona(" there"))[0].text).toBe("Hi there");
     });
 });

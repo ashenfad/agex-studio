@@ -1,16 +1,16 @@
 /**
- * A call's transcript, from the session's events: what the person said,
- * as the persona settled it, and what the persona said, as it played.
+ * A call's transcript, from its channel's events (`calls.js`): what the
+ * person said, as the service settled it, and what the persona said, as
+ * it played.
  *
- * The person's words arrive as live chunks (`session.input_transcript.delta`),
- * then once the persona opens a reply, settled (`.done`), which may differ
- * from the chunks joined and is the record of the turn; a later `.done`
- * can replace an earlier one (`replaces_event_id`). The persona's words
- * arrive as chunks while it speaks (`session.output_transcript.delta`),
- * and its reply ends when its audio does (`session.output_audio.done`),
- * cut short when the person spoke over it or a revise cut it. Chunks
- * carry their own spaces, so they join as they are. Words typed are
- * never in these events.
+ * The person's words arrive as live chunks (`you`), then settled
+ * (`you-done`), which may differ from the chunks joined and is the record
+ * of the turn; a later reading can replace an earlier one, by its id. The
+ * persona's words arrive as chunks while it speaks (`persona`), and its
+ * reply ends with `persona-done`, cut short when the person spoke over it
+ * or it was revised. Chunks carry their own spaces, so they join as they
+ * are. The call's end (`closed`) settles whatever was still arriving.
+ * Words typed are never in these events.
  *
  * What the studio told the persona (context, progress, answers,
  * instructions) is kept beside them as notes, so the person sees the
@@ -27,14 +27,14 @@ export const MAX_LINES = 400;
  * @property {boolean} live  still arriving
  * @property {boolean} [cut]  a reply of the persona's that stopped short
  * @property {string} [id]  the event that settled one of the person's turns
- * @property {"thinking" | "instructions" | "commentary"} [kind]  a note's
+ * @property {import("./calls.js").NoteKind} [kind]  a note's
  */
 
 /**
  * The transcript with a note of what the studio told the persona.
  *
  * @param {Line[]} lines
- * @param {"thinking" | "instructions" | "commentary"} kind
+ * @param {import("./calls.js").NoteKind} kind
  * @param {string} text
  * @returns {Line[]}
  */
@@ -72,23 +72,23 @@ function bounded(lines) {
  * nothing in it.
  *
  * @param {Line[]} lines
- * @param {Record<string, unknown>} event
+ * @param {import("./calls.js").ChannelEvent} event
  * @returns {Line[]}
  */
 export function applyEvent(lines, event) {
     switch (event.type) {
-        case "session.input_transcript.delta": {
-            const delta = String(event.delta ?? "");
+        case "you": {
+            const delta = event.delta;
             if (delta === "") return lines;
             const at = lastLive(lines, "you");
             if (at >= 0) return patched(lines, at, { text: lines[at].text + delta });
             return bounded([...lines, { who: "you", text: delta, live: true }]);
         }
-        case "session.input_transcript.done": {
-            const text = String(event.transcript ?? "").trim();
-            const id = typeof event.event_id === "string" ? event.event_id : undefined;
-            const replaces = event.replaces_event_id;
-            const earlier = typeof replaces === "string" ? lines.findIndex((line) => line.id === replaces) : -1;
+        case "you-done": {
+            const text = event.text.trim();
+            const id = event.id;
+            const replaces = event.replaces;
+            const earlier = replaces !== undefined ? lines.findIndex((line) => line.id === replaces) : -1;
             if (earlier >= 0) {
                 // the later reading covers the whole turn, live chunks included
                 const live = lastLive(lines, "you");
@@ -99,21 +99,19 @@ export function applyEvent(lines, event) {
             if (at >= 0) return text === "" ? lines.filter((_, i) => i !== at) : patched(lines, at, { text, id, live: false });
             return text === "" ? lines : bounded([...lines, { who: "you", text, id, live: false }]);
         }
-        case "session.output_transcript.delta": {
-            const delta = String(event.delta ?? "");
+        case "persona": {
+            const delta = event.delta;
             if (delta === "") return lines;
             const at = lastLive(lines, "persona");
             if (at >= 0) return patched(lines, at, { text: lines[at].text + delta });
             return bounded([...lines, { who: "persona", text: delta, live: true }]);
         }
-        case "session.output_audio.done": {
+        case "persona-done": {
             const at = lastLive(lines, "persona");
             if (at < 0) return lines;
-            // a reason it doesn't know is the reply's end too
-            const cut = event.reason === "interrupted" || event.reason === "revised";
-            return patched(lines, at, { live: false, ...(cut && { cut: true }) });
+            return patched(lines, at, { live: false, ...(event.cut && { cut: true }) });
         }
-        case "session.closed": {
+        case "closed": {
             // whatever was arriving when the call ended is all there is of it
             return lines.some((line) => line.live) ? lines.map((line) => (line.live ? { ...line, live: false } : line)) : lines;
         }

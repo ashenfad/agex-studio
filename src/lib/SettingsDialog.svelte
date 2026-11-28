@@ -8,9 +8,10 @@
      *  writes gists with. Keys: the vault of keys the person gives apps
      *  and their agents, each with whether every agent has it, and the
      *  apps and sessions' agents granted it; and the sites each
-     *  session's agent may open in this browser's tabs. Voice: whether
-     *  the header offers calls with a live persona, and the minter
-     *  that mints their tokens.
+     *  session's agent may open in this browser's tabs. Calls: whether
+     *  the header offers calls with a live persona; a tab per service
+     *  calls can be made on, with its own options and a Check, and the
+     *  one in use; and what every service shares.
      *  The header and the buttons stay put; the tab's content scrolls. */
     import { tick, untrack } from 'svelte'
     import { errorText } from './errors.js'
@@ -24,9 +25,11 @@
     import { VaultError, sessionsOf, vault } from './vault.svelte.js'
     import { browserExtension } from './browser-extension.svelte.js'
     import { EXTENSION_DOWNLOAD } from '../../extension/src/protocol.js'
-    import { checkMinter } from './minter-client.js'
+    import { PERSONA_NAME } from './calls.js'
+    import { SERVICES } from './call-services.js'
+    import { checkMinter, minterSetups } from './minter-client.js'
 
-    /** @type {{ onClose: () => void, tab?: 'model' | 'notify' | 'sync' | 'keys' | 'voice' }} */
+    /** @type {{ onClose: () => void, tab?: 'model' | 'notify' | 'sync' | 'keys' | 'calls' }} */
     let { onClose, tab: firstTab = 'model' } = $props()
 
     let tab = $state(untrack(() => firstTab))
@@ -69,14 +72,21 @@
         s.notifyOnFinish = permission === 'granted'
     }
 
+    /** The call service whose options show. */
+    let serviceTab = $state(untrack(() => s.callService))
     let checking = $state(false)
     /** @type {{ ok: boolean, text: string } | null} */
     let minterCheck = $state(null)
-    /** Asks the minter whether it can mint: only on this click, since
-     *  Chrome asks the person before a public page reaches their machine. */
+    /** The minter's setups, once a Check has asked. @type {{ name: string, description: string }[]} */
+    let setups = $state([])
+    /** Asks the minter whether it can mint, and its setups: only on this
+     *  click, since Chrome asks the person before a public page reaches
+     *  their machine. */
     async function checkTheMinter() {
         checking = true
-        minterCheck = await checkMinter(s.minterUrl)
+        const [check, listed] = await Promise.all([checkMinter(s.minterUrl, fetch, s.callSetup), minterSetups(s.minterUrl)])
+        minterCheck = check
+        setups = listed
         checking = false
     }
 
@@ -251,7 +261,7 @@
             <button role="tab" class="tab" class:on={tab === 'notify'} aria-selected={tab === 'notify'} onclick={() => (tab = 'notify')}>Notifications</button>
             <button role="tab" class="tab" class:on={tab === 'sync'} aria-selected={tab === 'sync'} onclick={() => (tab = 'sync')}>Sync &amp; sharing</button>
             <button role="tab" class="tab" class:on={tab === 'keys'} aria-selected={tab === 'keys'} onclick={() => (tab = 'keys')}>Keys</button>
-            <button role="tab" class="tab" class:on={tab === 'voice'} aria-selected={tab === 'voice'} onclick={() => (tab = 'voice')}>Voice</button>
+            <button role="tab" class="tab" class:on={tab === 'calls'} aria-selected={tab === 'calls'} onclick={() => (tab = 'calls')}>Calls</button>
         </div>
     {/snippet}
 
@@ -270,21 +280,52 @@
             <p class="hint">This browser doesn't show notifications.</p>
         {/if}
         <p class="hint">Away: in another session, another tab or another app. They come only while the studio's tab is open. Apps can notify you too, once you've allowed it here.</p>
-    {:else if tab === 'voice'}
+    {:else if tab === 'calls'}
         <label class="check" title="A call button in the header, beside settings.">
             <input type="checkbox" bind:checked={s.personaCalls} />
-            Offer calls with a live persona
+            Offer calls about a session
         </label>
-        <p class="hint">Talk to the studio instead of typing: a persona (Nuance Live, a voice and a face) hears what you say and answers. Its session tokens come from the minter, a small server on your machine that holds your Nuance key, so this page never does: run <code>pnpm minter</code> in a checkout of the studio, with <code>NUANCE_API_KEY</code> in its <code>.env</code>.</p>
-        <label class="row">
-            <span class="name">Minter</span>
-            <input class="input" bind:value={s.minterUrl} placeholder="http://127.0.0.1:8791" spellcheck="false" autocomplete="off" />
-        </label>
-        <div class="actions-row">
-            <button class="btn secondary" onclick={checkTheMinter} disabled={checking || s.minterUrl.trim() === ''}>{checking ? 'Checking…' : 'Check'}</button>
-            {#if minterCheck}<span class="hint" class:warn={!minterCheck.ok}>{minterCheck.text}</span>{/if}
+        <p class="hint">Talk to the studio instead of typing: {PERSONA_NAME}, a voice in front of the session's agent, hears what you ask, hands it on, and tells you what the agent did. A call is about the session it's made from. Calls are made on one of these services:</p>
+        <div class="services" role="tablist" aria-label="Call services">
+            {#each SERVICES as service (service.id)}
+                <button role="tab" class="service" class:on={serviceTab === service.id} aria-selected={serviceTab === service.id} onclick={() => (serviceTab = service.id)}>
+                    {service.label}{#if s.callService === service.id}<span class="in-use">in use</span>{/if}
+                </button>
+            {/each}
         </div>
-        <p class="hint">Your browser may ask whether this page can reach other apps on your device: that's the minter.</p>
+        {#if serviceTab === 'nuance'}
+            <label class="check">
+                <input type="radio" bind:group={s.callService} value="nuance" />
+                Make calls on Nuance Live
+            </label>
+            <p class="hint">A voice and a face. Its session tokens come from the minter, a small server on your machine that holds your Nuance key, so this page never does: run <code>pnpm minter</code> in a checkout of the studio, with <code>NUANCE_API_KEY</code> in its <code>.env</code>.</p>
+            <label class="row">
+                <span class="name">Minter</span>
+                <input class="input" bind:value={s.minterUrl} placeholder="http://127.0.0.1:8791" spellcheck="false" autocomplete="off" />
+            </label>
+            {#if setups.length > 1}
+                <label class="row">
+                    <span class="name">Setup</span>
+                    <select class="input" bind:value={s.callSetup}>
+                        {#each setups as setup (setup.name)}<option value={setup.name} title={setup.description}>{setup.name}</option>{/each}
+                    </select>
+                </label>
+            {/if}
+            <div class="actions-row">
+                <button class="btn secondary" onclick={checkTheMinter} disabled={checking || s.minterUrl.trim() === ''}>{checking ? 'Checking…' : 'Check'}</button>
+                {#if minterCheck}<span class="hint" class:warn={!minterCheck.ok}>{minterCheck.text}</span>{/if}
+            </div>
+            <p class="hint">Your browser may ask whether this page can reach other apps on your device: that's the minter.</p>
+        {/if}
+        <h3>Every service</h3>
+        <label class="row">
+            <span class="name">On hold</span>
+            <span class="inline">
+                <input class="input minutes" type="number" min="1" max="60" bind:value={s.callHoldMinutes} />
+                minutes, then the call ends
+            </span>
+        </label>
+        <p class="hint">A call waits on hold while you look at another session, your microphone muted, and {PERSONA_NAME} still tells you its session's news. With nothing pending, it ends after this long.</p>
     {:else if tab === 'keys'}
         <h3>Your keys</h3>
         <p class="hint">Keys you give apps and your agents for other services, like Stripe. They're kept on this device only: not synced, not published, never shown to an app or an agent. One is used only once you grant it, or make it available to your agents, and only with the origins listed. Changes here are kept at once, without waiting for Save.</p>
@@ -533,6 +574,42 @@
     .tab.on {
         color: var(--text);
         border-bottom-color: var(--accent);
+    }
+    /* the call services: a smaller tab strip inside the Calls tab */
+    .services {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin: 0.2rem 0 0.4rem;
+    }
+    .service {
+        background: none;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        color: var(--text-muted);
+        padding: 0.2rem 0.75rem;
+        font: inherit;
+        font-size: 0.85rem;
+        cursor: pointer;
+    }
+    .service.on {
+        color: var(--text);
+        border-color: var(--accent);
+    }
+    .in-use {
+        margin-left: 0.4rem;
+        font-size: 0.7rem;
+        color: var(--accent);
+    }
+    .inline {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.85rem;
+        color: var(--text-muted);
+    }
+    .minutes {
+        width: 4.5rem;
     }
     h3 {
         font-family: var(--font-body);
