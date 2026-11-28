@@ -30,6 +30,7 @@ function fakeChannel() {
     /** @type {{ resolve: () => void, reject: (e: unknown) => void }} */
     let connecting = { resolve: () => {}, reject: () => {} };
     const channel = {
+        name: "Meridian",
         hasFace: true,
         listen: (/** @type {any} */ fn) => (handlers.push(fn), () => {}),
         connect: vi.fn(() => new Promise((resolve, reject) => (connecting = { resolve: () => resolve(undefined), reject }))),
@@ -127,6 +128,9 @@ describe("a call", () => {
         expect(call.phase).toBe("connecting");
         expect(call.session).toBe("s1");
         expect(liveCall.session).toBe("s1");
+        // named after its voice, for this call alone
+        expect(call.name).toBe("Meridian");
+        expect(liveCall.name).toBe("Meridian");
         expect(open).toHaveBeenCalledOnce();
         expect(fake.channel.connect).toHaveBeenCalledOnce();
         fake.connected();
@@ -483,7 +487,7 @@ describe("a call's record", () => {
         await settle();
         expect(sessions.s1.recordCall).toHaveBeenCalledOnce();
         const record = sessions.s1.recordCall.mock.calls[0][0];
-        expect(record).toMatchObject({ id: expect.stringMatching(/^call-/), ended: "You hung up." });
+        expect(record).toMatchObject({ id: expect.stringMatching(/^call-/), ended: "You hung up.", voice: "Meridian" });
         expect(said(record)).toEqual(["you: Hello.", "persona: Hi!"]);
         expect(record.lines[0]).toEqual({ who: "note", kind: "context", text: RECAP.text });
     });

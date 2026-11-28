@@ -26,7 +26,6 @@
     import { sync } from './lib/sync.svelte.js'
     import Workbench from './lib/Workbench.svelte'
     import CallChip from './lib/CallChip.svelte'
-    import { PERSONA_NAME } from './lib/calls.js'
     import PersonaPane from './lib/PersonaPane.svelte'
     import PhoneIcon from './lib/PhoneIcon.svelte'
     import { personaCall } from './lib/persona-call.svelte.js'
@@ -271,7 +270,7 @@
                 class="icon"
                 onclick={() => studio.current !== null && personaCall.start(studio.current.name)}
                 disabled={studio.current === null}
-                aria-label="Call {PERSONA_NAME}"
+                aria-label="Start a call about this session"
                 title="Talk instead of typing: a call with a live persona about this session"
             >
                 <PhoneIcon />

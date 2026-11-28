@@ -38,7 +38,6 @@
  */
 
 import { errorText } from "./errors.js";
-import { PERSONA_NAME } from "./calls.js";
 import { applyEvent } from "./persona-transcript.js";
 
 /** The first line of a message that came by voice. */
@@ -57,7 +56,7 @@ export const WINDOW_LINES = 40;
 export const NO_SESSION = "There's no session open in the studio to pass this to. Ask the person to open one, or start a new one, and then ask again.";
 export const TOGETHER = "The builder took this request together with the one after it, and answers both there.";
 /** What the `say` tool tells the agent once its words are on their way. */
-export const SAID = `${PERSONA_NAME} will tell the person, in its own words.`;
+export const SAID = "The voice will tell the person, in its own words.";
 /** What it tells the agent when the call ended before it spoke. */
 export const NO_CALL = "The call has ended: nothing was said. The person reads your reply on screen.";
 
@@ -66,9 +65,9 @@ export const NO_CALL = "The call has ended: nothing was said. The person reads y
  * of its session speak through, and its session's name. Set and cleared
  * by the call.
  *
- * @type {{ bridge: PersonaBridge | null, session: string | null }}
+ * @type {{ bridge: PersonaBridge | null, session: string | null, name: string }}
  */
-export const liveCall = { bridge: null, session: null };
+export const liveCall = { bridge: null, session: null, name: "" };
 
 /**
  * @typedef {import("./session.svelte.js").TurnHappening} TurnHappening
@@ -136,6 +135,9 @@ function firstSentence(text) {
 
 /** How a hand-off's message labels the person's lines. */
 const PERSON = "Person: ";
+/** How it labels the voice's: by role, not name, since the next call's
+ *  voice may have another. */
+const VOICE = "Voice: ";
 
 /**
  * The message a hand-off sends: the marker, then what was said, each
@@ -147,9 +149,49 @@ const PERSON = "Person: ";
 export function handOffMessage(lines) {
     const said = lines
         .filter((line) => line.who !== "note" && line.text.trim() !== "")
-        .map((line) => `${line.who === "you" ? PERSON : `${PERSONA_NAME}: `}${line.text.trim()}${line.cut ? "…" : ""}`);
-    if (said.length === 0) said.push(`(${PERSONA_NAME} passed this on with nothing new said since the last request.)`);
+        .map((line) => `${line.who === "you" ? PERSON : VOICE}${line.text.trim()}${line.cut ? "…" : ""}`);
+    if (said.length === 0) said.push("(The voice passed this on with nothing new said since the last request.)");
     return `${MARKER}\n${said.join("\n")}`;
+}
+
+/**
+ * Whether a session's record holds a message that came by voice: as the
+ * message a turn opened with, or as a note delivered with a tool's result.
+ *
+ * @param {readonly import("agex-ts").Run[]} runs
+ */
+export function heardByVoice(runs) {
+    for (const run of runs) {
+        for (const message of run.messages) {
+            for (const part of message.parts) {
+                const text = part.kind === "text" ? part.text : part.kind === "tool_result" ? String(part.content) : "";
+                if (text.includes(`${MARKER}\n`)) return true;
+            }
+        }
+    }
+    return false;
+}
+
+/**
+ * A message that came by voice, line by line, for the chat to show: the
+ * person's and the voice's (one an earlier message names, too). Null for
+ * a message that was typed.
+ *
+ * @param {string} text
+ * @returns {{ who: "person" | "voice", text: string }[] | null}
+ */
+export function voiceLines(text) {
+    if (!text.startsWith(`${MARKER}\n`)) return null;
+    return text
+        .split("\n")
+        .slice(1)
+        .filter((line) => line.trim() !== "")
+        .map((line) => {
+            if (line.startsWith(PERSON)) return { who: /** @type {const} */ ("person"), text: line.slice(PERSON.length) };
+            // the voice's, by role or by the name an earlier call gave it
+            const spoken = /^[A-Z][\w' -]{0,30}: /.exec(line);
+            return { who: /** @type {const} */ ("voice"), text: spoken ? line.slice(spoken[0].length) : line };
+        });
 }
 
 /**

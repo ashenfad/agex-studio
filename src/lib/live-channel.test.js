@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-    LIVE_INSTRUCTIONS,
     LIVE_MODEL,
     LiveError,
     SETTLE_PERSONA_MS,
@@ -8,6 +7,7 @@ import {
     checkLive,
     endWords,
     liveChannel,
+    liveInstructions,
     liveReader,
     sessionConfig,
     startFailure,
@@ -97,6 +97,7 @@ describe("a GPT-Live call", () => {
     it("asks for the microphone, then starts the session with the gathered offer and the person's key", async () => {
         const { channel, fetch, getUserMedia, pc, heard, connected } = setup();
         expect(channel.hasFace).toBe(false);
+        expect(channel.name).toBe("Cedar");
         await connected();
         expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
         const [url, init] = fetch.mock.calls[0];
@@ -234,14 +235,15 @@ describe("GPT-Live's words", () => {
 });
 
 describe("GPT-Live's terms", () => {
-    it("give the persona its instructions, voice and client delegation", () => {
-        expect(sessionConfig({ model: "gpt-live-1.1", voice: "marin" })).toEqual({
+    it("give the persona its instructions, by its voice's name, its voice and client delegation", () => {
+        expect(sessionConfig({ model: "gpt-live-1.1", voice: "meridian" })).toEqual({
             model: "gpt-live-1.1",
-            instructions: LIVE_INSTRUCTIONS,
-            audio: { output: { voice: "marin" } },
+            instructions: liveInstructions("Meridian"),
+            audio: { output: { voice: "meridian" } },
             delegation: { type: "client" },
         });
-        expect(LIVE_INSTRUCTIONS).toContain("Each request you hand off is its own task.");
+        expect(liveInstructions("Meridian")).toMatch(/^You are Meridian, the voice of agex studio/);
+        expect(liveInstructions("Meridian")).toContain("Each request you hand off is its own task.");
     });
 
     it("start a session, saying why one was refused", async () => {

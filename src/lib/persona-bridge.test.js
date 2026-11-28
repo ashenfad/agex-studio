@@ -12,10 +12,12 @@ import {
     TOGETHER,
     doingWords,
     handOffMessage,
+    heardByVoice,
     onScreenAsk,
     outcome,
     personWords,
     speakable,
+    voiceLines,
 } from "./persona-bridge.js";
 import { appendOf } from "./nuance-channel.js";
 
@@ -96,7 +98,7 @@ describe("a hand-off", () => {
         bridge.event(handOff("del_1"));
         bridge.event(spoke(" passing that on."));
         await flush();
-        expect(session.said).toEqual([`${MARKER}\nSam: Hi! What shall we build?\nPerson: A todo list, please.`]);
+        expect(session.said).toEqual([`${MARKER}\nVoice: Hi! What shall we build?\nPerson: A todo list, please.`]);
         expect(bridge.open).toEqual(["del_1"]);
 
         // the reply under way at the first hand-off opens the next one's words
@@ -104,7 +106,7 @@ describe("a hand-off", () => {
         bridge.event(heard("Make it dark."));
         bridge.event(handOff("del_2"));
         await flush();
-        expect(session.said[1]).toBe(`${MARKER}\nSam: Sure, passing that on.\nPerson: Make it dark.`);
+        expect(session.said[1]).toBe(`${MARKER}\nVoice: Sure, passing that on.\nPerson: Make it dark.`);
     });
 
     it("waits for the person's words to settle, but not long", async () => {
@@ -388,8 +390,25 @@ describe("words for the persona", () => {
         expect(personWords("Person: typed, not spoken")).toBe("Person: typed, not spoken");
     });
 
-    it("hand off with something said, always", () => {
-        expect(handOffMessage([])).toBe(`${MARKER}\n(Sam passed this on with nothing new said since the last request.)`);
-        expect(handOffMessage([{ who: "persona", text: "Hang on", live: false, cut: true }])).toBe(`${MARKER}\nSam: Hang on…`);
+    it("hand off with something said, always, the voice by its role", () => {
+        expect(handOffMessage([])).toBe(`${MARKER}\n(The voice passed this on with nothing new said since the last request.)`);
+        expect(handOffMessage([{ who: "persona", text: "Hang on", live: false, cut: true }])).toBe(`${MARKER}\nVoice: Hang on…`);
+    });
+
+    it("read back line by line for the chat, a voice an earlier call named too", () => {
+        expect(voiceLines(`${MARKER}\nVoice: What shall we build?\nPerson: A clock.\nSam: On it.`)).toEqual([
+            { who: "voice", text: "What shall we build?" },
+            { who: "person", text: "A clock." },
+            { who: "voice", text: "On it." },
+        ]);
+        expect(voiceLines("Typed: not by voice")).toBeNull();
+    });
+
+    it("are found in a session's record, opening a turn or delivered as a note", () => {
+        /** @param {any[]} parts */
+        const run = (...parts) => /** @type {any} */ ({ messages: [{ role: "user", parts }] });
+        expect(heardByVoice([run({ kind: "text", text: "Typed." })])).toBe(false);
+        expect(heardByVoice([run({ kind: "text", text: `${MARKER}\nPerson: Hi.` })])).toBe(true);
+        expect(heardByVoice([run({ kind: "tool_result", content: `ok\n[message from the person]\n${MARKER}\nPerson: Also blue.` })])).toBe(true);
     });
 });

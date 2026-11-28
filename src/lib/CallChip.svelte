@@ -3,7 +3,6 @@
      *  whose session it is in, whether it is on hold, and its controls.
      *  Away from the call's session it offers to go back, or to move the
      *  call to the session being looked at. */
-    import { PERSONA_NAME } from './calls.js'
     import { personaCall } from './persona-call.svelte.js'
     import PhoneIcon from './PhoneIcon.svelte'
     import { studio } from './studio.svelte.js'
@@ -23,7 +22,7 @@
 <div class="chip" class:held={personaCall.held} role="status">
     <span class="phone"><PhoneIcon size={14} /></span>
     {#if here}
-        <span class="what">{personaCall.phase === 'live' ? `On a call with ${PERSONA_NAME}` : 'Calling…'}</span>
+        <span class="what">{personaCall.phase === 'live' ? `On a call with ${personaCall.name}` : 'Calling…'}</span>
     {:else}
         <span class="what">{personaCall.held ? 'On hold' : 'Calling'} · <span class="title" title={title}>{title}</span></span>
         <button onclick={back} title="Back to the call's session">Back</button>

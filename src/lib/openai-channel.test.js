@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     DEFAULT_MODEL,
-    FRONT_INSTRUCTIONS,
     HAND_OFF,
     OpenAIError,
     checkOpenAI,
     fromOpenAI,
+    frontInstructions,
     mintSecret,
     noteItems,
     openaiChannel,
@@ -87,6 +87,7 @@ describe("an OpenAI Realtime call", () => {
     it("asks for the microphone, mints a short-lived key, and connects on it alone", async () => {
         const { channel, fetch, getUserMedia, pc, dc, heard, connected } = setup();
         expect(channel.hasFace).toBe(false);
+        expect(channel.name).toBe("Cedar");
         await connected();
         expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
         const [mintUrl, mint] = fetch.mock.calls[0];
@@ -220,10 +221,10 @@ describe("an OpenAI Realtime call", () => {
 describe("OpenAI's terms", () => {
     it("give the persona its instructions, voice, transcription and hand-off tool", () => {
         const config = sessionConfig({ model: "gpt-realtime-2.1", voice: "marin" });
-        expect(config).toMatchObject({ type: "realtime", model: "gpt-realtime-2.1", instructions: FRONT_INSTRUCTIONS, audio: { output: { voice: "marin" } } });
+        expect(config).toMatchObject({ type: "realtime", model: "gpt-realtime-2.1", instructions: frontInstructions("Marin"), audio: { output: { voice: "marin" } } });
         expect(config.audio.input.transcription.model).toBeTypeOf("string");
         expect(config.tools.map((tool) => tool.name)).toEqual([HAND_OFF]);
-        expect(FRONT_INSTRUCTIONS).toContain("You are Sam");
+        expect(frontInstructions("Marin")).toMatch(/^You are Marin, the voice of agex studio/);
     });
 
     it("map the notes to conversation items", () => {

@@ -67,6 +67,7 @@ export const MOVED = (title) =>
  * @property {number} startedAt  when the call (or its part in the session) began
  * @property {number} endedAt
  * @property {string | null} ended  why it ended; null for a part that moved on
+ * @property {string} [voice]  the voice's name on the call
  * @property {string} [movedTo]  the session it moved to
  * @property {string} [movedFrom]  the session it came from
  * @property {{ who: "you" | "persona" | "note", text: string, kind?: string, cut?: boolean }[]} lines
@@ -107,6 +108,9 @@ export class PersonaCall {
     secondsLeft = $state(null);
     /** Whether the call's voice comes with a face (video), or moves a mark. */
     hasFace = $state(true);
+    /** The call's voice, by name: its own for this call, which the next
+     *  may not share. Kept with the transcript after the call. */
+    name = $state("");
 
     /** The call in progress, until it is over. @type {Channel | null} */
     #channel = null;
@@ -215,6 +219,7 @@ export class PersonaCall {
         this.#channel = channel;
         this.#latest = channel;
         this.hasFace = channel.hasFace;
+        this.name = channel.name;
         const bridge = new PersonaBridge({
             channel: {
                 // what the persona is told is kept in the transcript too
@@ -229,6 +234,7 @@ export class PersonaCall {
         this.#bridge = bridge;
         liveCall.bridge = bridge;
         liveCall.session = session;
+        liveCall.name = channel.name;
         // the recap is made while the call connects: its token, joining and face take seconds
         this.#recap = null;
         this.#greeted = false;
@@ -438,6 +444,7 @@ export class PersonaCall {
             startedAt: this.#partAt,
             endedAt: Date.now(),
             ended,
+            ...(this.name !== "" && { voice: this.name }),
             ...extra,
             ...(this.#movedFrom !== undefined && { movedFrom: this.#movedFrom }),
             lines,
@@ -563,6 +570,7 @@ export class PersonaCall {
         if (liveCall.bridge === this.#bridge) {
             liveCall.bridge = null;
             liveCall.session = null;
+            liveCall.name = "";
         }
         this.#bridge = null;
         this.#stopHoldTimer();

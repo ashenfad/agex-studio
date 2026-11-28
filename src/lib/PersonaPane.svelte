@@ -6,7 +6,6 @@
      *  chip shows the call elsewhere), and keeps the last call's
      *  transcript until the person closes it. Its voice plays from the
      *  page, not here, so it is heard from any session. */
-    import { PERSONA_NAME } from './calls.js'
     import { personaCall } from './persona-call.svelte.js'
     import VoiceMark from './VoiceMark.svelte'
 
@@ -30,7 +29,7 @@
 
     const veil = $derived(
         personaCall.phase === 'connecting' ? 'Calling…'
-        : personaCall.phase === 'preparing' ? `${PERSONA_NAME} is getting ready…`
+        : personaCall.phase === 'preparing' ? `${personaCall.name} is getting ready…`
         : personaCall.phase === 'ending' ? 'Hanging up…'
         : personaCall.phase === 'idle' ? 'Call over'
         : null,
@@ -39,7 +38,7 @@
     const minutesLeft = $derived(personaCall.secondsLeft === null ? null : Math.max(1, Math.ceil(personaCall.secondsLeft / 60)))
 </script>
 
-<section class="call" aria-label="Call with {PERSONA_NAME}">
+<section class="call" aria-label="Call with {personaCall.name}">
     <div class="face" class:speaking={personaCall.personaSpeaking}>
         {#if personaCall.hasFace}
             <video bind:this={video} autoplay playsinline muted></video>
@@ -52,19 +51,19 @@
         <ol class="captions" bind:this={captions} aria-live="polite">
             {#each personaCall.lines as line, i (i)}
                 {#if line.who === 'note'}
-                    <li class="note" title="What the studio told {PERSONA_NAME}">
-                        <span class="who">→ {PERSONA_NAME}</span>
+                    <li class="note" title="What the studio told {personaCall.name}">
+                        <span class="who">→ {personaCall.name}</span>
                         <span class="kind">{NOTE_KINDS[line.kind ?? 'context']}</span>
                         {line.text}
                     </li>
                 {:else}
                     <li class={line.who} class:live={line.live}>
-                        <span class="who">{line.who === 'you' ? 'You' : PERSONA_NAME}</span>
+                        <span class="who">{line.who === 'you' ? 'You' : personaCall.name}</span>
                         {line.text}{line.cut ? '…' : ''}
                     </li>
                 {/if}
             {:else}
-                {#if personaCall.phase === 'live'}<li class="hint">Say something: {PERSONA_NAME} is listening.</li>{/if}
+                {#if personaCall.phase === 'live'}<li class="hint">Say something: {personaCall.name} is listening.</li>{/if}
             {/each}
         </ol>
         <div class="controls">
