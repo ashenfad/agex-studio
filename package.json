@@ -10,6 +10,7 @@
     "test": "vitest",
     "typecheck": "tsc --noEmit -p jsconfig.json && svelte-check --fail-on-warnings=false",
     "drive": "node scripts/drive.mjs",
+    "minter": "node --env-file-if-exists=.env minter/serve.mjs",
     "extension:build": "node extension/build.mjs",
     "extension:test": "node extension/test/run.mjs",
     "filters:build": "node extensions/filters/build.mjs",
