@@ -9,9 +9,9 @@
      *  and their agents, each with whether every agent has it, and the
      *  apps and sessions' agents granted it; and the sites each
      *  session's agent may open in this browser's tabs. Calls: whether
-     *  the header offers calls with a live persona; a tab per service
-     *  calls can be made on, with its own options and a Check, and the
-     *  one in use; and what every service shares.
+     *  the header offers calls with a live persona; a tab per service,
+     *  the chosen tab being the service calls use, with its options and
+     *  a Check; and what every service shares.
      *  The header and the buttons stay put; the tab's content scrolls. */
     import { tick, untrack } from 'svelte'
     import { errorText } from './errors.js'
@@ -72,8 +72,6 @@
         s.notifyOnFinish = permission === 'granted'
     }
 
-    /** The call service whose options show. */
-    let serviceTab = $state(untrack(() => s.callService))
     let checking = $state(false)
     /** @type {{ ok: boolean, text: string } | null} */
     let minterCheck = $state(null)
@@ -294,20 +292,14 @@
             <input type="checkbox" bind:checked={s.personaCalls} />
             Offer calls about a session
         </label>
-        <p class="hint">Talk to the studio instead of typing: a voice in front of the session's agent hears what you ask, hands it on, and tells you what the agent did. A call is about the session it's made from. Calls are made on one of these services:</p>
-        <div class="services" role="tablist" aria-label="Call services">
+        <p class="hint">Talk instead of typing: a voice hands your requests to the session's agent and tells you what it did.</p>
+        <div class="services" role="tablist" aria-label="Call service">
             {#each SERVICES as service (service.id)}
-                <button role="tab" class="service" class:on={serviceTab === service.id} aria-selected={serviceTab === service.id} onclick={() => (serviceTab = service.id)}>
-                    {service.label}{#if s.callService === service.id}<span class="in-use">in use</span>{/if}
-                </button>
+                <button role="tab" class="service" class:on={s.callService === service.id} aria-selected={s.callService === service.id} onclick={() => (s.callService = service.id)}>{service.label}</button>
             {/each}
         </div>
-        {#if serviceTab === 'nuance'}
-            <label class="check">
-                <input type="radio" bind:group={s.callService} value="nuance" />
-                Make calls on Nuance Live
-            </label>
-            <p class="hint">A voice and a face. Its session tokens come from the minter, a small server on your machine that holds your Nuance key, so this page never does: run <code>pnpm minter</code> in a checkout of the studio, with <code>NUANCE_API_KEY</code> in its <code>.env</code>.</p>
+        {#if s.callService === 'nuance'}
+            <p class="hint">A voice and a face. Needs the minter, a local server holding your Nuance key: run <code>pnpm minter</code> in a studio checkout, with <code>NUANCE_API_KEY</code> in its <code>.env</code>.</p>
             <label class="row">
                 <span class="name">Minter</span>
                 <input class="input" bind:value={s.minterUrl} placeholder="http://127.0.0.1:8791" spellcheck="false" autocomplete="off" />
@@ -324,13 +316,9 @@
                 <button class="btn secondary" onclick={checkTheMinter} disabled={checking || s.minterUrl.trim() === ''}>{checking ? 'Checking…' : 'Check'}</button>
                 {#if minterCheck}<span class="hint" class:warn={!minterCheck.ok}>{minterCheck.text}</span>{/if}
             </div>
-            <p class="hint">Your browser may ask whether this page can reach other apps on your device: that's the minter.</p>
-        {:else if serviceTab === 'gpt-live'}
-            <label class="check">
-                <input type="radio" bind:group={s.callService} value="gpt-live" />
-                Make calls on OpenAI GPT-Live
-            </label>
-            <p class="hint">A voice alone, made to hand work to a builder and talk meanwhile: it listens while it speaks. On your own OpenAI key, with no server between: the page starts each call with it, as it sends your OpenRouter key to your model, and the call itself never carries it. It's kept in this browser, and billed by OpenAI by the minute.</p>
+            <p class="hint">If your browser asks to let this page reach your device, that's the minter.</p>
+        {:else if s.callService === 'gpt-live'}
+            <p class="hint">A voice only, on your OpenAI key (kept in this browser). OpenAI bills by the minute.</p>
             <label class="row">
                 <span class="name">Key</span>
                 <input class="input" type="password" bind:value={s.openaiKey} placeholder="sk-…" autocomplete="off" spellcheck="false" />
@@ -358,7 +346,7 @@
                 minutes, then the call ends
             </span>
         </label>
-        <p class="hint">A call waits on hold while you look at another session, your microphone muted, and the voice still tells you its session's news. With nothing pending, it ends after this long.</p>
+        <p class="hint">In another session, a call waits on hold: your mic muted, its news still told. With nothing pending, it ends after this long.</p>
     {:else if tab === 'keys'}
         <h3>Your keys</h3>
         <p class="hint">Keys you give apps and your agents for other services, like Stripe. They're kept on this device only: not synced, not published, never shown to an app or an agent. One is used only once you grant it, or make it available to your agents, and only with the origins listed. Changes here are kept at once, without waiting for Save.</p>
@@ -628,11 +616,7 @@
     .service.on {
         color: var(--text);
         border-color: var(--accent);
-    }
-    .in-use {
-        margin-left: 0.4rem;
-        font-size: 0.7rem;
-        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
     }
     .inline {
         display: inline-flex;
