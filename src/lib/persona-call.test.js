@@ -596,6 +596,35 @@ describe("a call and what its agent asks on screen", () => {
         expect(instructions).not.toContain(askNote({ kind: "key" }));
     });
 
+    it("tells the persona of an ask that opened while it connected, or before the call, once it can hear", async () => {
+        const early = setup({ recaps: { s1: RECAP } });
+        void early.call.start("s1");
+        void early.asks.ask("s1", "key", { name: "K", origins: [], why: "" });
+        expect(early.fake.notes().filter(([kind]) => kind === "instruct")).toEqual([]);
+        early.fake.live();
+        await settle();
+        expect(early.fake.notes().map(([, , text]) => text)).toContain(askNote({ kind: "key" }));
+
+        const before = setup({ recaps: { s1: RECAP } });
+        void before.asks.ask("s1", "confirm", { step: "Send the email", tab: 1, title: "", url: "" });
+        void before.call.start("s1");
+        before.fake.live();
+        await settle();
+        expect(before.fake.notes().map(([, , text]) => text)).toContain(askNote({ kind: "confirm", step: "Send the email" }));
+    });
+
+    it("tells the persona of an ask open in the session a call moves to", async () => {
+        const { call, fake, asks } = setup({ recaps: { s1: RECAP, s2: RECAP } });
+        void call.start("s1");
+        fake.live();
+        await settle();
+        void asks.ask("s2", "key", { name: "K", origins: [], why: "" });
+        expect(fake.notes().map(([, , text]) => text)).not.toContain(askNote({ kind: "key" }));
+        call.looking("s2");
+        await call.move("s2");
+        expect(fake.notes().map(([, , text]) => text)).toContain(askNote({ kind: "key" }));
+    });
+
     it("says sites can be allowed out loud only with the setting on", async () => {
         const off = setup({ recaps: { s1: RECAP } });
         void off.call.start("s1");
