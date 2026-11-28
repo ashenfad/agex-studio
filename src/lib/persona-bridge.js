@@ -26,6 +26,14 @@
  * the hand-offs its turn has taken, which then end; with none open it is
  * told to the person all the same. A turn that ends without saying
  * anything answers with its reply's first lines.
+ *
+ * The call's own session is followed from the start, not only once a
+ * hand-off goes to it: what the person types to it during the call is
+ * told to the persona, quietly, and a turn of it that answered no
+ * hand-off and said nothing (one already running when the call began,
+ * one the person typed, one its delegates' answers woke) is told when it
+ * ends, as its reply's first lines. So work that outlives one call is
+ * told on the next.
  */
 
 import { errorText } from "./errors.js";
@@ -243,6 +251,9 @@ export class PersonaBridge {
     #open = [];
     /** @type {Map<BridgeSession, () => void>} */
     #watching = new Map();
+    /** Sessions whose turn running now has said something itself.
+     *  @type {Set<BridgeSession>} */
+    #spoke = new Set();
     #closed = false;
 
     /**
@@ -277,6 +288,16 @@ export class PersonaBridge {
         if (!this.#closed) void this.#append("instructions", null, text);
     }
 
+    /**
+     * Follows `session`, the call's: its turns are told whatever started
+     * them.
+     *
+     * @param {BridgeSession} session
+     */
+    attend(session) {
+        if (!this.#closed) this.#watch(session);
+    }
+
     /** The hand-offs not yet answered, oldest first. */
     get open() {
         return this.#open.map((handOff) => handOff.id);
@@ -308,6 +329,7 @@ export class PersonaBridge {
      */
     speak(session, words) {
         if (this.#closed) return NO_CALL;
+        this.#spoke.add(session);
         const taken = this.#open.filter((handOff) => handOff.session === session && handOff.taken);
         if (taken.length > 0) this.#answer(taken, words);
         else void this.#append("commentary", null, this.#named(session, words));
@@ -381,12 +403,34 @@ export class PersonaBridge {
         if (this.#closed) return;
         const mine = this.#open.filter((handOff) => handOff.session === session);
         if (happening.type === "started") {
-            for (const handOff of mine) if (!handOff.taken && happening.prompt.includes(handOff.message)) this.#take(handOff);
+            this.#spoke.delete(session);
+            const handed = mine.filter((handOff) => happening.prompt.includes(handOff.message));
+            for (const handOff of handed) if (!handOff.taken) this.#take(handOff);
+            if (handed.length === 0) this.#typed(session, happening.prompt);
         } else if (happening.type === "event") {
-            this.#progress(mine, happening.event);
+            this.#progress(session, mine, happening.event);
         } else {
-            this.#ended(mine, happening);
+            const answered = this.#ended(mine, happening);
+            // a turn of the call's session that no hand-off started, and that said nothing, is told as it ends
+            if (!answered && !this.#spoke.has(session) && this.#home() === session.name) {
+                void this.#append("commentary", null, outcome(happening.status, happening.reply, happening.error));
+            }
+            this.#spoke.delete(session);
         }
+    }
+
+    /**
+     * Words the person typed to `session` during the call, told to the
+     * persona if it is the call's session (a woken turn opens on none).
+     *
+     * @param {BridgeSession} session
+     * @param {string} text
+     */
+    #typed(session, text) {
+        if (this.#home() !== session.name) return;
+        // the files and tabs a message names, on its first lines, aren't words
+        const words = speakable(text.replace(/^(\[[^\n]*\]\n)+/, "")).slice(0, 300);
+        if (words !== "") void this.#append("thinking", null, `The person typed to the builder, not aloud: "${words}"`);
     }
 
     /** @param {HandOff} handOff */
@@ -396,13 +440,16 @@ export class PersonaBridge {
     }
 
     /**
+     * @param {BridgeSession} session
      * @param {HandOff[]} mine
      * @param {import("@agex-ts/world").TurnEvent} event
      */
-    #progress(mine, event) {
+    #progress(session, mine, event) {
         if (event.kind === "Delivered") {
-            for (const handOff of mine) {
-                if (!handOff.taken && event.notes.some((note) => note.text.includes(handOff.message))) this.#take(handOff);
+            for (const note of event.notes) {
+                const handed = mine.filter((handOff) => note.text.includes(handOff.message));
+                for (const handOff of handed) if (!handOff.taken) this.#take(handOff);
+                if (handed.length === 0 && note.kind === "principal") this.#typed(session, note.text);
             }
             return;
         }
@@ -450,6 +497,8 @@ export class PersonaBridge {
     }
 
     /**
+     * Answers the hand-offs a turn's end settles; whether there were any.
+     *
      * @param {HandOff[]} mine
      * @param {Extract<TurnHappening, { type: "ended" }>} ended
      */
@@ -458,6 +507,7 @@ export class PersonaBridge {
         // to edit: every hand-off to the session ends with it
         const done = status === "completed" ? mine.filter((handOff) => handOff.taken) : mine;
         if (done.length > 0) this.#answer(done, outcome(status, reply, error));
+        return done.length > 0;
     }
 
     /**

@@ -104,6 +104,7 @@ function fakeSession(name, title) {
         title,
         watchers,
         say: vi.fn(async (/** @type {string} */ _text) => {}),
+        recordCall: vi.fn(async (/** @type {any} */ _record) => {}),
         watchTurns: (/** @type {any} */ fn) => (watchers.add(fn), () => watchers.delete(fn)),
         /** @param {any} happening */
         tell(happening) {
@@ -509,6 +510,63 @@ describe("a call's opening", () => {
         await call.move("s2");
         await give("s1", RECAP);
         expect(fake.appends().map(([, , content]) => content)).not.toContain(RECAP.text);
+    });
+});
+
+describe("a call's record", () => {
+    /** A record's lines, briefly. @param {any} record */
+    const said = (record) => record.lines.filter((/** @type {any} */ l) => l.who !== "note").map((/** @type {any} */ l) => `${l.who}: ${l.text}`);
+
+    it("is kept in its session when it ends, notes and all", async () => {
+        const { call, fake, sessions } = setup({ recaps: { s1: RECAP } });
+        void call.start("s1");
+        await settle();
+        fake.live();
+        fake.event({ type: "session.input_transcript.done", transcript: "Hello.", event_id: "e1" });
+        fake.event({ type: "session.output_transcript.delta", delta: "Hi!" });
+        await call.hangUp();
+        await settle();
+        expect(sessions.s1.recordCall).toHaveBeenCalledOnce();
+        const record = sessions.s1.recordCall.mock.calls[0][0];
+        expect(record).toMatchObject({ id: expect.stringMatching(/^call-/), ended: "You hung up." });
+        expect(said(record)).toEqual(["you: Hello.", "persona: Hi!"]);
+        expect(record.lines[0]).toEqual({ who: "note", kind: "thinking", text: RECAP.text });
+    });
+
+    it("isn't kept when nothing was said", async () => {
+        const { call, fake, sessions } = setup();
+        const started = call.start("s1");
+        fake.fail(new MinterError("The minter has no key."));
+        await started;
+        await settle();
+        expect(sessions.s1.recordCall).not.toHaveBeenCalled();
+    });
+
+    it("is kept in each session a moved call was in, its part there", async () => {
+        const { call, fake, sessions } = setup({ recaps: { s1: RECAP, s2: RECAP } });
+        void call.start("s1");
+        await settle();
+        fake.live();
+        fake.event({ type: "session.input_transcript.done", transcript: "A clock.", event_id: "e1" });
+        call.looking("s2");
+        await call.move("s2");
+        await settle();
+        fake.event({ type: "session.input_transcript.done", transcript: "Now a timer.", event_id: "e2" });
+        await call.hangUp();
+        await settle();
+        const first = sessions.s1.recordCall.mock.calls[0][0];
+        const second = sessions.s2.recordCall.mock.calls[0][0];
+        expect(first).toMatchObject({ ended: null, movedTo: "s2" });
+        expect(said(first)).toEqual(["you: A clock."]);
+        expect(second).toMatchObject({ id: first.id, ended: "You hung up.", movedFrom: "s1" });
+        expect(said(second)).toEqual(["you: Now a timer."]);
+    });
+
+    it("follows its session from the start", async () => {
+        const { call, sessions } = setup();
+        void call.start("s1");
+        await settle();
+        expect(sessions.s1.watchers.size).toBe(1);
     });
 });
 

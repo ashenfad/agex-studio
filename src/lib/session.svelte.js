@@ -572,6 +572,34 @@ export class ChatSession {
         });
     }
 
+    /**
+     * Keep a call with the live persona in the session's record, on its
+     * plane: `calls/<id>`, the latest's id at `calls/last`. A turn
+     * running now commits it with its own; else a commit of its own.
+     *
+     * @param {import("./persona-call.svelte.js").CallRecord} record
+     */
+    async recordCall(record) {
+        const ws = this.ws;
+        if (ws === null || this.readonly) return;
+        await this.#gate.clearOf(["sync", "edit"]);
+        if (this.ws !== ws) return;
+        const plane = ws.plane(PLANE);
+        plane.set(`calls/${record.id}`, record);
+        plane.set("calls/last", record.id);
+        if (!this.busy) await ws.autoCommit({ tool: "studio.call" });
+    }
+
+    /** The latest call kept in the session, or null.
+     *  @returns {Promise<import("./persona-call.svelte.js").CallRecord | null>} */
+    async lastCall() {
+        const plane = this.ws?.plane(PLANE);
+        if (plane === undefined) return null;
+        const id = await plane.get("calls/last");
+        if (typeof id !== "string") return null;
+        return /** @type {import("./persona-call.svelte.js").CallRecord | null} */ (await plane.get(`calls/${id}`));
+    }
+
     /** Whether the person is on a call with the live persona about this
      *  session: one runs, and this is its session, where its hand-offs
      *  go (on hold or not). */

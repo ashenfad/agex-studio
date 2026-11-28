@@ -91,6 +91,24 @@ describe("a recap", () => {
         expect((await recapFor(session(), { model: slow, timeoutMs: 5 })).text).toBe(fallback);
     });
 
+    it("reads the end of the last call, not what the voice was told", async () => {
+        const call = /** @type {any} */ ({
+            id: "call-1",
+            startedAt: 1,
+            endedAt: 2,
+            ended: "You hung up.",
+            lines: [
+                { who: "you", text: "Sounds next time." },
+                { who: "note", kind: "thinking", text: "The builder is running code." },
+                { who: "persona", text: "Sure, sounds next time." },
+            ],
+        });
+        expect(recapInput(session(), call)).toMatch(/\n\nThe end of the last voice call about this session:\nperson: Sounds next time\.\nassistant: Sure, sounds next time\.$/);
+        const m = model("A timer; sounds are next.");
+        await recapFor(session({ lastCall: async () => call }), { model: m });
+        expect(JSON.stringify(m.doGenerate.mock.calls[0])).toContain("person: Sounds next time.");
+    });
+
     it("asks the model with little thought", async () => {
         const m = model("A timer.");
         expect(await summarize(m, "transcript", { thinking: "high" })).toBe("A timer.");

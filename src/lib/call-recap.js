@@ -6,8 +6,8 @@
  * Facts come from the code, always right: the session's title, whether
  * it is new, and what a turn running now is doing. The rest is one small
  * request on the person's model, as a session's title is: over the
- * latest fold's summary and the conversation's tail, written for a
- * listener (what is being built, where it stands, what was last asked
+ * latest fold's summary, the conversation's tail and the end of the
+ * last call the session kept, written for a listener (what is being built, where it stands, what was last asked
  * and what came of it, what is pending). It is not a turn: nothing is
  * committed and the workspace is not held. It is kept in the page for
  * the session's head, so calling straight back costs nothing. A new
@@ -29,6 +29,8 @@ export const RECAP_TIMEOUT_MS = 20_000;
 const TAIL_LIMIT = 6000;
 /** How much of the latest fold's summary it reads. */
 const FOLD_LIMIT = 3000;
+/** How much of the end of the last call it reads, in lines. */
+const CALL_LINES = 12;
 /** How many sessions' recaps the page keeps. */
 const CACHE_SIZE = 8;
 
@@ -50,6 +52,7 @@ const RECAP_PROMPT =
  * @property {boolean} busy
  * @property {readonly { kind: string, name?: string, args?: Record<string, unknown> }[]} live
  * @property {{ head: string } | null} ws
+ * @property {() => Promise<import("./persona-call.svelte.js").CallRecord | null>} [lastCall]
  */
 
 /**
@@ -74,15 +77,21 @@ export function factsOf(session) {
 }
 
 /**
- * What the model reads: the latest fold's summary, then the
- * conversation's tail.
+ * What the model reads: the latest fold's summary, the conversation's
+ * tail, then the end of the last call (what was said on it, not what the
+ * studio told the voice).
  *
  * @param {RecapSession} session
+ * @param {import("./persona-call.svelte.js").CallRecord | null} [call]
  */
-export function recapInput(session) {
+export function recapInput(session, call = null) {
     const tail = transcriptText(session.runs, TAIL_LIMIT);
     const fold = session.folds.at(-1)?.summary.trim() ?? "";
-    return fold === "" ? tail : `Earlier, in summary:\n${fold.slice(0, FOLD_LIMIT)}\n\nThe conversation since:\n${tail}`;
+    const input = fold === "" ? tail : `Earlier, in summary:\n${fold.slice(0, FOLD_LIMIT)}\n\nThe conversation since:\n${tail}`;
+    const said = (call?.lines ?? []).filter((line) => line.who !== "note").slice(-CALL_LINES);
+    if (said.length === 0) return input;
+    const lines = said.map((line) => `${line.who === "you" ? "person" : "assistant"}: ${line.text}`).join("\n");
+    return `${input}\n\nThe end of the last voice call about this session:\n${lines}`;
 }
 
 /**
@@ -178,7 +187,8 @@ export async function recapFor(session, { model, thinking = false, timeoutMs = R
     const key = `${session.name}@${session.ws?.head ?? ""}`;
     let summary = summaries.get(key);
     if (summary === undefined && model !== undefined) {
-        summary = (await within(summarize(model, recapInput(session), { thinking }), timeoutMs).catch(() => "")) || undefined;
+        const call = (await session.lastCall?.().catch(() => null)) ?? null;
+        summary = (await within(summarize(model, recapInput(session, call), { thinking }), timeoutMs).catch(() => "")) || undefined;
         if (summary !== undefined) {
             summaries.set(key, summary);
             // the oldest go first

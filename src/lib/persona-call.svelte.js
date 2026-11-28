@@ -126,6 +126,29 @@ export const BACK = "The person is back on the call.";
 /** @param {string} title */
 export const MOVED = (title) =>
     `The person moved the call to another session, "${title}": what they ask from now on goes there. A request still open in the session before is told by its name when it's done.`;
+/**
+ * A call as its session keeps it: what was said and what the persona
+ * was told, while the call was in that session. A call moved between
+ * sessions is kept in each, its part there, saying where it went or came
+ * from.
+ *
+ * @typedef {object} CallRecord
+ * @property {string} id
+ * @property {number} startedAt  when the call (or its part in the session) began
+ * @property {number} endedAt
+ * @property {string | null} ended  why it ended; null for a part that moved on
+ * @property {string} [movedTo]  the session it moved to
+ * @property {string} [movedFrom]  the session it came from
+ * @property {{ who: "you" | "persona" | "note", text: string, kind?: string, cut?: boolean }[]} lines
+ */
+
+/**
+ * What the call needs of a session: the bridge's needs, and keeping a
+ * call (a `ChatSession` has both).
+ *
+ * @typedef {import("./persona-bridge.js").BridgeSession & { recordCall?: (record: CallRecord) => Promise<void> }} CallSession
+ */
+
 /** How long a call may wait on hold, with nothing pending, before it ends. */
 export const HOLD_MS = 5 * 60_000;
 /** How often a call on hold looks whether it has waited long enough. */
@@ -185,6 +208,14 @@ export class PersonaCall {
     /** How many times the person had spoken when the recap was awaited:
      *  one who has spoken since isn't interrupted with it. */
     #heardBefore = 0;
+    /** The call's id, for its record. */
+    #callId = "";
+    /** Where the call's part in its session begins: its first line, and
+     *  when, and the session it came from. */
+    #partFrom = 0;
+    #partAt = 0;
+    /** @type {string | undefined} */
+    #movedFrom = undefined;
     #create;
     #token;
     #find;
@@ -194,7 +225,7 @@ export class PersonaCall {
      * @param {object} [deps]
      * @param {(options: CreateOptions) => Conversation} [deps.create]
      * @param {() => Promise<string>} [deps.token]  a session token for one call
-     * @param {(name: string) => Promise<(import("./persona-bridge.js").BridgeSession) | null>} [deps.find]  a session open in this page, by name
+     * @param {(name: string) => Promise<CallSession | null>} [deps.find]  a session open in this page, by name
      * @param {(name: string) => Promise<import("./call-recap.js").Recap | null>} [deps.brief]  a session's recap, by name
      */
     constructor({
@@ -257,6 +288,11 @@ export class PersonaCall {
         this.#recap = null;
         this.#greeted = false;
         void this.#prepare(session, conversation);
+        this.#callId = `call-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        this.#partFrom = 0;
+        this.#partAt = Date.now();
+        this.#movedFrom = undefined;
+        void this.#attend(session, bridge);
         // subscribed before connect(), to see the session's first events
         conversation.onChange((event) => {
             if (this.#conversation === conversation) this.#changed(event);
@@ -325,8 +361,15 @@ export class PersonaCall {
     async move(name) {
         const conversation = this.#conversation;
         if (conversation === null || name === this.session) return;
+        // the session it leaves keeps the call's part there
+        const from = this.session;
+        if (from !== null) void this.#keep(from, null, { movedTo: name });
+        this.#partFrom = this.lines.length;
+        this.#partAt = Date.now();
+        this.#movedFrom = from ?? undefined;
         this.session = name;
         liveCall.session = name;
+        if (this.#bridge !== null) void this.#attend(name, this.#bridge);
         // a recap of the session before, still on its way, is stale now
         this.#asks += 1;
         this.#recap = null;
@@ -425,6 +468,52 @@ export class PersonaCall {
                 await conversation.user.unmuteAudio();
                 this.muted = conversation.user.isMuted;
             }
+        }
+    }
+
+    /**
+     * Has the bridge follow session `name`, the call's: the turns it runs
+     * that no hand-off started are told too.
+     *
+     * @param {string} name
+     * @param {PersonaBridge} bridge
+     */
+    async #attend(name, bridge) {
+        const session = await this.#find(name);
+        if (session !== null && this.#bridge === bridge && this.session === name) bridge.attend(session);
+    }
+
+    /**
+     * Keeps the call's part in session `name`: what was said and told
+     * since it began there. A part with nothing said is not kept.
+     *
+     * @param {string} name
+     * @param {string | null} ended  why the call ended; null for a part that moved on
+     * @param {{ movedTo?: string }} [extra]
+     */
+    async #keep(name, ended, extra = {}) {
+        // a long call's earliest lines are gone from the transcript: its part starts no later than what's left
+        const lines = this.lines.slice(Math.min(this.#partFrom, this.lines.length)).map((line) => ({
+            who: line.who,
+            text: line.text,
+            ...(line.kind !== undefined && { kind: line.kind }),
+            ...(line.cut && { cut: true }),
+        }));
+        if (!lines.some((line) => line.who !== "note")) return;
+        /** @type {CallRecord} */
+        const record = {
+            id: this.#callId,
+            startedAt: this.#partAt,
+            endedAt: Date.now(),
+            ended,
+            ...extra,
+            ...(this.#movedFrom !== undefined && { movedFrom: this.#movedFrom }),
+            lines,
+        };
+        try {
+            await (await this.#find(name))?.recordCall?.(record);
+        } catch (e) {
+            console.warn("couldn't keep the call in its session:", e);
         }
     }
 
@@ -549,6 +638,9 @@ export class PersonaCall {
         this.personaSpeaking = false;
         this.youSpeaking = false;
         this.lines = applyEvent(this.lines, { type: "session.closed" });
+        // its session keeps it: a start that failed said nothing, and isn't kept
+        if (this.session !== null && this.#callId !== "") void this.#keep(this.session, this.ended ?? this.failure ?? "The call ended.");
+        this.#callId = "";
     }
 }
 

@@ -99,8 +99,9 @@ agent that runs for minutes is that kind of work.
    hasn't set up a minter should see that prompt.
 9. **A call's transcript is written when it ends.** The workspace is
    had by one thing at a time, and a turn holds it for most of a call;
-   the transcript is kept in the page during the call and written to
-   `calls/<id>.jsonl` at hang-up, through the session's gate.
+   the transcript is kept in the page during the call and written at
+   hang-up to the session's plane (`calls/<id>`), as a title is: a
+   turn running then commits it with its own.
 
 ## Slices
 
