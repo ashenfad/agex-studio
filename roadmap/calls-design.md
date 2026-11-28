@@ -176,14 +176,39 @@ A server is needed only where a service refuses pages:
     by minting a token; the direct shape's speech models (downloaded on
     first use, their size shown), its voice, and holding to talk or an
     open microphone. Under the tabs, what every service shares: how long
-    a hold lasts, whether news is told on hold.
+    a hold lasts, whether news is told on hold, whether sites can be
+    allowed by voice.
+12. **The voice hears of every ask on screen, as it opens.** Whatever
+    the session's agent asks the person (a key, sites, a step to
+    confirm, a handoff, whether to go on in the browser), the call hears
+    it from the page's one queue of asks and tells the voice what waits
+    and where, whatever started the turn.
+13. **Sites can be allowed out loud, if the person chooses** (a Calls
+    setting, off by default). The studio judges the person's own settled
+    line, never the voice or the agent: it must name each site it
+    allows, with a verb that allows, and neither negate nor ask; only
+    while the session is in view, and not over the voice's own words
+    (which may be heard back). The band shows what was allowed, with
+    Undo for 15 seconds; a hand-off that only carried the answer is
+    answered without the agent. Keys, steps to confirm and handoffs stay
+    on screen: a misheard yes there can't be taken back.
+14. **The agent changes what the person sees** while they're on a call:
+    `view` shows the chat alone, the app beside it, or the app full
+    screen, when they ask and when it has made something they can't
+    see yet. It changes only the session in view. The layout is the
+    page's (`layout.svelte.js`), shared by the header, Esc and the tool.
+    Neither front can call a function of the studio's itself (client
+    delegation hands everything off), so a view asked for by voice is a
+    builder turn; a fast path in the bridge, for a line that only asks
+    for a view, is for later if that turn feels slow.
 
 ## What it looks like
 
 - **The call band**, above the session: the face slot, the captions,
   a microphone that toggles mute, and Hang up. The captions also show, faintly, what the front was
   told (the recap, progress, answers, instructions), so the whole round
-  trip is visible. Hanging up closes it (the session keeps the call); a
+  trip is visible. Sites allowed out loud show there, with Undo.
+  Hanging up closes it (the session keeps the call); a
   call the studio or the service ended stays, saying why, with Call
   again and Close.
 - **A chip in the header** while a call runs: "On a call · Clock app",
