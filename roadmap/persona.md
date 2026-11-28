@@ -69,9 +69,12 @@ agent that runs for minutes is that kind of work.
    first line. Sessions mix spoken and typed turns, and the marker
    says which was which through folds, undos and forks.
 5. **What is spoken is its own channel.** While a call is live the
-   agent has a `say` tool: plain English, no code, paths or long
-   numbers. Its reply stays whole, for the screen and the record. A
-   turn that ends without `say` has its reply's first lines spoken.
+   agent of the session being looked at (never a delegate) has a `say`
+   tool: plain English, no code, paths or long numbers, which it
+   refuses saying why. Its reply stays whole, for the screen and the
+   record. What it says answers the hand-offs its turn has taken,
+   which end; said with none open, it is told all the same. A turn
+   that ends without `say` has its reply's first lines spoken.
    The persona's appends hold 2,000 characters and are refused when
    they hold another script; a phone number in a tool result can end
    the call.
@@ -140,6 +143,12 @@ agent that runs for minutes is that kind of work.
   or sites asked for on screen are an `instructions` line at once.
   Checked against a real turn on the scripted model, not yet on a
   call.
+- **The agent's side** (slice 4): the primer's voice section and
+  `say` come and go together, for turns of the session being looked
+  at while a call runs. On the scripted model, a `say` naming a path
+  was refused, the next answered the hand-off, and the turn's end
+  didn't speak again; a turn with no call has no `say`. Whether a
+  real model uses it well is for a call to show.
 
 ## Open questions
 

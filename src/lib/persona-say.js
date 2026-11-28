@@ -1,0 +1,69 @@
+/**
+ * `say`, a tool of the studio's while a call with the live persona runs:
+ * something for the person to hear, which the persona tells them in its
+ * own words. The agent's reply stays whole, for the screen and the
+ * record; this is the spoken side, so it is short, plain English, with
+ * nothing that only reads well (code, paths, addresses). What breaks
+ * that is refused, saying why, so the agent says it again another way;
+ * the rest is made speakable as the bridge's other words are (a number
+ * like a phone number, said in an append, can end the call).
+ */
+
+import { PERSONA_NAME } from "./minter-client.js";
+import { NO_CALL, liveCall, speakable } from "./persona-bridge.js";
+
+/** The most the agent may say at once. */
+export const SAY_MAX = 600;
+
+export const SAY_DESCRIPTION =
+    `Have ${PERSONA_NAME}, the assistant on the person's voice call, tell them something, in its own words. ` +
+    "A sentence or two of plain English: what you did or what you need from them, as you finish; in a turn that will take a while, a short word as you start. " +
+    "No code, file paths, addresses or long numbers: those are for your reply, on screen.";
+
+/**
+ * Why `text` can't be said as it is, or null.
+ *
+ * @param {string} text
+ * @returns {string | null}
+ */
+export function unsayable(text) {
+    if (text.trim() === "") return "text: what the person should hear, a sentence or two.";
+    if (text.length > SAY_MAX) return `Too long to say (${text.length} characters, at most ${SAY_MAX}): say the gist in a sentence or two, and leave the details to your reply.`;
+    if (text.includes("```")) return "Code isn't spoken: say what it does, and leave the code to your reply.";
+    if (/https?:\/\/|www\./i.test(text) || /\b[\w-]+\/[\w./-]*\.[a-z][a-z0-9]{0,4}\b/i.test(text)) {
+        return "Paths and addresses aren't spoken: name the thing (\"the main page\", \"the docs site\"), and leave where it is to your reply.";
+    }
+    if (/(?!\p{Script=Latin})\p{L}/u.test(text)) return "The call is in English only: say it in English, and leave other writing to your reply.";
+    return null;
+}
+
+/**
+ * The tool, for `session`'s turns while a call runs.
+ *
+ * @param {import("./persona-bridge.js").BridgeSession} session
+ */
+export function sayTool(session) {
+    return {
+        name: "say",
+        description: SAY_DESCRIPTION,
+        parameters: {
+            type: "object",
+            properties: {
+                text: { type: "string", description: "What the person should hear." },
+            },
+            required: ["text"],
+        },
+        /**
+         * @param {Record<string, unknown>} args
+         * @returns {Promise<import("@agex-ts/world").ToolOutput>}
+         */
+        async call(args) {
+            const text = typeof args.text === "string" ? args.text : "";
+            const why = unsayable(text);
+            if (why !== null) return { text: why, images: [], isError: true };
+            const bridge = liveCall.bridge;
+            if (bridge === null) return { text: NO_CALL, images: [], isError: false };
+            return { text: bridge.speak(session, speakable(text)), images: [], isError: false };
+        },
+    };
+}

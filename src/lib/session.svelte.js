@@ -14,6 +14,8 @@ import { DELEGATE_TOOL_CALLS, StudioRunner, WAKES, cancelRunning, depthOf, openi
 import { buildModel, foldBudgetOf, thinkingOf } from "./model.js";
 import { wordsOf } from "./notes.js";
 import { lastReply, lastWords, notifyTurnEnded } from "./notify.js";
+import { liveCall } from "./persona-bridge.js";
+import { sayTool } from "./persona-say.js";
 import { primer } from "./primer.js";
 import { profileFor, toolOptionsNow } from "./profile.js";
 import { browserExtension } from "./browser-extension.svelte.js";
@@ -563,11 +565,18 @@ export class ChatSession {
         const s = getSettings();
         return new Agent({
             model: scriptedNow(s) ?? buildModel(s, { session: opts.session ?? this.name }),
-            primer: primer(s),
+            primer: primer(s, { voice: !opts.delegate && this.#onCall() }),
             settings: { thinking: thinkingOf(s), maxTokens: 16000 },
             compaction: foldBudgetOf(s) > 0 ? new Policy(foldBudgetOf(s)) : null,
             ...(opts.delegate && { maxToolCalls: DELEGATE_TOOL_CALLS }),
         });
+    }
+
+    /** Whether the person is on a call with the live persona about this
+     *  session: one runs, and this is the session they're looking at,
+     *  where its hand-offs go. */
+    #onCall() {
+        return liveCall.bridge !== null && this.studio.current?.name === this.name;
     }
 
     /** The agent a delegate of this session runs on: this one's, its
@@ -592,6 +601,8 @@ export class ChatSession {
                 // the browser's tools only with the extension here to reach tabs through
                 ...(browserExtension.status === "found" ? [requestSitesTool(this), browserTool(this)] : []),
                 ...(helper !== null ? [studioSessionsTool(helper, depthOf(this.name), publishedNow)] : []),
+                // what the person should hear, while they're on a call about this session
+                ...(this.#onCall() ? [sayTool(this)] : []),
             ],
             toolOptions: toolOptionsNow(),
         });

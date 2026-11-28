@@ -26,7 +26,7 @@ import {
 } from "@nuancelabs/js-sdk";
 import { errorText } from "./errors.js";
 import { MinterError, mintToken } from "./minter-client.js";
-import { PersonaBridge } from "./persona-bridge.js";
+import { PersonaBridge, liveCall } from "./persona-bridge.js";
 import { applyEvent } from "./persona-transcript.js";
 import { getSettings } from "./settings.js";
 
@@ -171,6 +171,7 @@ export class PersonaCall {
         this.#latest = conversation;
         const bridge = new PersonaBridge({ send: (event) => conversation.sendInterfaceEvent(event), current: this.#session });
         this.#bridge = bridge;
+        liveCall.bridge = bridge;
         // subscribed before connect(), to see the session's first events
         conversation.onChange((event) => {
             if (this.#conversation === conversation) this.#changed(event);
@@ -290,6 +291,7 @@ export class PersonaCall {
         this.#conversation = null;
         // hand-offs still open go unanswered: the turns they started go on
         this.#bridge?.close();
+        if (liveCall.bridge === this.#bridge) liveCall.bridge = null;
         this.#bridge = null;
         this.phase = "idle";
         this.note = null;
