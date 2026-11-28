@@ -3,11 +3,12 @@
  * settings choose.
  */
 
+import { liveService } from "./live-channel.js";
 import { nuanceService } from "./nuance-channel.js";
 import { openaiService } from "./openai-channel.js";
 
 /** @type {import("./calls.js").CallService[]} */
-export const SERVICES = [nuanceService, openaiService];
+export const SERVICES = [nuanceService, liveService, openaiService];
 
 /**
  * The service the settings choose; the first, for one this studio

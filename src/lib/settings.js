@@ -85,6 +85,9 @@ export const STORAGE_KEY = "agex-studio-settings";
  *     call mints a short-lived key with it, so the call never carries it.
  * @property {string} openaiModel — OpenAI Realtime's: the realtime model.
  * @property {string} openaiVoice — OpenAI Realtime's: the persona's voice.
+ * @property {string} liveModel — OpenAI GPT-Live's: its model. GPT-Live
+ *     uses the same OpenAI key.
+ * @property {string} liveVoice — OpenAI GPT-Live's: the persona's voice.
  */
 
 /** @type {Settings} */
@@ -115,6 +118,8 @@ export const DEFAULTS = {
     openaiKey: "",
     openaiModel: "gpt-realtime-2.1",
     openaiVoice: "marin",
+    liveModel: "gpt-live-1.1",
+    liveVoice: "marin",
 };
 
 /** @type {((s: Settings) => void)[]} */

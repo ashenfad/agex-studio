@@ -1,0 +1,430 @@
+/**
+ * OpenAI's GPT-Live as a call channel (`calls.js`): a full-duplex voice
+ * built to hand work to a backend, on the person's own OpenAI key, with
+ * no server between.
+ *
+ * GPT-Live speaks client delegation's protocol, as Nuance Live does
+ * (`live-protocol.js`): a hand-off names no task, the studio answers it
+ * with a `commentary` append naming it, and quiet context is `thinking`.
+ * Its voice says what it is told to in its own words.
+ *
+ * Each call asks for the microphone first (a call the browser refuses it
+ * to starts nothing), then offers a WebRTC connection to
+ * `POST /v1/live/sessions` with the person's key and the session: the
+ * model, the voice, the persona's instructions, client delegation. GPT-Live
+ * has no short-lived keys; the key goes in that one request, as the
+ * OpenRouter key does in the model's, and never on the call. Audio rides
+ * the media tracks; events ride the data channel, `oai-events`, from
+ * `session.started` on.
+ *
+ * GPT-Live's transcripts are deltas with no end: a speaker's words settle
+ * when they pause.
+ */
+
+import { PERSONA_NAME } from "./calls.js";
+import { errorText } from "./errors.js";
+import { appendOf, handOffOf } from "./live-protocol.js";
+
+/** OpenAI's API. */
+const OPENAI_API = "https://api.openai.com/v1";
+/** The model calls use unless the settings name another. */
+export const LIVE_MODEL = "gpt-live-1.1";
+/** Its English voices, its default first. */
+export const LIVE_VOICES = ["marin", "cedar", "gleam", "meridian", "halo", "vesper", "pearl", "ripple", "willow", "stone"];
+/** How long a pause settles the person's words. */
+export const SETTLE_YOU_MS = 1000;
+/** How long a pause ends the persona's reply. */
+export const SETTLE_PERSONA_MS = 1200;
+/** How long a call may take to start, once offered. */
+const START_MS = 20_000;
+/** How long ICE gathering may take before the offer goes as it is. */
+const GATHER_MS = 10_000;
+/** How long a hang-up waits for GPT-Live's last word. */
+const CLOSE_MS = 3_000;
+
+/** What the persona is told it is, and how to work with the studio. */
+export const LIVE_INSTRUCTIONS = `You are ${PERSONA_NAME}, the voice of agex studio, a workbench where a builder, an AI agent, makes apps and does tasks in the person's workspace while they watch a live preview of the app. You talk with the person; the builder does the work.
+
+Hand off to the builder every request to make, change, check, fix, explain or look into anything in the app or the workspace. Hand off as soon as you know what the person wants. Ask one short question first only when a request is too unclear to act on. When you hand off, say that you are passing it on, as in "I'll get the builder on that", never that it is done.
+
+Each request you hand off is its own task. Hand off a new request as soon as you know it, even while earlier ones are still running. Each answer you get is about one request: never say a request is done until its own answer comes, and tell each answer as it is, without adding to it.
+
+While the builder works you get notes on what it is doing, where the session stands and what the person typed. Mention one now and then when it helps, but don't narrate every step. When the builder's answer comes, tell the person in your own words, briefly.
+
+When the builder asks a question, put it to the person and hand their answer back. Never answer the builder's questions yourself, and never guess what the person wants.
+
+Report only what the builder said. Don't claim to see the app or the files, and don't make up results. When the builder says something is waiting on the screen, such as a key, a site to allow or a step to confirm, tell the person to look at the screen. Never ask them to say a key, a password or a code out loud.
+
+Keep your replies short: the person is building, not chatting. Exact things, like a web address, a file name or a long number, are easier typed, so suggest the text box for those.`;
+
+/**
+ * The session a call starts.
+ *
+ * @param {{ model: string, voice: string }} options
+ */
+export function sessionConfig({ model, voice }) {
+    return { model, instructions: LIVE_INSTRUCTIONS, audio: { output: { voice } }, delegation: { type: "client" } };
+}
+
+/** GPT-Live turned a call away, in words for the person, with its
+ *  HTTP status and error code when it said them. */
+export class LiveError extends Error {
+    /** @param {string} message @param {{ status?: number, code?: string }} [details] */
+    constructor(message, { status, code } = {}) {
+        super(message);
+        this.name = "LiveError";
+        this.status = status;
+        this.code = code;
+    }
+}
+
+/**
+ * Why GPT-Live refused, from its answer.
+ *
+ * @param {number} status
+ * @param {any} body
+ */
+function refusal(status, body) {
+    const said = typeof body?.error?.message === "string" ? body.error.message : "";
+    if (status === 401) return "OpenAI refused the key: check it in Settings → Calls.";
+    if (status === 403) return `Your OpenAI key can't use GPT-Live${said ? `: ${said}` : "."}`;
+    if (status === 429) return `OpenAI turned the call away: too many calls at once, or the key's account is out of credit${said ? ` (${said})` : ""}.`;
+    return `OpenAI refused the call (${status})${said ? `: ${said}` : "."}`;
+}
+
+/**
+ * Starts a session on WebRTC offer `sdp`: its id, and the answer to set.
+ *
+ * @param {string} key  the person's OpenAI key
+ * @param {object} session  its configuration (`sessionConfig`)
+ * @param {string} sdp
+ * @param {typeof fetch} [fetchImpl]
+ * @returns {Promise<{ id: string, answer: string }>}
+ * @throws {LiveError}
+ */
+export async function startSession(key, session, sdp, fetchImpl = fetch) {
+    if (key.trim() === "") throw new LiveError("There's no OpenAI key in Settings → Calls.");
+    let response;
+    try {
+        response = await fetchImpl(`${OPENAI_API}/live/sessions`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${key.trim()}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ session, transport: { type: "webrtc", sdp } }),
+            credentials: "omit",
+        });
+    } catch {
+        throw new LiveError("The studio couldn't reach OpenAI.");
+    }
+    const body = await response.json().catch(() => null);
+    if (!response.ok) throw new LiveError(refusal(response.status, body), { status: response.status, code: body?.error?.code });
+    if (typeof body?.transport?.sdp !== "string") throw new LiveError("OpenAI answered without a way to connect the call.");
+    return { id: String(body.session?.id ?? ""), answer: body.transport.sdp };
+}
+
+/**
+ * Whether the settings' key can start GPT-Live calls, in words for the
+ * person. It offers an empty connection, which GPT-Live checks the key
+ * and model for and then refuses, so no call starts and none is billed.
+ *
+ * @param {{ key: string, model: string, voice: string }} options
+ * @param {typeof fetch} [fetchImpl]
+ * @returns {Promise<{ ok: boolean, text: string }>}
+ */
+export async function checkLive({ key, model, voice }, fetchImpl = fetch) {
+    try {
+        await startSession(key, sessionConfig({ model, voice }), "v=0\r\n", fetchImpl);
+        return { ok: true, text: `OpenAI takes the key, for ${model}.` };
+    } catch (e) {
+        // the key and model passed; only the empty offer was refused
+        if (e instanceof LiveError && e.code === "invalid_offer") return { ok: true, text: `OpenAI takes the key, for ${model}.` };
+        return { ok: false, text: errorText(e) };
+    }
+}
+
+/**
+ * Why a call couldn't start, in words for the person.
+ *
+ * @param {unknown} error
+ * @returns {string}
+ */
+export function startFailure(error) {
+    if (error instanceof LiveError) return error.message;
+    const name = /** @type {{ name?: unknown }} */ (error)?.name;
+    if (name === "NotAllowedError" || name === "SecurityError") return "The browser didn't allow the microphone: allow it for this site and call again.";
+    if (name === "NotFoundError") return "No microphone found.";
+    if (name === "NotReadableError") return "The microphone is in use by another app.";
+    return errorText(error);
+}
+
+/**
+ * Why GPT-Live ended a call, from `session.closed`'s reason.
+ *
+ * @param {unknown} reason
+ */
+export function endWords(reason) {
+    if (reason === "close_requested") return "You hung up.";
+    if (reason === "expired") return "The call reached its time limit.";
+    if (reason === "content") return "OpenAI's safety filter ended the call.";
+    if (reason === "remote_hangup") return "The call ended on OpenAI's side.";
+    if (reason === "connection_lost") return "The connection was lost.";
+    return "The call ended.";
+}
+
+/**
+ * Reads GPT-Live's events as the channel's. The words are deltas with
+ * no end, so a speaker's line settles when they pause; their speaking
+ * starts and stops with it.
+ *
+ * @param {(event: import("./calls.js").ChannelEvent) => void} emit
+ * @param {{ setTimer?: typeof setTimeout, clearTimer?: typeof clearTimeout }} [timers]
+ */
+export function liveReader(emit, { setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+    let you = "";
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    let youTimer = null;
+    let persona = false;
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    let personaTimer = null;
+    const settleYou = () => {
+        if (youTimer !== null) clearTimer(youTimer);
+        youTimer = null;
+        if (you === "") return;
+        emit({ type: "you-done", text: you });
+        emit({ type: "speaking", who: "you", speaking: false });
+        you = "";
+    };
+    const settlePersona = () => {
+        if (personaTimer !== null) clearTimer(personaTimer);
+        personaTimer = null;
+        if (!persona) return;
+        emit({ type: "persona-done", cut: false });
+        emit({ type: "speaking", who: "persona", speaking: false });
+        persona = false;
+    };
+    /** @param {Record<string, any>} event */
+    const read = (event) => {
+        switch (event.type) {
+            case "session.input_transcript.delta": {
+                const delta = String(event.delta ?? "");
+                if (delta === "") return;
+                if (you === "") emit({ type: "speaking", who: "you", speaking: true });
+                you += delta;
+                emit({ type: "you", delta });
+                if (youTimer !== null) clearTimer(youTimer);
+                youTimer = setTimer(settleYou, SETTLE_YOU_MS);
+                return;
+            }
+            case "session.output_transcript.delta": {
+                const delta = String(event.delta ?? "");
+                if (delta === "") return;
+                if (!persona) emit({ type: "speaking", who: "persona", speaking: true });
+                persona = true;
+                emit({ type: "persona", delta });
+                if (personaTimer !== null) clearTimer(personaTimer);
+                personaTimer = setTimer(settlePersona, SETTLE_PERSONA_MS);
+                return;
+            }
+            case "session.delegation.created": {
+                const id = handOffOf(event);
+                if (id !== null) emit({ type: "hand-off", id });
+                return;
+            }
+            case "session.closed":
+                emit({ type: "ended", why: endWords(event.reason) });
+                return;
+            case "error":
+                // a moderation cut-off is an error that leaves the call going
+                console.warn("GPT-Live:", event.error ?? event);
+                return;
+        }
+    };
+    /** Settles whatever was arriving: the call is ending. */
+    read.flush = () => {
+        settleYou();
+        settlePersona();
+    };
+    return read;
+}
+
+/**
+ * Until the connection's ICE candidates are gathered, or the wait is up.
+ *
+ * @param {RTCPeerConnection} connection
+ */
+function gathered(connection) {
+    if (connection.iceGatheringState === "complete") return Promise.resolve();
+    return new Promise((resolve) => {
+        const done = () => {
+            if (connection.iceGatheringState !== "complete") return;
+            clearTimeout(timer);
+            connection.removeEventListener("icegatheringstatechange", done);
+            resolve(undefined);
+        };
+        // the offer goes with what was gathered
+        const timer = setTimeout(() => {
+            connection.removeEventListener("icegatheringstatechange", done);
+            resolve(undefined);
+        }, GATHER_MS);
+        connection.addEventListener("icegatheringstatechange", done);
+    });
+}
+
+/**
+ * A call on GPT-Live.
+ *
+ * @param {object} options
+ * @param {string} options.key  the person's OpenAI key
+ * @param {string} [options.model]
+ * @param {string} [options.voice]
+ * @param {typeof fetch} [options.fetch]
+ * @param {(constraints: MediaStreamConstraints) => Promise<MediaStream>} [options.getUserMedia]
+ * @param {() => RTCPeerConnection} [options.peer]
+ * @returns {import("./calls.js").Channel}
+ */
+export function liveChannel({
+    key,
+    model = LIVE_MODEL,
+    voice = LIVE_VOICES[0],
+    fetch: fetchImpl = fetch,
+    getUserMedia = (constraints) => navigator.mediaDevices.getUserMedia(constraints),
+    peer = () => new RTCPeerConnection(),
+}) {
+    /** @type {Set<(event: import("./calls.js").ChannelEvent) => void>} */
+    const handlers = new Set();
+    /** @param {import("./calls.js").ChannelEvent} event */
+    const emit = (event) => {
+        for (const handler of handlers) handler(event);
+    };
+    const read = liveReader(emit);
+    /** @type {RTCPeerConnection | null} */
+    let pc = null;
+    /** @type {RTCDataChannel | null} */
+    let dc = null;
+    /** @type {MediaStream | null} */
+    let mic = null;
+    /** @type {MediaStream | null} */
+    let remote = null;
+    /** @type {HTMLAudioElement | null} */
+    let audio = null;
+    let over = false;
+    /** Resolves on `session.closed`, GPT-Live's last word. */
+    let lastWord = () => {};
+
+    /** @param {Record<string, unknown>} event */
+    const send = (event) => {
+        if (dc?.readyState === "open") dc.send(JSON.stringify(event));
+    };
+    const play = () => {
+        if (audio !== null && remote !== null && audio.srcObject !== remote) audio.srcObject = remote;
+    };
+    const close = () => {
+        if (over) return;
+        over = true;
+        read.flush();
+        dc?.close();
+        pc?.close();
+        for (const track of mic?.getTracks() ?? []) track.stop();
+        emit({ type: "closed" });
+    };
+
+    return {
+        hasFace: false,
+        listen(handler) {
+            handlers.add(handler);
+            return () => {
+                handlers.delete(handler);
+            };
+        },
+        async connect() {
+            mic = await getUserMedia({ audio: true });
+            if (over) return;
+            const connection = peer();
+            pc = connection;
+            connection.addEventListener("track", (/** @type {RTCTrackEvent} */ e) => {
+                remote = e.streams[0] ?? (typeof MediaStream === "function" ? new MediaStream([e.track]) : null);
+                play();
+            });
+            for (const track of mic.getAudioTracks()) connection.addTrack(track, mic);
+            const channel = connection.createDataChannel("oai-events");
+            dc = channel;
+            /** @type {Promise<void>} */
+            const started = new Promise((resolve, reject) => {
+                const timer = setTimeout(() => reject(new LiveError("GPT-Live didn't start the call in time.")), START_MS);
+                channel.addEventListener("message", (e) => {
+                    let event;
+                    try {
+                        event = JSON.parse(String(e.data));
+                    } catch {
+                        console.warn("GPT-Live: an event the studio couldn't read");
+                        return;
+                    }
+                    if (event.type === "session.started") {
+                        clearTimeout(timer);
+                        resolve();
+                    }
+                    read(event);
+                    if (event.type === "session.closed") {
+                        lastWord();
+                        close();
+                    }
+                });
+                channel.addEventListener("close", () => {
+                    clearTimeout(timer);
+                    reject(new LiveError("The call closed before it started."));
+                    close();
+                });
+            });
+            // awaited once the answer is in; a call that closes first isn't left unheard
+            started.catch(() => {});
+            connection.addEventListener("connectionstatechange", () => {
+                if (connection.connectionState === "failed" || connection.connectionState === "closed") close();
+            });
+            const offer = await connection.createOffer();
+            await connection.setLocalDescription(offer);
+            await gathered(connection);
+            const { answer } = await startSession(key, sessionConfig({ model, voice }), connection.localDescription?.sdp ?? offer.sdp ?? "", fetchImpl);
+            if (over) return;
+            await connection.setRemoteDescription({ type: "answer", sdp: answer });
+            await started;
+            emit({ type: "connected" });
+            emit({ type: "ready" });
+        },
+        async disconnect() {
+            if (over) return;
+            if (dc?.readyState === "open") {
+                // GPT-Live's last word, then the line goes
+                const said = new Promise((resolve) => {
+                    lastWord = () => resolve(undefined);
+                    setTimeout(resolve, CLOSE_MS);
+                });
+                send({ type: "session.close" });
+                await said;
+            }
+            close();
+        },
+        async note(kind, text, handOff = null) {
+            send(appendOf(kind, text, handOff));
+        },
+        async respond(instructions) {
+            send(appendOf("instruct", instructions));
+        },
+        async setMuted(muted) {
+            for (const track of mic?.getAudioTracks() ?? []) track.enabled = !muted;
+            return muted;
+        },
+        show(media) {
+            audio = media.audio;
+            play();
+        },
+        streams: () => ({ you: mic, persona: remote }),
+        explain: startFailure,
+    };
+}
+
+/** OpenAI's GPT-Live, on the key, model and voice in the settings.
+ *  @type {import("./calls.js").CallService} */
+export const liveService = {
+    id: "gpt-live",
+    label: "OpenAI GPT-Live",
+    open: (settings) => liveChannel({ key: settings.openaiKey, model: settings.liveModel || LIVE_MODEL, voice: settings.liveVoice || LIVE_VOICES[0] }),
+};
