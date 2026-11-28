@@ -365,6 +365,16 @@ synthesized speech played into the microphone track:
   held news is acceptable (above). If taken, a long timeout (60
   seconds), and the call shown as standing by, so the person knows to
   speak.
+- **A hold through a long build** (deferred 2026-11-28). Waiting on the
+  builder bills at the active rate, and nothing but speech wakes a
+  paused session. What would save it: close the GPT-Live session after
+  a quiet stretch on hold while the builder works, keeping the call in
+  the studio, and start another when news comes (the news in its
+  opening developer message, so it speaks first, and the call's lines
+  as text history) or when the person comes back. Each start bills at
+  least 15 seconds. The costs: no one listens while it's closed (a
+  resume button, or speech detected in the page with the first words
+  kept), and hand-offs still open don't carry into the new session.
 
 ## References
 
