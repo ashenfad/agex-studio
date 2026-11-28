@@ -264,7 +264,12 @@ A server is needed only where a service refuses pages:
    speaker's words settle on a pause (1 s for the person, 1.2 s for the
    persona; within a turn its deltas come under half a second apart).
    Its settings tab checks the key with an empty offer, which GPT-Live
-   refuses after checking the key and model, so nothing starts.
+   refuses after checking the key and model, so nothing starts. Its
+   prompt follows OpenAI's template for GPT-Live (backchannel,
+   interruption and delegation policies, the builder as its one backend
+   tool). The bridge drops the person's filler words ("uh", "um",
+   "hmm") from a hand-off's lines, on every service: the agent gets
+   what they asked, not how they paused.
 6. **Direct**: speech in and out in the browser, the baseline, with its
    tab.
 7. **Later**: Gemini Live; a front built from parts on OpenRouter; the
@@ -305,6 +310,42 @@ What it didn't cover: WebRTC in a browser, a real microphone, playback
 (over a WebSocket the server doesn't know what was heard), and more
 than a handful of runs.
 
+## GPT-Live in a browser
+
+Measured 2026-11-28 with the studio's own `liveChannel` over WebRTC in
+the studio's page, its session request sent on through a loopback relay
+that added the key (so the page never held it), the person's side
+synthesized speech played into the microphone track:
+
+- **A call works end to end**: started in under a second, greeted,
+  handed off, told the answer and answered "what's it doing?" from it.
+- **The timeline runs on the microphone.** Appends are delivered along
+  the session's timeline, which input audio drives: a microphone track
+  sending nothing (a Web Audio destination with no source) left the
+  greeting, a `tell` and an instruction all unspoken, each failing at
+  close with `context_injection_incomplete`. With a noise floor, as a
+  real microphone has, all three were spoken. A muted track still sends
+  silence and keeps it running: an answer and a `tell` sent while muted
+  (as on hold) were both spoken.
+- **Standby** (`wake_policy: speech`, `idle_timeout_s`, WebRTC only;
+  `session.update` can't change either once started):
+  - the greeting, asked for at once, is spoken;
+  - it pauses that many seconds after the last transcript, and wakes
+    within a second of the person speaking;
+  - an open hand-off keeps it awake: 16 quiet seconds with one open and
+    a 5-second timeout, no pause; it paused 5 seconds after the answer
+    was told;
+  - once paused, nothing sent is spoken until the person speaks: not a
+    `tell`, not an instruction (`response.create` is for Responses
+    delegation only). A held `tell` was folded into the reply to the
+    person's next words.
+
+  So standby saves only on stretches with nothing in flight ($0.02 a
+  minute instead of $0.05), and on those the voice can't speak up on
+  its own: news the builder tells unprompted (`say` in a turn the
+  person typed), or a recap that comes after the greeting, waits for
+  the person.
+
 ## Open questions
 
 - **How long a hand-off waits.** Nuance says nothing of how long a
@@ -320,9 +361,10 @@ than a handful of runs.
 - **Showing the front the preview**, as the camera's track: only some
   services take video in, and Nuance checks the camera for a face.
 - **Safari.**
-- **GPT-Live's standby** for a call on hold: $0.02 a minute while it
-  waits, waking on speech. Whether an answer that comes during standby
-  is spoken before the person speaks is to try.
+- **GPT-Live's standby**: worth it only if idle stretches are long and
+  held news is acceptable (above). If taken, a long timeout (60
+  seconds), and the call shown as standing by, so the person knows to
+  speak.
 
 ## References
 
