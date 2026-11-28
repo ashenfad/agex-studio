@@ -7,6 +7,7 @@
  */
 
 import { splitNotes } from "@agex-ts/world";
+import { personWords } from "./persona-bridge.js";
 
 /** The first line naming the files: their paths as a JSON list, so a
  *  name with a comma, a bracket or a line break in it reads back whole. */
@@ -89,9 +90,10 @@ export function sharesOf(text) {
     return { shares, text: rest };
 }
 
-/** What a message says, without the files or tabs it names. @param {string} text */
+/** What a message says, without the files or tabs it names; of one
+ *  that came by voice, what the person said. @param {string} text */
 export function wordsOf(text) {
-    return sharesOf(attachmentsOf(text).text).text;
+    return personWords(sharesOf(attachmentsOf(text).text).text);
 }
 
 /** The frames the world's inbox puts before a note (its default frame):

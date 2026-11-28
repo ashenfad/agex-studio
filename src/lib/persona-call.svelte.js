@@ -9,7 +9,8 @@
  * builder setup keeps the persona from using it); the persona's video
  * and audio play in whatever elements the call's pane attaches. The
  * persona never speaks first, so once it is in view the call asks it to
- * open.
+ * open. What it hands off goes to the session the person is looking at
+ * (`persona-bridge.js`).
  */
 
 import {
@@ -25,6 +26,7 @@ import {
 } from "@nuancelabs/js-sdk";
 import { errorText } from "./errors.js";
 import { MinterError, mintToken } from "./minter-client.js";
+import { PersonaBridge } from "./persona-bridge.js";
 import { applyEvent } from "./persona-transcript.js";
 import { getSettings } from "./settings.js";
 
@@ -123,17 +125,27 @@ export class PersonaCall {
     #latest = null;
     /** @type {Screen | null} */
     #screen = null;
+    /** The call in progress's bridge to the studio. @type {PersonaBridge | null} */
+    #bridge = null;
     #create;
     #token;
+    #session;
 
     /**
      * @param {object} [deps]
      * @param {(options: CreateOptions) => Conversation} [deps.create]
      * @param {() => Promise<string>} [deps.token]  a session token for one call
+     * @param {() => Promise<import("./persona-bridge.js").BridgeSession | null>} [deps.session]  the session the person is looking at
      */
-    constructor({ create = createNuanceConversation, token = () => mintToken(getSettings().minterUrl) } = {}) {
+    constructor({
+        create = createNuanceConversation,
+        token = () => mintToken(getSettings().minterUrl),
+        // imported when a hand-off comes, so this module loads without the studio's
+        session = async () => (await import("./studio.svelte.js")).studio.current,
+    } = {}) {
         this.#create = create;
         this.#token = token;
+        this.#session = session;
     }
 
     /** Whether a call is starting, running or ending. */
@@ -157,12 +169,16 @@ export class PersonaCall {
         });
         this.#conversation = conversation;
         this.#latest = conversation;
+        const bridge = new PersonaBridge({ send: (event) => conversation.sendInterfaceEvent(event), current: this.#session });
+        this.#bridge = bridge;
         // subscribed before connect(), to see the session's first events
         conversation.onChange((event) => {
             if (this.#conversation === conversation) this.#changed(event);
         });
         conversation.onInterfaceEvent((event) => {
-            if (this.#conversation === conversation) this.lines = applyEvent(this.lines, event);
+            if (this.#conversation !== conversation) return;
+            this.lines = applyEvent(this.lines, event);
+            bridge.event(event);
         });
         try {
             await conversation.connect();
@@ -272,6 +288,9 @@ export class PersonaCall {
     /** The call is over, however it ended. */
     #over() {
         this.#conversation = null;
+        // hand-offs still open go unanswered: the turns they started go on
+        this.#bridge?.close();
+        this.#bridge = null;
         this.phase = "idle";
         this.note = null;
         this.personaSpeaking = false;

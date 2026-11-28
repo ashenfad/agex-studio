@@ -106,9 +106,9 @@ agent that runs for minutes is that kind of work.
    microphone, the video and Chrome's loopback prompt from a dev
    origin.
 3. **The bridge**: hand-off to `say`, turn's end to commentary,
-   progress to thinking.
-4. **The agent's side**: the primer section, the `say` tool, the
-   marker.
+   progress to thinking. The marker came with it: the bridge writes
+   the message, and a session's title is the person's words in it.
+4. **The agent's side**: the primer section, the `say` tool.
 5. **The layout**: the persona in the chat's place, the composer and
    the activity strip under it; then the spike below.
 
@@ -126,6 +126,20 @@ agent that runs for minutes is that kind of work.
   `connect-src` refused it and LiveKit said only "could not establish
   signal connection: Encountered websocket error". The minter and
   Nuance's `POST /conversation` had both answered by then.
+- **A real call works, and the persona hands off on its own.** Asked
+  to build something, it said it passed the request on, and, with
+  nothing answering yet, waited.
+- **How the bridge settles what's open** (slice 3): a hand-off goes to
+  the session being looked at when it comes. The turn that takes its
+  message (the one it starts, the one it reaches as a note, or the
+  next when it came after that turn's last tool call) answers it; a
+  turn that takes several answers the last with its reply and the rest
+  with a line saying so. A turn that fails or is stopped ends every
+  hand-off to its session, as it leaves what it missed with the
+  person. Progress is a `thinking` line at most every 20 seconds; a key
+  or sites asked for on screen are an `instructions` line at once.
+  Checked against a real turn on the scripted model, not yet on a
+  call.
 
 ## Open questions
 

@@ -13,7 +13,7 @@ import { dbRestores } from "./db-restore.svelte.js";
 import { DELEGATE_TOOL_CALLS, StudioRunner, WAKES, cancelRunning, depthOf, openings, renderPublished, studioSessionsTool, turnSoFar } from "./delegation.svelte.js";
 import { buildModel, foldBudgetOf, thinkingOf } from "./model.js";
 import { wordsOf } from "./notes.js";
-import { lastReply, notifyTurnEnded } from "./notify.js";
+import { lastReply, lastWords, notifyTurnEnded } from "./notify.js";
 import { primer } from "./primer.js";
 import { profileFor, toolOptionsNow } from "./profile.js";
 import { browserExtension } from "./browser-extension.svelte.js";
@@ -53,6 +53,19 @@ import { writeFile } from "./ws-paths.js";
  *   | { kind: "notes", notes: { kind: "principal" | "mechanism", label: string, text: string }[] }
  *   | { kind: "folded", summary: string }
  * )} LivePart
+ */
+
+/**
+ * What a watcher of a session's turns is told: a turn started (with the
+ * prompt that opened it: empty for a turn its delegates' answers woke),
+ * one of its events, and its end (how it ended, and the agent's last
+ * words, whole).
+ *
+ * @typedef {(
+ *   | { type: "started", prompt: string }
+ *   | { type: "event", event: TurnEvent }
+ *   | { type: "ended", status: string, reply: string, error: string | null }
+ * )} TurnHappening
  */
 
 /** The published apps, for `sessions published`. */
@@ -217,6 +230,9 @@ export class ChatSession {
     /** Called when the session's metadata changes. */
     /** @type {() => void} */
     onMeta = () => {};
+    /** What follows this session's turns from outside it.
+     *  @type {Set<(happening: TurnHappening) => void>} */
+    #watchers = new Set();
 
     /** The studio the session is open in: what the person is looking at,
      *  and the sessions open beside it. @type {Pick<import("./studio.svelte.js").Studio, "current" | "opened">} */
@@ -615,6 +631,31 @@ export class ChatSession {
         }, prompt, release);
     }
 
+    /**
+     * Follow the session's turns, from now until the returned function
+     * is called: each turn's start, its events and its end.
+     *
+     * @param {(happening: TurnHappening) => void} watcher
+     * @returns {() => void}
+     */
+    watchTurns(watcher) {
+        this.#watchers.add(watcher);
+        return () => {
+            this.#watchers.delete(watcher);
+        };
+    }
+
+    /** @param {TurnHappening} happening */
+    #tell(happening) {
+        for (const watcher of this.#watchers) {
+            try {
+                watcher(happening);
+            } catch (e) {
+                console.warn("a watcher of the session's turns failed:", e);
+            }
+        }
+    }
+
     /** Queue `prompt` for the turn running, to ride its next tool result.
      *  @param {string} prompt */
     #queue(prompt) {
@@ -680,9 +721,13 @@ export class ChatSession {
         this.syncJobs();
         // the browser extension's port kept up, and the studio's tab kept, while it runs
         const letGo = browserExtension.hold();
+        this.#tell({ type: "started", prompt });
         const run = (async () => {
             try {
-                await body((event) => this.#apply(event));
+                await body((event) => {
+                    this.#apply(event);
+                    this.#tell({ type: "event", event });
+                });
             } catch (e) {
                 this.error = errorText(e);
                 // a turn that threw ended no better than one that failed
@@ -697,6 +742,8 @@ export class ChatSession {
                 this.live = [];
                 this.busy = false;
                 letGo();
+                // told before a turn on what it missed can start
+                this.#tell({ type: "ended", status: this.#lastStatus, reply: lastWords(this.runs.at(-1)), error: this.error });
                 // what the person wrote after the agent's last tool call never
                 // reached it: taken back before the session is let go, so a
                 // turn starting next doesn't take it as its own note
