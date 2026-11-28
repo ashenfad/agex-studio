@@ -17,6 +17,17 @@ import {
     personWords,
     speakable,
 } from "./persona-bridge.js";
+import { appendOf } from "./nuance-channel.js";
+
+/** @typedef {import("./calls.js").ChannelEvent} ChannelEvent */
+
+/**
+ * A channel that keeps what it was told, as Nuance Live's appends: so
+ * these tests read what the persona would be sent.
+ *
+ * @param {any[]} sent
+ */
+const recording = (sent) => ({ note: async (/** @type {any} */ kind, /** @type {string} */ text, /** @type {any} */ handOff) => void sent.push(appendOf(kind, text, handOff)) });
 
 /** A stand-in for a ChatSession: what it was told, and its turns played by the test. */
 function fakeSession(name = "s1") {
@@ -50,17 +61,18 @@ function fakeSession(name = "s1") {
 function setup(session = fakeSession()) {
     /** @type {any[]} */
     const sent = [];
-    const bridge = new PersonaBridge({ send: async (event) => void sent.push(event), current: () => session });
+    const bridge = new PersonaBridge({ channel: recording(sent), current: () => session });
     return { bridge, sent, session: /** @type {ReturnType<typeof fakeSession>} */ (session) };
 }
 
-/** @param {string} id */
-const handOff = (id) => ({ type: "session.delegation.created", event_id: `evt_${id}`, delegation: { id, type: "delegation", target: "client" } });
-/** @param {string} transcript @param {string} [id] */
-const heard = (transcript, id = transcript) => ({ type: "session.input_transcript.done", transcript, event_id: id });
-/** @param {string} delta */
-const spoke = (delta) => ({ type: "session.output_transcript.delta", delta });
-const spoken = { type: "session.output_audio.done", reason: "completed" };
+/** @param {string} id @returns {ChannelEvent} */
+const handOff = (id) => ({ type: "hand-off", id });
+/** @param {string} text @param {string} [id] @returns {ChannelEvent} */
+const heard = (text, id = text) => ({ type: "you-done", text, id });
+/** @param {string} delta @returns {ChannelEvent} */
+const spoke = (delta) => ({ type: "persona", delta });
+/** @type {ChannelEvent} */
+const spoken = { type: "persona-done", cut: false };
 const flush = async () => {
     for (let i = 0; i < 5; i++) await Promise.resolve();
 };
@@ -97,7 +109,7 @@ describe("a hand-off", () => {
 
     it("waits for the person's words to settle, but not long", async () => {
         const { bridge, session } = setup();
-        bridge.event({ type: "session.input_transcript.delta", delta: "a todo" });
+        bridge.event({ type: "you", delta: "a todo" });
         bridge.event(handOff("del_1"));
         await flush();
         expect(session.say).not.toHaveBeenCalled();
@@ -105,7 +117,7 @@ describe("a hand-off", () => {
         await flush();
         expect(session.said).toEqual([`${MARKER}\nPerson: A todo list.`]);
 
-        bridge.event({ type: "session.input_transcript.delta", delta: "and a timer" });
+        bridge.event({ type: "you", delta: "and a timer" });
         bridge.event(handOff("del_2"));
         vi.advanceTimersByTime(SETTLE_MS);
         await flush();
@@ -128,13 +140,6 @@ describe("a hand-off", () => {
         await flush();
         expect(appends(sent, "commentary")).toEqual([{ type: "session.commentary.append", delegation_id: "del_1", content: "The request couldn't be passed on: the session isn't open" }]);
         expect(bridge.open).toEqual([]);
-    });
-
-    it("ignores a hand-off to Nuance's backend", async () => {
-        const { bridge, session } = setup();
-        bridge.event({ type: "session.delegation.created", delegation: { id: "del_1", target: "responses" } });
-        await flush();
-        expect(session.say).not.toHaveBeenCalled();
     });
 });
 
@@ -290,7 +295,7 @@ describe("the call's own session", () => {
         const session = fakeSession("s1");
         /** @type {any[]} */
         const sent = [];
-        const bridge = new PersonaBridge({ send: async (event) => void sent.push(event), current: () => session, home: () => "s1" });
+        const bridge = new PersonaBridge({ channel: recording(sent), current: () => session, home: () => "s1" });
         bridge.attend(session);
         return { bridge, sent, session };
     }

@@ -208,9 +208,18 @@ A server is needed only where a service refuses pages:
    said nothing (running when the call began, typed, woken) is told as
    it ends, and what the person types during a call is told to the
    front (decision 8).
-4. **The seam**: the channel object and a Nuance adapter; the minter's
-   setups name their service; Settings → Calls with its tabs, Nuance's
-   the first.
+4. **The seam** (done, on `spike/persona-call`): the channel object
+   and a Nuance adapter; the minter's setups name their service;
+   Settings → Calls with its tabs, Nuance's the first. `calls.js` holds
+   the channel's terms: its events (words heard and said, a hand-off,
+   the call's course) and the five notes the studio sends (context,
+   progress, an answer, something to tell, something to say now).
+   `nuance-channel.js` maps them to Nuance's events and appends, and
+   holds its words for a failed start or an end; `call-services.js`
+   lists the services. The call, the bridge, the transcript and the
+   views name no service. Of the shared settings, the hold time came
+   now; the front's name and news on hold wait for a service that can
+   use them.
 5. **A second front**: OpenAI's Realtime protocol on the person's key,
    minted in the page, with the moving mark and its settings tab.
 6. **Direct**: speech in and out in the browser, the baseline, with its

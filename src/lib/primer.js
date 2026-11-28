@@ -7,7 +7,7 @@
  * a call with the live persona, how to talk to them through it.
  */
 
-import { PERSONA_NAME } from "./minter-client.js";
+import { PERSONA_NAME } from "./calls.js";
 import { visionOf } from "./model.js";
 import { hasRouterKey } from "./openrouter-api.js";
 import { browserExtension } from "./browser-extension.svelte.js";

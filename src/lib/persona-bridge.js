@@ -6,7 +6,8 @@
  * say. A hand-off made before the call moved is still answered, named by
  * its session's title.
  *
- * The persona hands off with no task named (`client` delegation), so the
+ * It speaks to the call through its channel (`calls.js`), whatever the
+ * service. The persona hands off with no task named, so the
  * message is what was said on the call since the previous hand-off, each
  * line labelled with who said it, under a first line marking it as
  * spoken. The person's words settle once the persona opens its reply,
@@ -15,9 +16,9 @@
  *
  * Whichever turn takes it (the one it starts, the one it reaches as a
  * note, or the next when it came too late for that one) reports back
- * under the hand-off's id: `thinking` appends while it runs, at most one
- * per `PROGRESS_EVERY_MS`, and a `commentary` append when it ends, which
- * closes the hand-off. What the agent asks for on screen (a key, sites)
+ * under the hand-off's id: progress notes while it runs, at most one
+ * per `PROGRESS_EVERY_MS`, and an answer when it ends, which closes the
+ * hand-off. What the agent asks for on screen (a key, sites)
  * is put to the persona at once, as an instruction: those are answered
  * on screen, never aloud.
  *
@@ -37,7 +38,7 @@
  */
 
 import { errorText } from "./errors.js";
-import { PERSONA_NAME } from "./minter-client.js";
+import { PERSONA_NAME } from "./calls.js";
 import { applyEvent } from "./persona-transcript.js";
 
 /** The first line of a message that came by voice. */
@@ -238,7 +239,7 @@ function clip(content) {
 }
 
 export class PersonaBridge {
-    #send;
+    #channel;
     #current;
     #home;
     /** What was said since the last hand-off. @type {Line[]} */
@@ -258,12 +259,12 @@ export class PersonaBridge {
 
     /**
      * @param {object} deps
-     * @param {(event: Record<string, unknown>) => Promise<void>} deps.send  an event to the call
+     * @param {Pick<import("./calls.js").Channel, "note">} deps.channel  the call's, to tell the persona through
      * @param {() => BridgeSession | null | Promise<BridgeSession | null>} deps.current  the call's session, where hand-offs go
      * @param {() => string | null} [deps.home]  the call's session's name now: news from any other is named
      */
-    constructor({ send, current, home = () => null }) {
-        this.#send = send;
+    constructor({ channel, current, home = () => null }) {
+        this.#channel = channel;
         this.#current = current;
         this.#home = home;
     }
@@ -275,7 +276,7 @@ export class PersonaBridge {
      * @param {string} text
      */
     context(text) {
-        if (!this.#closed) void this.#append("thinking", null, text);
+        if (!this.#closed) void this.#note("context", text);
     }
 
     /**
@@ -285,7 +286,7 @@ export class PersonaBridge {
      * @param {string} text
      */
     instruct(text) {
-        if (!this.#closed) void this.#append("instructions", null, text);
+        if (!this.#closed) void this.#note("instruct", text);
     }
 
     /**
@@ -306,15 +307,12 @@ export class PersonaBridge {
     /**
      * One of the call's events.
      *
-     * @param {Record<string, unknown>} event
+     * @param {import("./calls.js").ChannelEvent} event
      */
     event(event) {
         if (this.#closed) return;
         this.#lines = applyEvent(this.#lines, event);
-        if (event.type === "session.delegation.created") {
-            const delegation = /** @type {{ id?: unknown, target?: unknown } | undefined} */ (event.delegation);
-            if (delegation?.target === "client" && typeof delegation.id === "string") this.#arrived.push(delegation.id);
-        }
+        if (event.type === "hand-off") this.#arrived.push(event.id);
         this.#takeArrived(false);
     }
 
@@ -332,7 +330,7 @@ export class PersonaBridge {
         this.#spoke.add(session);
         const taken = this.#open.filter((handOff) => handOff.session === session && handOff.taken);
         if (taken.length > 0) this.#answer(taken, words);
-        else void this.#append("commentary", null, this.#named(session, words));
+        else void this.#note("tell", this.#named(session, words));
         return SAID;
     }
 
@@ -375,7 +373,7 @@ export class PersonaBridge {
     async #handOff(id, lines) {
         const session = await this.#current();
         if (this.#closed) return;
-        if (session === null) return this.#append("commentary", id, NO_SESSION);
+        if (session === null) return this.#note("answer", NO_SESSION, id);
         /** @type {HandOff} */
         const handOff = { id, session, message: handOffMessage(lines), taken: false, doing: "", said: "", sent: "", sentAt: 0, timer: null };
         this.#open.push(handOff);
@@ -385,7 +383,7 @@ export class PersonaBridge {
         } catch (e) {
             if (!this.#open.includes(handOff)) return;
             this.#drop(handOff);
-            await this.#append("commentary", id, `The request couldn't be passed on: ${errorText(e)}`);
+            await this.#note("answer", `The request couldn't be passed on: ${errorText(e)}`, id);
         }
     }
 
@@ -413,7 +411,7 @@ export class PersonaBridge {
             const answered = this.#ended(mine, happening);
             // a turn of the call's session that no hand-off started, and that said nothing, is told as it ends
             if (!answered && !this.#spoke.has(session) && this.#home() === session.name) {
-                void this.#append("commentary", null, outcome(happening.status, happening.reply, happening.error));
+                void this.#note("tell", outcome(happening.status, happening.reply, happening.error));
             }
             this.#spoke.delete(session);
         }
@@ -430,7 +428,7 @@ export class PersonaBridge {
         if (this.#home() !== session.name) return;
         // the files and tabs a message names, on its first lines, aren't words
         const words = speakable(text.replace(/^(\[[^\n]*\]\n)+/, "")).slice(0, 300);
-        if (words !== "") void this.#append("thinking", null, `The person typed to the builder, not aloud: "${words}"`);
+        if (words !== "") void this.#note("context", `The person typed to the builder, not aloud: "${words}"`);
     }
 
     /** @param {HandOff} handOff */
@@ -462,7 +460,7 @@ export class PersonaBridge {
         }
         if (event.kind !== "ToolStarted") return;
         const ask = onScreenAsk(event.name);
-        if (ask !== null) void this.#append("instructions", null, ask);
+        if (ask !== null) void this.#note("instruct", ask);
         const said = firstSentence(speakable(handOff.said));
         handOff.said = "";
         handOff.doing = `The builder is ${doingWords(event.name, event.args)}.${said ? ` It said: ${said}` : ""}`;
@@ -482,7 +480,7 @@ export class PersonaBridge {
         }
         handOff.sent = handOff.doing;
         handOff.sentAt = Date.now();
-        void this.#append("thinking", handOff.id, this.#named(handOff.session, handOff.doing));
+        void this.#note("progress", this.#named(handOff.session, handOff.doing), handOff.id);
     }
 
     /**
@@ -519,9 +517,9 @@ export class PersonaBridge {
      */
     #answer(done, content) {
         for (const handOff of done) this.#drop(handOff);
-        for (const handOff of done.slice(0, -1)) void this.#append("commentary", handOff.id, this.#named(handOff.session, TOGETHER));
+        for (const handOff of done.slice(0, -1)) void this.#note("answer", this.#named(handOff.session, TOGETHER), handOff.id);
         const last = done.at(-1);
-        if (last !== undefined) void this.#append("commentary", last.id, this.#named(last.session, content));
+        if (last !== undefined) void this.#note("answer", this.#named(last.session, content), last.id);
     }
 
     /** @param {HandOff} handOff */
@@ -532,13 +530,13 @@ export class PersonaBridge {
     }
 
     /**
-     * @param {"thinking" | "instructions" | "commentary"} kind
-     * @param {string | null} id  the hand-off it reports on
-     * @param {string} content
+     * @param {import("./calls.js").NoteKind} kind
+     * @param {string} text
+     * @param {string | null} [handOff]  the hand-off it reports on
      */
-    async #append(kind, id, content) {
+    async #note(kind, text, handOff = null) {
         try {
-            await this.#send({ type: `session.${kind}.append`, delegation_id: id, content: clip(content) });
+            await this.#channel.note(kind, clip(text), handOff);
         } catch (e) {
             // a call that has ended takes nothing more
             console.warn(`couldn't tell the persona (${kind}):`, e);

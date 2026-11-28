@@ -1,0 +1,83 @@
+/**
+ * A call with a voice in front of a session, whatever service carries
+ * it: what the studio needs of the service (a channel, one per call),
+ * and what the service tells the studio (its events). The call, the
+ * bridge and the views speak in these terms only; an adapter per service
+ * turns them into the service's own (Nuance Live's, `nuance-channel.js`),
+ * and `call-services.js` lists the services.
+ */
+
+/** The voice's name, as the person hears it. */
+export const PERSONA_NAME = "Sam";
+
+/**
+ * What the studio tells the voice:
+ *
+ * - `context`: quiet, about no hand-off (a recap, the person stepped
+ *   away, what they typed)
+ * - `progress`: quiet, about a hand-off still open
+ * - `answer`: a hand-off's answer, which closes it
+ * - `tell`: something for the person, about no hand-off
+ * - `instruct`: something to act on now, in a turn of its own
+ *
+ * @typedef {"context" | "progress" | "answer" | "tell" | "instruct"} NoteKind
+ */
+
+/**
+ * What a service tells the studio.
+ *
+ * The words: the person's arriving (`you`) and settled (`you-done`, which
+ * may replace an earlier reading, by its id), the voice's arriving
+ * (`persona`) and ended (`persona-done`, cut when it was spoken over or
+ * revised); and a hand-off of the person's request, by its id.
+ *
+ * The call: connected; waiting for room (`queued`); its face getting
+ * ready (`preparing`); ready to talk (`ready`: its face in view, or
+ * connected, for a voice alone); who is speaking; the time left when it
+ * is capped; slow to join; a microphone that is on but silent; the
+ * network's quality; its end, with words for the person (`ended`); and
+ * over (`closed`).
+ *
+ * @typedef {(
+ *   | { type: "you", delta: string }
+ *   | { type: "you-done", text: string, id?: string, replaces?: string }
+ *   | { type: "persona", delta: string }
+ *   | { type: "persona-done", cut: boolean }
+ *   | { type: "hand-off", id: string }
+ *   | { type: "connected" }
+ *   | { type: "queued" }
+ *   | { type: "preparing" }
+ *   | { type: "ready" }
+ *   | { type: "speaking", who: "you" | "persona", speaking: boolean }
+ *   | { type: "time-left", seconds: number }
+ *   | { type: "slow" }
+ *   | { type: "mic-silent", silent: boolean }
+ *   | { type: "network", quality: "good" | "poor" | "lost" }
+ *   | { type: "ended", why: string }
+ *   | { type: "closed" }
+ * )} ChannelEvent
+ */
+
+/**
+ * One call on a service.
+ *
+ * @typedef {object} Channel
+ * @property {boolean} hasFace  whether the voice comes with video
+ * @property {(handler: (event: ChannelEvent) => void) => () => void} listen  subscribed before `connect`, it sees the call's first events
+ * @property {() => Promise<void>} connect  rejects when the call can't start (`explain` says why)
+ * @property {() => Promise<void>} disconnect
+ * @property {(kind: NoteKind, text: string, handOff?: string | null) => Promise<void>} note
+ * @property {(instructions: string) => Promise<void>} respond  has the voice speak now, on these instructions
+ * @property {(muted: boolean) => Promise<boolean>} setMuted  the microphone; whether it is muted after
+ * @property {(media: { video: HTMLVideoElement | null, audio: HTMLAudioElement | null }) => void} show  plays the voice (and face) in these elements, from when they can
+ * @property {(error: unknown) => string} explain  why a start failed, in words for the person
+ */
+
+/**
+ * A service calls can be made on.
+ *
+ * @typedef {object} CallService
+ * @property {string} id
+ * @property {string} label
+ * @property {(settings: import("./settings.js").Settings) => Channel} open  a channel for one call
+ */

@@ -64,8 +64,10 @@ limit. The minter's own log has the same.
 
 A setup is a JSON file in `setups/`, named for its file: the body sent
 to `POST /session-tokens` as `token` (the persona's prompt, which
-persona it is, its delegation and tools), and a `description` for the
-studio. The minter adds `end_user_id`. The studio asks for a setup by
+persona it is, its delegation and tools), a `description` for the
+studio, and the `service` its calls are made on, which the studio lists
+it under (`"nuance"`, the only one this minter mints for; left out, the
+same). The minter adds `end_user_id`. The studio asks for a setup by
 name and can't send a prompt of its own: Nuance reviews each new prompt
 and tool set against its policy, and an organization may have only so
 many new ones reviewed a day.

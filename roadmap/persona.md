@@ -31,9 +31,10 @@ agent that runs for minutes is that kind of work.
   key lives on the person's machine and the page asks the minter for
   a token when a call starts.
 - **The call** (`PersonaPane.svelte`, `persona-call.svelte.js`): the
-  persona's video and captions where the chat was, through
-  `@nuancelabs/js-sdk`, with the composer and a strip of the agent's
-  activity under it.
+  persona's video and captions where the chat was, with the composer
+  and a strip of the agent's activity under it. Nuance's SDK is behind
+  a channel (`nuance-channel.js`; see
+  [calls-design.md](calls-design.md)'s seam).
 - **The bridge** (`persona-bridge.js`): a hand-off becomes a message
   to the session (`ChatSession.say`, which makes it a note when a turn
   is running); the turn's progress becomes quiet context for the

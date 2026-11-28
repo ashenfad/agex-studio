@@ -10,9 +10,12 @@
  *
  * Routes:
  *   GET  /health   whether it has a key, and its setups' names
- *   GET  /setups   each setup's name, description, persona and delegation
+ *   GET  /setups   each setup's name, service, description, persona and delegation
  *   POST /token    {"setup": name}: mints a token, as {token, setup, warnings}
  */
+
+/** The service this minter mints for, as the studio names it. */
+export const SERVICE = "nuance";
 
 /** The studio's own pages: the site and its dev and preview servers. */
 export const DEFAULT_ORIGINS = [
@@ -63,8 +66,10 @@ export function setupProblems(name, setup) {
     const problems = [];
     if (!SETUP_NAME.test(name)) problems.push(`the name "${name}" isn't lowercase letters, digits and dashes`);
     if (!isObject(setup)) return [...problems, "a setup is a JSON object"];
-    const { description, token } = /** @type {Record<string, any>} */ (setup);
+    const { description, token, service } = /** @type {Record<string, any>} */ (setup);
     if (description !== undefined && typeof description !== "string") problems.push("description is a string");
+    // the service a setup's calls are made on, which the studio lists it under: only Nuance Live's are minted here
+    if (service !== undefined && service !== SERVICE) problems.push(`service is "${SERVICE}", the one this minter mints for`);
     if (!isObject(token)) return [...problems, "token is the object sent to POST /session-tokens"];
 
     if ("end_user_id" in token) problems.push("token.end_user_id is the minter's to set");
@@ -258,6 +263,7 @@ export function createHandler(options) {
         if (route === "GET /setups") {
             return json(200, Object.entries(setups).map(([name, { description, token }]) => ({
                 name,
+                service: SERVICE,
                 description: description ?? "",
                 persona: token.personality?.persona_id ?? "sam",
                 delegation: token.interface_setup?.delegation?.type ?? "client",

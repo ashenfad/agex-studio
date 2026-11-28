@@ -1,4 +1,5 @@
 {
+  "service": "nuance",
   "description": "A voice for the session: hands the person's requests to the session's agent and tells them what it did.",
   "token": {
     "interface": "nuance_live",

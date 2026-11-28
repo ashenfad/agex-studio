@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { MinterError, SETUP, checkMinter, minterRefusal, mintToken } from "./minter-client.js";
+import { MinterError, SETUP, checkMinter, minterRefusal, minterSetups, mintToken } from "./minter-client.js";
 
 /** @param {number} status @param {unknown} body */
 const answer = (status, body) => vi.fn(async () => Response.json(body, { status }));
@@ -13,6 +13,13 @@ describe("minting a call's token", () => {
         expect(url).toBe("http://127.0.0.1:8791/token");
         expect(init).toMatchObject({ method: "POST", credentials: "omit" });
         expect(JSON.parse(String(init?.body))).toEqual({ setup: "builder" });
+    });
+
+    it("asks for the setup the settings name", async () => {
+        const fetch = answer(200, { token: "st_2", setup: "tutor", warnings: [] });
+        expect(await mintToken("u", fetch, "tutor")).toBe("st_2");
+        expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ setup: "tutor" });
+        await expect(mintToken("u", answer(404, { error: "setup" }), "tutor")).rejects.toThrow(/no setup named tutor/);
     });
 
     it("says a minter that doesn't answer may not be running, or may not answer this page", async () => {
@@ -50,5 +57,24 @@ describe("checking the minter", () => {
         expect((await checkMinter("u", answer(200, { ok: true, key: false, setups: ["builder"] }))).text).toMatch(/NUANCE_API_KEY/);
         expect((await checkMinter("u", answer(200, { ok: true, key: true, setups: ["other"] }))).text).toMatch(/no setup named builder/);
         expect((await checkMinter("u", down)).ok).toBe(false);
+    });
+});
+
+describe("the minter's setups", () => {
+    it("are its service's, named and described", async () => {
+        const listed = [
+            { name: "builder", service: "nuance", description: "Fronts a session." },
+            { name: "older", description: "No service named: the minter's." },
+            { name: "other", service: "elsewhere", description: "Not this minter's to list." },
+        ];
+        expect(await minterSetups("http://127.0.0.1:8791/", answer(200, listed))).toEqual([
+            { name: "builder", description: "Fronts a session." },
+            { name: "older", description: "No service named: the minter's." },
+        ]);
+    });
+
+    it("are none from a minter that doesn't answer", async () => {
+        expect(await minterSetups("u", down)).toEqual([]);
+        expect(await minterSetups("u", answer(500, { error: "x" }))).toEqual([]);
     });
 });
