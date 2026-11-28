@@ -80,6 +80,11 @@ export const STORAGE_KEY = "agex-studio-settings";
  *     are minted for.
  * @property {number} callHoldMinutes — how long a call may wait on hold,
  *     with nothing pending, before it ends.
+ * @property {string} openaiKey — OpenAI Realtime's: the person's own
+ *     OpenAI key, kept in this browser as the OpenRouter key is; each
+ *     call mints a short-lived key with it, so the call never carries it.
+ * @property {string} openaiModel — OpenAI Realtime's: the realtime model.
+ * @property {string} openaiVoice — OpenAI Realtime's: the persona's voice.
  */
 
 /** @type {Settings} */
@@ -107,6 +112,9 @@ export const DEFAULTS = {
     minterUrl: "http://127.0.0.1:8791",
     callSetup: "builder",
     callHoldMinutes: 5,
+    openaiKey: "",
+    openaiModel: "gpt-realtime-2.1",
+    openaiVoice: "marin",
 };
 
 /** @type {((s: Settings) => void)[]} */

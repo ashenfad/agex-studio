@@ -70,6 +70,7 @@ export const PERSONA_NAME = "Sam";
  * @property {(instructions: string) => Promise<void>} respond  has the voice speak now, on these instructions
  * @property {(muted: boolean) => Promise<boolean>} setMuted  the microphone; whether it is muted after
  * @property {(media: { video: HTMLVideoElement | null, audio: HTMLAudioElement | null }) => void} show  plays the voice (and face) in these elements, from when they can
+ * @property {() => { you: MediaStream | null, persona: MediaStream | null }} [streams]  the audio both ways, for a voice without a face to move with
  * @property {(error: unknown) => string} explain  why a start failed, in words for the person
  */
 

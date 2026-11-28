@@ -28,6 +28,7 @@
     import { PERSONA_NAME } from './calls.js'
     import { SERVICES } from './call-services.js'
     import { checkMinter, minterSetups } from './minter-client.js'
+    import { DEFAULT_MODEL, VOICES, checkOpenAI } from './openai-channel.js'
 
     /** @type {{ onClose: () => void, tab?: 'model' | 'notify' | 'sync' | 'keys' | 'calls' }} */
     let { onClose, tab: firstTab = 'model' } = $props()
@@ -82,6 +83,15 @@
     /** Asks the minter whether it can mint, and its setups: only on this
      *  click, since Chrome asks the person before a public page reaches
      *  their machine. */
+    /** @type {{ ok: boolean, text: string } | null} */
+    let openaiCheck = $state(null)
+    /** Mints a short-lived key with the OpenAI key, and throws it away:
+     *  whether calls can start on it. */
+    async function checkTheKey() {
+        checking = true
+        openaiCheck = await checkOpenAI({ key: s.openaiKey, model: s.openaiModel || DEFAULT_MODEL, voice: s.openaiVoice })
+        checking = false
+    }
     async function checkTheMinter() {
         checking = true
         const [check, listed] = await Promise.all([checkMinter(s.minterUrl, fetch, s.callSetup), minterSetups(s.minterUrl)])
@@ -316,6 +326,30 @@
                 {#if minterCheck}<span class="hint" class:warn={!minterCheck.ok}>{minterCheck.text}</span>{/if}
             </div>
             <p class="hint">Your browser may ask whether this page can reach other apps on your device: that's the minter.</p>
+        {:else if serviceTab === 'openai'}
+            <label class="check">
+                <input type="radio" bind:group={s.callService} value="openai" />
+                Make calls on OpenAI Realtime
+            </label>
+            <p class="hint">A voice alone, on your own OpenAI key, with no server between: each call mints a short-lived key with yours, so the call itself never carries it. Your key is kept in this browser, as your OpenRouter key is, and billed by OpenAI.</p>
+            <label class="row">
+                <span class="name">Key</span>
+                <input class="input" type="password" bind:value={s.openaiKey} placeholder="sk-…" autocomplete="off" spellcheck="false" />
+            </label>
+            <label class="row">
+                <span class="name">Model</span>
+                <input class="input" bind:value={s.openaiModel} placeholder={DEFAULT_MODEL} spellcheck="false" autocomplete="off" />
+            </label>
+            <label class="row">
+                <span class="name">Voice</span>
+                <select class="input" bind:value={s.openaiVoice}>
+                    {#each VOICES as voice (voice)}<option value={voice}>{voice}</option>{/each}
+                </select>
+            </label>
+            <div class="actions-row">
+                <button class="btn secondary" onclick={checkTheKey} disabled={checking || s.openaiKey.trim() === ''}>{checking ? 'Checking…' : 'Check'}</button>
+                {#if openaiCheck}<span class="hint" class:warn={!openaiCheck.ok}>{openaiCheck.text}</span>{/if}
+            </div>
         {/if}
         <h3>Every service</h3>
         <label class="row">
