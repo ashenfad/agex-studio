@@ -267,6 +267,16 @@ export class PersonaBridge {
         if (!this.#closed) void this.#append("thinking", null, text);
     }
 
+    /**
+     * Something for the persona to act on in a turn of its own, about no
+     * hand-off: tell the person where the session stands.
+     *
+     * @param {string} text
+     */
+    instruct(text) {
+        if (!this.#closed) void this.#append("instructions", null, text);
+    }
+
     /** The hand-offs not yet answered, oldest first. */
     get open() {
         return this.#open.map((handOff) => handOff.id);
