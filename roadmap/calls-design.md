@@ -1,11 +1,12 @@
 # Calls: talking to a session
 
-Status: design, 2026-11-28. The spike on `spike/persona-call`
-([persona.md](persona.md)) built a call with one service (Nuance Live)
-and proved the hard part: a voice in front of the agent that hands it
-the person's requests and says its answers. This document is where
-that goes: what a call is, how it starts and ends, what happens as the
-person moves between sessions, and how other services fit.
+Status: built, 2026-11-28, on Nuance Live and OpenAI GPT-Live. A first
+spike ([persona.md](persona.md)) built a call with one service and
+proved the hard part: a voice in front of the agent that hands it the
+person's requests and says its answers. This document is the design
+that grew from it: what a call is, how it starts and ends, what happens
+as the person moves between sessions, how other services fit, and what
+was measured on the way.
 
 ## What a call is
 
@@ -167,8 +168,8 @@ A server is needed only where a service refuses pages:
     captions. Nuance's is its setup's persona (Sam); OpenAI's, the voice
     chosen. The chat shows a voice message as what the person said, the
     voice's side quieter between.
-10. **The service is chosen in settings.** Settings has a Calls section
-    (the spike's Voice tab, grown): calls on or off, then one tab per
+10. **The service is chosen in settings.** Settings has a Calls section:
+    calls on or off, then one tab per
     service, the chosen tab being the one calls use. Each holds its own
     options and a Check that tries them: Nuance's minter address (and
     the setups it offers); OpenAI's and Gemini's key, model and voice,
@@ -220,11 +221,11 @@ A server is needed only where a service refuses pages:
 - **Settings → Calls**: calls on or off, a tab per service with its
   options and a Check, and what they share below (decision 10).
 - **Later:** the face in the chat's place, with the activity and the
-  composer under it ([persona.md](persona.md)'s parked slice).
+  composer under it (the first spike's parked layout).
 
 ## Plan
 
-1. **Calls belong to a session** (done, on `spike/persona-call`): the
+1. **Calls belong to a session** (done): the
    call's session, hold on leaving it (muted, the front told), the
    chip, the mark in the list, move or keep when calling from
    elsewhere, the hold timeout, the front's notes in the captions. The
@@ -232,7 +233,7 @@ A server is needed only where a service refuses pages:
    shows only when no call runs. On a phone's header it fits only the
    phone, Back and End: the muted phone says it holds, and moving waits
    for a wider screen.
-2. **Starting fast** (done, on `spike/persona-call`): the greeting at
+2. **Starting fast** (done): the greeting at
    once, the facts, the recap and its cache (`call-recap.js`). A recap
    in time is told with the greeting; a late one as a note and an
    instruction to tell it, unless the person has started talking; a
@@ -240,8 +241,8 @@ A server is needed only where a service refuses pages:
    moved call is told it moved, then given the new session's recap.
    Without a model (or on the scripted one) the recap is the person's
    last request and the agent's last words.
-3. **Calls end and the session remembers** (done, on
-   `spike/persona-call`): the call's log at hang-up, work outliving a
+3. **Calls end and the session remembers** (done): the call's log at
+   hang-up, work outliving a
    call, the recap reading the last call's end. The log is on the
    session's plane (`calls/<id>`, the latest's id at `calls/last`),
    not a file: the agent's code and tools never see it, and commits,
@@ -251,7 +252,7 @@ A server is needed only where a service refuses pages:
    said nothing (running when the call began, typed, woken) is told as
    it ends, and what the person types during a call is told to the
    front (decision 8).
-4. **The seam** (done, on `spike/persona-call`): the channel object
+4. **The seam** (done): the channel object
    and a Nuance adapter; the minter's setups name their service;
    Settings → Calls with its tabs, Nuance's the first. `calls.js` holds
    the channel's terms: its events (words heard and said, a hand-off,
@@ -259,11 +260,14 @@ A server is needed only where a service refuses pages:
    progress, an answer, something to tell, something to say now).
    `nuance-channel.js` maps them to Nuance's events and appends, and
    holds its words for a failed start or an end; `call-services.js`
-   lists the services. The call, the bridge, the transcript and the
+   lists the services. Nuance's SDK (with LiveKit, a few hundred
+   kilobytes) loads only as a call on it connects: the service is
+   known without it (`nuance-service.js`), and its channel is deferred
+   (`deferredChannel` in `calls.js`). The call, the bridge, the transcript and the
    views name no service. Of the shared settings, the hold time came
    now; news on hold waits for a service that can use it.
-5. **A second front** (done, on `spike/persona-call`; not yet on a
-   real call): OpenAI's Realtime protocol on the person's key, minted
+5. **A second front** (done): OpenAI's Realtime protocol on the
+   person's key, minted
    in the page, with the moving mark and its settings tab
    (`openai-channel.js`, `VoiceMark.svelte`). The microphone is asked
    for first, then a short-lived key is minted (`client_secrets`) for a
@@ -276,8 +280,9 @@ A server is needed only where a service refuses pages:
    the person speaks, nor while a response is under way. The mark reads
    both directions' audio with the Web Audio API.
    Realtime was dropped once GPT-Live proved the better front (below):
-   its adapter is in git (`src/lib/openai-channel.js` at `ed7f9de`), and
-   a saved choice of it moves to GPT-Live on the same key. Reasons that
+   its adapter (`src/lib/openai-channel.js`) is in the history of the
+   pull request that brought calls in, and a saved choice of it falls
+   back to the first service. Reasons that
    could bring it back: a key without GPT-Live access, xAI's voice API
    (which speaks Realtime's protocol), or a voice that should see
    images, which GPT-Live's can't.
