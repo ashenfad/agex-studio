@@ -7,6 +7,8 @@
  * and `call-services.js` lists the services.
  */
 
+import { errorText } from "./errors.js";
+
 /**
  * A voice's name, from what its service calls it (`marin` is Marin). A
  * name belongs to one call: the next may be another voice, so none is
@@ -92,3 +94,64 @@ export function voiceName(voice) {
  * @property {string} label
  * @property {(settings: import("./settings.js").Settings) => Channel} open  a channel for one call
  */
+
+/**
+ * A channel whose service's code loads as the call connects, so a page
+ * that makes no call never loads it: its name and whether it has a face
+ * are known at once, and the rest is `load`'s channel's, once it has
+ * come. What is shown or listened to before then reaches it as it comes;
+ * a note before then has no call to go to. Hung up while it loads, the
+ * call never starts.
+ *
+ * @param {() => Promise<Channel>} load
+ * @param {{ name: string, hasFace: boolean }} known
+ * @returns {Channel}
+ */
+export function deferredChannel(load, { name, hasFace }) {
+    /** @type {Channel | null} */
+    let inner = null;
+    /** Each listener, and how to stop it on the loaded channel.
+     *  @type {Map<(event: ChannelEvent) => void, (() => void) | null>} */
+    const listeners = new Map();
+    /** @type {Parameters<Channel["show"]>[0] | null} */
+    let media = null;
+    let hungUp = false;
+    return {
+        name,
+        hasFace,
+        listen(handler) {
+            listeners.set(handler, inner?.listen(handler) ?? null);
+            return () => {
+                listeners.get(handler)?.();
+                listeners.delete(handler);
+            };
+        },
+        async connect() {
+            const loaded = await load();
+            if (hungUp) throw new Error("The call was hung up before it connected.");
+            inner = loaded;
+            for (const handler of listeners.keys()) listeners.set(handler, loaded.listen(handler));
+            if (media !== null) loaded.show(media);
+            await loaded.connect();
+        },
+        async disconnect() {
+            hungUp = true;
+            await inner?.disconnect();
+        },
+        async note(kind, text, handOff = null) {
+            await inner?.note(kind, text, handOff);
+        },
+        async respond(instructions) {
+            await inner?.respond(instructions);
+        },
+        async setMuted(muted) {
+            return inner === null ? muted : inner.setMuted(muted);
+        },
+        show(next) {
+            media = next;
+            inner?.show(next);
+        },
+        streams: () => inner?.streams?.() ?? { you: null, persona: null },
+        explain: (error) => (inner === null ? errorText(error) : inner.explain(error)),
+    };
+}

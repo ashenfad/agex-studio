@@ -1,7 +1,8 @@
 import { ApiError, JoinTimeoutError, LegalRequiredError, MediaAccessError } from "@nuancelabs/js-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { MinterError } from "./minter-client.js";
-import { appendOf, endText, fromChange, fromNuance, nuanceChannel, startFailure } from "./nuance-channel.js";
+import { endText, fromChange, fromNuance, nuanceChannel, startFailure } from "./nuance-channel.js";
+import { appendOf } from "./live-protocol.js";
 
 /** A stand-in for the SDK's conversation, its handlers played by the test. */
 function fakeConversation() {

@@ -4,7 +4,7 @@
  */
 
 import { liveService } from "./live-channel.js";
-import { nuanceService } from "./nuance-channel.js";
+import { nuanceService } from "./nuance-service.js";
 
 /** @type {import("./calls.js").CallService[]} */
 export const SERVICES = [nuanceService, liveService];
