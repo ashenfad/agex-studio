@@ -14,6 +14,13 @@
  * plays in the call's pane, its voice in an element kept while the call
  * runs, wherever the person looks. The persona never speaks first, so
  * once it is in view the call asks it to open.
+ *
+ * A call starts fast: the session's recap (`call-recap.js`) is made
+ * while it connects. If it has come when the persona is in view, the
+ * persona opens with it; if not, the persona opens saying it is catching
+ * up, told the recap is on its way, and is given it when it comes (asked
+ * to tell it, unless the person has started talking). A call moved to
+ * another session is given that session's recap the same way.
  */
 
 import {
@@ -33,8 +40,21 @@ import { PersonaBridge, liveCall } from "./persona-bridge.js";
 import { applyEvent, withNote } from "./persona-transcript.js";
 import { getSettings } from "./settings.js";
 
-/** What the persona is asked to open with. */
-export const GREETING = "Greet the person in one short sentence and ask what they'd like to work on.";
+/** What the persona is asked to open with: in a new session; with the
+ *  session's recap in hand; or while the recap is still on its way. */
+export const GREETINGS = {
+    fresh: "Greet the person in one short sentence and ask what they'd like to build.",
+    recap: "Greet the person, tell them in a sentence or two where this session stands, from the recap you were given, and ask what they'd like to do next.",
+    catchingUp: "Greet the person in one short sentence, and say you're catching up on where this session left off.",
+};
+/** What the persona is told while the recap is on its way. */
+export const RECAP_COMING = "A recap of this session is on its way from the studio: it comes as a note, as the builder's news does.";
+/** What it is asked once the recap has come, if the person hasn't spoken meanwhile. */
+export const RECAP_READY = "Tell the person in a sentence or two where this session stands, from the recap you were just given, and ask what they'd like to do next.";
+/** The same, for a new session (a call moved to one). */
+export const RECAP_FRESH = "Tell the person this session is new, and ask what they'd like to build in it.";
+/** What it is asked if the recap couldn't be made. */
+export const RECAP_MISSING = "The recap couldn't be made: tell the person you couldn't catch up on this session, and ask what they'd like to work on.";
 
 /**
  * @typedef {"idle" | "connecting" | "preparing" | "live" | "ending"} Phase
@@ -155,25 +175,43 @@ export class PersonaCall {
     #heldSince = 0;
     /** @type {ReturnType<typeof setInterval> | null} */
     #holdTimer = null;
+    /** The recap of the call's session, once it has come.
+     *  @type {import("./call-recap.js").Recap | null} */
+    #recap = null;
+    /** The persona has been asked to open. */
+    #greeted = false;
+    /** Counts the recaps asked for: one asked before another is stale. */
+    #asks = 0;
+    /** How many times the person had spoken when the recap was awaited:
+     *  one who has spoken since isn't interrupted with it. */
+    #heardBefore = 0;
     #create;
     #token;
     #find;
+    #brief;
 
     /**
      * @param {object} [deps]
      * @param {(options: CreateOptions) => Conversation} [deps.create]
      * @param {() => Promise<string>} [deps.token]  a session token for one call
      * @param {(name: string) => Promise<(import("./persona-bridge.js").BridgeSession) | null>} [deps.find]  a session open in this page, by name
+     * @param {(name: string) => Promise<import("./call-recap.js").Recap | null>} [deps.brief]  a session's recap, by name
      */
     constructor({
         create = createNuanceConversation,
         token = () => mintToken(getSettings().minterUrl),
-        // imported when a hand-off comes, so this module loads without the studio's
+        // imported when they're needed, so this module loads without the studio's
         find = async (name) => (await import("./studio.svelte.js")).studio.opened(name) ?? null,
+        brief = async (name) => {
+            const [{ studio }, { recapNow }] = await Promise.all([import("./studio.svelte.js"), import("./call-recap.js")]);
+            const session = studio.opened(name);
+            return session === undefined ? null : recapNow(session);
+        },
     } = {}) {
         this.#create = create;
         this.#token = token;
         this.#find = find;
+        this.#brief = brief;
     }
 
     /** Whether a call is starting, running or ending. */
@@ -215,6 +253,10 @@ export class PersonaCall {
         this.#bridge = bridge;
         liveCall.bridge = bridge;
         liveCall.session = session;
+        // the recap is made while the call connects: its token, joining and face take seconds
+        this.#recap = null;
+        this.#greeted = false;
+        void this.#prepare(session, conversation);
         // subscribed before connect(), to see the session's first events
         conversation.onChange((event) => {
             if (this.#conversation === conversation) this.#changed(event);
@@ -281,11 +323,19 @@ export class PersonaCall {
      * @param {string} name
      */
     async move(name) {
-        if (!this.active || name === this.session) return;
+        const conversation = this.#conversation;
+        if (conversation === null || name === this.session) return;
         this.session = name;
         liveCall.session = name;
+        // a recap of the session before, still on its way, is stale now
+        this.#asks += 1;
+        this.#recap = null;
         const title = (await this.#find(name))?.title || "a new session";
+        if (this.#conversation !== conversation || this.session !== name) return;
+        // told it moved, then where the new session stands
         this.#bridge?.context(MOVED(title));
+        this.#heardBefore = this.#heard();
+        void this.#prepare(name, conversation);
         await this.#applyHold({ tell: false });
     }
 
@@ -378,6 +428,54 @@ export class PersonaCall {
         }
     }
 
+    /** How many times the person has spoken on the call. */
+    #heard() {
+        return this.lines.filter((line) => line.who === "you").length;
+    }
+
+    /**
+     * Makes the recap of session `name` for the call `conversation`: told
+     * with the greeting if it comes first, else as soon as it comes.
+     *
+     * @param {string} name
+     * @param {Conversation} conversation
+     */
+    async #prepare(name, conversation) {
+        const ask = ++this.#asks;
+        const recap = await this.#brief(name).catch(() => null);
+        // a call over, or moved since: another recap is its
+        if (this.#conversation !== conversation || ask !== this.#asks) return;
+        if (!this.#greeted) {
+            this.#recap = recap;
+            return;
+        }
+        if (recap === null) {
+            this.#bridge?.instruct(RECAP_MISSING);
+            return;
+        }
+        this.#bridge?.context(recap.text);
+        // one who has started talking isn't interrupted with it: it's there when it's useful
+        if (this.#heard() === this.#heardBefore) this.#bridge?.instruct(recap.fresh ? RECAP_FRESH : RECAP_READY);
+    }
+
+    /** Asks the persona to open: with the recap, if it has come, or
+     *  saying it is catching up, told the recap is on its way. */
+    #greet() {
+        const conversation = this.#conversation;
+        if (conversation === null || this.#greeted) return;
+        this.#greeted = true;
+        const recap = this.#recap;
+        let greeting = GREETINGS.catchingUp;
+        if (recap === null) {
+            this.#heardBefore = this.#heard();
+            this.#bridge?.context(RECAP_COMING);
+        } else {
+            this.#bridge?.context(recap.text);
+            greeting = recap.fresh ? GREETINGS.fresh : GREETINGS.recap;
+        }
+        void conversation.sendInterfaceEvent({ type: "response.create", response: { instructions: greeting } }).catch(() => {});
+    }
+
     /** A call on hold long enough, with nothing still to be told, ends. */
     #holdTooLong() {
         if (!this.held || Date.now() - this.#heldSince < HOLD_MS) return;
@@ -406,9 +504,7 @@ export class PersonaCall {
                 break;
             case "avatar-presented":
                 this.phase = "live";
-                void this.#conversation
-                    ?.sendInterfaceEvent({ type: "response.create", response: { instructions: GREETING } })
-                    .catch(() => {});
+                this.#greet();
                 // the person may have looked away while it connected
                 void this.#applyHold();
                 break;

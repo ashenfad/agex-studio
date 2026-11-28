@@ -189,8 +189,14 @@ A server is needed only where a service refuses pages:
    shows only when no call runs. On a phone's header it fits only the
    phone, Back and End: the muted phone says it holds, and moving waits
    for a wider screen.
-2. **Starting fast**: the greeting at once, the facts, the recap and
-   its cache.
+2. **Starting fast** (done, on `spike/persona-call`): the greeting at
+   once, the facts, the recap and its cache (`call-recap.js`). A recap
+   in time is told with the greeting; a late one as a note and an
+   instruction to tell it, unless the person has started talking; a
+   failed one, an instruction to say the front couldn't catch up. A
+   moved call is told it moved, then given the new session's recap.
+   Without a model (or on the scripted one) the recap is the person's
+   last request and the agent's last words.
 3. **Calls end and the session remembers**: the call's log at hang-up,
    work outliving a call, the recap reading the last call's end.
 4. **The seam**: the channel object and a Nuance adapter; the minter's

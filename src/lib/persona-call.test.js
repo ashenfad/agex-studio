@@ -2,7 +2,21 @@ import { ApiError, JoinTimeoutError, LegalRequiredError, MediaAccessError } from
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MinterError } from "./minter-client.js";
 import { liveCall } from "./persona-bridge.js";
-import { BACK, GREETING, HOLD_CHECK_MS, HOLD_MS, MOVED, PersonaCall, STEPPED_AWAY, endText, startFailure } from "./persona-call.svelte.js";
+import {
+    BACK,
+    GREETINGS,
+    HOLD_CHECK_MS,
+    HOLD_MS,
+    MOVED,
+    PersonaCall,
+    RECAP_COMING,
+    RECAP_FRESH,
+    RECAP_MISSING,
+    RECAP_READY,
+    STEPPED_AWAY,
+    endText,
+    startFailure,
+} from "./persona-call.svelte.js";
 
 afterEach(() => {
     vi.useRealTimers();
@@ -98,15 +112,33 @@ function fakeSession(name, title) {
     };
 }
 
-function setup() {
+/**
+ * A call on fakes. Each session's recap waits until the test gives it
+ * (`recaps.give`), unless `recaps` are given up front.
+ *
+ * @param {{ recaps?: Record<string, import("./call-recap.js").Recap | null> }} [opts]
+ */
+function setup({ recaps = {} } = {}) {
     const fake = fakeConversation();
     const token = vi.fn(async () => "st_1");
     const create = vi.fn((/** @type {any} */ options) => ((fake.conversation.options = options), /** @type {any} */ (fake.conversation)));
     const sessions = { s1: fakeSession("s1", "Clock app"), s2: fakeSession("s2", "Second") };
     const find = vi.fn(async (/** @type {string} */ name) => /** @type {any} */ (sessions)[name] ?? null);
-    const call = new PersonaCall({ create, token, find });
-    return { call, fake, create, token, sessions };
+    /** @type {Record<string, (recap: import("./call-recap.js").Recap | null) => void>} */
+    const waiting = {};
+    const brief = vi.fn(async (/** @type {string} */ name) => (name in recaps ? recaps[name] : new Promise((resolve) => (waiting[name] = resolve))));
+    const call = new PersonaCall({ create, token, find, brief: /** @type {any} */ (brief) });
+    // the person looks at the session they call from, as the page tells the call
+    call.looking("s1");
+    /** @param {string} name @param {import("./call-recap.js").Recap | null} recap */
+    const give = async (name, recap) => {
+        waiting[name]?.(recap);
+        await settle();
+    };
+    return { call, fake, create, token, sessions, brief, give };
 }
+
+const RECAP = { fresh: false, text: 'About the session "Clock app": A clock, ticking.' };
 
 const settle = async () => {
     for (let i = 0; i < 10; i++) await Promise.resolve();
@@ -136,7 +168,7 @@ describe("a call", () => {
         fake.change({ type: "avatar-ready" });
         fake.change({ type: "avatar-presented" });
         expect(call.phase).toBe("live");
-        expect(fake.conversation.sendInterfaceEvent).toHaveBeenCalledWith({ type: "response.create", response: { instructions: GREETING } });
+        expect(fake.conversation.sendInterfaceEvent).toHaveBeenCalledWith({ type: "response.create", response: { instructions: GREETINGS.catchingUp } });
     });
 
     it("plays the persona's face and voice in what's attached, before or after its tracks come", async () => {
@@ -311,16 +343,17 @@ describe("a call on hold", () => {
         void call.start("s1");
         call.looking("s1");
         fake.live();
+        const greeted = fake.appends().length;
         call.looking("s2");
         await settle();
         expect(call.held).toBe(true);
         expect(call.muted).toBe(true);
-        expect(fake.appends()).toEqual([["thinking", null, STEPPED_AWAY]]);
+        expect(fake.appends().slice(greeted)).toEqual([["thinking", null, STEPPED_AWAY]]);
         call.looking("s1");
         await settle();
         expect(call.held).toBe(false);
         expect(call.muted).toBe(false);
-        expect(fake.appends()).toEqual([
+        expect(fake.appends().slice(greeted)).toEqual([
             ["thinking", null, STEPPED_AWAY],
             ["thinking", null, BACK],
         ]);
@@ -352,11 +385,13 @@ describe("a call on hold", () => {
         expect(call.held).toBe(true);
     });
 
-    it("moves to the session looked at when asked, and the persona is told", async () => {
-        const { call, fake } = setup();
+    it("moves to the session looked at when asked, and the persona is told, then given its recap", async () => {
+        const { call, fake, give } = setup({ recaps: { s1: RECAP } });
         void call.start("s1");
         call.looking("s1");
+        await settle();
         fake.live();
+        const greeted = fake.appends().length;
         call.looking("s2");
         await settle();
         await call.move("s2");
@@ -364,9 +399,12 @@ describe("a call on hold", () => {
         expect(liveCall.session).toBe("s2");
         expect(call.held).toBe(false);
         expect(call.muted).toBe(false);
-        expect(fake.appends()).toEqual([
+        await give("s2", { fresh: true, text: "New." });
+        expect(fake.appends().slice(greeted)).toEqual([
             ["thinking", null, STEPPED_AWAY],
             ["thinking", null, MOVED("Second")],
+            ["thinking", null, "New."],
+            ["instructions", null, RECAP_FRESH],
         ]);
     });
 
@@ -382,7 +420,7 @@ describe("a call on hold", () => {
         call.looking("s2");
         await call.move("s2");
         sessions.s1.tell({ type: "ended", status: "completed", reply: "The clock is ready.", error: null });
-        expect(fake.appends().at(-1)).toEqual(["commentary", "del_1", 'In the session "Clock app": The builder says: The clock is ready.']);
+        expect(fake.appends()).toContainEqual(["commentary", "del_1", 'In the session "Clock app": The builder says: The clock is ready.']);
     });
 
     it("ends after a while on hold, once nothing is pending", async () => {
@@ -404,6 +442,73 @@ describe("a call on hold", () => {
         await settle();
         expect(fake.conversation.disconnect).toHaveBeenCalledOnce();
         expect(call.ended).toMatch(/on hold/);
+    });
+});
+
+describe("a call's opening", () => {
+    /** The greeting the persona was asked for. @param {ReturnType<typeof fakeConversation>} fake */
+    const greeting = (fake) =>
+        fake.conversation.sendInterfaceEvent.mock.calls.map(([e]) => e).find((e) => e.type === "response.create")?.response.instructions;
+
+    it("opens with the recap when it has come in time", async () => {
+        const { call, fake, brief } = setup({ recaps: { s1: RECAP } });
+        void call.start("s1");
+        expect(brief).toHaveBeenCalledWith("s1");
+        await settle();
+        fake.live();
+        expect(fake.appends()).toEqual([["thinking", null, RECAP.text]]);
+        expect(greeting(fake)).toBe(GREETINGS.recap);
+    });
+
+    it("asks what to build, in a new session", async () => {
+        const { call, fake } = setup({ recaps: { s1: { fresh: true, text: "New." } } });
+        void call.start("s1");
+        await settle();
+        fake.live();
+        expect(greeting(fake)).toBe(GREETINGS.fresh);
+    });
+
+    it("says it's catching up, and tells the recap when it comes", async () => {
+        const { call, fake, give } = setup();
+        void call.start("s1");
+        fake.live();
+        expect(fake.appends()).toEqual([["thinking", null, RECAP_COMING]]);
+        expect(greeting(fake)).toBe(GREETINGS.catchingUp);
+        await give("s1", RECAP);
+        expect(fake.appends()).toEqual([
+            ["thinking", null, RECAP_COMING],
+            ["thinking", null, RECAP.text],
+            ["instructions", null, RECAP_READY],
+        ]);
+    });
+
+    it("doesn't interrupt a person who has started talking with it", async () => {
+        const { call, fake, give } = setup();
+        void call.start("s1");
+        fake.live();
+        fake.event({ type: "session.input_transcript.done", transcript: "Make it blue.", event_id: "e1" });
+        await give("s1", RECAP);
+        expect(fake.appends().at(-1)).toEqual(["thinking", null, RECAP.text]);
+    });
+
+    it("says it couldn't catch up when the recap fails", async () => {
+        const { call, fake, give } = setup();
+        void call.start("s1");
+        fake.live();
+        await give("s1", null);
+        expect(fake.appends().at(-1)).toEqual(["instructions", null, RECAP_MISSING]);
+    });
+
+    it("drops a recap that comes after the call moved on", async () => {
+        const { call, fake, give } = setup();
+        void call.start("s1");
+        call.looking("s1");
+        fake.live();
+        call.looking("s2");
+        await settle();
+        await call.move("s2");
+        await give("s1", RECAP);
+        expect(fake.appends().map(([, , content]) => content)).not.toContain(RECAP.text);
     });
 });
 
