@@ -29,7 +29,9 @@ import { appendOf, handOffOf } from "./live-protocol.js";
 const OPENAI_API = "https://api.openai.com/v1";
 /** The model calls use unless the settings name another. */
 export const LIVE_MODEL = "gpt-live-1.1";
-/** Its English voices, its default first. */
+/** English voices it takes, its default first: a choice from its
+ *  built-in voices, each of which started a session. A voice it doesn't
+ *  take is refused when the call starts. */
 export const LIVE_VOICES = ["marin", "cedar", "gleam", "meridian", "halo", "vesper", "pearl", "ripple", "willow", "stone"];
 /** How long a pause settles the person's words. */
 export const SETTLE_YOU_MS = 1000;
