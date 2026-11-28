@@ -139,17 +139,36 @@ const PERSON = "Person: ";
  *  voice may have another. */
 const VOICE = "Voice: ";
 
+/** Sounds a speaker makes while finding words, whole words only: uh,
+ *  um, er, erm, hmm, mm, and their drawn-out spellings. */
+const FILLER = /(^|[\s(])(?:u+h+|u+m+|e+r+m*|h+m+|m+h*m+)\b[,.…]*(?=\s|$)/gi;
+
+/**
+ * Spoken words without their fillers ("Uh, no, I'd like…" is "No, I'd
+ * like…"): nothing else is changed, so the words stay the person's.
+ *
+ * @param {string} text
+ */
+export function withoutFillers(text) {
+    const kept = text.replace(FILLER, "$1").replace(/\s{2,}/g, " ").trim();
+    // a line that began with a filler begins with the next word, capitalized as it would have been
+    const led = kept !== "" && text.trimStart().charAt(0).toLowerCase() !== kept.charAt(0).toLowerCase();
+    return led ? kept.charAt(0).toUpperCase() + kept.slice(1) : kept;
+}
+
 /**
  * The message a hand-off sends: the marker, then what was said, each
- * line labelled with who said it.
+ * line labelled with who said it, the person's without their fillers.
  *
  * @param {Line[]} lines
  * @returns {string}
  */
 export function handOffMessage(lines) {
     const said = lines
-        .filter((line) => line.who !== "note" && line.text.trim() !== "")
-        .map((line) => `${line.who === "you" ? PERSON : VOICE}${line.text.trim()}${line.cut ? "…" : ""}`);
+        .filter((line) => line.who !== "note")
+        .map((line) => ({ ...line, text: line.who === "you" ? withoutFillers(line.text) : line.text.trim() }))
+        .filter((line) => line.text !== "")
+        .map((line) => `${line.who === "you" ? PERSON : VOICE}${line.text}${line.cut ? "…" : ""}`);
     if (said.length === 0) said.push("(The voice passed this on with nothing new said since the last request.)");
     return `${MARKER}\n${said.join("\n")}`;
 }
