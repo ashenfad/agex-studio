@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { liveCall } from "./persona-bridge.js";
 import { Asks } from "./asks.svelte.js";
 import { askNote, revokedNote } from "./call-asks.js";
+import * as spokenSites from "./spoken-sites.js";
 import {
     BACK,
     GREETINGS,
@@ -124,7 +125,7 @@ function setup({ recaps = {}, approvals = false } = {}) {
     /** @type {Record<string, (recap: import("./call-recap.js").Recap | null) => void>} */
     const waiting = {};
     const brief = vi.fn(async (/** @type {string} */ name) => (name in recaps ? recaps[name] : new Promise((resolve) => (waiting[name] = resolve))));
-    const call = new PersonaCall({ open, find, brief: /** @type {any} */ (brief), holdFor: () => HOLD_MS, asks, sites: async () => sites, approvals: () => approvals });
+    const call = new PersonaCall({ open, find, brief: /** @type {any} */ (brief), holdFor: () => HOLD_MS, asks, sites: async () => sites, spoken: async () => spokenSites, approvals: () => approvals });
     // the person looks at the session they call from, as the page tells the call
     call.looking("s1");
     /** @param {string} name @param {import("./call-recap.js").Recap | null} recap */
@@ -573,6 +574,30 @@ describe("a call's record", () => {
         expect(said(first)).toEqual(["you: A clock."]);
         expect(second).toMatchObject({ id: first.id, ended: "You hung up.", movedFrom: "s1" });
         expect(said(second)).toEqual(["you: Now a timer."]);
+    });
+
+    it("keeps each visit to a session apart when the call comes back to it", async () => {
+        const { call, fake, sessions } = setup({ recaps: { s1: RECAP, s2: RECAP } });
+        void call.start("s1");
+        await settle();
+        fake.live();
+        fake.emit({ type: "you-done", text: "A clock.", id: "e1" });
+        call.looking("s2");
+        await call.move("s2");
+        await settle();
+        fake.emit({ type: "you-done", text: "Now a timer.", id: "e2" });
+        call.looking("s1");
+        await call.move("s1");
+        await settle();
+        fake.emit({ type: "you-done", text: "Back to the clock.", id: "e3" });
+        await call.hangUp();
+        await settle();
+        const [first, again] = sessions.s1.recordCall.mock.calls.map(([record]) => record);
+        const there = sessions.s2.recordCall.mock.calls[0][0];
+        expect(there.id).toBe(first.id);
+        expect(again.id).toBe(`${first.id}-2`);
+        expect(said(first)).toEqual(["you: A clock."]);
+        expect(said(again)).toEqual(["you: Back to the clock."]);
     });
 
     it("follows its session from the start", async () => {

@@ -28,7 +28,7 @@
  */
 
 import { asks as pageAsks } from "./asks.svelte.js";
-import { askNote, revokedNote, voiceApproval } from "./call-asks.js";
+import { askNote, revokedNote } from "./call-asks.js";
 import { serviceOf } from "./call-services.js";
 import { PersonaBridge, liveCall } from "./persona-bridge.js";
 import { applyEvent, withNote } from "./persona-transcript.js";
@@ -90,7 +90,7 @@ export const MOVED = (title) =>
  * from.
  *
  * @typedef {object} CallRecord
- * @property {string} id
+ * @property {string} id  the call's, with the visit's number after it for a second visit to the session or later
  * @property {number} startedAt  when the call (or its part in the session) began
  * @property {number} endedAt
  * @property {string | null} ended  why it ended; null for a part that moved on
@@ -179,6 +179,12 @@ export class PersonaCall {
     #heardBefore = 0;
     /** The call's id, for its record. */
     #callId = "";
+    /** The record's id for the call's part in its session now: the call's,
+     *  numbered for a later visit to a session, so it keeps the earlier. */
+    #partId = "";
+    /** How many times the call has been in each session, by name.
+     *  @type {Map<string, number>} */
+    #visits = new Map();
     /** Where the call's part in its session begins: its first line, and
      *  when, and the session it came from. */
     #partFrom = 0;
@@ -189,6 +195,9 @@ export class PersonaCall {
     #stopAsks = null;
     /** The page's requests for sites, once loaded. @type {CallSites | null} */
     #sitesNow = null;
+    /** What judges sites allowed out loud, once loaded (its suffix list is large).
+     *  @type {typeof import("./spoken-sites.js") | null} */
+    #spokenNow = null;
     /** When the persona's recent stretches of speech began and ended.
      *  @type {{ from: number, to: number }[]} */
     #voiceSpans = [];
@@ -202,6 +211,7 @@ export class PersonaCall {
     #holdFor;
     #askQueue;
     #sites;
+    #spoken;
     #approvals;
 
     /**
@@ -212,6 +222,7 @@ export class PersonaCall {
      * @param {() => number} [deps.holdFor]  how long a call may wait on hold, with nothing pending, in ms
      * @param {import("./asks.svelte.js").Asks} [deps.asks]  what agents ask the person on screen
      * @param {() => Promise<CallSites>} [deps.sites]  the page's requests for sites
+     * @param {() => Promise<typeof import("./spoken-sites.js")>} [deps.spoken]  what judges sites allowed out loud
      * @param {() => boolean} [deps.approvals]  whether sites may be allowed out loud
      */
     constructor({
@@ -229,6 +240,7 @@ export class PersonaCall {
         holdFor = () => Math.max(1, getSettings().callHoldMinutes) * 60_000,
         asks = pageAsks,
         sites = async () => (await import("./site-requests.svelte.js")).siteRequests,
+        spoken = () => import("./spoken-sites.js"),
         approvals = () => getSettings().callVoiceApprovals === true,
     } = {}) {
         this.#open = open;
@@ -237,6 +249,7 @@ export class PersonaCall {
         this.#holdFor = holdFor;
         this.#askQueue = asks;
         this.#sites = sites;
+        this.#spoken = spoken;
         this.#approvals = approvals;
     }
 
@@ -298,6 +311,8 @@ export class PersonaCall {
         this.#greeted = false;
         void this.#prepare(session, channel);
         this.#callId = `call-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        this.#partId = this.#callId;
+        this.#visits = new Map([[session, 1]]);
         this.#partFrom = 0;
         this.#partAt = Date.now();
         this.#movedFrom = undefined;
@@ -315,6 +330,7 @@ export class PersonaCall {
                 (e) => console.warn("couldn't load the requests for sites:", e),
             );
         }
+        this.#loadSpoken();
         // subscribed before connect(), to see the call's first events
         channel.listen((event) => {
             if (this.#channel !== channel) return;
@@ -391,6 +407,9 @@ export class PersonaCall {
         // the session it leaves keeps the call's part there
         const from = this.session;
         if (from !== null) void this.#keep(from, null, { movedTo: name });
+        const visit = (this.#visits.get(name) ?? 0) + 1;
+        this.#visits.set(name, visit);
+        this.#partId = visit === 1 ? this.#callId : `${this.#callId}-${visit}`;
         this.#partFrom = this.lines.length;
         this.#partAt = Date.now();
         this.#movedFrom = from ?? undefined;
@@ -452,13 +471,14 @@ export class PersonaCall {
         this.#youSpan = null;
         const session = this.session;
         const sites = this.#sitesNow;
-        if (session === null || sites === null || this.held || !this.#approvals()) return;
+        const spoken = this.#spokenNow;
+        if (session === null || sites === null || spoken === null || this.held || !this.#approvals()) return;
         const ask = sites.open(session);
         if (ask === undefined) return;
         // spoken over the persona: it may be the persona's own words, heard back
         const over = this.#voiceSpans.some((voice) => voice.from <= span.to && span.from <= voice.to + VOICE_TAIL_MS);
         if (over) return;
-        const allowed = voiceApproval(event.text, ask.domains);
+        const allowed = spoken.voiceApproval(event.text, ask.domains);
         if (allowed.length === 0) return;
         try {
             sites.answer(session, allowed);
@@ -466,7 +486,7 @@ export class PersonaCall {
             console.warn("couldn't allow the sites:", e);
             return;
         }
-        bridge.handled(event.id, allowed);
+        bridge.handled(event.id, allowed, spoken.onlyAllows(event.text, allowed));
         this.#clearAllowed();
         this.allowed = { session, domains: allowed };
         this.#allowedTimer = setTimeout(() => this.#clearAllowed(), UNDO_MS);
@@ -589,7 +609,7 @@ export class PersonaCall {
         if (!lines.some((line) => line.who !== "note")) return;
         /** @type {CallRecord} */
         const record = {
-            id: this.#callId,
+            id: this.#partId,
             startedAt: this.#partAt,
             endedAt: Date.now(),
             ended,
@@ -661,7 +681,18 @@ export class PersonaCall {
      * @param {import("./asks.svelte.js").Ask} ask
      */
     #tellAsk(bridge, ask) {
-        bridge.instruct(askNote(ask, { byVoice: ask.kind === "sites" && this.#approvals() }));
+        const byVoice = ask.kind === "sites" && this.#approvals();
+        if (byVoice) this.#loadSpoken();
+        bridge.instruct(askNote(ask, { byVoice }));
+    }
+
+    /** Loads what judges sites allowed out loud, with the setting on. */
+    #loadSpoken() {
+        if (this.#spokenNow !== null || !this.#approvals()) return;
+        this.#spoken().then(
+            (spoken) => (this.#spokenNow = spoken),
+            (e) => console.warn("couldn't load what judges sites allowed out loud:", e),
+        );
     }
 
     /** Tells the persona of an ask already open in the call's session:
@@ -755,6 +786,7 @@ export class PersonaCall {
         // its session keeps it: a start that failed said nothing, and isn't kept
         if (this.session !== null && this.#callId !== "") void this.#keep(this.session, this.ended ?? this.failure ?? "The call ended.");
         this.#callId = "";
+        this.#partId = "";
         // kept above: what's shown goes with the band
         if (this.closed) {
             this.closed = false;

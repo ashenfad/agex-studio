@@ -240,7 +240,7 @@ describe("the turn that takes it", () => {
         const { bridge, sent, session } = setup();
         bridge.event({ type: "you", delta: "Allow GitHub." });
         bridge.event(handOff("del_1"));
-        bridge.handled("e1", ["github.com"]);
+        bridge.handled("e1", ["github.com"], true);
         bridge.event(heard("Allow GitHub.", "e1"));
         await flush();
         expect(session.said).toEqual([]);
@@ -251,7 +251,7 @@ describe("the turn that takes it", () => {
 
     it("passes on a short request that came with sites allowed out loud", async () => {
         const { bridge, session } = setup();
-        bridge.handled("e1", ["github.com"]);
+        bridge.handled("e1", ["github.com"], false);
         bridge.event(heard("Allow GitHub and make it blue.", "e1"));
         bridge.event(handOff("del_1"));
         await flush();
@@ -260,7 +260,7 @@ describe("the turn that takes it", () => {
 
     it("tells the agent the sites were allowed when the hand-off asks for more", async () => {
         const { bridge, session } = setup();
-        bridge.handled("e1", ["github.com"]);
+        bridge.handled("e1", ["github.com"], false);
         bridge.event(heard("Allow GitHub, and then make the header blue.", "e1"));
         bridge.event(handOff("del_1"));
         await flush();
@@ -269,7 +269,7 @@ describe("the turn that takes it", () => {
 
     it("tells the persona of sites allowed out loud that no hand-off carried, and leaves them out of the next", async () => {
         const { bridge, sent, session } = setup();
-        bridge.handled("e1", ["github.com"]);
+        bridge.handled("e1", ["github.com"], true);
         bridge.event(heard("Allow GitHub.", "e1"));
         vi.advanceTimersByTime(2500);
         expect(appends(sent, "instructions").map((e) => e.content)).toEqual([allowedNote(["github.com"])]);
