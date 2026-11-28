@@ -1,0 +1,59 @@
+/**
+ * How the studio's page is laid out, for the whole page: the chat alone,
+ * the workbench (the app and its files) beside it, or the app alone
+ * filling the window; on a narrow screen, one pane at a time. The
+ * header's buttons, Esc and a call's `view` tool all change it here.
+ */
+
+import { readLocal, writeLocal } from "./local.js";
+
+/**
+ * What the person sees: the chat alone, the app beside it, or the app
+ * alone, full screen.
+ *
+ * @typedef {"chat" | "split" | "app"} View
+ */
+
+/** The views, as a tool names them. @type {View[]} */
+export const VIEWS = ["chat", "split", "app"];
+
+export class Layout {
+    /** A narrow screen: the session list a drawer, one pane at a time. */
+    narrow = $state(false);
+    /** The workbench beside the chat, on a wide screen (kept). */
+    showApp = $state(readLocal("agex-workbench") !== "0");
+    /** On a narrow screen, which pane shows. @type {'chat' | 'app'} */
+    mobileView = $state(/** @type {'chat' | 'app'} */ ("chat"));
+    /** The app alone, filling the window. */
+    fullscreen = $state(false);
+
+    /** Shows the workbench beside the chat, or not, and keeps it.
+     *  @param {boolean} on */
+    setShowApp(on) {
+        this.showApp = on;
+        writeLocal("agex-workbench", on ? "1" : "0");
+    }
+
+    /** What the person sees now. @returns {View} */
+    get view() {
+        if (this.fullscreen) return "app";
+        if (this.narrow) return this.mobileView === "app" ? "split" : "chat";
+        return this.showApp ? "split" : "chat";
+    }
+
+    /**
+     * Shows `view`. On a narrow screen, which can't show the two side by
+     * side, the app beside the chat is the app's pane.
+     *
+     * @param {View} view
+     */
+    show(view) {
+        this.fullscreen = view === "app";
+        if (view === "app") return;
+        if (this.narrow) this.mobileView = view === "split" ? "app" : "chat";
+        else this.setShowApp(view === "split");
+    }
+}
+
+/** The page's layout. */
+export const layout = new Layout();

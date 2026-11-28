@@ -16,6 +16,7 @@ import { wordsOf } from "./notes.js";
 import { lastReply, lastWords, notifyTurnEnded } from "./notify.js";
 import { heardByVoice, liveCall } from "./persona-bridge.js";
 import { sayTool } from "./persona-say.js";
+import { viewTool } from "./view-tool.js";
 import { primer } from "./primer.js";
 import { profileFor, toolOptionsNow } from "./profile.js";
 import { browserExtension } from "./browser-extension.svelte.js";
@@ -629,8 +630,8 @@ export class ChatSession {
                 // the browser's tools only with the extension here to reach tabs through
                 ...(browserExtension.status === "found" ? [requestSitesTool(this), browserTool(this)] : []),
                 ...(helper !== null ? [studioSessionsTool(helper, depthOf(this.name), publishedNow)] : []),
-                // what the person should hear, while they're on a call about this session
-                ...(this.#onCall() ? [sayTool(this, liveCall.name || "the voice")] : []),
+                // what the person should hear and see, while they're on a call about this session
+                ...(this.#onCall() ? [sayTool(this, liveCall.name || "the voice"), viewTool(this)] : []),
             ],
             toolOptions: toolOptionsNow(),
         });

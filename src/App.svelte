@@ -8,6 +8,7 @@
     import { onMount, untrack } from 'svelte'
     import { errorText } from './lib/errors.js'
     import { readLocal, writeLocal } from './lib/local.js'
+    import { layout } from './lib/layout.svelte.js'
     import { loadModels } from './lib/openrouter-models.js'
     import { getSettings, settingsStore } from './lib/settings.js'
     import { appDbs } from './lib/app-db-clients.js'
@@ -40,17 +41,16 @@
     let showSettings = $state(false)
     /** A narrow screen: the session list a drawer, one pane at a time. */
     const narrowQuery = matchMedia('(max-width: 768px)')
-    let narrow = $state(narrowQuery.matches)
+    layout.narrow = narrowQuery.matches
+    const narrow = $derived(layout.narrow)
     /** The session list beside the chat, on a wide screen (kept). */
     let railOpen = $state(readLocal('agex-rail') !== '0')
     /** The session list over the chat, on a narrow screen. */
     let drawerOpen = $state(false)
-    /** The workbench beside the chat, on a wide screen (kept). */
-    let showApp = $state(readLocal('agex-workbench') !== '0')
-    /** On a narrow screen, which pane shows. @type {'chat' | 'app'} */
-    let mobileView = $state('chat')
-    /** The app alone, filling the window. */
-    let fullscreen = $state(false)
+    // the chat, the workbench beside it, or the app alone: the page's layout, which a call's `view` changes too
+    const showApp = $derived(layout.showApp)
+    const mobileView = $derived(layout.mobileView)
+    const fullscreen = $derived(layout.fullscreen)
 
     function toggleSessions() {
         if (narrow) drawerOpen = !drawerOpen
@@ -66,15 +66,14 @@
     }
 
     function toggleApp() {
-        showApp = !showApp
-        store('agex-workbench', showApp)
+        layout.setShowApp(!layout.showApp)
     }
 
     // an app asking for what it needs waits on the person: on a narrow
     // screen, its pane comes forward so the question can be seen
     $effect(() => {
         const name = studio.current?.name
-        if (name !== undefined && needsAsk.asking[name] !== undefined) mobileView = 'app'
+        if (name !== undefined && needsAsk.asking[name] !== undefined) layout.mobileView = 'app'
     })
 
     // the tab's icon carries the sessions' status, for a person in another tab
@@ -90,10 +89,10 @@
         drawerOpen = false
         if (kind === 'turn') {
             playing = false
-            fullscreen = false
-            mobileView = 'chat'
+            layout.fullscreen = false
+            layout.mobileView = 'chat'
         } else if (!shown) {
-            mobileView = 'app'
+            layout.mobileView = 'app'
         }
         if (shown) return
         void studio.switchTo(name).catch((e) => console.error("couldn't open the notification's session:", e))
@@ -105,7 +104,7 @@
             e.preventDefault()
             toggleSessions()
         } else if (e.key === 'Escape' && fullscreen) {
-            fullscreen = false
+            layout.fullscreen = false
         }
     }
 
@@ -174,7 +173,7 @@
         window.addEventListener('beforeunload', leaving)
         /** @param {MediaQueryListEvent} e */
         const resized = (e) => {
-            narrow = e.matches
+            layout.narrow = e.matches
             drawerOpen = false
         }
         narrowQuery.addEventListener('change', resized)
@@ -307,11 +306,11 @@
                         single={!narrow && !showApp && !fullscreen}
                         appOnly={fullscreen}
                         {mobileView}
-                        onToggleMobile={() => (mobileView = mobileView === 'chat' ? 'app' : 'chat')}
+                        onToggleMobile={() => (layout.mobileView = layout.mobileView === 'chat' ? 'app' : 'chat')}
                     >
                         <Chat {session} onSettings={openSettings} />
                         {#snippet side()}
-                            <Workbench {session} {fullscreen} onFullscreen={(on) => (fullscreen = on)} />
+                            <Workbench {session} {fullscreen} onFullscreen={(on) => (layout.fullscreen = on)} />
                         {/snippet}
                     </SplitPane>
                 {/key}
@@ -328,7 +327,7 @@
 {/if}
 
 {#if fullscreen}
-    <button class="pill" onclick={() => (fullscreen = false)} title="Back to the chat (Esc)">agex studio · back to the chat</button>
+    <button class="pill" onclick={() => (layout.fullscreen = false)} title="Back to the chat (Esc)">agex studio · back to the chat</button>
 {/if}
 {#if showSettings}
     <SettingsDialog onClose={() => (showSettings = false)} />
