@@ -248,6 +248,13 @@ A server is needed only where a service refuses pages:
    should be spoken asks for a response at the next opening: not while
    the person speaks, nor while a response is under way. The mark reads
    both directions' audio with the Web Audio API.
+   Realtime was dropped once GPT-Live proved the better front (below):
+   its adapter is in git (`src/lib/openai-channel.js` at `ed7f9de`), and
+   a saved choice of it moves to GPT-Live on the same key. Reasons that
+   could bring it back: a key without GPT-Live access, xAI's voice API
+   (which speaks Realtime's protocol), or a voice that should see
+   images, which GPT-Live's can't.
+
    **OpenAI's GPT-Live** came after it (`live-channel.js`), and is the
    better front (below). It speaks client delegation's protocol, as
    Nuance does: the two adapters share `live-protocol.js`, and the

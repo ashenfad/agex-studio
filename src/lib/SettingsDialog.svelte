@@ -27,7 +27,6 @@
     import { EXTENSION_DOWNLOAD } from '../../extension/src/protocol.js'
     import { SERVICES } from './call-services.js'
     import { checkMinter, minterSetups } from './minter-client.js'
-    import { DEFAULT_MODEL, VOICES, checkOpenAI } from './openai-channel.js'
     import { LIVE_MODEL, LIVE_VOICES, checkLive } from './live-channel.js'
 
     /** @type {{ onClose: () => void, tab?: 'model' | 'notify' | 'sync' | 'keys' | 'calls' }} */
@@ -83,15 +82,6 @@
     /** Asks the minter whether it can mint, and its setups: only on this
      *  click, since Chrome asks the person before a public page reaches
      *  their machine. */
-    /** @type {{ ok: boolean, text: string } | null} */
-    let openaiCheck = $state(null)
-    /** Mints a short-lived key with the OpenAI key, and throws it away:
-     *  whether calls can start on it. */
-    async function checkTheKey() {
-        checking = true
-        openaiCheck = await checkOpenAI({ key: s.openaiKey, model: s.openaiModel || DEFAULT_MODEL, voice: s.openaiVoice })
-        checking = false
-    }
     /** @type {{ ok: boolean, text: string } | null} */
     let liveCheck = $state(null)
     /** Offers GPT-Live an empty connection with the OpenAI key, which it
@@ -340,7 +330,7 @@
                 <input type="radio" bind:group={s.callService} value="gpt-live" />
                 Make calls on OpenAI GPT-Live
             </label>
-            <p class="hint">A voice alone, made to hand work to a builder and talk meanwhile: it listens while it speaks. On your own OpenAI key, with no server between: the page starts each call with it, as it sends your OpenRouter key to your model, and the call itself never carries it. It's kept in this browser, shared with OpenAI Realtime, and billed by OpenAI by the minute.</p>
+            <p class="hint">A voice alone, made to hand work to a builder and talk meanwhile: it listens while it speaks. On your own OpenAI key, with no server between: the page starts each call with it, as it sends your OpenRouter key to your model, and the call itself never carries it. It's kept in this browser, and billed by OpenAI by the minute.</p>
             <label class="row">
                 <span class="name">Key</span>
                 <input class="input" type="password" bind:value={s.openaiKey} placeholder="sk-…" autocomplete="off" spellcheck="false" />
@@ -358,30 +348,6 @@
             <div class="actions-row">
                 <button class="btn secondary" onclick={checkGptLive} disabled={checking || s.openaiKey.trim() === ''}>{checking ? 'Checking…' : 'Check'}</button>
                 {#if liveCheck}<span class="hint" class:warn={!liveCheck.ok}>{liveCheck.text}</span>{/if}
-            </div>
-        {:else if serviceTab === 'openai'}
-            <label class="check">
-                <input type="radio" bind:group={s.callService} value="openai" />
-                Make calls on OpenAI Realtime
-            </label>
-            <p class="hint">A voice alone, on your own OpenAI key, with no server between: each call mints a short-lived key with yours, so the call itself never carries it. Your key is kept in this browser, as your OpenRouter key is, and billed by OpenAI.</p>
-            <label class="row">
-                <span class="name">Key</span>
-                <input class="input" type="password" bind:value={s.openaiKey} placeholder="sk-…" autocomplete="off" spellcheck="false" />
-            </label>
-            <label class="row">
-                <span class="name">Model</span>
-                <input class="input" bind:value={s.openaiModel} placeholder={DEFAULT_MODEL} spellcheck="false" autocomplete="off" />
-            </label>
-            <label class="row">
-                <span class="name">Voice</span>
-                <select class="input" bind:value={s.openaiVoice}>
-                    {#each VOICES as voice (voice)}<option value={voice}>{voice}</option>{/each}
-                </select>
-            </label>
-            <div class="actions-row">
-                <button class="btn secondary" onclick={checkTheKey} disabled={checking || s.openaiKey.trim() === ''}>{checking ? 'Checking…' : 'Check'}</button>
-                {#if openaiCheck}<span class="hint" class:warn={!openaiCheck.ok}>{openaiCheck.text}</span>{/if}
             </div>
         {/if}
         <h3>Every service</h3>
