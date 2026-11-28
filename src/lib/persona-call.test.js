@@ -208,6 +208,26 @@ describe("a call", () => {
         expect(call.secondsLeft).toBe(300);
     });
 
+    it("hands what the persona passes on to the session being looked at, until it hangs up", async () => {
+        const fake = fakeConversation();
+        const watchers = new Set();
+        const session = {
+            name: "s1",
+            say: vi.fn(async () => {}),
+            watchTurns: (/** @type {any} */ fn) => (watchers.add(fn), () => watchers.delete(fn)),
+        };
+        const call = new PersonaCall({ create: () => /** @type {any} */ (fake.conversation), token: async () => "st_1", session: async () => session });
+        void call.start();
+        fake.connected();
+        fake.event({ type: "session.input_transcript.done", transcript: "Build a clock.", event_id: "e1" });
+        fake.event({ type: "session.delegation.created", delegation: { id: "del_1", type: "delegation", target: "client" } });
+        await flush();
+        expect(session.say).toHaveBeenCalledWith("[via: voice call]\nPerson: Build a clock.");
+        expect(watchers.size).toBe(1);
+        await call.hangUp();
+        expect(watchers.size).toBe(0);
+    });
+
     it("starts one call at a time, and a new one from a clean slate", async () => {
         const { call, fake, create } = setup();
         void call.start();

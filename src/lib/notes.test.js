@@ -60,6 +60,10 @@ describe("tabs a message shares", () => {
         expect(wordsOf(message)).toBe("Summarize this");
     });
 
+    it("are, in a message that came by voice, what the person said", () => {
+        expect(wordsOf("[via: voice call]\nSam: Hi! What shall we build?\nPerson: A clock.\nPerson: A big one.")).toBe("A clock. A big one.");
+    });
+
     it("leave a message that names none as it is", () => {
         expect(withShares("hi", [])).toBe("hi");
         expect(sharesOf("[shared tab x: nope]\nhi")).toEqual({ shares: [], text: "[shared tab x: nope]\nhi" });

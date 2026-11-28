@@ -1,0 +1,414 @@
+/**
+ * The bridge between a call with the live persona and the studio's
+ * sessions: a hand-off becomes a message to the session the person is
+ * looking at, the turn that takes it is told to the persona quietly as
+ * it runs, and its answer is given to the persona to say.
+ *
+ * The persona hands off with no task named (`client` delegation), so the
+ * message is what was said on the call since the previous hand-off, each
+ * line labelled with who said it, under a first line marking it as
+ * spoken. The person's words settle once the persona opens its reply,
+ * which may come just after the hand-off, so a hand-off waits briefly
+ * for them. A turn running already takes the message as a note.
+ *
+ * Whichever turn takes it (the one it starts, the one it reaches as a
+ * note, or the next when it came too late for that one) reports back
+ * under the hand-off's id: `thinking` appends while it runs, at most one
+ * per `PROGRESS_EVERY_MS`, and a `commentary` append when it ends, which
+ * closes the hand-off. What the agent asks for on screen (a key, sites)
+ * is put to the persona at once, as an instruction: those are answered
+ * on screen, never aloud.
+ */
+
+import { errorText } from "./errors.js";
+import { PERSONA_NAME } from "./minter-client.js";
+import { applyEvent } from "./persona-transcript.js";
+
+/** The first line of a message that came by voice. */
+export const MARKER = "[via: voice call]";
+/** The least time between two progress reports for one hand-off. */
+export const PROGRESS_EVERY_MS = 20_000;
+/** How long a hand-off waits for the person's words to settle. */
+export const SETTLE_MS = 2_000;
+/** The most an append may hold. */
+export const APPEND_MAX = 2_000;
+/** The most of an answer given to the persona to say. */
+export const SPOKEN_MAX = 600;
+/** The most lines of the call a hand-off sends. */
+export const WINDOW_LINES = 40;
+
+export const NO_SESSION = "There's no session open in the studio to pass this to. Ask the person to open one, or start a new one, and then ask again.";
+export const TOGETHER = "The builder took this request together with the one after it, and answers both there.";
+
+/**
+ * @typedef {import("./session.svelte.js").TurnHappening} TurnHappening
+ * @typedef {import("./persona-transcript.js").Line} Line
+ */
+
+/**
+ * What the bridge needs of a session (a `ChatSession` has it).
+ *
+ * @typedef {object} BridgeSession
+ * @property {string} name
+ * @property {(text: string) => Promise<void>} say
+ * @property {(watcher: (happening: TurnHappening) => void) => () => void} watchTurns
+ */
+
+/**
+ * A hand-off on its way to an answer.
+ *
+ * @typedef {object} HandOff
+ * @property {string} id  the delegation's
+ * @property {BridgeSession} session
+ * @property {string} message
+ * @property {boolean} taken  a turn has the message
+ * @property {string} doing  what that turn is doing, in words for the persona
+ * @property {string} said  the agent's words since its last tool call
+ * @property {string} sent  the progress last reported
+ * @property {number} sentAt  when, or when the turn took it
+ * @property {ReturnType<typeof setTimeout> | null} timer  a report held back
+ */
+
+/**
+ * Text as it may be spoken: no code, links' words without their
+ * addresses, no markdown, no phone-like numbers (one in an append can
+ * end the call), and no longer than `SPOKEN_MAX`, cut at a sentence.
+ *
+ * @param {unknown} text
+ * @returns {string}
+ */
+export function speakable(text) {
+    let s = String(text ?? "");
+    s = s.replace(/```[\s\S]*?(```|$)/g, " ");
+    s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
+    s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+    s = s.replace(/`([^`]*)`/g, "$1");
+    s = s.replace(/^[ \t]{0,3}(#{1,6}|[-*+]|\d+[.)])[ \t]+/gm, "");
+    s = s.replace(/(\*\*|__)(.+?)\1/g, "$2");
+    s = s.replace(/(^|[\s(])[*_]([^*_\n]+)[*_](?=[\s).,;:!?]|$)/g, "$1$2");
+    s = s.replace(/\+?\(?\d[\d\s().-]{5,}\d/g, (run) => {
+        const digits = run.replace(/\D/g, "").length;
+        return digits < 7 || /^\d{4}-\d{2}-\d{2}$/.test(run) ? run : "a number shown on screen";
+    });
+    s = s.replace(/\s+/g, " ").trim();
+    if (s.length <= SPOKEN_MAX) return s;
+    const cut = s.slice(0, SPOKEN_MAX);
+    const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
+    return end > SPOKEN_MAX / 3 ? cut.slice(0, end + 1) : `${cut.trimEnd()}…`;
+}
+
+/** @param {string} text */
+function firstSentence(text) {
+    const sentence = text.match(/^.*?[.!?](\s|$)/)?.[0].trim() ?? text;
+    return sentence.length > 200 ? `${sentence.slice(0, 199)}…` : sentence;
+}
+
+/** How a hand-off's message labels the person's lines. */
+const PERSON = "Person: ";
+
+/**
+ * The message a hand-off sends: the marker, then what was said, each
+ * line labelled with who said it.
+ *
+ * @param {Line[]} lines
+ * @returns {string}
+ */
+export function handOffMessage(lines) {
+    const said = lines
+        .filter((line) => line.text.trim() !== "")
+        .map((line) => `${line.who === "you" ? PERSON : `${PERSONA_NAME}: `}${line.text.trim()}${line.cut ? "…" : ""}`);
+    if (said.length === 0) said.push(`(${PERSONA_NAME} passed this on with nothing new said since the last request.)`);
+    return `${MARKER}\n${said.join("\n")}`;
+}
+
+/**
+ * What the person said in a hand-off's message, their lines joined;
+ * a message that didn't come by voice, as it is.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+export function personWords(text) {
+    if (!text.startsWith(`${MARKER}\n`)) return text;
+    return text
+        .split("\n")
+        .filter((line) => line.startsWith(PERSON))
+        .map((line) => line.slice(PERSON.length))
+        .join(" ");
+}
+
+/** What each tool is doing, said plainly. @type {Record<string, string>} */
+const DOING = {
+    run_ts: "running code",
+    terminal: "running commands",
+    test_app: "trying the app",
+    view_image: "looking at an image",
+    sessions: "handing part of the work to a helper",
+    browser: "working in a browser tab",
+    set_variables: "changing the app's settings",
+    request_secret: "waiting for a key, asked for on screen",
+    request_sites: "waiting for permission to reach some websites, asked for on screen",
+};
+
+/** @param {unknown} path */
+function fileWords(path) {
+    const ext = typeof path === "string" && path.includes(".") ? path.split(".").pop()?.toLowerCase() : "";
+    if (ext === "css") return "the styles";
+    if (ext === "html") return "the page";
+    if (ext === "md") return "some notes";
+    if (ext === "json") return "a data file";
+    return "the code";
+}
+
+/**
+ * What a tool call is doing, said plainly: no paths, no code.
+ *
+ * @param {string} name
+ * @param {Record<string, unknown> | undefined} args
+ * @returns {string}
+ */
+export function doingWords(name, args) {
+    if (name === "file_write") return `writing ${fileWords(args?.path)}`;
+    if (name === "file_edit") return `editing ${fileWords(args?.path)}`;
+    return DOING[name] ?? "working";
+}
+
+/**
+ * What the persona is told to say at once when the agent asks for
+ * something on screen; null for any other tool.
+ *
+ * @param {string} name
+ * @returns {string | null}
+ */
+export function onScreenAsk(name) {
+    if (name === "request_secret") return "The builder is asking for a key on screen. Tell the person to type it into the card there, and never to say it aloud.";
+    if (name === "request_sites") return "The builder is asking on screen for permission to reach some websites. Tell the person to answer the card there.";
+    return null;
+}
+
+/**
+ * What the persona is given to say when a turn ends.
+ *
+ * @param {string} status  the turn's
+ * @param {string} reply  the agent's last words
+ * @param {string | null} error
+ * @returns {string}
+ */
+export function outcome(status, reply, error) {
+    if (status === "cancelled") return "The builder was stopped before it finished.";
+    if (status === "interrupted") return "The builder was cut off before it finished; the person can resume it on screen.";
+    if (status !== "completed") return `The builder stopped before finishing${error ? `: ${speakable(error)}` : "."}`;
+    const words = speakable(reply);
+    return words ? `The builder says: ${words}` : "The builder finished without a word about it; the preview shows what changed.";
+}
+
+/** @param {string} content */
+function clip(content) {
+    return content.length > APPEND_MAX ? `${content.slice(0, APPEND_MAX - 1)}…` : content;
+}
+
+export class PersonaBridge {
+    #send;
+    #current;
+    /** What was said since the last hand-off. @type {Line[]} */
+    #lines = [];
+    /** Hand-offs waiting for the person's words to settle. @type {string[]} */
+    #arrived = [];
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    #settle = null;
+    /** @type {HandOff[]} */
+    #open = [];
+    /** @type {Map<BridgeSession, () => void>} */
+    #watching = new Map();
+    #closed = false;
+
+    /**
+     * @param {object} deps
+     * @param {(event: Record<string, unknown>) => Promise<void>} deps.send  an event to the call
+     * @param {() => BridgeSession | null | Promise<BridgeSession | null>} deps.current  the session the person is looking at
+     */
+    constructor({ send, current }) {
+        this.#send = send;
+        this.#current = current;
+    }
+
+    /** The hand-offs not yet answered, oldest first. */
+    get open() {
+        return this.#open.map((handOff) => handOff.id);
+    }
+
+    /**
+     * One of the call's events.
+     *
+     * @param {Record<string, unknown>} event
+     */
+    event(event) {
+        if (this.#closed) return;
+        this.#lines = applyEvent(this.#lines, event);
+        if (event.type === "session.delegation.created") {
+            const delegation = /** @type {{ id?: unknown, target?: unknown } | undefined} */ (event.delegation);
+            if (delegation?.target === "client" && typeof delegation.id === "string") this.#arrived.push(delegation.id);
+        }
+        this.#takeArrived(false);
+    }
+
+    /** The call is over: nothing more is sent, and no session watched. */
+    close() {
+        this.#closed = true;
+        for (const stop of this.#watching.values()) stop();
+        this.#watching.clear();
+        for (const handOff of this.#open) if (handOff.timer !== null) clearTimeout(handOff.timer);
+        this.#open = [];
+        this.#arrived = [];
+        if (this.#settle !== null) clearTimeout(this.#settle);
+        this.#settle = null;
+    }
+
+    /** @param {boolean} force  without waiting for the person's words */
+    #takeArrived(force) {
+        if (this.#arrived.length === 0) return;
+        if (!force && this.#lines.some((line) => line.who === "you" && line.live)) {
+            this.#settle ??= setTimeout(() => {
+                this.#settle = null;
+                this.#takeArrived(true);
+            }, SETTLE_MS);
+            return;
+        }
+        if (this.#settle !== null) clearTimeout(this.#settle);
+        this.#settle = null;
+        for (const id of this.#arrived.splice(0)) void this.#handOff(id, this.#window());
+    }
+
+    /** What was said since the last hand-off, taken; a reply of the
+     *  persona's still arriving stays for the next. */
+    #window() {
+        const taken = this.#lines.filter((line) => !(line.who === "persona" && line.live));
+        this.#lines = this.#lines.filter((line) => line.who === "persona" && line.live);
+        return taken.slice(-WINDOW_LINES);
+    }
+
+    /** @param {string} id @param {Line[]} lines */
+    async #handOff(id, lines) {
+        const session = await this.#current();
+        if (this.#closed) return;
+        if (session === null) return this.#append("commentary", id, NO_SESSION);
+        /** @type {HandOff} */
+        const handOff = { id, session, message: handOffMessage(lines), taken: false, doing: "", said: "", sent: "", sentAt: 0, timer: null };
+        this.#open.push(handOff);
+        this.#watch(session);
+        try {
+            await session.say(handOff.message);
+        } catch (e) {
+            if (!this.#open.includes(handOff)) return;
+            this.#drop(handOff);
+            await this.#append("commentary", id, `The request couldn't be passed on: ${errorText(e)}`);
+        }
+    }
+
+    /** @param {BridgeSession} session */
+    #watch(session) {
+        if (this.#watching.has(session)) return;
+        this.#watching.set(
+            session,
+            session.watchTurns((happening) => this.#turn(session, happening)),
+        );
+    }
+
+    /** @param {BridgeSession} session @param {TurnHappening} happening */
+    #turn(session, happening) {
+        if (this.#closed) return;
+        const mine = this.#open.filter((handOff) => handOff.session === session);
+        if (happening.type === "started") {
+            for (const handOff of mine) if (!handOff.taken && happening.prompt.includes(handOff.message)) this.#take(handOff);
+        } else if (happening.type === "event") {
+            this.#progress(mine, happening.event);
+        } else {
+            this.#ended(mine, happening);
+        }
+    }
+
+    /** @param {HandOff} handOff */
+    #take(handOff) {
+        handOff.taken = true;
+        handOff.sentAt = Date.now();
+    }
+
+    /**
+     * @param {HandOff[]} mine
+     * @param {import("@agex-ts/world").TurnEvent} event
+     */
+    #progress(mine, event) {
+        if (event.kind === "Delivered") {
+            for (const handOff of mine) {
+                if (!handOff.taken && event.notes.some((note) => note.text.includes(handOff.message))) this.#take(handOff);
+            }
+            return;
+        }
+        // a turn that took several reports under the latest
+        const handOff = mine.filter((h) => h.taken).at(-1);
+        if (handOff === undefined) return;
+        if (event.kind === "TextDelta") {
+            handOff.said += event.text;
+            return;
+        }
+        if (event.kind !== "ToolStarted") return;
+        const ask = onScreenAsk(event.name);
+        if (ask !== null) void this.#append("instructions", null, ask);
+        const said = firstSentence(speakable(handOff.said));
+        handOff.said = "";
+        handOff.doing = `The builder is ${doingWords(event.name, event.args)}.${said ? ` It said: ${said}` : ""}`;
+        this.#report(handOff);
+    }
+
+    /** @param {HandOff} handOff */
+    #report(handOff) {
+        if (handOff.doing === handOff.sent) return;
+        const wait = handOff.sentAt + PROGRESS_EVERY_MS - Date.now();
+        if (wait > 0) {
+            handOff.timer ??= setTimeout(() => {
+                handOff.timer = null;
+                if (this.#open.includes(handOff)) this.#report(handOff);
+            }, wait);
+            return;
+        }
+        handOff.sent = handOff.doing;
+        handOff.sentAt = Date.now();
+        void this.#append("thinking", handOff.id, handOff.doing);
+    }
+
+    /**
+     * @param {HandOff[]} mine
+     * @param {Extract<TurnHappening, { type: "ended" }>} ended
+     */
+    #ended(mine, { status, reply, error }) {
+        // a turn that didn't complete leaves what it missed with the person,
+        // to edit: every hand-off to the session ends with it
+        const done = status === "completed" ? mine.filter((handOff) => handOff.taken) : mine;
+        const last = done.at(-1);
+        if (last === undefined) return;
+        for (const handOff of done) this.#drop(handOff);
+        for (const handOff of done.slice(0, -1)) void this.#append("commentary", handOff.id, TOGETHER);
+        void this.#append("commentary", last.id, outcome(status, reply, error));
+    }
+
+    /** @param {HandOff} handOff */
+    #drop(handOff) {
+        if (handOff.timer !== null) clearTimeout(handOff.timer);
+        handOff.timer = null;
+        this.#open = this.#open.filter((h) => h !== handOff);
+    }
+
+    /**
+     * @param {"thinking" | "instructions" | "commentary"} kind
+     * @param {string | null} id  the hand-off it reports on
+     * @param {string} content
+     */
+    async #append(kind, id, content) {
+        try {
+            await this.#send({ type: `session.${kind}.append`, delegation_id: id, content: clip(content) });
+        } catch (e) {
+            // a call that has ended takes nothing more
+            console.warn(`couldn't tell the persona (${kind}):`, e);
+        }
+    }
+}

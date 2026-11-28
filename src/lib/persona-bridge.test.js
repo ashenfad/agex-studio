@@ -1,0 +1,302 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+    APPEND_MAX,
+    MARKER,
+    NO_SESSION,
+    PROGRESS_EVERY_MS,
+    PersonaBridge,
+    SETTLE_MS,
+    SPOKEN_MAX,
+    TOGETHER,
+    doingWords,
+    handOffMessage,
+    onScreenAsk,
+    outcome,
+    personWords,
+    speakable,
+} from "./persona-bridge.js";
+
+/** A stand-in for a ChatSession: what it was told, and its turns played by the test. */
+function fakeSession(name = "s1") {
+    /** @type {Set<(happening: any) => void>} */
+    const watchers = new Set();
+    /** @type {string[]} */
+    const said = [];
+    return {
+        name,
+        said,
+        watchers,
+        say: vi.fn(async (/** @type {string} */ text) => {
+            said.push(text);
+        }),
+        watchTurns(/** @type {(happening: any) => void} */ fn) {
+            watchers.add(fn);
+            return () => watchers.delete(fn);
+        },
+        /** @param {any} happening */
+        tell(happening) {
+            for (const fn of watchers) fn(happening);
+        },
+        /** @param {any} event */
+        event(event) {
+            this.tell({ type: "event", event });
+        },
+    };
+}
+
+/** @param {ReturnType<typeof fakeSession> | null} session */
+function setup(session = fakeSession()) {
+    /** @type {any[]} */
+    const sent = [];
+    const bridge = new PersonaBridge({ send: async (event) => void sent.push(event), current: () => session });
+    return { bridge, sent, session: /** @type {ReturnType<typeof fakeSession>} */ (session) };
+}
+
+/** @param {string} id */
+const handOff = (id) => ({ type: "session.delegation.created", event_id: `evt_${id}`, delegation: { id, type: "delegation", target: "client" } });
+/** @param {string} transcript @param {string} [id] */
+const heard = (transcript, id = transcript) => ({ type: "session.input_transcript.done", transcript, event_id: id });
+/** @param {string} delta */
+const spoke = (delta) => ({ type: "session.output_transcript.delta", delta });
+const spoken = { type: "session.output_audio.done", reason: "completed" };
+const flush = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+};
+/** @param {any[]} sent @param {string} kind */
+const appends = (sent, kind) => sent.filter((e) => e.type === `session.${kind}.append`);
+
+beforeEach(() => {
+    vi.useFakeTimers();
+});
+afterEach(() => {
+    vi.useRealTimers();
+});
+
+describe("a hand-off", () => {
+    it("sends what was said since the last one, labelled, under the marker", async () => {
+        const { bridge, session } = setup();
+        bridge.event(spoke("Hi! What shall we build?"));
+        bridge.event(spoken);
+        bridge.event(heard("A todo list, please."));
+        bridge.event(spoke("Sure,"));
+        bridge.event(handOff("del_1"));
+        bridge.event(spoke(" passing that on."));
+        await flush();
+        expect(session.said).toEqual([`${MARKER}\nSam: Hi! What shall we build?\nPerson: A todo list, please.`]);
+        expect(bridge.open).toEqual(["del_1"]);
+
+        // the reply under way at the first hand-off opens the next one's words
+        bridge.event(spoken);
+        bridge.event(heard("Make it dark."));
+        bridge.event(handOff("del_2"));
+        await flush();
+        expect(session.said[1]).toBe(`${MARKER}\nSam: Sure, passing that on.\nPerson: Make it dark.`);
+    });
+
+    it("waits for the person's words to settle, but not long", async () => {
+        const { bridge, session } = setup();
+        bridge.event({ type: "session.input_transcript.delta", delta: "a todo" });
+        bridge.event(handOff("del_1"));
+        await flush();
+        expect(session.say).not.toHaveBeenCalled();
+        bridge.event(heard("A todo list."));
+        await flush();
+        expect(session.said).toEqual([`${MARKER}\nPerson: A todo list.`]);
+
+        bridge.event({ type: "session.input_transcript.delta", delta: "and a timer" });
+        bridge.event(handOff("del_2"));
+        vi.advanceTimersByTime(SETTLE_MS);
+        await flush();
+        expect(session.said[1]).toBe(`${MARKER}\nPerson: and a timer`);
+    });
+
+    it("goes nowhere without a session open, and says so", async () => {
+        const { bridge, sent } = setup(null);
+        bridge.event(heard("Build me a game."));
+        bridge.event(handOff("del_1"));
+        await flush();
+        expect(sent).toEqual([{ type: "session.commentary.append", delegation_id: "del_1", content: NO_SESSION }]);
+        expect(bridge.open).toEqual([]);
+    });
+
+    it("says why the session couldn't take it", async () => {
+        const { bridge, sent, session } = setup();
+        session.say.mockRejectedValueOnce(new Error("the session isn't open"));
+        bridge.event(handOff("del_1"));
+        await flush();
+        expect(appends(sent, "commentary")).toEqual([{ type: "session.commentary.append", delegation_id: "del_1", content: "The request couldn't be passed on: the session isn't open" }]);
+        expect(bridge.open).toEqual([]);
+    });
+
+    it("ignores a hand-off to Nuance's backend", async () => {
+        const { bridge, session } = setup();
+        bridge.event({ type: "session.delegation.created", delegation: { id: "del_1", target: "responses" } });
+        await flush();
+        expect(session.say).not.toHaveBeenCalled();
+    });
+});
+
+describe("the turn that takes it", () => {
+    it("reports progress quietly, at most so often, and answers when it ends", async () => {
+        const { bridge, sent, session } = setup();
+        bridge.event(heard("A todo list."));
+        bridge.event(handOff("del_1"));
+        await flush();
+        session.tell({ type: "started", prompt: session.said[0] });
+
+        vi.advanceTimersByTime(PROGRESS_EVERY_MS);
+        session.event({ kind: "TextDelta", text: "I'll start with the page. Then the styles." });
+        session.event({ kind: "ToolStarted", callId: "c1", name: "file_write", args: { path: "app/index.html" } });
+        expect(appends(sent, "thinking")).toEqual([
+            { type: "session.thinking.append", delegation_id: "del_1", content: "The builder is writing the page. It said: I'll start with the page." },
+        ]);
+
+        // within the interval, held back; the latest is sent when it's up
+        session.event({ kind: "ToolStarted", callId: "c2", name: "file_write", args: { path: "app/style.css" } });
+        session.event({ kind: "ToolStarted", callId: "c3", name: "test_app", args: {} });
+        expect(appends(sent, "thinking")).toHaveLength(1);
+        vi.advanceTimersByTime(PROGRESS_EVERY_MS);
+        expect(appends(sent, "thinking").at(-1).content).toBe("The builder is trying the app.");
+        expect(appends(sent, "thinking")).toHaveLength(2);
+
+        session.tell({ type: "ended", status: "completed", reply: "Your **todo list** is ready: add items with `Enter`.\n\n```js\ncode()\n```", error: null });
+        expect(appends(sent, "commentary")).toEqual([
+            { type: "session.commentary.append", delegation_id: "del_1", content: "The builder says: Your todo list is ready: add items with Enter." },
+        ]);
+        expect(bridge.open).toEqual([]);
+    });
+
+    it("takes a note the running turn was given, and answers at that turn's end", async () => {
+        const { bridge, sent, session } = setup();
+        bridge.event(heard("Also add a timer."));
+        bridge.event(handOff("del_1"));
+        await flush();
+        // a turn running already: the message rides a tool result
+        session.event({ kind: "ToolStarted", callId: "c1", name: "terminal", args: {} });
+        expect(appends(sent, "thinking")).toEqual([]);
+        session.event({ kind: "Delivered", notes: [{ id: "n1", kind: "principal", label: "person", text: session.said[0] }] });
+        session.tell({ type: "ended", status: "completed", reply: "Added a timer.", error: null });
+        expect(appends(sent, "commentary")).toEqual([{ type: "session.commentary.append", delegation_id: "del_1", content: "The builder says: Added a timer." }]);
+    });
+
+    it("leaves one the turn missed for the turn after", async () => {
+        const { bridge, sent, session } = setup();
+        bridge.event(heard("Make it blue."));
+        bridge.event(handOff("del_1"));
+        await flush();
+        session.tell({ type: "ended", status: "completed", reply: "Done with the earlier thing.", error: null });
+        expect(appends(sent, "commentary")).toEqual([]);
+        expect(bridge.open).toEqual(["del_1"]);
+        session.tell({ type: "started", prompt: `typed words\n\n${session.said[0]}` });
+        session.tell({ type: "ended", status: "completed", reply: "It's blue now.", error: null });
+        expect(appends(sent, "commentary")).toEqual([{ type: "session.commentary.append", delegation_id: "del_1", content: "The builder says: It's blue now." }]);
+    });
+
+    it("answers every hand-off it took, the last with its reply", async () => {
+        const { bridge, sent, session } = setup();
+        bridge.event(heard("A todo list."));
+        bridge.event(handOff("del_1"));
+        await flush();
+        session.tell({ type: "started", prompt: session.said[0] });
+        bridge.event(heard("With dark mode."));
+        bridge.event(handOff("del_2"));
+        await flush();
+        session.event({ kind: "Delivered", notes: [{ id: "n1", kind: "principal", label: "person", text: session.said[1] }] });
+        session.tell({ type: "ended", status: "completed", reply: "A dark todo list.", error: null });
+        expect(appends(sent, "commentary").map((e) => [e.delegation_id, e.content])).toEqual([
+            ["del_1", TOGETHER],
+            ["del_2", "The builder says: A dark todo list."],
+        ]);
+    });
+
+    it("ends every hand-off to the session when it doesn't complete", async () => {
+        const { bridge, sent, session } = setup();
+        bridge.event(heard("A todo list."));
+        bridge.event(handOff("del_1"));
+        await flush();
+        session.tell({ type: "started", prompt: session.said[0] });
+        bridge.event(heard("And a timer."));
+        bridge.event(handOff("del_2"));
+        await flush();
+        session.tell({ type: "ended", status: "failed", reply: "", error: "the model refused" });
+        expect(appends(sent, "commentary").map((e) => [e.delegation_id, e.content])).toEqual([
+            ["del_1", TOGETHER],
+            ["del_2", "The builder stopped before finishing: the model refused"],
+        ]);
+        expect(bridge.open).toEqual([]);
+    });
+
+    it("has the persona send the person to the screen for a key, at once", async () => {
+        const { bridge, sent, session } = setup();
+        bridge.event(handOff("del_1"));
+        await flush();
+        session.tell({ type: "started", prompt: session.said[0] });
+        session.event({ kind: "ToolStarted", callId: "c1", name: "request_secret", args: { name: "OPENAI_KEY" } });
+        expect(appends(sent, "instructions")).toEqual([{ type: "session.instructions.append", delegation_id: null, content: onScreenAsk("request_secret") }]);
+    });
+
+    it("reports on nothing once the call is over", async () => {
+        const { bridge, sent, session } = setup();
+        bridge.event(handOff("del_1"));
+        await flush();
+        session.tell({ type: "started", prompt: session.said[0] });
+        session.event({ kind: "ToolStarted", callId: "c1", name: "terminal", args: {} });
+        bridge.close();
+        expect(session.watchers.size).toBe(0);
+        vi.advanceTimersByTime(PROGRESS_EVERY_MS);
+        bridge.event(handOff("del_2"));
+        await flush();
+        expect(sent).toEqual([]);
+        expect(session.say).toHaveBeenCalledOnce();
+    });
+});
+
+describe("words for the persona", () => {
+    it("are speakable", () => {
+        expect(speakable("See [the docs](https://x.dev) and `app/main.js`.")).toBe("See the docs and app/main.js.");
+        expect(speakable("## Done\n- one\n- two\n\n```\nnpm i\n```\nBye.")).toBe("Done one two Bye.");
+        expect(speakable("Call 555-123-4567 or +44 20 7946 0958.")).toBe("Call a number shown on screen or a number shown on screen.");
+        expect(speakable("Released 2026-11-28, version 0.40.1, 1,108 tests.")).toBe("Released 2026-11-28, version 0.40.1, 1,108 tests.");
+        const long = `${"A sentence that goes on. ".repeat(60)}`;
+        expect(speakable(long).length).toBeLessThanOrEqual(SPOKEN_MAX);
+        expect(speakable(long).endsWith(".")).toBe(true);
+    });
+
+    it("name what a tool is doing, without paths", () => {
+        expect(doingWords("file_edit", { path: "app/style.css" })).toBe("editing the styles");
+        expect(doingWords("file_write", { path: "app/main.ts" })).toBe("writing the code");
+        expect(doingWords("run_ts", {})).toBe("running code");
+        expect(doingWords("something_new", {})).toBe("working");
+        expect(onScreenAsk("terminal")).toBeNull();
+    });
+
+    it("say how a turn ended", () => {
+        expect(outcome("completed", "", null)).toMatch(/preview shows/);
+        expect(outcome("cancelled", "x", null)).toBe("The builder was stopped before it finished.");
+        expect(outcome("interrupted", "", "lost")).toMatch(/resume it on screen/);
+        expect(outcome("failed", "", null)).toBe("The builder stopped before finishing.");
+    });
+
+    it("fit an append", async () => {
+        const { bridge, sent, session } = setup();
+        bridge.event(handOff("del_1"));
+        await flush();
+        session.tell({ type: "started", prompt: session.said[0] });
+        session.tell({ type: "ended", status: "failed", reply: "", error: "x".repeat(5000) });
+        expect(appends(sent, "commentary")[0].content.length).toBeLessThanOrEqual(APPEND_MAX);
+    });
+
+    it("read back as the person's own", () => {
+        const message = handOffMessage([
+            { who: "persona", text: "What shall we build?", live: false },
+            { who: "you", text: "A clock.", live: false },
+        ]);
+        expect(personWords(message)).toBe("A clock.");
+        expect(personWords("Person: typed, not spoken")).toBe("Person: typed, not spoken");
+    });
+
+    it("hand off with something said, always", () => {
+        expect(handOffMessage([])).toBe(`${MARKER}\n(Sam passed this on with nothing new said since the last request.)`);
+        expect(handOffMessage([{ who: "persona", text: "Hang on", live: false, cut: true }])).toBe(`${MARKER}\nSam: Hang on…`);
+    });
+});

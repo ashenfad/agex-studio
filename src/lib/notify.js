@@ -76,15 +76,21 @@ function show(session, title, body, kind) {
     }
 }
 
+/** The agent's last words in a run, whole, if it said any.
+ *  @param {import("agex-ts").Run | undefined} run */
+export function lastWords(run) {
+    for (const message of [...(run?.messages ?? [])].reverse()) {
+        if (message.role !== "assistant") continue;
+        const text = messageText(message).trim();
+        if (text !== "") return text;
+    }
+    return "";
+}
+
 /** The first line of the agent's last words in a run, if it said any.
  *  @param {import("agex-ts").Run | undefined} run */
 export function lastReply(run) {
-    for (const message of [...(run?.messages ?? [])].reverse()) {
-        if (message.role !== "assistant") continue;
-        const line = messageText(message).trim().split("\n")[0]?.trim() ?? "";
-        if (line !== "") return line;
-    }
-    return "";
+    return lastWords(run).split("\n")[0]?.trim() ?? "";
 }
 
 /**
