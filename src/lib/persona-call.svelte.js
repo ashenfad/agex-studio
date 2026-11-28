@@ -305,10 +305,9 @@ export class PersonaCall {
         this.#voiceSpans = [];
         this.#youSpan = null;
         this.#stopAsks?.();
+        // told as it opens once the voice can hear; one open before then is told as it opens the call
         this.#stopAsks = this.#askQueue.listen((name, ask) => {
-            if (this.#bridge === bridge && name === this.session) {
-                bridge.instruct(askNote(ask, { byVoice: ask.kind === "sites" && this.#approvals() }));
-            }
+            if (this.#bridge === bridge && name === this.session && this.phase === "live") this.#tellAsk(bridge, ask);
         });
         if (this.#sitesNow === null) {
             this.#sites().then(
@@ -407,6 +406,7 @@ export class PersonaCall {
         this.#bridge?.context(MOVED(title));
         this.#heardBefore = this.#heard();
         void this.#prepare(name, channel);
+        if (this.phase === "live") this.#tellOpenAsk();
         await this.#applyHold({ tell: false });
     }
 
@@ -651,6 +651,25 @@ export class PersonaCall {
             greeting = recap.fresh ? GREETINGS.fresh : GREETINGS.recap;
         }
         void channel.respond(greeting).catch(() => {});
+        this.#tellOpenAsk();
+    }
+
+    /**
+     * Tells the persona what the agent asks on screen.
+     *
+     * @param {PersonaBridge} bridge
+     * @param {import("./asks.svelte.js").Ask} ask
+     */
+    #tellAsk(bridge, ask) {
+        bridge.instruct(askNote(ask, { byVoice: ask.kind === "sites" && this.#approvals() }));
+    }
+
+    /** Tells the persona of an ask already open in the call's session:
+     *  one that opened before the voice could hear, or before the call
+     *  came to the session. */
+    #tellOpenAsk() {
+        const ask = this.session === null ? undefined : this.#askQueue.asking[this.session];
+        if (this.#bridge !== null && ask !== undefined) this.#tellAsk(this.#bridge, ask);
     }
 
     /** A call on hold long enough, with nothing still to be told, ends. */
