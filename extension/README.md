@@ -77,7 +77,9 @@ starts, the registry is cleared, since tab ids don't outlive it.
 ```bash
 pnpm extension:build             # dist/prod: the store's, agex.studio only
 pnpm extension:build --site      # dist/site: the studio's download, a fixed id
+pnpm extension:build --crx       # dist/crx: the studio's signed package, unpacked
 pnpm extension:build --dev       # dist/dev: a fixed id, and local dev servers
+pnpm extension:build --sign dist # the signed package and its update manifest, into dist/extension/
 ```
 
 The sources are plain modules, copied as they are, with the icons in
@@ -88,7 +90,8 @@ the id an unpacked copy has: `site-key.pub` gives
 `nmkolhlloohlmpklcknknipkaedblgbe` (`DEV_EXTENSION_ID`). Neither needs
 its private key, and neither's is kept. The dev build also answers
 `http://localhost` and `http://127.0.0.1` on any port beside
-agex.studio, and has the dev-only ops.
+agex.studio, and has the dev-only ops. The crx build has a public key of
+its own too (below), whose private half is kept, as a secret.
 
 The studio's build zips the site build into its download,
 `dist/extension/agex-studio-extension.zip` (`EXTENSION_DOWNLOAD`), one
@@ -96,6 +99,22 @@ The studio's build zips the site build into its download,
 ([`public/docs/browser.md`](../public/docs/browser.md)); its dev server
 builds it afresh for each request. It doesn't update itself: the studio
 tells the person when the version it offers is newer than theirs.
+
+The studio also offers it as a signed package, for a browser that
+installs a `.crx` from a download (Bare, a Chromium for Android that runs
+desktop extensions). The crx build's id comes from `crx-key.pub`:
+`ckebbejgagmjogoglcbloikppbjodlnn` (`CRX_EXTENSION_ID`), and its manifest's
+`update_url` names the update manifest served beside the package, so the
+browser fetches a newer version on its own. `--sign` packs it as a CRX3
+file signed with the private half of that key, read as PEM from
+`EXTENSION_CRX_KEY`, and writes `dist/extension/agex-studio.crx`
+(`EXTENSION_CRX`) and `dist/extension/updates.xml` (`EXTENSION_UPDATES`).
+The key is the repository's secret `EXTENSION_CRX_KEY`, used only by the
+deploy's signing job (`.github/workflows/deploy.yml`), and kept nowhere in
+the repository: whoever holds it can ship an update browsers take as this
+extension. Without it a build has no package, and the dev server serves
+none. A browser takes an update only when the version is higher, so a
+change to the extension ships with a bump of `manifest.json`'s `version`.
 
 To try it: `chrome://extensions`, Developer mode, **Load unpacked**, and
 choose `extension/dist/dev`. After a rebuild, its ↻ reloads it.
@@ -116,6 +135,13 @@ never reached it. They
 use Playwright's Chromium (`pnpm exec playwright install chromium`), or
 `CHROME`, a path to another Chromium or Chrome for Testing: branded
 Chrome ignores `--load-extension`. `HEADED=1` shows the window.
+
+The signed package's test (`test/crx.e2e.mjs`) has Chromium install the
+crx build from a local update manifest, signed with a key of its own,
+update it, and refuse a copy changed after signing. Chromium reads
+external extensions from the profile only on macOS, so elsewhere,
+CI included, it's skipped; the package's format is checked everywhere by
+`build.test.js`.
 
 Most of their time is waiting out the worker's idle stop, not work, so
 `pnpm extension:test` (`test/run.mjs`) builds every mode first

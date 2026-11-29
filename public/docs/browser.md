@@ -4,7 +4,9 @@ With the studio's extension in Chrome, the agent can work in real
 browser tabs. It opens the sites you allow it, to search, compare and
 fill in forms, and it reads a tab you share with it, or acts in it.
 Without the extension the agent has no browser tools. It needs Chrome
-on a computer: mobile browsers can't run extensions like it.
+on a computer, or [Bare](https://github.com/BareBrowser/bare-browser)
+on Android (below): other mobile browsers can't run extensions like
+it.
 
 ## What it can do
 
@@ -49,12 +51,35 @@ for sharing a tab, at hand.
 
 ## Updating
 
-It doesn't update itself. When the studio says a newer one is out,
-download it again, put the new `agex-studio` folder where the old one
-was (replacing it), and click **↻** on its card in
-`chrome://extensions`.
+Loaded from a folder, it doesn't update itself. When the studio says
+a newer one is out, download it again, put the new `agex-studio`
+folder where the old one was (replacing it), and click **↻** on its
+card in `chrome://extensions`.
 
 ## Removing
 
 Click **Remove** on its card in `chrome://extensions`. The tabs it
 opened stay open, as ordinary tabs.
+
+## On Android, in Bare
+
+Bare is a Chromium for Android that runs desktop extensions, and it
+installs one from a signed package (a `.crx` file) as it downloads:
+
+1. Open agex.studio in Bare and
+   [download the extension's package](/extension/agex-studio.crx).
+2. When the download finishes, Bare offers to install it. It lists
+   what the extension may do, the debugger permission among them;
+   confirm.
+3. Reload agex.studio. **⚙ Settings → Keys** says the extension is
+   here.
+
+The package names the studio's update manifest, so Bare should fetch
+a newer one on its own, as it starts and every few hours. To have one
+at once, download the package again and install it over the old one.
+Remove it from Bare's **Extensions** page.
+
+Browsing from a phone is new and little tried. Android draws only the
+tab in front, so the agent's background tabs may read or screenshot
+less well than in Chrome on a computer, and Android may pause the
+studio's tab while you look at another.

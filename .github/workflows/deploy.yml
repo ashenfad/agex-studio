@@ -15,10 +15,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The extension's signed package and its update manifest. Signed in a
+  # job of its own, from a fresh checkout with nothing installed, so the
+  # signing key meets the extension's build script (which imports only
+  # Node's own modules and the extension's sources) and no package or its
+  # install script. Without the key it fails the deploy, rather than
+  # publish a help page whose link is gone.
+  sign:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - name: Sign the extension's package
+      run: node extension/build.mjs --sign signed
+      env:
+        EXTENSION_CRX_KEY: ${{ secrets.EXTENSION_CRX_KEY }}
+
+    - name: Upload the package
+      uses: actions/upload-artifact@v4
+      with:
+        name: extension-package
+        path: signed/extension/
+        if-no-files-found: error
+
   # Deploying in a job of its own gives the uploaded artifact time to
   # show up in the run's artifact list; deploy-pages in the same job
   # can look for it too soon, find nothing, and fail the deploy.
   build:
+    needs: sign
     runs-on: ubuntu-latest
 
     steps:
@@ -45,6 +79,13 @@ jobs:
         # test_app's hidden tests load from a copy of agex-studio-apps at
         # another site than agex.studio, in a process apart from the studio's
         VITE_TEST_APPS_ORIGIN: https://agex-studio.github.io
+
+    # beside the zip the build wrote
+    - name: Add the extension's signed package
+      uses: actions/download-artifact@v4
+      with:
+        name: extension-package
+        path: dist/extension
 
     - name: Setup Pages
       uses: actions/configure-pages@v5

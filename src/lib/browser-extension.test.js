@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PROTOCOL } from "../../extension/src/protocol.js";
+import { CRX_EXTENSION_ID, PROTOCOL } from "../../extension/src/protocol.js";
 import { BrowserExtension, ExtensionError, ID_KEY, candidateIds, olderThan } from "./browser-extension.svelte.js";
 
 /**
@@ -80,6 +80,21 @@ describe("BrowserExtension", () => {
         const same = new BrowserExtension({ runtime: fakeRuntime({ dev: answering("0.1.2") }), ids: ["dev"], offered: "0.1.2" });
         await same.detect();
         expect(same.newer).toBeNull();
+    });
+
+    it("says which build answered, and whether it's the signed package", async () => {
+        const unpacked = new BrowserExtension({ runtime: fakeRuntime({ dev: answering() }), ids: [CRX_EXTENSION_ID, "dev"] });
+        await unpacked.detect();
+        expect(unpacked.id).toBe("dev");
+        expect(unpacked.packed).toBe(false);
+        const packed = new BrowserExtension({ runtime: fakeRuntime({ [CRX_EXTENSION_ID]: answering() }), ids: ["site", CRX_EXTENSION_ID] });
+        await packed.detect();
+        expect(packed.id).toBe(CRX_EXTENSION_ID);
+        expect(packed.packed).toBe(true);
+        const outdated = new BrowserExtension({ runtime: fakeRuntime({ [CRX_EXTENSION_ID]: () => ({ error: { code: "protocol", message: "old" } }) }), ids: [CRX_EXTENSION_ID] });
+        await outdated.detect();
+        expect(outdated.status).toBe("outdated");
+        expect(outdated.packed).toBe(true);
     });
 
     it("goes on past an id Chrome won't take", async () => {
@@ -182,10 +197,10 @@ describe("BrowserExtension", () => {
 });
 
 describe("candidateIds", () => {
-    it("tries an id the person set first, then the download's, then the dev build's", () => {
+    it("tries an id the person set first, then the download's, the signed package's, then the dev build's", () => {
         const storage = /** @type {any} */ ({ getItem: (/** @type {string} */ k) => (k === ID_KEY ? "mine" : null) });
-        expect(candidateIds(storage)).toEqual(["mine", "odphfgepbkbbiognjbkdjllabphmdhhg", "nmkolhlloohlmpklcknknipkaedblgbe"]);
-        expect(candidateIds(undefined)).toEqual(["odphfgepbkbbiognjbkdjllabphmdhhg", "nmkolhlloohlmpklcknknipkaedblgbe"]);
+        expect(candidateIds(storage)).toEqual(["mine", "odphfgepbkbbiognjbkdjllabphmdhhg", "ckebbejgagmjogoglcbloikppbjodlnn", "nmkolhlloohlmpklcknknipkaedblgbe"]);
+        expect(candidateIds(undefined)).toEqual(["odphfgepbkbbiognjbkdjllabphmdhhg", "ckebbejgagmjogoglcbloikppbjodlnn", "nmkolhlloohlmpklcknknipkaedblgbe"]);
     });
 });
 

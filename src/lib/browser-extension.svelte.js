@@ -15,7 +15,7 @@
  * `absent`, and the tools that would need it aren't offered.
  */
 
-import { DEV_EXTENSION_ID, HEARTBEAT_MS, PROTOCOL, SITE_EXTENSION_ID, STORE_EXTENSION_ID } from "../../extension/src/protocol.js";
+import { CRX_EXTENSION_ID, DEV_EXTENSION_ID, HEARTBEAT_MS, PROTOCOL, SITE_EXTENSION_ID, STORE_EXTENSION_ID } from "../../extension/src/protocol.js";
 
 /** A refusal from the extension, or the port failing: `code` as the
  *  protocol's (`not-granted`, `stale`, ...), or `absent` and
@@ -35,9 +35,9 @@ export const ID_KEY = "agex-studio-extension-id";
 
 /**
  * The ids the extension may have here, in the order tried: one the
- * person set, the store's, the studio's download's, then the dev
- * build's (whose fixed id answers agex.studio and local dev servers
- * alike).
+ * person set, the store's, the studio's download's, its signed
+ * package's, then the dev build's (whose fixed id answers agex.studio
+ * and local dev servers alike).
  *
  * @param {Storage | undefined} storage
  * @returns {string[]}
@@ -49,7 +49,7 @@ export function candidateIds(storage) {
     } catch {
         // storage refused: no id of the person's
     }
-    return [...new Set([set, STORE_EXTENSION_ID, SITE_EXTENSION_ID, DEV_EXTENSION_ID].filter((id) => typeof id === "string" && id !== ""))];
+    return [...new Set([set, STORE_EXTENSION_ID, SITE_EXTENSION_ID, CRX_EXTENSION_ID, DEV_EXTENSION_ID].filter((id) => typeof id === "string" && id !== ""))];
 }
 
 /**
@@ -78,8 +78,14 @@ export class BrowserExtension {
     version = $state(null);
     /** Why it isn't usable, when `outdated`. @type {string | null} */
     problem = $state(null);
+    /** The id it answered under, once found or `outdated`: which build
+     *  it is, and so how it's updated. @type {string | null} */
+    id = $state(null);
+    /** Whether it's the signed package (`CRX_EXTENSION_ID`), which the
+     *  browser updates from the studio's update manifest on its own. */
+    packed = $derived(this.id === CRX_EXTENSION_ID);
     /** The version of the extension the studio offers for download, when
-     *  the one found is older: it doesn't update itself, loaded unpacked. */
+     *  the one found is older: loaded unpacked, it doesn't update itself. */
     newer = $derived(this.version !== null && olderThan(this.version, this.offered) ? this.offered : null);
 
     /** @type {{ port: chrome.runtime.Port, id: string } | null} */
@@ -223,12 +229,14 @@ export class BrowserExtension {
                 if (e instanceof ExtensionError && e.code === "protocol") {
                     this.status = "outdated";
                     this.problem = e.message;
+                    this.id = id;
                     throw e;
                 }
                 continue; // no extension under this id
             }
             this.#open = { port, id };
             this.status = "found";
+            this.id = id;
             this.version = typeof hello?.version === "string" ? hello.version : null;
             this.problem = null;
             if (this.#holds > 0) void this.call("turn", { running: true }).catch(() => {});
