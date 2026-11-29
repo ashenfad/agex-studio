@@ -14,6 +14,8 @@
  * the same shape OpenAI's HTTP stream has.
  */
 
+import { planError, planEvent } from "./chatgpt.js";
+
 /** OpenAI closes a connection at 60 minutes; one this old isn't started on. */
 const MAX_AGE_MS = 55 * 60_000;
 /** A connection idle this long is closed: its cache is cold by then anyway. */
@@ -193,7 +195,8 @@ export function createSockets(options) {
                 if (message.type === "error" && !started) {
                     // a refusal before the response began: an HTTP error, as over HTTP
                     log(`socket ${key}: refused: ${JSON.stringify(message).slice(0, 300)}`);
-                    resolve({ status: typeof message.status === "number" ? message.status : 400, error: message.error ? { error: message.error } : message });
+                    const refused = planError(typeof message.status === "number" ? message.status : 400, message.error ? { error: message.error } : message);
+                    resolve({ status: refused.status, error: refused.body });
                     end();
                     return;
                 }
@@ -206,7 +209,7 @@ export function createSockets(options) {
                     const cached = usage?.input_tokens_details?.cached_tokens ?? 0;
                     if (usage) log(`socket ${key}: input ${usage.input_tokens}, cached ${cached} (${Math.round((100 * cached) / Math.max(1, usage.input_tokens))}%), output ${usage.output_tokens}`);
                 }
-                write(message);
+                write(planEvent(message));
                 if (TERMINAL.has(message.type)) {
                     controller.close();
                     end();

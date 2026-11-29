@@ -13,7 +13,7 @@
  * and adds the CORS headers for the studio's pages.
  *
  * A web-standard handler, a `Request` in and a `Response` out, as the
- * minter's is: `chatgpt-serve.mjs` runs it on Node.
+ * minter's is: `serve.mjs` runs it on Node, behind the helper's gate (`helper.js`).
  *
  * Routes:
  *   GET  /chatgpt/status    whether someone is signed in and the plan scope granted; no tokens
@@ -38,6 +38,62 @@ export const CALLBACK_PATH = "/auth/callback";
 /** First-time registration's client id; never one to save. */
 export const DYNAMIC_CLIENT = "dynamic_agent_client";
 export const USAGE_URL = "https://chatgpt.com/settings/usage";
+/** Plan usage's refusals, in words for the person, by their code. */
+const PLAN_ERRORS = {
+    subscription_sharing_usage_limit_exceeded: `You've reached your ChatGPT plan's usage limit, or the limit you set for agex studio. See and manage it at ${USAGE_URL}.`,
+    subscription_sharing_usage_unavailable: "ChatGPT couldn't check your plan's usage just now. Try again in a little while.",
+    subscription_sharing_user_not_eligible: "This ChatGPT account or workspace can't use its plan in other apps.",
+    subscription_sharing_unsupported_capability: "Your ChatGPT plan doesn't take part of this request",
+    subscription_sharing_route_not_supported: "Your ChatGPT plan doesn't take this kind of request.",
+    subscription_sharing_invalid_user: "ChatGPT couldn't validate your account. Sign in with ChatGPT again (Settings → Model).",
+    subscription_sharing_user_unavailable: "ChatGPT couldn't look up your account just now. Try again in a little while.",
+    chatpass_v2_scope_not_authorized: "Your ChatGPT sign-in doesn't allow this request. Sign in with ChatGPT again (Settings → Model).",
+    chatpass_v2_invalid_authorization_context: "Your ChatGPT sign-in doesn't allow this request. Sign in with ChatGPT again (Settings → Model).",
+};
+
+/**
+ * An error from plan usage as the AI SDK reads one (`{error: {message,
+ * type, code, param}}`), its message in words: a known code's meaning,
+ * or an admission refusal's bare `{"detail"}` explained. A usage limit
+ * goes back as 403, not 429: retrying doesn't get past it.
+ *
+ * @param {number} status @param {unknown} body
+ * @returns {{ status: number, body: { error: { message: string, type: string, code: string | null, param: string | null } } }}
+ */
+export function planError(status, body) {
+    const outer = /** @type {Record<string, any>} */ (isObject(body) ? body : {});
+    const inner = isObject(outer.error) ? outer.error : null;
+    const code = typeof inner?.code === "string" ? inner.code : null;
+    const param = typeof inner?.param === "string" ? inner.param : null;
+    const known = code !== null && Object.hasOwn(PLAN_ERRORS, code) ? PLAN_ERRORS[/** @type {keyof typeof PLAN_ERRORS} */ (code)] : null;
+    const detail = typeof outer.detail === "string" ? outer.detail : null;
+    let message;
+    if (known !== null) message = code === "subscription_sharing_unsupported_capability" ? `${known}${param ? `: ${param}` : ""}.` : known;
+    else if (typeof inner?.message === "string" && inner.message !== "") message = inner.message;
+    else if (detail !== null) {
+        message =
+            status === 401 ? `ChatGPT didn't accept this sign-in for plan usage (${detail}). Sign in with ChatGPT again (Settings → Model).`
+            : status === 403 ? `ChatGPT refused the request: ${detail}.`
+            : status === 503 ? `ChatGPT plan usage isn't available right now (${detail}). Try again in a little while.`
+            : `ChatGPT refused the request: ${detail}.`;
+    } else message = typeof body === "string" && body !== "" ? body.slice(0, 300) : `ChatGPT answered ${status}.`;
+    const out = code === "subscription_sharing_usage_limit_exceeded" && status === 429 ? 403 : status;
+    const type = typeof inner?.type === "string" ? inner.type : out >= 500 ? "server_error" : "invalid_request_error";
+    return { status: out, body: { error: { message, type, code: code ?? (detail !== null ? "plan_refused" : null), param } } };
+}
+
+/** `message`, a Responses stream event, with a plan error in it in words.
+ *  @param {any} message */
+export function planEvent(message) {
+    if (message?.type === "response.failed" && isObject(message.response?.error)) {
+        return { ...message, response: { ...message.response, error: planError(400, { error: message.response.error }).body.error } };
+    }
+    if (message?.type === "error" && isObject(message.error)) {
+        return { ...message, error: planError(typeof message.status === "number" ? message.status : 400, { error: message.error }).body.error };
+    }
+    return message;
+}
+
 /** A studio session's name, as a request names it to share its session's connection. */
 const SESSION_KEY = /^[A-Za-z0-9_.:@+-]{1,200}$/;
 
@@ -637,7 +693,14 @@ export function createChatGPTHandler(options) {
         if (!upstream.ok) {
             const text = await upstream.text();
             log(`${path}: OpenAI answered ${upstream.status}: ${text.slice(0, 300)}`);
-            return new Response(text, { status: upstream.status, headers });
+            let parsed;
+            try {
+                parsed = JSON.parse(text);
+            } catch {
+                parsed = text;
+            }
+            const { status, body } = planError(upstream.status, parsed);
+            return new Response(JSON.stringify(body), { status, headers: { ...headers, "content-type": "application/json" } });
         }
         return new Response(upstream.body, { status: upstream.status, headers });
     }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { planModel, planModels } from "../src/lib/chatgpt-plan.js";
 import { ISSUER, RESOURCE, SCOPES, TOOL_NAMESPACE, createChatGPTHandler, planBody } from "./chatgpt.js";
 
-const BASE = "http://127.0.0.1:8792";
+const BASE = "http://127.0.0.1:8791";
 const STUDIO = "https://agex.studio";
 const ISSUED = "oaiapp_test123";
 const GRANTED = "chatgpt.tokens.use.direct email offline_access openid profile resource.invoke";
@@ -101,8 +101,8 @@ function helper(fake = {}) {
     };
     const handle = createChatGPTHandler({
         store: memory.store,
-        callbackHost: "127.0.0.1:8792",
-        hosts: ["127.0.0.1:8792", "localhost:8792"],
+        callbackHost: "127.0.0.1:8791",
+        hosts: ["127.0.0.1:8791", "localhost:8791"],
         fetch: /** @type {typeof globalThis.fetch} */ (fetch),
         ...(fake.now && { now: fake.now }),
         ...(fake.sockets && { sockets: fake.sockets }),
@@ -126,7 +126,7 @@ function helper(fake = {}) {
  * @param {string} path
  * @param {{ method?: string, origin?: string | null, json?: unknown, host?: string }} [init]
  */
-function request(path, { method = "GET", origin = STUDIO, json, host = "127.0.0.1:8792" } = {}) {
+function request(path, { method = "GET", origin = STUDIO, json, host = "127.0.0.1:8791" } = {}) {
     /** @type {Record<string, string>} */
     const headers = {};
     if (origin !== null) headers.origin = origin;
@@ -140,7 +140,7 @@ const callback = (params) => request(`/auth/callback?${new URLSearchParams(param
 describe("the ChatGPT helper", () => {
     it("answers only its own host and the studio's pages", async () => {
         const { handle } = helper();
-        expect((await handle(request("/chatgpt/status", { host: "evil.example:8792" }))).status).toBe(421);
+        expect((await handle(request("/chatgpt/status", { host: "evil.example:8791" }))).status).toBe(421);
         expect((await handle(request("/chatgpt/status", { origin: "https://evil.example" }))).status).toBe(403);
         expect((await handle(request("/chatgpt/status"))).status).toBe(200);
         expect((await handle(request("/chatgpt/token", { method: "POST" }))).status).toBe(415);
@@ -190,7 +190,7 @@ describe("the ChatGPT helper", () => {
         const { handle, signIn, posts } = helper();
         const params = await signIn();
         await handle(callback({ code: "c1", state: "forged", client_id: ISSUED }));
-        const local = await handle(new Request(`http://localhost:8792/auth/callback?${new URLSearchParams({ code: "c1", state: /** @type {string} */ (params.get("state")) })}`));
+        const local = await handle(new Request(`http://localhost:8791/auth/callback?${new URLSearchParams({ code: "c1", state: /** @type {string} */ (params.get("state")) })}`));
         expect(local.status).toBe(421);
         expect(posts).toHaveLength(0);
         await handle(callback({ code: "c1", state: /** @type {string} */ (params.get("state")), client_id: ISSUED }));
@@ -314,13 +314,25 @@ describe("the ChatGPT helper", () => {
         expect((await handle(new Request(`${BASE}/v1/responses`, { method: "POST", headers: { origin: STUDIO, "content-type": "text/plain" }, body: "{}" }))).status).toBe(415);
     });
 
-    it("passes OpenAI's refusal back as it came", async () => {
+    it("puts OpenAI's bare refusal into words", async () => {
         const { handle, signedIn } = helper({ responses: () => Response.json({ detail: "Unsupported parameter: x" }, { status: 400 }) });
         await signedIn();
         const answer = await handle(request("/v1/responses", { method: "POST", json: { model: "gpt-x", input: "hi" } }));
         expect(answer.status).toBe(400);
         expect(answer.headers.get("access-control-allow-origin")).toBe(STUDIO);
-        expect(await answer.json()).toEqual({ detail: "Unsupported parameter: x" });
+        expect(await answer.json()).toEqual({ error: { message: "ChatGPT refused the request: Unsupported parameter: x.", type: "invalid_request_error", code: "plan_refused", param: null } });
+    });
+
+    it("answers a usage limit with Manage usage, as a refusal not to retry", async () => {
+        const { handle, signedIn } = helper({
+            responses: () => Response.json({ error: { code: "subscription_sharing_usage_limit_exceeded", message: "limit", type: "rate_limit_error" } }, { status: 429 }),
+        });
+        await signedIn();
+        const answer = await handle(request("/v1/responses", { method: "POST", json: { model: "gpt-x", input: "hi" } }));
+        expect(answer.status).toBe(403);
+        const { error } = await answer.json();
+        expect(error.code).toBe("subscription_sharing_usage_limit_exceeded");
+        expect(error.message).toContain("https://chatgpt.com/settings/usage");
     });
 
     it("carries the page's AI SDK model to OpenAI as plan usage takes it", async () => {

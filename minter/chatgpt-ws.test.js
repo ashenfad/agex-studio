@@ -111,7 +111,7 @@ describe("the helper's WebSockets", () => {
         const { WebSocket } = fakeSockets((_request, socket) => socket.emit({ type: "error", status: 400, error: { code: "invalid_parameter", message: "no" } }));
         const sockets = createSockets({ url: URL, WebSocket });
         const started = await sockets.run("s1", "at", BODY, new AbortController().signal);
-        expect(started).toEqual({ status: 400, error: { error: { code: "invalid_parameter", message: "no" } } });
+        expect(started).toEqual({ status: 400, error: { error: { code: "invalid_parameter", message: "no", type: "invalid_request_error", param: null } } });
         // the connection stays for the next request
         expect(sockets.size).toBe(1);
     });
@@ -160,5 +160,18 @@ describe("the helper's WebSockets", () => {
         expect(made).toHaveLength(2);
         expect(made[0].closed).toBe(true);
         expect(made[1].init.headers.authorization).toBe("Bearer at_2");
+    });
+
+    it("says a plan's refusal mid-stream in words", async () => {
+        const { WebSocket } = fakeSockets((_request, socket) => {
+            socket.emit({ type: "response.created", response: { id: "r" } });
+            socket.emit({ type: "response.failed", response: { id: "r", error: { code: "subscription_sharing_usage_limit_exceeded", message: "limit" } } });
+        });
+        const sockets = createSockets({ url: URL, WebSocket });
+        const started = await sockets.run("s1", "at", BODY, new AbortController().signal);
+        if (!("stream" in started)) throw new Error("no stream");
+        const failed = (await events(started.stream)).at(-1);
+        expect(failed.type).toBe("response.failed");
+        expect(failed.response.error.message).toMatch(/usage limit.*chatgpt\.com\/settings\/usage/);
     });
 });
