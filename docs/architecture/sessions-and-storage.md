@@ -69,23 +69,9 @@ of the fork's own (`forkSharing` in `studio.svelte.js`; see
 ### Snapshots
 
 `snapshotBranch(store, at, branch)` makes a branch from the root whose
-head holds what `at` holds, less what only makes sense with the
+one commit holds what `at` holds, less what only makes sense with the
 history behind it (`kept`): the cache (`__cache__/`), the agent's own
 git (`__ws_git__`), and the undo points (`__plane__/studio/turns/`).
-
-A sync pushes a session in packs of whole commits, one GraphQL request
-each, and GitHub gives up on a request whose body hasn't arrived after
-about five seconds (`sync-limits.js`), so a commit much larger than a
-pack (`PACK_BYTES`, 2 MiB of values) may never sync. A long session's
-workspace media and conversation together are far more. So a snapshot
-is written in parts of at most a pack (`PART_BYTES`, `snapshotParts`),
-each a commit adding to the one before, with `part` ("2/5") in its
-info: the files first, then the conversation's runs, then the rest
-(the conversation's index and folds, the studio's records), so a push
-that stops partway leaves runs before the index that names them. A
-snapshot that fits in one part is one commit. A single value past the
-limit gets a commit of its own, and syncs only if it reaches GitHub in
-time.
 
 In a long session with screenshots nearly all of a snapshot's bytes
 are the screenshots, so it makes the conversation's images small on
@@ -121,8 +107,12 @@ that session instead. A bundle never carries the app's data.
 
 With a repo and a token in the settings, sessions sync through a
 private GitHub repo of the person's own (`sync.svelte.js`), each a
-branch of it, by kvgit's `PackRemote`: one compressed pack per push,
-one GraphQL request; the roster (every branch with its head and
+branch of it, by kvgit's `PackRemote`: each push lands as one git
+commit, a small one in a single GraphQL request and a larger one as
+git blobs over REST, in parts that each fit a request, so a commit of
+any size syncs. Values of 1 MiB or more are stored once per repo,
+whichever session holds them, and a fork's first push reuses the packs
+its parent already synced. The roster (every branch with its head and
 title) is one query. `connectSync` finds the repo a token can write to
 (a fine-grained token with Contents read and write); the repo needs a
 first commit.
@@ -138,7 +128,11 @@ and a turn asked for during a sync waits for it (the session's gate,
 `gate.js`). A session open here takes in what was pulled
 (`adoptPulled`: what is pending commits onto it, else it refreshes).
 A new session that has never been used stays local; dotted branches
-don't sync.
+don't sync. A rate limit that names its wait (`retryAfterMs`) holds
+every sync until it's over (`RateHold`, `sync-connect.js`), since
+GitHub asks a limited client to send nothing more: a sync tried
+meanwhile fails at once, naming what's left, and a sweep runs at the
+end.
 
 **Which repo.** What a session last shared with a repo (its sync
 head) is kept per repo, so changing the sync repo in the settings

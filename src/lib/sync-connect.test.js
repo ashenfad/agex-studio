@@ -1,5 +1,6 @@
+import { GithubError } from "@agex-ts/kvgit/github";
 import { describe, expect, it } from "vitest";
-import { connectSync, preferredRepo } from "./sync-connect.js";
+import { RateHold, connectSync, describe as describeFailure, preferredRepo } from "./sync-connect.js";
 
 /** A fetch answering GraphQL with these repos (or `status`). */
 function github(/** @type {any[]} */ repos, status = 200) {
@@ -49,5 +50,58 @@ describe("connectSync", () => {
 
     it("prefers a private repo when none is named agex-sync", () => {
         expect(preferredRepo([{ repo: "me/pub", private: false, ready: true }, { repo: "me/priv", private: true, ready: true }])).toBe("me/priv");
+    });
+});
+
+describe("a sync failure, as the person reads it", () => {
+    it("names the wait a rate limit gives, in whole minutes", () => {
+        expect(describeFailure(new GithubError("rate-limit", 403, "limited", "", 90_000))).toBe(
+            "GitHub is rate-limiting requests: sync waits about 2 minutes, then tries again.",
+        );
+        expect(describeFailure(new GithubError("rate-limit", 403, "limited", "", 30_000))).toBe(
+            "GitHub is rate-limiting requests: sync waits about a minute, then tries again.",
+        );
+        expect(describeFailure(new GithubError("rate-limit", 403, "limited"))).toBe("GitHub is rate-limiting requests: sync will try again later.");
+    });
+
+    it("says a push too slow to arrive is the connection's", () => {
+        expect(describeFailure(new GithubError("too-large", 499, "dropped"))).toBe(
+            "A push couldn't reach GitHub in time: this connection is too slow for it now. Sync will try again later.",
+        );
+    });
+});
+
+describe("RateHold", () => {
+    it("holds for the wait a rate limit names, and lets go when it's over", () => {
+        const hold = new RateHold();
+        expect(hold.left(1_000)).toBe(0);
+        expect(hold.note(new GithubError("rate-limit", 429, "limited", "", 120_000), 1_000)).toBe(true);
+        expect(hold.left(61_000)).toBe(60_000);
+        expect(hold.left(121_000)).toBe(0);
+    });
+
+    it("keeps the later end when two waits overlap", () => {
+        const hold = new RateHold();
+        hold.note(new GithubError("rate-limit", 429, "limited", "", 120_000), 0);
+        hold.note(new GithubError("rate-limit", 429, "limited", "", 10_000), 50_000);
+        expect(hold.left(60_000)).toBe(60_000);
+    });
+
+    it("ignores every other failure, and a rate limit that names no wait", () => {
+        const hold = new RateHold();
+        for (const e of [new GithubError("rate-limit", 403, "limited"), new GithubError("network", 0, "offline"), new Error("boom"), "text"]) {
+            expect(hold.note(e, 0)).toBe(false);
+        }
+        expect(hold.left(0)).toBe(0);
+    });
+
+    it("fails a sync tried during the hold as a rate limit naming what's left", () => {
+        const hold = new RateHold();
+        hold.note(new GithubError("rate-limit", 429, "limited", "", 300_000), 0);
+        const e = hold.error(60_000);
+        expect(e).toBeInstanceOf(GithubError);
+        expect(e.kind).toBe("rate-limit");
+        expect(e.retryAfterMs).toBe(240_000);
+        expect(describeFailure(e)).toBe("GitHub is rate-limiting requests: sync waits about 4 minutes, then tries again.");
     });
 });

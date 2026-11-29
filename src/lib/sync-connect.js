@@ -82,8 +82,47 @@ export function describe(e) {
     if (e instanceof GithubError) {
         if (e.kind === "auth") return "GitHub refused the token: check it, or make a new one.";
         if (e.kind === "permission") return "The token lacks a permission: it needs Contents read and write on the sync repo.";
-        if (e.kind === "rate-limit") return "GitHub is rate-limiting requests: sync will try again later.";
+        if (e.kind === "rate-limit") {
+            return e.retryAfterMs === undefined
+                ? "GitHub is rate-limiting requests: sync will try again later."
+                : `GitHub is rate-limiting requests: sync waits ${waitText(e.retryAfterMs)}, then tries again.`;
+        }
+        if (e.kind === "too-large") return "A push couldn't reach GitHub in time: this connection is too slow for it now. Sync will try again later.";
         if (e.kind === "network") return "GitHub couldn't be reached.";
     }
     return errorText(e);
+}
+
+/** A wait, as the person reads it: whole minutes, at least one. @param {number} ms */
+function waitText(ms) {
+    const minutes = Math.max(1, Math.ceil(ms / 60_000));
+    return minutes === 1 ? "about a minute" : `about ${minutes} minutes`;
+}
+
+/**
+ * How long sync waits for GitHub, across every session. A client GitHub
+ * rate-limits is to send nothing more until the wait GitHub names is
+ * over, so the wait one session's sync was told holds them all.
+ */
+export class RateHold {
+    #until = 0;
+
+    /** Hold for the wait `e` names, if it is a rate limit that names one;
+     *  whether it was. @param {unknown} e @param {number} [now] */
+    note(e, now = Date.now()) {
+        if (!(e instanceof GithubError) || e.kind !== "rate-limit" || e.retryAfterMs === undefined) return false;
+        this.#until = Math.max(this.#until, now + e.retryAfterMs);
+        return true;
+    }
+
+    /** How long is left to wait, in ms: 0 once sync may go. @param {number} [now] */
+    left(now = Date.now()) {
+        return Math.max(0, this.#until - now);
+    }
+
+    /** What a sync tried during the hold fails with: a rate limit naming
+     *  the wait that's left. @param {number} [now] */
+    error(now = Date.now()) {
+        return new GithubError("rate-limit", 0, "held for GitHub's rate limit", "", this.left(now));
+    }
 }

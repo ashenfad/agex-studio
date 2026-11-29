@@ -37,8 +37,7 @@ import { readLocal, writeLocal } from "./local.js";
 import { getSettings, settingsStore } from "./settings.js";
 import { openStore } from "./store.js";
 import { studio } from "./studio.svelte.js";
-import { describe } from "./sync-connect.js";
-import { PACK_BYTES } from "./sync-limits.js";
+import { RateHold, describe } from "./sync-connect.js";
 import { RecentChanges } from "./sync-recent.js";
 import { SessionBusy } from "./gate.js";
 import { APP_DATA, appBranch, commitAppData, moveAppData, readAppData } from "./app-data.js";
@@ -131,6 +130,10 @@ export class Sync {
     /** @type {Promise<PackRemote> | null} */
     #remote = null;
     #remoteKey = "";
+    /** The wait a rate limit named, which holds every sync. */
+    #hold = new RateHold();
+    /** The sweep at the hold's end. @type {ReturnType<typeof setTimeout> | undefined} */
+    #holdTimer = undefined;
 
     /** Whether the settings connect sync: following them, so connecting
      *  sweeps at once and disconnecting forgets this device's state. */
@@ -147,8 +150,10 @@ export class Sync {
         });
     }
 
-    /** The remote for the settings now, made once for them. */
+    /** The remote for the settings now, made once for them; refused
+     *  while a rate limit holds sync, so nothing reaches GitHub then. */
     #remoteNow() {
+        if (this.#hold.left() > 0) return Promise.reject(this.#hold.error());
         const s = getSettings();
         const key = `${s.syncRepo}|${s.syncToken}|${s.syncApi}`;
         if (this.#remote === null || key !== this.#remoteKey) {
@@ -177,7 +182,26 @@ export class Sync {
         const store = await openStore();
         await adoptRepo(store.repo, api === "" ? repo : `${api} ${repo}`, notedRepo);
         const client = new GithubClient({ token, repo, writeIntervalMs: 0, ...(api !== "" && { apiBase: api }) });
-        return new PackRemote(client, store.repo.store, { meta: (branch) => this.#meta(branch), maxPackBytes: PACK_BYTES });
+        return new PackRemote(client, store.repo.store, { meta: (branch) => this.#meta(branch) });
+    }
+
+    /** A sync that failed with `e`: when it is a rate limit naming its
+     *  wait, every sync holds until then, and a sweep runs at its end.
+     *  @param {unknown} e */
+    #noteHold(e) {
+        if (!this.#hold.note(e)) return;
+        clearTimeout(this.#holdTimer);
+        this.#holdTimer = setTimeout(() => {
+            this.#holdTimer = undefined;
+            void this.sweep({ force: true });
+        }, this.#hold.left());
+    }
+
+    /** A sync failure as the person reads it, held for if it says to
+     *  wait (`#noteHold`). @param {unknown} e */
+    #failure(e) {
+        this.#noteHold(e);
+        return describe(e);
     }
 
     /** What the repo's roster shows of a session. @param {string} name */
@@ -204,7 +228,7 @@ export class Sync {
         setAppWrittenAt(name, Date.now());
         if (!this.connected || !this.#syncs(name)) return;
         this.#appTimers.schedule(name, APP_DATA_DELAY, () => {
-            void exclusively(() => this.#syncApp(name).catch(() => undefined));
+            void exclusively(() => this.#syncApp(name).catch((e) => this.#noteHold(e)));
         });
     }
 
@@ -230,7 +254,7 @@ export class Sync {
     /** Sync session `owner`'s database after `delay`. @param {string} owner @param {number} delay */
     #scheduleDb(owner, delay) {
         this.#dbTimers.schedule(owner, delay, () => {
-            void exclusively(() => this.#syncDbsOf([owner]).catch(() => undefined));
+            void exclusively(() => this.#syncDbsOf([owner]).catch((e) => this.#noteHold(e)));
         });
     }
 
@@ -282,7 +306,7 @@ export class Sync {
                 // the repo moved meanwhile: again shortly
                 if (state.state === "waiting") this.#scheduleDb(name, DB_RETRY_DELAY);
             } catch (e) {
-                this.dbs[id] = { state: "error", detail: describe(e), moved: false };
+                this.dbs[id] = { state: "error", detail: this.#failure(e), moved: false };
             } finally {
                 await appDbs.release(user);
             }
@@ -480,14 +504,14 @@ export class Sync {
                     return;
                 }
                 // its app's data and database beside it (a failure there isn't the session's)
-                await this.#syncApp(name).catch(() => undefined);
-                if (dbs) await this.#syncDbsOf([name]).catch(() => undefined);
+                await this.#syncApp(name).catch((e) => this.#noteHold(e));
+                if (dbs) await this.#syncDbsOf([name]).catch((e) => this.#noteHold(e));
                 if (out.status === "diverged") this.#mark(name, "diverged", "It changed on another device too.");
                 else if (out.status === "remote-gone") this.#mark(name, "remote-gone", "It was removed from the sync repo elsewhere.");
                 else this.#mark(name, "synced");
                 this.problem = null;
             } catch (e) {
-                this.#mark(name, "error", describe(e));
+                this.#mark(name, "error", this.#failure(e));
             }
         });
         if (moved) await this.studio.refresh();
@@ -548,7 +572,7 @@ export class Sync {
                     const appHead = (await store.repo.branches.has(appBranch(name))) ? await store.repo.branches.get(appBranch(name)) : null;
                     const written = appWrittenAt(name) > (appHead === null ? 0 : ((await readAppData(store, { commit: appHead }))?.at ?? 0));
                     if (this.#syncs(name) && ((appHeads.get(name) ?? null) !== appHead || written)) {
-                        await exclusively(() => this.#syncApp(name).catch(() => undefined));
+                        await exclusively(() => this.#syncApp(name).catch((e) => this.#noteHold(e)));
                     }
                     continue;
                 }
@@ -573,7 +597,7 @@ export class Sync {
                 await this.#sweepUnnamedDbs(heads);
             });
         } catch (e) {
-            this.problem = describe(e);
+            this.problem = this.#failure(e);
         }
     }
 
@@ -743,8 +767,8 @@ export class Sync {
             const here = new Set(this.studio.sessions.map((s) => s.name));
             for (const name of gone) if (!here.has(name)) await unlinkDb(store, name);
             await exclusively(async () => {
-                await this.#syncDbsOf([]).catch(() => undefined);
-                await this.#sweepUnnamedDbs().catch(() => undefined);
+                await this.#syncDbsOf([]).catch((e) => this.#noteHold(e));
+                await this.#sweepUnnamedDbs().catch((e) => this.#noteHold(e));
             });
         } catch (e) {
             console.warn("couldn't let go of the emptied sessions' databases:", e);
@@ -768,6 +792,9 @@ export class Sync {
     /** Forget this device's link to the repo (the repo is untouched). */
     disconnect() {
         for (const t of this.#timers.values()) clearTimeout(t);
+        // the hold stays: GitHub's limit is the account's, whichever repo connects next
+        clearTimeout(this.#holdTimer);
+        this.#holdTimer = undefined;
         this.#timers.clear();
         this.#appTimers.clear();
         this.#dbTimers.clear();

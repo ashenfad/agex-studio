@@ -74,7 +74,10 @@ any needs attention:
   app data) changed here: **Sync it again** (pushed as new, app data
   with it) or **Delete here too**.
 - **`error`**: the message (`describe`: a refused token, a missing
-  permission, rate limiting, no network), with **Retry**.
+  permission, rate limiting and the wait GitHub named, a push too slow
+  to arrive on this connection, no network), with **Retry**. During a
+  rate limit's wait, Retry says how long is left rather than asking
+  GitHub (see "When" in [sessions-and-storage.md](sessions-and-storage.md)).
 
 A failure reaching the repo at all (`sync.problem`) shows above the
 cloud sessions. A failed download leaves the session among the cloud
