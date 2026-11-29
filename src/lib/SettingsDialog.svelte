@@ -4,8 +4,9 @@
      *  kept at once). Model: the model the studio talks to, in
      *  `ModelSettings`. Notifications: whether a turn that ends while
      *  they're away notifies them. Sync & sharing: syncing sessions
-     *  through a GitHub repo of their own, and the token publishing
-     *  writes gists with. Keys: the vault of keys the person gives apps
+     *  through a GitHub repo of their own, the token publishing writes
+     *  gists with, and (once images go by reference) how many turns keep
+     *  their full images. Keys: the vault of keys the person gives apps
      *  and their agents, each with whether every agent has it, and the
      *  apps and sessions' agents granted it; and the sites each
      *  session's agent may open in this browser's tabs. Calls: whether
@@ -20,6 +21,7 @@
     import HelperPairing from './HelperPairing.svelte'
     import { getSettings, updateSettings } from './settings.js'
     import { GIST_TOKEN_URL } from './gist.js'
+    import { IMAGES_BY_REFERENCE } from './image-compact.js'
     import { notificationPermission, requestNotificationPermission } from './notify.js'
     import { NEW_REPO_URL, NEW_TOKEN_URL, connectSync, preferredRepo } from './sync-connect.js'
     import { studio } from './studio.svelte.js'
@@ -604,6 +606,17 @@
             <span class="name">Token</span>
             <input class="input" type="password" bind:value={s.publishToken} placeholder="ghp_… or github_pat_…" autocomplete="off" />
         </label>
+        {#if IMAGES_BY_REFERENCE}
+            <h3>Images</h3>
+            <label class="row">
+                <span class="name">Full images</span>
+                <span class="inline">
+                    <input class="input minutes" type="number" min="1" max="1000" bind:value={s.mediaRuns} />
+                    latest turns of each session
+                </span>
+            </label>
+            <p class="hint">The conversation keeps a small copy of each screenshot, and the full image beside it while the agent may still be sent it or an undo may bring its turn back. Past this many turns, once a fold has covered it, only the small copy stays.</p>
+        {/if}
     {/if}
 
     {#snippet actions()}
