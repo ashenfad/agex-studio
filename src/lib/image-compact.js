@@ -14,6 +14,10 @@
  *   replaced the messages it's in with a summary), which only the
  *   transcript still shows: its longest side at most `THUMB_SIDE`, at a
  *   lower quality.
+ * - `referenceThumbnail`, for an image kept by reference: the run record
+ *   holds a thumbnail, as `thumbnailImage` makes one, and the full image
+ *   goes to the store's media store (agex's `SessionOptions.media`).
+ *   `sessionMedia` says whether a session keeps images that way.
  *
  * An image this browser can't decode or encode is kept as it came.
  */
@@ -29,9 +33,20 @@ export const COMPACT_MIN = 100_000;
  *  to be kept in its place: a smaller saving isn't worth the loss. */
 export const KEEP_RATIO = 0.75;
 /** A thumbnail's longest side, in pixels. */
-export const THUMB_SIDE = 640;
+export const THUMB_SIDE = 480;
 /** A thumbnail's quality. */
 export const THUMB_QUALITY = 0.7;
+/** An image with no more base64 than this is kept whole rather than by
+ *  reference: about what its thumbnail would be, so a reference would
+ *  save little and lose the image once the full one is swept. */
+export const THUMB_MIN = 40_000;
+
+/**
+ * Whether sessions keep their tools' images by reference. Off until the
+ * studio's sync carries the media store: a session synced to another
+ * device must not refer to a full image that device can't fetch.
+ */
+export const IMAGES_BY_REFERENCE = false;
 
 /**
  * `image` as a session keeps it when a tool returns it: re-encoded as
@@ -57,11 +72,38 @@ export function thumbnailImage(image, { reencode = browserReencode } = {}) {
     return smaller(image, () => reencode(image, { maxSide: THUMB_SIDE, quality: THUMB_QUALITY }));
 }
 
-/** What `make` gives for `image` when `image` is past `COMPACT_MIN` and
- *  that is at most `KEEP_RATIO` of it; else `image`.
- *  @param {Img} image @param {() => Promise<Img>} make @returns {Promise<Img>} */
-async function smaller(image, make) {
-    if (typeof image.data !== "string" || image.data.length <= COMPACT_MIN) return image;
+/**
+ * The thumbnail a run record keeps for `image` when the full image goes
+ * by reference: as `thumbnailImage` makes one, for any image past
+ * `THUMB_MIN`. Answers `image` itself when it is no larger, or the
+ * thumbnail saves too little, or can't be made: agex then keeps it
+ * whole, unreferenced.
+ *
+ * @param {Img} image
+ * @param {{ reencode?: Reencode }} [opts]
+ * @returns {Promise<Img>}
+ */
+export function referenceThumbnail(image, { reencode = browserReencode } = {}) {
+    return smaller(image, () => reencode(image, { maxSide: THUMB_SIDE, quality: THUMB_QUALITY }), THUMB_MIN);
+}
+
+/**
+ * The `media` option for an agex session: its tools' images by
+ * reference, thumbnailed by `referenceThumbnail`, while
+ * `IMAGES_BY_REFERENCE`; else none, and they are kept whole.
+ *
+ * @param {boolean} [on]
+ * @returns {{ media?: import("agex-ts").MediaOptions }}
+ */
+export function sessionMedia(on = IMAGES_BY_REFERENCE) {
+    return on ? { media: { thumbnail: (image) => referenceThumbnail(image) } } : {};
+}
+
+/** What `make` gives for `image` when `image` is past `min` and that is
+ *  at most `KEEP_RATIO` of it; else `image`.
+ *  @param {Img} image @param {() => Promise<Img>} make @param {number} [min] @returns {Promise<Img>} */
+async function smaller(image, make, min = COMPACT_MIN) {
+    if (typeof image.data !== "string" || image.data.length <= min) return image;
     try {
         const out = await make();
         return out.data.length <= image.data.length * KEEP_RATIO ? out : image;

@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { COMPACT_MIN, KEEP_RATIO, THUMB_QUALITY, THUMB_SIDE, compactImage, thumbnailImage } from "./image-compact.js";
+import {
+    COMPACT_MIN,
+    IMAGES_BY_REFERENCE,
+    KEEP_RATIO,
+    THUMB_MIN,
+    THUMB_QUALITY,
+    THUMB_SIDE,
+    compactImage,
+    referenceThumbnail,
+    sessionMedia,
+    thumbnailImage,
+} from "./image-compact.js";
 
 const big = { data: "P".repeat(COMPACT_MIN + 1000), mediaType: "image/png" };
 
@@ -55,5 +66,49 @@ describe("a thumbnail", () => {
         const { reencode, asked } = reencoder(10);
         expect(await thumbnailImage(small, { reencode })).toBe(small);
         expect(asked).toEqual([]);
+    });
+});
+
+describe("a reference's thumbnail", () => {
+    // past THUMB_MIN, though short of COMPACT_MIN: a flat page's screenshot
+    const shot = { data: "P".repeat(THUMB_MIN + 20_000), mediaType: "image/png" };
+
+    it("is the thumbnail of any image past THUMB_MIN", async () => {
+        const { reencode, asked } = reencoder(5000);
+        expect(await referenceThumbnail(shot, { reencode })).toEqual({ data: "W".repeat(5000), mediaType: "image/webp" });
+        expect(asked).toEqual([{ maxSide: THUMB_SIDE, quality: THUMB_QUALITY }]);
+    });
+
+    it("is 480px across at most, the design's size", () => {
+        expect(THUMB_SIDE).toBe(480);
+    });
+
+    it("is the image itself when that's small, so agex keeps it whole", async () => {
+        const small = { data: "P".repeat(THUMB_MIN), mediaType: "image/png" };
+        const { reencode, asked } = reencoder(10);
+        expect(await referenceThumbnail(small, { reencode })).toBe(small);
+        expect(asked).toEqual([]);
+    });
+
+    it("is the image itself when the thumbnail saves too little, or can't be made", async () => {
+        const { reencode } = reencoder(Math.ceil(shot.data.length * KEEP_RATIO) + 1);
+        expect(await referenceThumbnail(shot, { reencode })).toBe(shot);
+        const failing = async () => {
+            throw new Error("no OffscreenCanvas");
+        };
+        expect(await referenceThumbnail(shot, { reencode: failing })).toBe(shot);
+    });
+});
+
+describe("a session's media option", () => {
+    it("is off until sync carries the media store", () => {
+        expect(IMAGES_BY_REFERENCE).toBe(false);
+        expect(sessionMedia()).toEqual({});
+    });
+
+    it("once on, thumbnails a session's images by reference", () => {
+        const option = sessionMedia(true);
+        expect(typeof option.media?.thumbnail).toBe("function");
+        expect(option.media?.store).toBeUndefined();
     });
 });

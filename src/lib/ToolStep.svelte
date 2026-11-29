@@ -5,15 +5,20 @@
      * steps"), opening to what it was asked and what came back: code
      * highlighted, a command as a prompt, an edit as the lines it took
      * out and put in, and the result with any images. A command that
-     * exited non-zero says so quietly; only what failed is red.
+     * exited non-zero says so quietly; only what failed is red. An
+     * image opens larger, and one kept by reference opens to its full
+     * image (`ImageView`).
      */
     import { outcome, resultLines, stepLine } from './activity.js'
     import { highlightCode } from './highlight.js'
+    import ImageView from './ImageView.svelte'
 
     /** @type {{ tool: import('./activity.js').ToolItem, live?: boolean }} */
     let { tool, live = false } = $props()
 
     let open = $state(false)
+    /** Which of its images is open, if any. @type {number | null} */
+    let viewing = $state(null)
     const line = $derived(stepLine(tool))
     const ended = $derived(outcome(tool))
     /** A call without a result is running while the turn is, and was
@@ -72,9 +77,14 @@
                 <pre class="block result">{#each resultLines(tool) as l, i (i)}{#if i > 0}{'\n'}{/if}<span class={l.tone}>{l.text}</span>{/each}</pre>
             {/if}
             {#each tool.images as image, i (i)}
-                <img class="shot" src={`data:${image.mediaType};base64,${image.data}`} alt={`${tool.name} image ${i + 1}`} />
+                <button class="shot-open" onclick={() => (viewing = i)} title="Open the image">
+                    <img class="shot" src={`data:${image.mediaType};base64,${image.data}`} alt={`${tool.name} image ${i + 1}`} />
+                </button>
             {/each}
         </div>
+    {/if}
+    {#if viewing !== null && tool.images[viewing] !== undefined}
+        <ImageView image={tool.images[viewing]} label={`${tool.name} image ${viewing + 1}`} onClose={() => (viewing = null)} />
     {/if}
 </div>
 
@@ -123,6 +133,13 @@
     .bad,
     .failed {
         color: var(--error);
+    }
+    .shot-open {
+        display: block;
+        padding: 0;
+        border: 0;
+        background: none;
+        cursor: zoom-in;
     }
     .shot {
         display: block;
