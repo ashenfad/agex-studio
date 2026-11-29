@@ -145,8 +145,9 @@ export async function readBundleMedia(bytes) {
 
 /**
  * Put the full images a bundle carries in `media`, so the references
- * its commits hold find them; how many. Before its commits are applied,
- * so a reference never lands without its image.
+ * its commits hold find them; how many. For a bundle whose commits are
+ * here already (an earlier import of it); a new one's go with its
+ * commits (`applyBundle`).
  *
  * @param {Uint8Array} bytes
  * @param {Pick<import("@agex-ts/world").MediaStore, "put">} media
@@ -159,17 +160,36 @@ export async function putBundleMedia(bytes, media) {
 
 /**
  * Write a bundle's commits into `kv` as branch `branch` (which must not
- * exist); its header. Its images are `putBundleMedia`'s.
+ * exist), and its images into `media`; its header.
+ *
+ * The pack is read and checked first, so a damaged bundle writes
+ * nothing; then the images, so a reference never lands without its
+ * image; then the commits. Commits that don't land take with them the
+ * images this call added (not those `media` held before).
  *
  * @param {import("@agex-ts/kvgit").KVStore} kv
  * @param {Uint8Array} bytes
  * @param {string} branch
+ * @param {{ media?: Pick<import("@agex-ts/world").MediaStore, "put" | "has" | "delete"> }} [opts]
  */
-export async function applyBundle(kv, bytes, branch) {
+export async function applyBundle(kv, bytes, branch, { media } = {}) {
     const { header, packAt, packEnd } = readBundleHeader(bytes);
     const pack = await decodePack(bytes.subarray(packAt, packEnd));
     if (pack.tip !== header.head) throw new Error("the bundle's pack doesn't end at the head its header names");
-    await applyWire(kv, pack.commits, { createBranch: branch });
+    /** @type {string[]} */
+    const added = [];
+    if (media !== undefined) {
+        for (const image of await readBundleMedia(bytes)) {
+            if (!(await media.has(image.sha256))) added.push(image.sha256);
+            await media.put(image.bytes);
+        }
+    }
+    try {
+        await applyWire(kv, pack.commits, { createBranch: branch });
+    } catch (e) {
+        if (media !== undefined && added.length > 0) await media.delete(added).catch(() => undefined);
+        throw e;
+    }
     return header;
 }
 
