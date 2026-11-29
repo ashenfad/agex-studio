@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createSockets } from "./chatgpt-ws.js";
+import { SocketUnavailable, createSockets } from "./chatgpt-ws.js";
 
 const URL = "wss://api.openai.com/v1/responses";
 
@@ -8,7 +8,7 @@ const URL = "wss://api.openai.com/v1/responses";
  * and every one made, in order.
  *
  * @param {(request: any, socket: any) => void} [reply]
- * @param {{ failOpen?: boolean }} [options]
+ * @param {{ failOpen?: boolean, holdOpen?: boolean }} [options]
  */
 function fakeSockets(reply = completeWith("ok"), options = {}) {
     /** @type {any[]} */
@@ -23,7 +23,11 @@ function fakeSockets(reply = completeWith("ok"), options = {}) {
             this.sent = [];
             this.closed = false;
             made.push(this);
-            queueMicrotask(() => this.dispatchEvent(new Event(options.failOpen ? "error" : "open")));
+            // held: the handshake finishes when the test says (`finishOpen`)
+            if (!options.holdOpen) queueMicrotask(() => this.dispatchEvent(new Event(options.failOpen ? "error" : "open")));
+        }
+        finishOpen() {
+            this.dispatchEvent(new Event("open"));
         }
         /** @param {string} data */
         send(data) {
@@ -210,5 +214,34 @@ describe("the helper's WebSockets", () => {
         const failed = (await events(started.stream)).at(-1);
         expect(failed.type).toBe("response.failed");
         expect(failed.response.error.message).toMatch(/usage limit.*chatgpt\.com\/settings\/usage/);
+    });
+
+    it("doesn't use a connection that finished opening after the sign-in changed", async () => {
+        const { WebSocket, made } = fakeSockets(undefined, { holdOpen: true });
+        const sockets = createSockets({ url: URL, WebSocket });
+        const running = sockets.run("s1", "at_old", BODY, new AbortController().signal);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        // an account signs out, or another signs in, mid-handshake
+        sockets.close();
+        made[0].finishOpen();
+        await expect(running).rejects.toBeInstanceOf(SocketUnavailable);
+        expect(made[0].closed).toBe(true);
+        expect(made[0].sent).toHaveLength(0);
+        expect(sockets.size).toBe(0);
+    });
+
+    it("lets a request waiting for a busy session's connection go when its page does", async () => {
+        const { WebSocket, made } = fakeSockets(() => {});
+        const sockets = createSockets({ url: URL, WebSocket });
+        const busy = [1, 2, 3, 4].map((n) => sockets.run("s1", "at", { ...BODY, model: `m${n}` }, new AbortController().signal));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        const page = new AbortController();
+        const waiting = sockets.run("s1", "at", { ...BODY, model: "m5" }, page.signal);
+        page.abort();
+        expect(await waiting).toEqual({ status: 499, error: { error: "cancelled" } });
+        expect(made).toHaveLength(4);
+        expect(made.flatMap((socket) => socket.sent.map((/** @type {any} */ r) => r.model))).not.toContain("m5");
+        sockets.close();
+        void busy;
     });
 });

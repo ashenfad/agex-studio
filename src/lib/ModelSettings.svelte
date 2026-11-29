@@ -5,7 +5,7 @@
      *  line. It edits the settings it's given and saves nothing: its
      *  host keeps them until its own Save (`updateSettings`). Its fields
      *  stand in a column of their own, so it needs no frame around it. */
-    import { USAGE_URL, loadPlanModels, notePlanNoticeSeen, planCatalogStore, planModelInfo, planNoticeSeen, planSignOut, planStatus, startPlanSignIn } from './chatgpt-plan.js'
+    import { USAGE_URL, notePlanNoticeSeen, planCatalogStore, planModelInfo, planModels, planNoticeSeen, planSignOut, planStatus, startPlanSignIn } from './chatgpt-plan.js'
     import { errorText } from './errors.js'
     import HelperPairing from './HelperPairing.svelte'
     import ModelPicker from './ModelPicker.svelte'
@@ -105,10 +105,13 @@
             if (now?.plan && !planNoticeSeen()) showNotice = true
             if (now?.plan && listedFrom !== url) {
                 listedFrom = url
-                loadPlanModels(url).then(
+                planModels(url).then(
                     (list) => {
+                        // a list that arrives after the helper changed isn't the new helper's
+                        if (!live || listedFrom !== url) return
+                        planCatalogStore.set(list)
                         // a model this account doesn't offer, or none: its first
-                        if (live && list.length > 0 && !list.some((m) => m.slug === s.chatgptModel)) s.chatgptModel = list[0].slug
+                        if (list.length > 0 && !list.some((m) => m.slug === s.chatgptModel)) s.chatgptModel = list[0].slug
                     },
                     (e) => {
                         listedFrom = null

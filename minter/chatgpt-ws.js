@@ -29,6 +29,13 @@ const IDLE_MS = 30 * 60_000;
 const MAX_CONNECTIONS = 16;
 /** The most one session uses at once; more requests wait for one to come free. */
 const PER_SESSION = 4;
+/** How long a connection may take to open before the request goes over HTTP instead. */
+const OPEN_MS = 15_000;
+
+/** Why a request gave up its socket: the caller goes over HTTP, with the sign-in as it is now. */
+export class SocketUnavailable extends Error {
+    name = "SocketUnavailable";
+}
 /** The events that end a response. */
 const TERMINAL = new Set(["response.completed", "response.failed", "response.incomplete", "error"]);
 
@@ -65,6 +72,9 @@ export function createSockets(options) {
     const opening = new Map();
     /** Requests waiting for a session's connection to come free. @type {Map<string, (() => void)[]>} */
     const waiting = new Map();
+    /** Advanced by `close()`: a connection opened, or a request admitted, under an
+     *  earlier one belongs to a sign-in that has since changed. */
+    let generation = 0;
 
     /** @param {string} key @param {Connection} connection */
     function forget(key, connection) {
@@ -126,10 +136,17 @@ export function createSockets(options) {
             forget(key, connection);
             connection.listener?.({ type: "__closed", code: event.code, reason: event.reason });
         });
-        await new Promise((resolve, reject) => {
-            ws.addEventListener("open", resolve, { once: true });
-            ws.addEventListener("error", () => reject(new Error("the WebSocket to OpenAI didn't open")), { once: true });
-        });
+        try {
+            await new Promise((resolve, reject) => {
+                const timer = setTimeout(() => reject(new SocketUnavailable(`the WebSocket to OpenAI didn't open in ${OPEN_MS / 1000}s`)), OPEN_MS);
+                ws.addEventListener("open", () => (clearTimeout(timer), resolve(undefined)), { once: true });
+                ws.addEventListener("error", () => (clearTimeout(timer), reject(new SocketUnavailable("the WebSocket to OpenAI didn't open"))), { once: true });
+            });
+        } catch (e) {
+            connection.closed = true;
+            ws.close();
+            throw e;
+        }
         log(`socket ${key}: opened`);
         return connection;
     }
@@ -137,12 +154,23 @@ export function createSockets(options) {
     /**
      * A connection of `key`'s to run on, marked busy: its first idle one,
      * a new one while it has fewer than `PER_SESSION`, or else the first
-     * to come free. Throws when a new one can't be opened.
+     * to come free. Null when the page goes while it waits. Throws
+     * `SocketUnavailable` when a new one can't be opened, or when the
+     * sign-in changes meanwhile (`close()`): the request then goes over
+     * HTTP with the sign-in as it is now, never on a connection of the
+     * last one's.
      *
-     * @param {string} key @param {string} token @returns {Promise<Connection>}
+     * @param {string} key @param {string} token @param {AbortSignal} signal
+     * @returns {Promise<Connection | null>}
      */
-    async function acquire(key, token) {
+    async function acquire(key, token, signal) {
+        const admitted = generation;
+        const current = () => {
+            if (generation !== admitted) throw new SocketUnavailable("the ChatGPT sign-in changed");
+        };
         for (;;) {
+            current();
+            if (signal.aborted) return null;
             sweep();
             const pool = open.get(key) ?? [];
             const idle = pool.find((c) => !c.busy && !c.closed);
@@ -153,25 +181,49 @@ export function createSockets(options) {
             const count = pool.length + (opening.get(key) ?? 0);
             if (count < PER_SESSION) {
                 opening.set(key, (opening.get(key) ?? 0) + 1);
+                /** @type {Connection} */
+                let connection;
                 try {
-                    const connection = await connect(key, token);
-                    connection.busy = true;
-                    if (!connection.closed) open.set(key, [...(open.get(key) ?? []), connection]);
-                    return connection;
+                    connection = await connect(key, token);
                 } finally {
                     const left = (opening.get(key) ?? 1) - 1;
                     if (left > 0) opening.set(key, left);
                     else opening.delete(key);
                 }
+                // opened with the last sign-in's token: it goes, unused
+                if (generation !== admitted) {
+                    connection.closed = true;
+                    connection.ws.close();
+                    current();
+                }
+                if (!connection.closed) open.set(key, [...(open.get(key) ?? []), connection]);
+                if (signal.aborted) {
+                    // the page went during the handshake: the connection stays for the next request
+                    wake(key);
+                    return null;
+                }
+                connection.busy = true;
+                return connection;
             }
-            await new Promise((resolve) => waiting.set(key, [...(waiting.get(key) ?? []), () => resolve(undefined)]));
+            await new Promise((resolve) => {
+                const done = () => {
+                    signal.removeEventListener("abort", gone);
+                    resolve(undefined);
+                };
+                const gone = () => {
+                    waiting.set(key, (waiting.get(key) ?? []).filter((w) => w !== done));
+                    resolve(undefined);
+                };
+                waiting.set(key, [...(waiting.get(key) ?? []), done]);
+                signal.addEventListener("abort", gone, { once: true });
+            });
         }
     }
 
     /**
      * Runs one Responses request on one of `key`'s connections (`acquire`).
-     * Throws when a connection can't be opened, for the caller to go over
-     * HTTP instead.
+     * Throws `SocketUnavailable` when there is none to be had, for the
+     * caller to go over HTTP instead.
      *
      * @param {string} key  the studio session's name
      * @param {string} token  the plan's access token, for a new connection
@@ -180,7 +232,8 @@ export function createSockets(options) {
      * @returns {Promise<Started>}
      */
     async function run(key, token, body, signal) {
-        const mine = await acquire(key, token);
+        const mine = await acquire(key, token, signal);
+        if (mine === null) return { status: 499, error: { error: "cancelled" } };
         const release = () => {
             mine.busy = false;
             wake(key);
@@ -274,7 +327,12 @@ export function createSockets(options) {
 
     /** Closes every connection. */
     function close() {
+        // connections still opening, and requests still waiting, see it too
+        generation += 1;
         for (const [key, pool] of [...open]) for (const connection of pool) drop(key, connection);
+        const waiters = [...waiting.values()].flat();
+        waiting.clear();
+        for (const wakeOne of waiters) wakeOne();
     }
 
     return {

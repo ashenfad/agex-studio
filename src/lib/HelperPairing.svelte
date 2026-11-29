@@ -16,8 +16,13 @@
     let busy = $state(false)
     let error = $state('')
 
+    /** Counts checks, so an answer about an earlier URL is dropped. */
+    let checks = 0
+
     async function check() {
+        const mine = ++checks
         const now = await helperPaired(url)
+        if (mine !== checks) return
         stage = now === null ? 'unreachable' : now === 'outdated' ? 'outdated' : now ? 'paired' : 'unpaired'
         paired = now === true ? true : now === false ? false : null
     }
