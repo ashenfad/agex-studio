@@ -99,6 +99,18 @@ export const SITE_EXTENSION_ID = "odphfgepbkbbiognjbkdjllabphmdhhg";
 /** Where the studio's site serves that build, zipped. */
 export const EXTENSION_DOWNLOAD = "/extension/agex-studio-extension.zip";
 
+/** The id of the build the studio offers as a signed package (a `.crx`),
+ *  for a browser that installs one from a download, as Bare on Android
+ *  does: fixed by the key whose public half is `extension/crx-key.pub`.
+ *  Its private half signs the package in the studio's deploy, and is
+ *  kept nowhere in the repository. */
+export const CRX_EXTENSION_ID = "ckebbejgagmjogoglcbloikppbjodlnn";
+
+/** Where the studio's site serves that package, and the update manifest
+ *  its `update_url` names. */
+export const EXTENSION_CRX = "/extension/agex-studio.crx";
+export const EXTENSION_UPDATES = "/extension/updates.xml";
+
 /** The store build's id, once the Chrome Web Store has given it one;
  *  until then the studio finds the dev build only.
  *  @type {string | null} */

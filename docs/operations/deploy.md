@@ -33,7 +33,10 @@ git push origin main
     ▼
 GitHub Actions: .github/workflows/deploy.yml
     ▼
+sign: the extension's package, from a fresh checkout   (EXTENSION_CRX_KEY)
+    ▼
 install, then vite build → dist/   (Google ids from repo secrets)
+    + the signed package into dist/extension/
     ▼
 actions/deploy-pages publishes dist/
     ▼
@@ -67,6 +70,19 @@ runs the extension's end-to-end tests in Chromium.
 
 The Google ids stay as they are: `VITE_GOOGLE_CLIENT_ID` and
 `VITE_GOOGLE_API_KEY`, from the repo's secrets.
+
+The extension's signed package (`dist/extension/agex-studio.crx`) and
+its update manifest (`dist/extension/updates.xml`) come from the
+workflow's `sign` job, not the build: `node extension/build.mjs --sign`
+with the private key in the secret `EXTENSION_CRX_KEY` (PEM), from a
+fresh checkout with nothing installed, so the key meets no package or
+install script. The build job downloads them into `dist/extension/`
+beside the zip. Without the secret the sign job fails, and with it the
+deploy. The key's public half is `extension/crx-key.pub`; the key
+itself is kept only as that secret and wherever the maintainer backs it
+up. Lost, it can't be read back: a new key means a new extension id
+(`CRX_EXTENSION_ID`), which people installed from the old package have
+to install afresh.
 
 ## The checklist
 

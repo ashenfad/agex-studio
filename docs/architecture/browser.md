@@ -289,7 +289,7 @@ first; the browser adds:
 
 ## Builds and distribution
 
-`extension/build.mjs` builds three ways, the sources copied as they
+`extension/build.mjs` builds four ways, the sources copied as they
 are and only the manifest differing:
 
 - **`--site`**: the studio's download. A fixed id
@@ -301,6 +301,20 @@ are and only the manifest differing:
   the help page `public/docs/browser.md` says. It doesn't update
   itself: the studio says when the version it offers is newer than the
   one found (`newer`).
+- **`--crx`**: the studio's signed package, for a browser that installs
+  a `.crx` from a download (Bare, a Chromium for Android that runs
+  desktop extensions). A fixed id (`CRX_EXTENSION_ID`) from
+  `crx-key.pub`, whose private half is the repository's secret
+  `EXTENSION_CRX_KEY`; agex.studio only; and an `update_url` naming
+  `/extension/updates.xml` (`EXTENSION_UPDATES`). The deploy signs it
+  (`--sign`) in a job of its own, from a fresh checkout with nothing
+  installed, so the key meets no package, and serves it at
+  `/extension/agex-studio.crx` (`EXTENSION_CRX`) beside its update
+  manifest. The browser updates it from there on its own, when the
+  manifest's version is higher; the studio's note says so (`packed`).
+  `extension/test/crx.e2e.mjs` has Chromium install, update and refuse
+  a tampered copy, on macOS, the one place Chromium reads external
+  extensions from the profile.
 - **`--dev`**: a fixed id (`DEV_EXTENSION_ID`, `dev-key.pub`) that also
   answers `localhost` and `127.0.0.1`, with dev-only ops for the tests.
 - **plain**: the Chrome Web Store's, whose id the store gives
@@ -309,7 +323,7 @@ are and only the manifest differing:
   so the install warning is the milder one.
 
 The studio tries an id the person set (`ID_KEY` in `localStorage`),
-then the store's, the download's and the dev build's.
+then the store's, the download's, the package's and the dev build's.
 
 ## Testing
 

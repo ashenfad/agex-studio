@@ -40,8 +40,8 @@ export function build(...flags) {
 const root = fileURLToPath(new URL("..", import.meta.url));
 const TYPES = { ".html": "text/html", ".js": "text/javascript" };
 
-/** @returns {Promise<string>} */
-async function chromiumPath() {
+/** The Chromium the tests start. @returns {Promise<string>} */
+export async function chromiumPath() {
     if (process.env.CHROME) return process.env.CHROME;
     const { chromium } = await import("playwright");
     const path = chromium.executablePath();
