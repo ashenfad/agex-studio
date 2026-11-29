@@ -84,7 +84,10 @@ account.
 - **A token can only be refreshed in its last minutes.**
   `earliest_refresh_at` came back 54 minutes after issue, so a refresh
   is possible only in the token's last 6 minutes. The helper refreshes
-  inside that window.
+  inside that window. A live refresh at 01:06 UTC worked: the access
+  token, the refresh token and the ID token all came back new. The new
+  ID token verified as the same account, the scopes were kept, and the
+  next earliest refresh was again 54 minutes out.
 - **No CORS for plan tokens.** `api.openai.com` answers every
   preflight with `access-control-allow-origin: *`, and an
   unauthenticated request too. But an answer to a request carrying a
