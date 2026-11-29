@@ -34,13 +34,16 @@
 
     let deleting = $state(false)
     let working = $state(false)
+    /** What is under way, while it is, for the person to see. */
+    let doing = $state('')
     /** @type {string | null} */
     let failed = $state(null)
 
-    /** @param {() => Promise<unknown>} fn @param {{ close?: boolean, picked?: boolean }} [after] */
+    /** @param {() => Promise<unknown>} fn @param {{ close?: boolean, picked?: boolean, doing?: string }} [after] */
     async function act(fn, after = {}) {
         failed = null
         working = true
+        doing = after.doing ?? ''
         try {
             await fn()
             if (after.close) onClose()
@@ -49,6 +52,7 @@
             failed = errorText(e)
         } finally {
             working = false
+            doing = ''
         }
     }
 
@@ -425,17 +429,18 @@
         {:else if sync.synced(name)}
             <p class="hint">It's in the sync repo too.</p>
             <div class="row">
-                <button disabled={working} onclick={() => act(() => studio.remove(name, { keepDb: true }), { close: true })} title="It stays in the sync repo, and shows in the list as a cloud session">From this device</button>
-                <button class="danger" disabled={working} onclick={() => act(() => sync.deleteEverywhere(name), { close: true })} title="Into the sync repo's trash, on every device: restorable until it's emptied">Everywhere</button>
+                <button disabled={working} onclick={() => act(() => studio.remove(name, { keepDb: true }), { close: true, doing: 'Deleting it from this device…' })} title="It stays in the sync repo, and shows in the list as a cloud session">From this device</button>
+                <button class="danger" disabled={working} onclick={() => act(() => sync.deleteEverywhere(name), { close: true, doing: "Moving it to the sync repo's trash…" })} title="Into the sync repo's trash, on every device: restorable until it's emptied">Everywhere</button>
                 <button disabled={working} onclick={() => (deleting = false)}>Keep it</button>
             </div>
         {:else}
             <p class="hint">Delete “{entry?.title || 'New session'}” for good?</p>
             <div class="row">
-                <button class="danger" disabled={working} onclick={() => act(() => studio.remove(name), { close: true })}>Delete it</button>
+                <button class="danger" disabled={working} onclick={() => act(() => studio.remove(name), { close: true, doing: 'Deleting it…' })}>Delete it</button>
                 <button disabled={working} onclick={() => (deleting = false)}>Keep it</button>
             </div>
         {/if}
+        {#if deleting && doing}<p class="hint under-way" role="status">{doing}</p>{/if}
     </section>
 
     {#if failed}<p class="failed">{failed}</p>{/if}

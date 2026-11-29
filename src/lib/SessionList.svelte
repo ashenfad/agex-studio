@@ -33,6 +33,9 @@
     }
 
     let emptying = $state(false)
+    /** What is under way in the sync rows, by session name (or `trash`), for the person to see.
+     *  @type {Record<string, string>} */
+    let busy = $state({})
     /** The session the publish dialog is for. @type {string | null} */
     let publishing = $state(null)
 
@@ -67,6 +70,22 @@
             await fn()
         } catch (e) {
             failed = errorText(e)
+        }
+    }
+
+    /**
+     * Runs `fn` as `act` does, showing `doing` on `key`'s row meanwhile.
+     *
+     * @param {string} key  a session's name, or `trash`
+     * @param {string} doing
+     * @param {() => Promise<unknown>} fn
+     */
+    async function busyWith(key, doing, fn) {
+        busy[key] = doing
+        try {
+            await act(fn)
+        } finally {
+            delete busy[key]
         }
     }
 
@@ -206,7 +225,11 @@
                             <span class="title">☁ {c.title || 'Untitled'}</span>
                             {#if c.updatedAt}<span class="when">{formatDate(new Date(c.updatedAt).toISOString())}</span>{/if}
                         </span>
-                        <button class="small" onclick={() => act(() => sync.download(c.name))}>Download</button>
+                        {#if busy[c.name]}
+                            <span class="small under-way" role="status">{busy[c.name]}</span>
+                        {:else}
+                            <button class="small" onclick={() => busyWith(c.name, 'Downloading…', () => sync.download(c.name))}>Download</button>
+                        {/if}
                     </li>
                 {/each}
             </ul>
@@ -218,14 +241,20 @@
                     {#each sync.trash as t (t.name)}
                         <li>
                             <span class="row static"><span class="title">{t.title || 'Untitled'}</span></span>
-                            <button class="small" onclick={() => act(() => sync.restore(t.name))}>Restore</button>
+                            {#if busy[t.name]}
+                                <span class="small under-way" role="status">{busy[t.name]}</span>
+                            {:else}
+                                <button class="small" disabled={busy.trash !== undefined} onclick={() => busyWith(t.name, 'Restoring…', () => sync.restore(t.name))}>Restore</button>
+                            {/if}
                         </li>
                     {/each}
                 </ul>
-                {#if emptying}
+                {#if busy.trash}
+                    <div class="menu"><span class="under-way" role="status">{busy.trash}</span></div>
+                {:else if emptying}
                     <div class="menu">
                         <span>Delete these for good, on every device?</span>
-                        <button class="danger" onclick={() => act(() => sync.emptyTrash()).then(() => (emptying = false))}>Empty the trash</button>
+                        <button class="danger" onclick={() => busyWith('trash', 'Emptying the trash…', () => sync.emptyTrash()).then(() => (emptying = false))}>Empty the trash</button>
                         <button onclick={() => (emptying = false)}>Keep</button>
                     </div>
                 {:else}
