@@ -10,6 +10,7 @@
     import { readLocal, writeLocal } from './lib/local.js'
     import { layout } from './lib/layout.svelte.js'
     import { loadModels } from './lib/openrouter-models.js'
+    import { loadPlanModels } from './lib/chatgpt-plan.js'
     import { getSettings, settingsStore } from './lib/settings.js'
     import { appDbs } from './lib/app-db-clients.js'
     import AppPreview from './lib/AppPreview.svelte'
@@ -127,6 +128,8 @@
         // images, its window) is at hand before a turn needs it; on
         // another service nothing is asked of OpenRouter
         if (getSettings().accessMode === 'openrouter') loadModels().catch(() => {})
+        // and the ChatGPT plan's model list, from the local helper
+        if (getSettings().accessMode === 'chatgpt') loadPlanModels(getSettings().helperUrl).catch(() => {})
         void (async () => {
             try {
                 // with a published link, no blank session first: it is the first

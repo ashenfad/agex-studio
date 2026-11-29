@@ -18,7 +18,7 @@ export const nuanceService = {
     label: "Nuance Live",
     open: (settings) =>
         deferredChannel(
-            async () => (await import("./nuance-channel.js")).nuanceChannel({ token: () => mintToken(settings.minterUrl, fetch, settings.callSetup) }),
+            async () => (await import("./nuance-channel.js")).nuanceChannel({ token: () => mintToken(settings.helperUrl, fetch, settings.callSetup) }),
             { name: NUANCE_NAME, hasFace: true },
         ),
 };

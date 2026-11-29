@@ -1,9 +1,12 @@
 /**
- * The page's side of the minter: the local server (`pnpm minter`) that
- * holds the Nuance key and mints the persona's session tokens, one per
- * call. Requests go without cookies; the minter answers only the
- * studio's own pages.
+ * The page's side of the minter: the local helper's routes (`pnpm
+ * helper`, minter/) that hold the Nuance key and mint the persona's
+ * session tokens, one per call. Requests go without cookies, with the
+ * key this browser paired with (`helper-client.js`); the helper answers
+ * only the studio's own pages, and only a paired browser.
  */
+
+import { helperHeaders } from "./helper-client.js";
 
 /** The setup the studio's calls are minted with unless the settings
  *  name another: the persona that fronts a session. */
@@ -29,7 +32,7 @@ function base(url) {
 /** @param {string} url */
 function unreachable(url) {
     // a refused origin reads the same: the minter answers it without CORS headers
-    return `The minter didn't answer at ${base(url)}. Is it running (pnpm minter), and does it answer this page?`;
+    return `The local helper didn't answer at ${base(url)}. Is it running (pnpm helper, or pnpm minter), and does it answer this page?`;
 }
 
 /**
@@ -41,6 +44,7 @@ function unreachable(url) {
  */
 export function minterRefusal(status, body, setup = SETUP) {
     const error = body?.error;
+    if (error === "unpaired") return "This browser isn't paired with the local helper: enter the code it printed, under Pair below.";
     if (error === "no_key") return "The minter has no Nuance API key: put NUANCE_API_KEY in its .env and restart it.";
     if (error === "setup") return `The minter has no setup named ${setup}.`;
     if (error === "too_many") return `Too many calls started in the last minute: try again in ${body.retry_after_seconds ?? 60}s.`;
@@ -68,7 +72,7 @@ export async function mintToken(url, fetchImpl = fetch, setup = SETUP) {
     try {
         response = await fetchImpl(`${base(url)}/token`, {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: { "content-type": "application/json", ...helperHeaders(url) },
             body: JSON.stringify({ setup }),
             credentials: "omit",
         });
@@ -92,7 +96,7 @@ export async function mintToken(url, fetchImpl = fetch, setup = SETUP) {
 export async function checkMinter(url, fetchImpl = fetch, setup = SETUP) {
     let response;
     try {
-        response = await fetchImpl(`${base(url)}/health`, { credentials: "omit" });
+        response = await fetchImpl(`${base(url)}/health`, { headers: helperHeaders(url), credentials: "omit" });
     } catch {
         return { ok: false, text: unreachable(url) };
     }
@@ -113,7 +117,7 @@ export async function checkMinter(url, fetchImpl = fetch, setup = SETUP) {
  */
 export async function minterSetups(url, fetchImpl = fetch) {
     try {
-        const response = await fetchImpl(`${base(url)}/setups`, { credentials: "omit" });
+        const response = await fetchImpl(`${base(url)}/setups`, { headers: helperHeaders(url), credentials: "omit" });
         const body = response.ok ? await response.json() : null;
         if (!Array.isArray(body)) return [];
         return body

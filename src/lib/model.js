@@ -19,7 +19,7 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { planModel } from "./chatgpt-plan.js";
+import { planModel, planModelInfo } from "./chatgpt-plan.js";
 import { fittingImages } from "./image-fit.js";
 import { ROUTER_HEADERS } from "./openrouter-api.js";
 import { modelInfo } from "./openrouter-models.js";
@@ -141,7 +141,7 @@ function baseModel(s, opts) {
             ...(opts.fetch && { fetch: opts.fetch }),
         })(modelOf(s), provider && { provider });
     }
-    if (s.accessMode === "chatgpt") return planModel(modelOf(s), { session: opts.session, ...(opts.fetch && { fetch: opts.fetch }) });
+    if (s.accessMode === "chatgpt") return planModel(modelOf(s), { url: s.helperUrl, session: opts.session, ...(opts.fetch && { fetch: opts.fetch }) });
     if (s.accessMode !== "custom") {
         throw new Error(`no model for access mode ${JSON.stringify(s.accessMode)}`);
     }
@@ -176,14 +176,26 @@ export function modelOf(s) {
 }
 
 /** Whether the model in use takes images: on OpenRouter as its catalog
- *  says, else (a custom endpoint, a model it doesn't list) as the
- *  settings say. @param {Settings} s */
+ *  says, on a ChatGPT plan as the plan's list says, else (a custom
+ *  endpoint, a model neither lists) as the settings say. @param {Settings} s */
 export function visionOf(s) {
     if (s.accessMode === "openrouter") {
         const info = modelInfo(s.routerModel);
         if (info !== null) return info.images;
     }
+    if (s.accessMode === "chatgpt") {
+        const info = planModelInfo(s.chatgptModel);
+        if (info !== null) return info.images;
+    }
     return s.vision;
+}
+
+/** The model's context window, when its service's list says: OpenRouter's
+ *  catalog, or a ChatGPT plan's model list. @param {Settings} s */
+export function contextOf(s) {
+    if (s.accessMode === "openrouter") return modelInfo(s.routerModel)?.context ?? null;
+    if (s.accessMode === "chatgpt") return planModelInfo(s.chatgptModel)?.context ?? null;
+    return null;
 }
 
 /** How much of a model's context window a conversation may fill before
@@ -191,11 +203,11 @@ export function visionOf(s) {
 export const WINDOW_SHARE = 0.75;
 
 /** The size past which a conversation folds: the setting, kept within
- *  the model's window when OpenRouter's catalog says how large that is;
- *  0, folding off, stays 0. @param {Settings} s */
+ *  the model's window when its service says how large that is; 0,
+ *  folding off, stays 0. @param {Settings} s */
 export function foldBudgetOf(s) {
     if (s.foldBudget <= 0) return 0;
-    const window = s.accessMode === "openrouter" ? (modelInfo(s.routerModel)?.context ?? null) : null;
+    const window = contextOf(s);
     return window === null ? s.foldBudget : Math.min(s.foldBudget, Math.floor(window * WINDOW_SHARE));
 }
 

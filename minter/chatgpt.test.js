@@ -344,9 +344,9 @@ describe("the ChatGPT helper", () => {
             headers.set("origin", STUDIO);
             return handle(new Request(String(url), { ...init, headers }));
         });
-        expect(await planModels({ helper: BASE, fetch: pageFetch })).toEqual([{ slug: "gpt-x", name: "GPT-X", context: 500000, images: true }]);
+        expect(await planModels(BASE, pageFetch)).toEqual([{ slug: "gpt-x", name: "GPT-X", context: 500000, images: true }]);
 
-        const model = planModel("gpt-6.1-sol", { helper: BASE, fetch: pageFetch });
+        const model = planModel("gpt-6.1-sol", { url: BASE, fetch: pageFetch });
         await expect(
             model.doStream({
                 prompt: [
@@ -435,7 +435,7 @@ describe("the ChatGPT helper", () => {
             headers.set("origin", STUDIO);
             return handle(new Request(String(url), { ...init, headers }));
         });
-        const model = planModel("gpt-6.1-sol", { helper: BASE, fetch: pageFetch, session: "studio-session-1" });
+        const model = planModel("gpt-6.1-sol", { url: BASE, fetch: pageFetch, session: "studio-session-1" });
         await expect(model.doStream({ prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }] })).rejects.toThrow();
         expect(keys).toEqual(["studio-session-1"]);
     });

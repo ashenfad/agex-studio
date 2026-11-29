@@ -115,3 +115,28 @@ describe('the model', () => {
         expect(thinkingOf({ ...DEFAULTS, thinking: 'high' })).toBe('high')
     })
 })
+
+describe('a ChatGPT plan', () => {
+    const plan = (over = {}) => ({ ...DEFAULTS, accessMode: 'chatgpt', chatgptModel: 'gpt-x', helperUrl: 'http://127.0.0.1:8791', ...over })
+
+    it("takes its window and images from the plan's model list, the settings standing in before it", async () => {
+        const { planCatalogStore } = await import('./chatgpt-plan.js')
+        const { contextOf, foldBudgetOf, visionOf, WINDOW_SHARE } = await import('./model.js')
+        planCatalogStore.set(null)
+        expect(contextOf(plan())).toBeNull()
+        expect(visionOf(plan({ vision: false }))).toBe(false)
+        expect(foldBudgetOf(plan({ foldBudget: 500_000 }))).toBe(500_000)
+        planCatalogStore.set([{ slug: 'gpt-x', name: 'GPT-X', context: 272_000, images: true }])
+        expect(contextOf(plan())).toBe(272_000)
+        expect(visionOf(plan({ vision: false }))).toBe(true)
+        expect(foldBudgetOf(plan({ foldBudget: 500_000 }))).toBe(Math.floor(272_000 * WINDOW_SHARE))
+        expect(foldBudgetOf(plan({ foldBudget: 100_000 }))).toBe(100_000)
+        planCatalogStore.set(null)
+    })
+
+    it("is OpenAI's Responses model, aimed at the helper", async () => {
+        const model = buildModel(plan(), { session: 's' })
+        expect(model.provider).toBe('openai.responses')
+        expect(model.modelId).toBe('gpt-x')
+    })
+})
