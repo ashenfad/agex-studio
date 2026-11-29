@@ -48,6 +48,24 @@ describe("allowing sites out loud", () => {
         expect(voiceApproval("Allow localhost.", ["localhost"])).toEqual(["localhost"]);
     });
 
+    it("allows every site asked for with \"allow all\", as the card's Allow does", () => {
+        const many = ["airbnb.com", "vrbo.com", "booking.com", "expedia.com", "vacasa.com"];
+        for (const line of ["Allow all.", "Allow them all, please.", "Yes, allow all of them.", "Approve everything.", "Go ahead and allow every site."]) {
+            expect(voiceApproval(line, many)).toEqual(many);
+            expect(onlyAllows(line, many)).toBe(true);
+        }
+    });
+
+    it("allows nothing at once when the line makes an exception, negates, asks, or only ends on \"all\"", () => {
+        const many = ["airbnb.com", "vrbo.com", "booking.com", "expedia.com"];
+        expect(voiceApproval("Allow all except Expedia.", many)).toEqual([]);
+        expect(voiceApproval("Allow them all but Booking.", many)).toEqual([]);
+        expect(voiceApproval("Allow everything other than Vrbo.", many)).toEqual([]);
+        expect(voiceApproval("Don't allow all.", many)).toEqual([]);
+        expect(voiceApproval("Should I allow them all?", many)).toEqual([]);
+        expect(voiceApproval("Allow Airbnb, that's all.", many)).toEqual(["airbnb.com"]);
+    });
+
     it("allows nothing without a site named", () => {
         expect(voiceApproval("Allow it.", asked)).toEqual([]);
         expect(voiceApproval("Yes, go ahead.", asked)).toEqual([]);

@@ -12,6 +12,7 @@
     import { siteRequests } from './site-requests.svelte.js'
     import { personaCall } from './persona-call.svelte.js'
     import { settingsStore } from './settings.js'
+    import { FEW_SITES } from './call-asks.js'
 
     /** @type {{ session: string, question: import('./site-requests.svelte.js').SitesQuestion }} */
     let { session, question } = $props()
@@ -28,6 +29,11 @@
     let spoken = $state('')
     $effect(() => {
         if (!byVoice) return
+        // many sites are allowed all at once: "allow all"
+        if (question.domains.length > FEW_SITES) {
+            spoken = 'all'
+            return
+        }
         const domains = question.domains
         let current = true
         import('./spoken-sites.js').then(
