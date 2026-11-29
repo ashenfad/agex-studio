@@ -50,7 +50,7 @@ describe("why the minter refused", () => {
 
 describe("checking the minter", () => {
     it("is fine with a minter that has a key and the builder setup", async () => {
-        expect(await checkMinter("u", answer(200, { ok: true, key: true, setups: ["builder"] }))).toEqual({ ok: true, text: "The minter answers, with a key." });
+        expect(await checkMinter("u", answer(200, { ok: true, key: true, setups: ["builder"] }))).toEqual({ ok: true, text: "The helper answers, with a Nuance key." });
     });
 
     it("says what's missing", async () => {

@@ -10,16 +10,16 @@
     /** @type {{ url: string, paired?: boolean | null }} */
     let { url, paired = $bindable(null) } = $props()
 
-    /** where pairing stands: 'checking', 'unreachable', 'unpaired' or 'paired' */
-    let stage = $state(/** @type {'checking' | 'unreachable' | 'unpaired' | 'paired'} */ ('checking'))
+    /** where pairing stands: 'checking', 'unreachable', 'outdated', 'unpaired' or 'paired' */
+    let stage = $state(/** @type {'checking' | 'unreachable' | 'outdated' | 'unpaired' | 'paired'} */ ('checking'))
     let code = $state('')
     let busy = $state(false)
     let error = $state('')
 
     async function check() {
         const now = await helperPaired(url)
-        stage = now === null ? 'unreachable' : now ? 'paired' : 'unpaired'
-        paired = now
+        stage = now === null ? 'unreachable' : now === 'outdated' ? 'outdated' : now ? 'paired' : 'unpaired'
+        paired = now === true ? true : now === false ? false : null
     }
 
     // again whenever the URL changes
@@ -55,6 +55,10 @@
 {#if stage === 'unreachable'}
     <div class="under">
         <p class="hint warn-text">The local helper isn't answering at {helperBase(url)}. Start it in a studio checkout with <code>pnpm helper</code>, then <button class="link" onclick={check}>check again</button>.</p>
+    </div>
+{:else if stage === 'outdated'}
+    <div class="under">
+        <p class="hint warn-text">The helper at {helperBase(url)} is from an older studio, before pairing: update your studio checkout (<code>git pull</code>, <code>pnpm install</code>) and restart it with <code>pnpm helper</code>, then <button class="link" onclick={check}>check again</button>.</p>
     </div>
 {:else if stage === 'unpaired'}
     <div class="row">
