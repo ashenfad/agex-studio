@@ -1,0 +1,226 @@
+# Images by reference
+
+Status: proposed (2026-11-29). Phase 1 is agex-ts's (world and the
+agex loop), phase 2 the studio's, phase 3 the studio's sync.
+
+## Why
+
+A session's run records hold its screenshots inline: each tool result's
+`images` carries the image's bytes as base64, so every image a turn
+sees is written into the session's history, and stays there for as long
+as the history does. A read-only audit of a real sync repo (11
+sessions, 720 MiB of packs, on kvgit 0.5) measured what that costs:
+
+| Session | Everything it ever wrote | Images (run records, image and audio files) | At its head |
+|---|---|---|---|
+| Voxel Drone | 218 MiB | about 206 MiB (95%) | 213 MiB, 206 of it run records |
+| Bit of Wind | 172 MiB | about 137 MiB (80%) | 79 MiB, 76 of it run records |
+| Ring 3 | 153 MiB | about 121 MiB (79%) | 50 MiB, 1.4 of it run records |
+
+Each run record is written about once, so the weight is the images
+themselves, not rewrites. History keeps all of them: the screenshots of
+runs a fold or an undo left behind (Ring 3's history holds 84 MiB of
+run records, its head 1.4), and workspace images the agent deleted (39
+MiB of PNGs in Bit of Wind's history, almost none at its head). They go
+wherever the session goes: its sync, every fork, its bundles and gists.
+
+Most of those bytes do nothing. The model stops being sent an image
+once a fold covers its message, and only the transcript shows it after
+that. The studio already acts on that when it makes a snapshot
+(`compactConversation`, in [sessions-and-storage.md](../docs/architecture/sessions-and-storage.md)):
+folded images become thumbnails, the rest WebP. This makes it how images
+are kept, not something a snapshot does after the fact.
+
+Rollback itself is cheap: the text of a session's history (its code,
+notes, conversation) comes to a few MB. Only the full images need a
+horizon.
+
+## The shape
+
+### An image part
+
+A tool result's image, in agex's run record (`record.ts`), gains an
+optional reference to the full image, and `data` holds a thumbnail when
+it has one:
+
+```ts
+interface Image {
+  readonly kind: 'image'
+  readonly data: string        // base64: the image, or its thumbnail when `ref` is set
+  readonly mediaType: string   // of `data`
+  readonly ref?: {             // the full image, in the media store
+    readonly sha256: string
+    readonly mediaType: string
+    readonly bytes: number
+  }
+}
+```
+
+An added optional field leaves the record's format at 1. A reader that
+doesn't know `ref` (an older studio, another tab, Python agex) still
+finds an image in `data`, and shows the thumbnail. Records written
+before this keep their inline images, and every reader keeps taking
+them.
+
+### The media store
+
+World gains a media store, one per `Store`, shared by every session in
+it: `store.media`, full images by the SHA-256 of their bytes.
+
+```ts
+interface MediaStore {
+  put(bytes: Uint8Array): Promise<{ sha256: string; bytes: number }>
+  get(sha256: string): Promise<Uint8Array | null>
+  has(sha256: string): Promise<boolean>
+  delete(sha256s: Iterable<string>): Promise<void>
+  list(): AsyncIterable<{ sha256: string; at: number }>
+  /** Delete every image not in `keep` that is older than `minAge`
+   *  seconds; how many went. */
+  sweep(keep: ReadonlySet<string>, opts?: { minAge?: number }): Promise<number>
+}
+```
+
+It keeps raw keys beside the repo in the same `KVStore`, under a prefix
+of its own (`world:media:`), outside every commit. kvgit's sweep
+removes only kvgit's own keys, so it never touches them; a checkout, an
+undo or a fork doesn't copy them, it only moves references. The same
+image is stored once, however many runs, forks and sessions refer to
+it. Each image keeps the time it was put, for the sweep's minimum age.
+
+### Writing
+
+The agex loop takes, in `SessionOptions`, a `media` option: the store
+(the workspace's `store.media` by default) and a `thumbnail` function
+the host supplies, image in, smaller image out. When a tool returns an
+image and the session has a thumbnailer, the loop puts the full image,
+and the stored part's `data` is the thumbnail and its `ref` the full
+image. Without a thumbnailer (a host with no image encoder, Node
+without one), images stay inline as now.
+
+`view_image` of a workspace file goes the same way, so an image read
+twice is stored once.
+
+### Reading
+
+- **The model.** Just before a request goes to the provider (after
+  `prepare` has applied the fold), the loop resolves each reference in
+  the request's messages to the full image, cached for the turn. An
+  image the store no longer has goes as its thumbnail. A fold's
+  summary calls are resolved the same way. For a model without vision,
+  images are left out as now.
+- **The transcript.** It shows the thumbnail, and the full image when
+  it's opened and the store has it.
+
+### Retention
+
+What is in use, per session (agex's `mediaInUse(ws, { runs })`, since
+the record's format is agex's): the references in messages the fold in
+force doesn't cover, which the model may still be sent, and those in
+the last `runs` runs at the session's head, the rollback horizon.
+The studio takes the union over every session's head, delegates'
+included, and sweeps the rest (`store.media.sweep(keep, { minAge })`),
+the minimum age keeping an image a turn put and hasn't committed yet.
+
+A horizon of runs rather than days: a session left alone for a month
+keeps what it had when it comes back.
+
+Past the horizon, an undo or checkout still restores the run, its text
+and its thumbnails. A message it brings back from under the fold is
+sent to the model with its thumbnail.
+
+### The studio
+
+- The thumbnailer: WebP on a canvas, 480px across at most. The
+  `test_app` screenshots, which the studio already compacts as they
+  are taken, and `view_image` images go by reference through it.
+- The transcript (`ToolStep.svelte`) as above.
+- The sweep: run between turns, when no session is busy, and after a
+  fold.
+- Snapshots: `compactConversation` writes the new form, the full images
+  put in the store. A snapshot of an old session thereby moves it over
+  (see below).
+- Bundles and gists carry the images their head uses (the retention
+  rule) beside the pack, and an import puts them in its store: the
+  bundle's format goes to 2, which an older studio refuses with a
+  message naming the version.
+
+### Sync
+
+The full images travel apart from the sessions: a branch of the sync
+repo, `media`, holding `media/<sha256>` files. Each update is a commit
+with no parent, built on the last one's tree, so the git history
+doesn't keep an image the sweep removed, and it lands with the same
+compare-and-swap as a session's push (`updateRefs`). A device uploads
+the images its sessions use (the retention rule) after it pushes a
+session, and reads one when it needs it: when the transcript opens it,
+or when a request needs one it doesn't have. A sweep removes from the
+branch what no device's sessions use any more.
+
+Until this lands, the studio keeps writing images inline (phase 2's
+last slice turns it on), so a session synced to another device never
+holds a reference that device can't fetch.
+
+## Old sessions
+
+Every reader keeps taking inline images, so an old session works as it
+is. What moving it over can buy:
+
+| | What shrinks | What it costs |
+|---|---|---|
+| Leave it | Nothing; its new turns are small | Nothing |
+| Convert its head (one commit) | What's made from it from then on: forks, bundles, gists | Its history still holds the inline images, so local and synced size stay |
+| **Compact it**: a snapshot in the new form becomes the session, the old one archived or deleted | Everything; Voxel Drone's 202 MiB of packs becomes a few MiB of session, plus the images in use | Undo before the snapshot |
+| Rewrite all its history | Everything, and undo survives | Every commit's hash changes: a new session, delegates' and tags' commits, every device; much work for an undo rarely reached |
+
+The studio offers **Compact this session** for an old session: it is
+"Fork as it is now" writing the new form, in place of the session, with
+a warning that its undo history goes. No history is rewritten.
+
+## Phases
+
+### Phase 1: agex-ts
+
+One release of world and agex-ts (minor bumps).
+
+1. **World's media store.** `store.media` (put, get, has, delete,
+   list), its keys outside the repo's, and `sweep(keep, { minAge })`.
+   Tests: sessions share it; kvgit's GC and a session's deletion leave
+   it alone; a sweep removes what `keep` lacks, past the minimum age.
+2. **agex writes and reads by reference.** The image part's `ref`
+   (parsed and kept); `SessionOptions.media` with the thumbnailer;
+   tool images put by reference; references resolved before each
+   request, thumbnails for what the store lacks.
+3. **What's in use.** `mediaInUse(ws, { runs })`.
+
+Check: a scripted session whose tools return images stores thumbnails
+in its runs and the full images in the media store; the model is sent
+full images for messages no fold covers; after a fold and the horizon,
+a sweep removes the old full images and the transcript data is the
+thumbnails; an undo past the horizon restores the run.
+
+### Phase 2: the studio
+
+Built with images still inline, then turned on.
+
+1. The thumbnailer, and the transcript's full image on demand.
+2. The sweep and its horizon (a setting, 20 runs by default).
+3. Snapshots in the new form, and **Compact this session**.
+4. Bundles and gists with their images (bundle format 2).
+5. Turned on, once phase 3 has landed.
+
+### Phase 3: sync
+
+The `media` branch: upload what's in use after a session push, read on
+demand, sweep with the store.
+
+## Decisions
+
+Proposed defaults; each is a setting or a constant, so any can change:
+
+- **The horizon: 20 runs**, counted at each session's head, not days.
+- **Thumbnails: 480px across at most, WebP**, about 15–30 KB against a
+  few hundred KB for a screenshot.
+- **Full images read on demand**, by the transcript and by requests.
+- **Bundles and gists carry the images in use**, not every image the
+  history ever held.
+- **No history rewrite**; old sessions move over by compacting.
