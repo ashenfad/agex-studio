@@ -84,10 +84,10 @@ gists all go through it. Given a media store, it keeps every image by
 reference instead, folded or not: compacted, its full image put in the
 store before the snapshot's commit, and a thumbnail with a `ref` in
 the record (an image that has a reference already stays as it is). A
-compact fork does this once `IMAGES_BY_REFERENCE` is on, which is how
-an old session moves over: compact-fork it, then delete the old one.
-Bundles and gists keep their images inline until they carry the
-images with them.
+compact fork, a current-state bundle and a gist do this once
+`IMAGES_BY_REFERENCE` is on: that is how an old session moves over
+(compact-fork it, then delete the old one), and a bundle carries the
+full images with it (below).
 
 ### Images by reference
 
@@ -133,6 +133,17 @@ carries the whole history; `current` is a snapshot. Importing applies
 the pack to a dotted scratch branch and adopts it; opening a bundle
 whose `head` an earlier import recorded (`source.head`) switches to
 that session instead. A bundle never carries the app's data.
+
+A bundle whose head refers to full images in the media store carries
+them, as format 2: the header adds `"pack"` (the pack's length) and
+`"media"` (each image's `sha256` and `bytes`), and their bytes follow
+the pack in that order. It carries what the head still needs
+(`bundleMedia`: agex's `mediaInUse`, with the `mediaRuns` horizon) and
+the store still has. Importing checks each image against its SHA-256
+and puts it in the media store before the commits land. With none to
+carry a bundle is format 1, which every studio opens; format 2 keeps
+the first line, so a studio from before it refuses the bundle naming
+its format. A gist holds the bundle, so it carries them too.
 
 ## Sync
 

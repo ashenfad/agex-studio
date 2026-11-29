@@ -6,8 +6,10 @@ const { sessions } = vi.hoisted(() => ({ sessions: /** @type {any[]} */ ([]) }))
 vi.mock("./bundle.js", () => ({
     applyBundle: async () => {},
     bundleFileName: () => "app.agex",
+    bundleMedia: async () => [],
     encodeBundle: async () => new Uint8Array(),
-    readBundleHeader: () => ({ header: { head: "h1", title: "Prices" } }),
+    putBundleMedia: async () => 0,
+    readBundleHeader: () => ({ header: { format: 1, head: "h1", title: "Prices" } }),
 }));
 vi.mock("./gist.js", () => ({ fetchGistBundle: async () => {}, latestRevision: async () => {}, parseGistParam: () => null, publishGist: async () => {} }));
 vi.mock("./snapshot.js", () => ({ snapshotBranch: async () => {} }));

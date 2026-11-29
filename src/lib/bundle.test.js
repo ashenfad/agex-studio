@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import { Repo } from "@agex-ts/kvgit";
 import { Memory } from "@agex-ts/kvgit/backends/memory";
-import { describe, expect, it } from "vitest";
-import { BUNDLE_MAGIC, applyBundle, bundleFileName, encodeBundle, readBundleHeader } from "./bundle.js";
+import { MediaStore, Store } from "@agex-ts/world";
+import { Agent, ScriptedProvider, toBase64 } from "agex-ts";
+import { describe, expect, it, vi } from "vitest";
+import { BUNDLE_MAGIC, applyBundle, bundleFileName, bundleMedia, encodeBundle, putBundleMedia, readBundleHeader, readBundleMedia } from "./bundle.js";
 
 const enc = new TextEncoder();
 
@@ -37,12 +40,96 @@ describe("bundles", () => {
     it("refuse what isn't one, naming why", async () => {
         expect(() => readBundleHeader(enc.encode("PK\x03\x04zip"))).toThrow("isn't an agex studio bundle");
         expect(() => readBundleHeader(enc.encode(`${BUNDLE_MAGIC}{"format": 1`))).toThrow("cut short");
-        expect(() => readBundleHeader(enc.encode(`${BUNDLE_MAGIC}{"format": 2, "head": "x"}\n`))).toThrow("format 2");
+        expect(() => readBundleHeader(enc.encode(`${BUNDLE_MAGIC}{"format": 3, "head": "x"}\n`))).toThrow("format 3");
+        expect(() => readBundleHeader(enc.encode(`${BUNDLE_MAGIC}{"format": 2, "head": "x"}\n`))).toThrow("doesn't say where its images are");
     });
 
     it("are named for their session", () => {
         expect(bundleFileName("Budget: Q3 / draft!")).toBe("budget-q3-draft.agex");
         expect(bundleFileName("")).toBe("session.agex");
+    });
+});
+
+const sha = (/** @type {Uint8Array} */ bytes) => createHash("sha256").update(bytes).digest("hex");
+const IMAGES = [enc.encode("the first full image"), enc.encode("the second, a little longer")].map((bytes) => ({ sha256: sha(bytes), bytes }));
+
+describe("a bundle with its images (format 2)", () => {
+    it("carries them after its pack, and opens as format 1 does", async () => {
+        const { kv, head } = await source();
+        const bytes = await encodeBundle(kv, head, { title: "With images", shape: "current" }, IMAGES);
+        // the first line as format 1's, so an earlier studio reads the header and names the format
+        expect(new TextDecoder().decode(bytes.subarray(0, BUNDLE_MAGIC.length))).toBe(BUNDLE_MAGIC);
+        const { header } = readBundleHeader(bytes);
+        expect(header).toMatchObject({ format: 2, head, media: IMAGES.map((m) => ({ sha256: m.sha256, bytes: m.bytes.byteLength })) });
+        expect(await readBundleMedia(bytes)).toEqual(IMAGES);
+
+        const other = new Memory();
+        expect((await applyBundle(other, bytes, "copy")).head).toBe(head);
+        expect(await (await Repo.open(other)).branches.get("copy")).toBe(head);
+        const media = new MediaStore(new Memory());
+        expect(await putBundleMedia(bytes, media)).toBe(2);
+        for (const m of IMAGES) expect(await media.get(m.sha256)).toEqual(m.bytes);
+    });
+
+    it("is format 1 when it has no images to carry", async () => {
+        const { kv, head } = await source();
+        const bytes = await encodeBundle(kv, head, { title: "None", shape: "current" }, []);
+        expect(readBundleHeader(bytes).header.format).toBe(1);
+        expect(readBundleHeader(bytes).header).not.toHaveProperty("media");
+        expect(await readBundleMedia(bytes)).toEqual([]);
+    });
+
+    it("is refused cut short, padded, or with an image that isn't what it says", async () => {
+        const { kv, head } = await source();
+        const bytes = await encodeBundle(kv, head, { title: "With images", shape: "current" }, IMAGES);
+        expect(() => readBundleHeader(bytes.subarray(0, bytes.length - 1))).toThrow("cut short");
+        expect(() => readBundleHeader(new Uint8Array([...bytes, 0]))).toThrow("more in it than its header says");
+        const damaged = bytes.slice();
+        damaged[damaged.length - 1] ^= 1;
+        await expect(readBundleMedia(damaged)).rejects.toThrow("damaged");
+        const media = new MediaStore(new Memory());
+        await expect(putBundleMedia(damaged, media)).rejects.toThrow("damaged");
+    });
+});
+
+describe("what a bundle carries", () => {
+    /** A store whose session `s` took image `full` by reference in one turn. @param {Uint8Array} full */
+    async function shot(full) {
+        const store = await Store.open(new Memory());
+        const ws = await store.open("s");
+        /** @param {Partial<import("@agex-ts/world/conformance").ModelStep>} over */
+        const step = (over) => ({ kind: /** @type {const} */ ("model"), text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0, ...over });
+        /** @type {import("@agex-ts/world").Tool} */
+        const tool = {
+            name: "shot",
+            description: "Takes a screenshot.",
+            parameters: { type: "object", properties: {} },
+            call: async () => ({ text: "shot", images: [{ data: toBase64(full), format: "png" }], isError: false }),
+        };
+        const session = new Agent({ model: new ScriptedProvider([step({ tool_calls: [{ name: "shot", args: {} }] }), step({ text: "done" })]) }).session(ws, {
+            tools: [tool],
+            toolOptions: { vision: true },
+            media: { thumbnail: async () => ({ data: toBase64(enc.encode("t")), mediaType: "image/webp" }) },
+        });
+        await session.say("take one");
+        return { store, ws };
+    }
+
+    it("is the full images its head still needs, as the media store keeps them", async () => {
+        const full = Uint8Array.from({ length: 3000 }, (_, i) => i % 251);
+        const { store, ws } = await shot(full);
+        expect(await bundleMedia(store, `s@${ws.head}`, { runs: 20 })).toEqual([{ sha256: sha(full), bytes: full }]);
+        // one swept since stays a thumbnail
+        await store.media.delete([sha(full)]);
+        expect(await bundleMedia(store, "s", { runs: 20 })).toEqual([]);
+    });
+
+    it("reads no session while the media store is empty", async () => {
+        const store = await Store.open(new Memory());
+        await store.open("s");
+        const resolve = vi.spyOn(store, "resolve");
+        expect(await bundleMedia(store, "s")).toEqual([]);
+        expect(resolve).not.toHaveBeenCalled();
     });
 });
 

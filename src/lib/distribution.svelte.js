@@ -4,9 +4,11 @@
  * revisions of gists sessions were opened from.
  */
 
-import { applyBundle, bundleFileName, encodeBundle, readBundleHeader } from "./bundle.js";
+import { applyBundle, bundleFileName, bundleMedia, encodeBundle, putBundleMedia, readBundleHeader } from "./bundle.js";
 import { fetchGistBundle, latestRevision, parseGistParam, publishGist } from "./gist.js";
+import { IMAGES_BY_REFERENCE } from "./image-compact.js";
 import { readLocal, writeLocal } from "./local.js";
+import { horizonOf } from "./media-sweep.js";
 import { getSettings } from "./settings.js";
 import { snapshotBranch } from "./snapshot.js";
 import { PLANE, metaOf, newName, openStore } from "./store.js";
@@ -34,6 +36,10 @@ class Distribution {
      */
     async importBundle(bytes, from = {}) {
         const { header } = readBundleHeader(bytes);
+        // its full images first, so a reference it brings never lands
+        // without its image; put again for an earlier import, whose may
+        // have been swept
+        if (header.format === 2) await putBundleMedia(bytes, (await openStore()).media);
         await this.studio.refresh();
         const known = this.studio.sessions.find((s) => s.source?.head === header.head);
         if (known !== undefined) {
@@ -75,8 +81,10 @@ class Distribution {
 
     /**
      * Session `name` as a bundle: `everything` (its history) or `current`
-     * (as it is now; see `snapshot.js`), with the title it carries. What
-     * a turn left pending here is committed first.
+     * (as it is now; see `snapshot.js`, its images by reference once
+     * `IMAGES_BY_REFERENCE`), with the title it carries, and the full
+     * images its head still needs (`bundleMedia`). What a turn left
+     * pending here is committed first.
      *
      * @param {string} name @param {"everything" | "current"} shape
      */
@@ -90,16 +98,18 @@ class Distribution {
         await view.close();
         const head = await store.repo.branches.get(name);
         const kv = store.repo.store;
+        const runs = horizonOf(getSettings().mediaRuns);
         let bytes;
         if (shape === "current") {
             const snap = `${name}.snapshot-${Math.random().toString(36).slice(2, 8)}`;
             try {
-                bytes = await encodeBundle(kv, await snapshotBranch(store, head, snap, { session: name }), { title, shape });
+                const at = await snapshotBranch(store, head, snap, { session: name }, IMAGES_BY_REFERENCE ? { media: { store: store.media } } : {});
+                bytes = await encodeBundle(kv, at, { title, shape }, await bundleMedia(store, `${snap}@${at}`, { runs }));
             } finally {
                 await store.repo.branches.delete(snap).catch(() => undefined);
             }
         } else {
-            bytes = await encodeBundle(kv, head, { title, shape });
+            bytes = await encodeBundle(kv, head, { title, shape }, await bundleMedia(store, `${name}@${head}`, { runs }));
         }
         return { bytes, fileName: bundleFileName(title), title };
     }
