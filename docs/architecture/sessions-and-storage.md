@@ -77,10 +77,25 @@ In a long session with screenshots nearly all of a snapshot's bytes
 are the screenshots, so it makes the conversation's images small on
 the way (`compactConversation`, `image-compact.js`): an image in a message the
 fold in force covers, which the model is no longer sent and only the
-transcript shows, becomes a thumbnail (at most 640px across, WebP);
+transcript shows, becomes a thumbnail (at most 480px across, WebP);
 every other large image is re-encoded as WebP when that is at most
 three quarters of its size. Compact forks, current-state bundles and
 gists all go through it.
+
+### Images by reference
+
+agex can keep a tool's image by reference (`SessionOptions.media`): the
+run record holds a thumbnail (`referenceThumbnail`, the same 480px
+WebP, for an image past `THUMB_MIN`), with a `ref` to the full image in
+the store's media store (`store.media`), outside every session's
+history. The model is sent the full image while the store keeps it.
+The transcript shows the thumbnail and opens the full image
+(`ImageView.svelte`), or says only the smaller copy is left.
+
+It is off (`IMAGES_BY_REFERENCE`, `image-compact.js`) until sync
+carries the media store, so a synced session never refers to an image
+another device can't fetch; [the plan](../../roadmap/images.md) has
+the rest.
 
 `Studio.adopt(branch, meta)` turns a branch made outside the world (a
 snapshot, a bundle's commits) into a session: a full fork of it, so

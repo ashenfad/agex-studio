@@ -37,6 +37,7 @@ import { NEEDS_PATH, parseNeeds } from "./app-needs.js";
 import { VARIABLES_KEY, applyVariables, putLiveVariables, variablesOf } from "./variables.js";
 import { vault } from "./vault.svelte.js";
 import { writeFile } from "./ws-paths.js";
+import { sessionMedia } from "./image-compact.js";
 
 /** @typedef {import("agex-ts").Run} Run */
 /** @typedef {import("@agex-ts/world").TurnEvent} TurnEvent */
@@ -634,6 +635,8 @@ export class ChatSession {
                 ...(this.#onCall() ? [sayTool(this, liveCall.name || "the voice"), viewTool(this)] : []),
             ],
             toolOptions: toolOptionsNow(),
+            // its tools' images by reference, once that's on
+            ...sessionMedia(),
         });
     }
 
