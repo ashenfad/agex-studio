@@ -88,7 +88,7 @@ describe("the helper's WebSockets", () => {
         expect(sockets.size).toBe(2);
     });
 
-    it("runs a session's requests one after another", async () => {
+    it("runs a session's requests at once on connections of their own, and its steps on its first", async () => {
         /** @type {any[]} */
         const pending = [];
         const { WebSocket, made } = fakeSockets((_request, socket) => pending.push(socket));
@@ -96,15 +96,39 @@ describe("the helper's WebSockets", () => {
         const first = sockets.run("s1", "at", BODY, new AbortController().signal);
         const second = sockets.run("s1", "at", { ...BODY, model: "second" }, new AbortController().signal);
         await new Promise((resolve) => setTimeout(resolve, 10));
-        expect(made[0].sent.map((/** @type {any} */ r) => r.model)).toEqual(["gpt-x"]);
-        completeWith("one")(null, pending[0]);
-        const one = await first;
-        if ("stream" in one) await events(one.stream);
+        // at once: one each, both under way
+        expect(made).toHaveLength(2);
+        expect(made.map((socket) => socket.sent.map((/** @type {any} */ r) => r.model))).toEqual([["gpt-x"], ["second"]]);
+        for (const socket of [...pending]) completeWith("done")(null, socket);
+        for (const started of await Promise.all([first, second])) if ("stream" in started) await events(started.stream);
+        // one after another: back on the first, which holds the session's prefix
+        const running = sockets.run("s1", "at", { ...BODY, model: "third" }, new AbortController().signal);
         await new Promise((resolve) => setTimeout(resolve, 10));
-        expect(made[0].sent.map((/** @type {any} */ r) => r.model)).toEqual(["gpt-x", "second"]);
-        completeWith("two")(null, pending[1]);
-        const two = await second;
-        expect("stream" in two && (await events(two.stream)).at(-1)?.type).toBe("response.completed");
+        completeWith("done")(null, pending.at(-1));
+        const third = await running;
+        if ("stream" in third) await events(third.stream);
+        expect(made[0].sent.map((/** @type {any} */ r) => r.model)).toEqual(["gpt-x", "third"]);
+        expect(made).toHaveLength(2);
+    });
+
+    it("opens at most four connections for a session, the rest waiting for one to come free", async () => {
+        /** @type {any[]} */
+        const pending = [];
+        const { WebSocket, made } = fakeSockets((_request, socket) => pending.push(socket));
+        const sockets = createSockets({ url: URL, WebSocket });
+        const runs = [1, 2, 3, 4, 5].map((n) => sockets.run("s1", "at", { ...BODY, model: `m${n}` }, new AbortController().signal));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(made).toHaveLength(4);
+        expect(pending).toHaveLength(4);
+        completeWith("done")(null, pending[0]);
+        const done = await runs[0];
+        if ("stream" in done) await events(done.stream);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        // the fifth goes on the connection that came free
+        expect(made).toHaveLength(4);
+        expect(made[0].sent.map((/** @type {any} */ r) => r.model)).toEqual(["m1", "m5"]);
+        for (const socket of pending.slice(1)) completeWith("done")(null, socket);
+        await Promise.all(runs);
     });
 
     it("answers a refusal before the response began as an HTTP error", async () => {
