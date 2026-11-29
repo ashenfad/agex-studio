@@ -146,15 +146,27 @@ sent to the model with its thumbnail.
 
 ### Sync
 
-The full images travel apart from the sessions: a branch of the sync
-repo, `media`, holding `media/<sha256>` files. Each update is a commit
-with no parent, built on the last one's tree, so the git history
-doesn't keep an image the sweep removed, and it lands with the same
-compare-and-swap as a session's push (`updateRefs`). A device uploads
-the images its sessions use (the retention rule) after it pushes a
-session, and reads one when it needs it: when the transcript opens it,
-or when a request needs one it doesn't have. A sweep removes from the
-branch what no device's sessions use any more.
+The full images travel apart from the sessions, on a branch of the
+sync repo, `media/store`. Its name has a `/`, so the session roster
+skips it as it skips `dbs/registry`, and it never shows as a session to
+download. It holds `media/<sha256>` for each image, and `uses/<session>`
+for each session: the hashes its head uses (the retention rule). Each
+update is a commit with no parent, built on the last one's tree, so the
+git history doesn't keep an image a sweep removed, and it lands with
+the same compare-and-swap as a session's push (`updateRefs`).
+
+- **Images first.** Before a device pushes a session, it uploads the
+  images the commits it's about to push refer to, and the session's
+  `uses`. Only once those have landed does it push the session, so a
+  reference that reaches the repo always has its image there. A
+  session whose images can't go up yet waits, as a push does on a
+  rate limit.
+- **Reading.** A device reads an image when it needs one: when the
+  transcript opens it, or when a request needs one it doesn't have.
+- **Sweeping.** A sweep of the branch keeps the union of every
+  session's `uses`, archived sessions' included, so it removes nothing
+  a session on another device still needs. Deleting a session
+  everywhere drops its `uses`.
 
 Until this lands, the studio keeps writing images inline (phase 2's
 last slice turns it on), so a session synced to another device never
@@ -210,8 +222,9 @@ Built with images still inline, then turned on.
 
 ### Phase 3: sync
 
-The `media` branch: upload what's in use after a session push, read on
-demand, sweep with the store.
+The `media/store` branch: a session's images and its `uses` uploaded
+before its push, read on demand, swept by the union of every session's
+`uses`.
 
 ## Decisions
 
