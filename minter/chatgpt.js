@@ -62,26 +62,14 @@ export const REFUSED_FIELDS = [
     "user",
 ];
 
-/** @param {unknown} item */
-function isSystemItem(item) {
-    const { role, type } = /** @type {{ role?: unknown, type?: unknown }} */ (item ?? {});
-    return (type === undefined || type === "message") && (role === "system" || role === "developer");
-}
-
-/** A message item's text: its content as a string, or its text parts joined.
- *  @param {any} item */
-function textOf(item) {
-    if (typeof item.content === "string") return item.content;
-    if (!Array.isArray(item.content)) return "";
-    return item.content.map((/** @type {any} */ part) => (typeof part?.text === "string" ? part.text : "")).join("");
-}
-
 /**
  * A Responses request body as plan usage takes it:
  *
  * - streamed and unstored, without the fields it refuses;
- * - the system text that opens the input as `instructions`, and any
- *   later system item as a developer one;
+ * - system items as developer ones, where they stand: the opening
+ *   developer message is part of the prefix the prompt cache keeps,
+ *   while top-level `instructions` come after the input on GPT-6.2 and
+ *   later and are never cached;
  * - top-level function tools grouped in one namespace, and a past call
  *   to one of them (or a forced choice of one) naming it.
  *
@@ -95,10 +83,6 @@ export function planBody(body) {
     out.stream = true;
 
     const input = Array.isArray(out.input) ? out.input : typeof out.input === "string" ? [{ role: "user", content: out.input }] : [];
-    let start = 0;
-    const lead = [];
-    while (start < input.length && isSystemItem(input[start])) lead.push(textOf(input[start++]));
-    if (lead.length > 0) out.instructions = [out.instructions, ...lead].filter((t) => typeof t === "string" && t !== "").join("\n\n");
 
     /** @type {Set<string>} */
     const grouped = new Set();
@@ -112,7 +96,7 @@ export function planBody(body) {
             ];
         }
     }
-    out.input = input.slice(start).map((/** @type {any} */ item) => {
+    out.input = input.map((/** @type {any} */ item) => {
         if (item?.role === "system") return { ...item, role: "developer" };
         if (item?.type === "function_call" && item.namespace == null && grouped.has(item.name)) return { ...item, namespace: TOOL_NAMESPACE };
         return item;
