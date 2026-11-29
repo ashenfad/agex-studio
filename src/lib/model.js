@@ -141,7 +141,7 @@ function baseModel(s, opts) {
             ...(opts.fetch && { fetch: opts.fetch }),
         })(modelOf(s), provider && { provider });
     }
-    if (s.accessMode === "chatgpt") return planModel(modelOf(s), opts.fetch ? { fetch: opts.fetch } : {});
+    if (s.accessMode === "chatgpt") return planModel(modelOf(s), { session: opts.session, ...(opts.fetch && { fetch: opts.fetch }) });
     if (s.accessMode !== "custom") {
         throw new Error(`no model for access mode ${JSON.stringify(s.accessMode)}`);
     }

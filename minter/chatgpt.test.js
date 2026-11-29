@@ -45,7 +45,7 @@ function memoryStore() {
 /**
  * A helper over a fake OpenAI, and the form posts that reached it.
  *
- * @param {{ token?: (form: URLSearchParams) => Response | Promise<Response>, responses?: () => Response, now?: () => number }} [fake]
+ * @param {{ token?: (form: URLSearchParams) => Response | Promise<Response>, responses?: () => Response, now?: () => number, sockets?: any }} [fake]
  */
 function helper(fake = {}) {
     const posts = /** @type {{ url: string, form: URLSearchParams }[]} */ ([]);
@@ -105,6 +105,7 @@ function helper(fake = {}) {
         hosts: ["127.0.0.1:8792", "localhost:8792"],
         fetch: /** @type {typeof globalThis.fetch} */ (fetch),
         ...(fake.now && { now: fake.now }),
+        ...(fake.sockets && { sockets: fake.sockets }),
     });
     /** Starts a sign-in; its URL's parameters. */
     async function signIn() {
@@ -366,6 +367,66 @@ describe("the ChatGPT helper", () => {
         expect(body.input[2]).toMatchObject({ id: "rs_1", encrypted_content: "ENC" });
         expect(body.input[3]).toMatchObject({ name: "bash", namespace: TOOL_NAMESPACE });
     });
+
+    it("carries a session's requests on its socket, and others over HTTP", async () => {
+        /** @type {any[]} */
+        const runs = [];
+        const sockets = {
+            run: async (/** @type {string} */ key, /** @type {string} */ token, /** @type {any} */ body) => {
+                runs.push({ key, token, body });
+                return { status: 200, stream: new Response('data: {"type":"response.completed"}\n\n').body };
+            },
+        };
+        const { handle, signedIn, api } = helper({ sockets });
+        await signedIn();
+        const json = { model: "gpt-x", input: "hi", temperature: 1 };
+        const named = await handle(new Request(`${BASE}/v1/responses`, { method: "POST", headers: { origin: STUDIO, "content-type": "application/json", "x-agex-session": "my-session" }, body: JSON.stringify(json) }));
+        expect(named.status).toBe(200);
+        expect(named.headers.get("content-type")).toBe("text/event-stream");
+        expect(named.headers.get("access-control-allow-origin")).toBe(STUDIO);
+        expect(runs).toEqual([{ key: "my-session", token: "at_1", body: { model: "gpt-x", input: [{ role: "user", content: "hi" }], store: false, stream: true } }]);
+        expect(api).toHaveLength(0);
+        await handle(request("/v1/responses", { method: "POST", json }));
+        expect(runs).toHaveLength(1);
+        expect(api.at(-1)?.url).toBe(`${RESOURCE}/responses`);
+    });
+
+    it("goes over HTTP when a session's socket can't be opened", async () => {
+        const sockets = { run: async () => Promise.reject(new Error("the WebSocket to OpenAI didn't open")) };
+        const { handle, signedIn, api } = helper({ sockets });
+        await signedIn();
+        const answer = await handle(new Request(`${BASE}/v1/responses`, { method: "POST", headers: { origin: STUDIO, "content-type": "application/json", "x-agex-session": "s1" }, body: JSON.stringify({ model: "gpt-x", input: "hi" }) }));
+        expect(answer.status).toBe(200);
+        expect(api.at(-1)?.url).toBe(`${RESOURCE}/responses`);
+    });
+
+    it("lets the page name its session in a preflight", async () => {
+        const { handle } = helper();
+        const answer = await handle(new Request(`${BASE}/v1/responses`, { method: "OPTIONS", headers: { origin: STUDIO, "access-control-request-method": "POST", "access-control-request-headers": "content-type,x-agex-session" } }));
+        expect(answer.status).toBe(204);
+        expect(answer.headers.get("access-control-allow-headers")).toContain("x-agex-session");
+    });
+
+    it("names the page's session on its plan model's requests", async () => {
+        /** @type {string[]} */
+        const keys = [];
+        const sockets = {
+            run: async (/** @type {string} */ key) => {
+                keys.push(key);
+                return { status: 400, error: { error: { message: "stop here", type: "invalid_request_error" } } };
+            },
+        };
+        const { handle, signedIn } = helper({ sockets });
+        await signedIn();
+        const pageFetch = /** @type {typeof fetch} */ (async (url, init) => {
+            const headers = new Headers(init?.headers);
+            headers.set("origin", STUDIO);
+            return handle(new Request(String(url), { ...init, headers }));
+        });
+        const model = planModel("gpt-6.1-sol", { helper: BASE, fetch: pageFetch, session: "studio-session-1" });
+        await expect(model.doStream({ prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }] })).rejects.toThrow();
+        expect(keys).toEqual(["studio-session-1"]);
+    });
 });
 
 describe("planBody", () => {
@@ -392,4 +453,3 @@ describe("planBody", () => {
         expect(body.input).toEqual([{ role: "developer", content: [{ type: "input_text", text: "second" }] }, { role: "developer", content: "third" }, { role: "user", content: "go" }]);
     });
 });
-

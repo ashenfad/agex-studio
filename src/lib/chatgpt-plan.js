@@ -33,16 +33,19 @@ const unreachable = (helper) => new PlanError("helper_unreachable", `The ChatGPT
 
 /**
  * `fetch` to the helper: without the placeholder key the SDK sends as a
- * bearer (the helper adds the real one), and with an unreachable helper
- * said in words.
+ * bearer (the helper adds the real one), naming the session when there
+ * is one, and with an unreachable helper said in words.
  *
- * @param {string} helper @param {typeof fetch} base
+ * @param {string} helper @param {typeof fetch} base @param {string} [session]
  * @returns {typeof fetch}
  */
-function helperFetch(helper, base) {
+function helperFetch(helper, base, session) {
     return async (url, init) => {
         const headers = new Headers(init?.headers);
         headers.delete("authorization");
+        // the helper keeps a connection to OpenAI per session: the plan
+        // caches prompts only within one
+        if (session) headers.set("x-agex-session", session);
         try {
             return await base(url, { ...init, headers });
         } catch (e) {
@@ -58,13 +61,17 @@ function helperFetch(helper, base) {
  * the SDK sends past reasoning whole (its encrypted content), not as a
  * reference to a stored response, which plan usage never keeps.
  *
+ * `session` names whose requests these are: the helper carries a
+ * session's requests on one connection to OpenAI, which is all the
+ * plan's prompt cache spans.
+ *
  * @param {string} modelId
- * @param {{ helper?: string, fetch?: typeof fetch }} [opts]
+ * @param {{ helper?: string, fetch?: typeof fetch, session?: string }} [opts]
  */
 export function planModel(modelId, opts = {}) {
     const helper = opts.helper ?? HELPER_URL;
     const base = opts.fetch ?? ((url, init) => fetch(url, init));
-    const model = createOpenAI({ apiKey: "chatgpt-helper", baseURL: `${helper}/v1`, fetch: helperFetch(helper, base) }).responses(modelId);
+    const model = createOpenAI({ apiKey: "chatgpt-helper", baseURL: `${helper}/v1`, fetch: helperFetch(helper, base, opts.session) }).responses(modelId);
     const unstored = (/** @type {any} */ options) => ({
         ...options,
         providerOptions: { ...options.providerOptions, openai: { ...options.providerOptions?.openai, store: false } },

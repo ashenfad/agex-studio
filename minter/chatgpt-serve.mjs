@@ -8,6 +8,7 @@
  *   CHATGPT_PORT     8792 unless set; the sign-in callback is http://127.0.0.1:<port>/auth/callback
  *   CHATGPT_HOME     where the credentials live, ~/.config/agex-studio unless set
  *   MINTER_ORIGINS   the pages it answers, comma-separated, in place of the studio's own
+ *   CHATGPT_HTTP_ONLY  set: every request over HTTP, none on a session's WebSocket (no prompt cache)
  *
  * The credentials are one file, chatgpt.json, readable by this account
  * only (0600, in a 0700 directory), written whole each time.
@@ -20,6 +21,7 @@ import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createChatGPTHandler } from "./chatgpt.js";
+import { createSockets } from "./chatgpt-ws.js";
 import { DEFAULT_ORIGINS } from "./handler.js";
 
 /** The largest request body read: a Responses request carries the
@@ -93,6 +95,8 @@ const handle = createChatGPTHandler({
     origins,
     openBrowser,
     log,
+    // a session's requests share a connection, and with it a prompt cache
+    sockets: process.env.CHATGPT_HTTP_ONLY ? undefined : createSockets({ url: "wss://api.openai.com/v1/responses", log }),
 });
 
 const server = createServer(async (req, res) => {
