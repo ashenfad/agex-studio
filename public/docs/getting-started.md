@@ -14,7 +14,7 @@ open in a tab, with your own data and your own model plugged in.
 
 ## What you need
 
-Access to a model, one of two ways:
+Access to a model, one of three ways:
 
 - **OpenRouter** *(recommended)*: one account and one key for models
   from many providers. It also powers the agent's web search and its
@@ -24,6 +24,9 @@ Access to a model, one of two ways:
   OpenAI-compatible API (a local model server, a self-hosted router).
   Useful for local models and private setups. Add an OpenRouter key
   beside it and the agent keeps its web search and media.
+- **Your ChatGPT plan**: ChatGPT Plus or Pro runs the agent, through a
+  small helper you run on your computer. See
+  [Your OpenAI account](#openai).
 
 ### OpenRouter setup
 
@@ -41,9 +44,10 @@ Click the **⚙** at the top right. Settings has three tabs.
 **Advanced**, whose header sums up what's set ("Auto provider · folds
 at 150k").
 
-- **Service**: OpenRouter, or an endpoint of your own (then its
+- **Service**: OpenRouter, an endpoint of your own (then its
   **URL**, its **Shape**, Anthropic or OpenAI-compatible, and its
-  **Key**, if it needs one).
+  **Key**, if it needs one), or your ChatGPT plan (then pairing with
+  the local helper and signing in; see [Your OpenAI account](#openai)).
 - **Key**: your OpenRouter key. A line under it says whether
   OpenRouter accepts it and what it has spent today and this month
   (its "more" shows what's left, for a key with a limit); it's checked when settings

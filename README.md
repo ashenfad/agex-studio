@@ -50,7 +50,9 @@ Nothing is stored on a server of ours. A few features reach other
 origins:
 
 - **Your model's endpoint**, for every turn: OpenRouter, or the one you
-  set. `web` and `media` call OpenRouter too.
+  set. `web` and `media` call OpenRouter too. On a ChatGPT plan, the
+  page talks to the local helper on your machine, which talks to
+  OpenAI (`auth.openai.com` to sign in, `api.openai.com` for the model).
 - **esm.sh**, when code or an app imports a bare npm package.
 - **`apps.agex.studio`**, the origin the preview's iframe loads from (a
   static bootloader; the app's HTML is posted to it in the page, not
@@ -66,7 +68,9 @@ origins:
 2. Open settings (⚙) and enter your OpenRouter key and a model.
 3. Ask for something.
 
-The in-app docs (`public/docs/`) cover sessions, sharing and the agent.
+The in-app docs (`public/docs/`) cover sessions, sharing and the agent,
+and using your OpenAI account: a ChatGPT plan for the agent, through
+the local helper (`pnpm helper`), and an API key for voice calls.
 
 ## Running it locally
 
