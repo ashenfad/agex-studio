@@ -378,6 +378,67 @@ synthesized speech played into the microphone track:
   person typed), or a recap that comes after the greeting, waits for
   the person.
 
+## Phonic
+
+A third service, measured 2026-11-29 (`phonic-service.js`,
+`phonic-channel.js`, `pcm-audio.js`, the helper's `minter/phonic.js`;
+user docs in `public/docs/calls.md`): Phonic's speech-to-speech model
+over a WebSocket, billed by the minute. A real call on it went well.
+
+- **Keys: the helper mints, the page connects.** Phonic's REST API sends
+  CORS headers to `https://phonic.ai` alone (not localhost, not its own
+  subdomains), so a page can't mint a session token on a key, as it
+  does for GPT-Live. Its conversation socket takes any origin, with
+  `?session_token=` (or `?jwt=`, `?conversation_token=`); an API key
+  only goes in a header, which a browser can't set on a socket. So the
+  helper holds `PHONIC_API_KEY` and mints a token per call (`POST
+  /phonic/token`, behind pairing), and the page opens the socket with
+  it. The token is checked only as the socket opens: a call outlasts
+  it. Audio never passes through the helper.
+- **The seam maps nearly one to one.** The voice's one tool, `hand_off`,
+  is defined inline as an `async` `custom_websocket` tool, answered at
+  once ("the builder has it"); quiet context and progress are
+  `add_system_message`; an answer, a `tell` and an instruction are
+  `generate_reply` with a system message; the person's words arrive
+  word by word (`input_text`), and the voice's with its audio chunks,
+  paced as it speaks. Hand-off latency was low: the tool call came as
+  the person's last word did, and the voice spoke 50 ms later.
+- **Audio is raw PCM**, base64 in JSON, both ways: the page sends 16-kHz
+  PCM16 in 20-ms chunks (Phonic refuses more than 40 ms), all the time,
+  silence included, or the socket closes after a minute
+  (`websocket_timeout_sec`); a muted microphone sends silence. Phonic
+  sends 24-kHz audio all the time too, silence between replies: about
+  60% of a test call's chunks were silent, so "still playing" counts
+  only chunks with sound.
+- **`generate_reply` cuts the voice off** mid-sentence (and a second one
+  cuts the first's reply), so replies the studio asks for are held
+  until the voice and the person are quiet, the voice's last sound has
+  played, and any reply of its own that is due (after the person spoke
+  or a hand-off came) has begun.
+- **The voice hands off on its own.** Greeting with a recap of a request
+  that failed, it handed the request off again, unasked, whatever its
+  prompt said. So a reply the studio asks for can't hand off: the tool
+  is taken away for it (`update_tools_subset`, which takes an inline
+  tool's name) and given back as the person starts speaking, and the
+  reply's request says it can't hand off, or it says it will anyway.
+  With both, it offered ("would you like me to pass that along
+  again?"), and the person's "yes, and make the header blue too" was
+  handed off as one request.
+- **Talking over the voice** stops it at once (`interrupted_response`,
+  which carries what it had said), and it answers the new words.
+- **Price**: $0.07 a minute on Starter ($0.065 on Pro, with a $200
+  monthly minimum), no per-token charges, so a long call doesn't cost
+  more per turn as its context grows (what kept Gemini Live out), and
+  silence past 10 seconds bills at 95% off: the quiet while the builder
+  works is nearly free. `no_input_end_conversation_sec` is raised to an
+  hour, or Phonic ends a call after three quiet minutes.
+- **Not yet tried**: echo with speakers (the page plays through Web
+  Audio, not WebRTC, so the browser's echo canceller may not have the
+  voice as its reference); resuming a dropped socket (written, with
+  `reconnect_conv_id` on a fresh token within Phonic's 30 seconds, but
+  not exercised); a real builder's minutes-long hand-offs; voices other
+  than Sabrina; Safari.
+
 ## Open questions
 
 - **How long a hand-off waits.** Nuance says nothing of how long a

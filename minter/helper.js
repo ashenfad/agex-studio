@@ -1,6 +1,7 @@
 /**
  * The local helper: the minter's routes (Nuance Live session tokens,
- * `handler.js`) and the ChatGPT plan's (`chatgpt.js`) on one server,
+ * `handler.js`), Phonic's (`phonic.js`) and the ChatGPT plan's
+ * (`chatgpt.js`) on one server,
  * behind one gate.
  *
  * The gate: a request from a browser has to carry a key from pairing
@@ -49,6 +50,7 @@ export function fromBrowser(request) {
  * @param {object} options
  * @param {(request: Request) => Promise<Response>} options.minter  the Nuance minter's handler
  * @param {(request: Request) => Promise<Response>} options.chatgpt  the ChatGPT plan's handler
+ * @param {(request: Request) => Promise<Response>} [options.phonic]  Phonic's session tokens (`phonic.js`)
  * @param {ReturnType<typeof import("./pairing.js").createPairing>} options.pairing
  * @param {string[]} options.hosts  the `host:port` values it answers to
  * @param {string[]} [options.origins]  the pages it answers
@@ -56,7 +58,7 @@ export function fromBrowser(request) {
  * @returns {(request: Request) => Promise<Response>}
  */
 export function createHelper(options) {
-    const { minter, chatgpt, pairing, hosts, origins = DEFAULT_ORIGINS, log = () => {} } = options;
+    const { minter, chatgpt, phonic, pairing, hosts, origins = DEFAULT_ORIGINS, log = () => {} } = options;
 
     return async function handle(request) {
         const url = new URL(request.url);
@@ -115,6 +117,7 @@ export function createHelper(options) {
             return json(200, { paired: false }, cors);
         }
         if (url.pathname.startsWith("/chatgpt/") || url.pathname.startsWith("/v1/")) return chatgpt(request);
+        if (phonic !== undefined && url.pathname.startsWith("/phonic/")) return phonic(request);
         return minter(request);
     };
 }
