@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { helperRefusal, planModel, planModels, planNoticeSeen, notePlanNoticeSeen } from './chatgpt-plan.js'
+import { get } from 'svelte/store'
+import { helperRefusal, loadPlanModels, planCatalogStore, planModel, planModels, planNoticeSeen, notePlanNoticeSeen } from './chatgpt-plan.js'
 import { KEY_HEADER } from './helper-client.js'
 
 const URL = 'http://127.0.0.1:8791'
@@ -60,5 +61,19 @@ describe('a ChatGPT plan through the helper', () => {
         expect(planNoticeSeen()).toBe(false)
         notePlanNoticeSeen()
         expect(planNoticeSeen()).toBe(true)
+    })
+
+    it("keeps the latest listing's models when an earlier one answers late", async () => {
+        const answer = (slug) => Response.json({ models: [{ slug, display_name: slug, visibility: 'list' }] })
+        let releaseSlow
+        const slow = vi.fn(() => new Promise((resolve) => (releaseSlow = () => resolve(answer('from-a')))))
+        const fast = vi.fn(async () => answer('from-b'))
+        planCatalogStore.set(null)
+        const first = loadPlanModels('http://127.0.0.1:1111', slow)
+        await loadPlanModels('http://127.0.0.1:2222', fast)
+        releaseSlow()
+        await first
+        expect(get(planCatalogStore)?.map((m) => m.slug)).toEqual(['from-b'])
+        planCatalogStore.set(null)
     })
 })

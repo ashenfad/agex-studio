@@ -130,10 +130,19 @@ export async function planModels(url, fetchImpl = network) {
  *  @type {import("svelte/store").Writable<PlanModel[] | null>} */
 export const planCatalogStore = writable(null);
 
-/** Lists the plan's models into `planCatalogStore`. @param {string} url @param {Fetch} [fetchImpl] */
+/** Counts listings, so only the latest one's answer is kept. */
+let listings = 0;
+
+/**
+ * Lists the plan's models into `planCatalogStore`: the latest listing's
+ * answer, so a slow one from a helper since replaced is dropped.
+ *
+ * @param {string} url @param {Fetch} [fetchImpl]
+ */
 export async function loadPlanModels(url, fetchImpl = network) {
+    const mine = ++listings;
     const list = await planModels(url, fetchImpl);
-    planCatalogStore.set(list);
+    if (mine === listings) planCatalogStore.set(list);
     return list;
 }
 
