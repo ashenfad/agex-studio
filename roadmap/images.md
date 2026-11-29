@@ -106,8 +106,9 @@ twice is stored once.
   `prepare` has applied the fold), the loop resolves each reference in
   the request's messages to the full image, cached for the turn. An
   image the store no longer has goes as its thumbnail. A fold's
-  summary calls are resolved the same way. For a model without vision,
-  images are left out as now.
+  summary calls get the thumbnails: a summary is text about earlier
+  turns, and it spares reading every image the fold covers. For a model
+  without vision, images are left out as now.
 - **The transcript.** It shows the thumbnail, and the full image when
   it's opened and the store has it.
 
