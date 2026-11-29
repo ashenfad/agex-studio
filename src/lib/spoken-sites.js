@@ -2,7 +2,9 @@
  * Sites allowed out loud ("allow github"), judged from the person's own
  * words, never by the persona or the agent. A line must name each site
  * it allows, with a verb that allows ("allow", "approve", "grant",
- * "permit"), and neither negate nor ask.
+ * "permit"), and neither negate nor ask. Or it allows them all ("allow
+ * all", "allow them all", "approve everything"), as the card's Allow
+ * button does, when it makes no exception ("all but Expedia").
  *
  * A site is named by its whole domain, or by its spoken name: the label
  * of its registrable domain before the public suffix, from the full
@@ -20,6 +22,12 @@ import { getDomain, getDomainWithoutSuffix } from "tldts";
 const SUFFIXES = { allowPrivateDomains: true };
 
 const ALLOWS = /\b(allow|allowed|approve|approved|grant|granted|permit|permitted)\b/;
+/** Every site asked for, said as one, right after the verb: "allow all",
+ *  "allow them all", "approve everything", "allow every site". Not "allow
+ *  Airbnb, that's all". */
+const ALL = /\b(allow|approve|grant|permit)\s+(them\s+|these\s+|those\s+|'em\s+)?(all|every|everything)\b/;
+/** An exception, which only the card can make. */
+const EXCEPT = /\b(except|but|besides|apart|other than|without|only|unless)\b/;
 const REFUSES = /\b(no|not|nope|never|deny|denied|refuse|block|stop|wait|cancel)\b|\b(don't|dont|doesn't|won't|can't|shouldn't|do not)\b|n't\b/;
 /** Words a line may hold besides the sites and still only allow them:
  *  the verbs, assent, courtesy, fillers and the words that join them. */
@@ -29,7 +37,7 @@ const ALLOWING_WORDS = new Set(
         "yes yeah yep yup ok okay sure fine good great please thanks thank go ahead " +
         "uh um umm er erm hmm mm " +
         "i you we can could let lets let's just now do it its it's them they that that's this those these " +
-        "and also too both all the a an to for site sites website websites dot"
+        "and also too both all every everything of the a an to for site sites website websites dot"
     ).split(" "),
 );
 
@@ -132,6 +140,7 @@ export function voiceApproval(text, domains) {
     const said = heard(text).trim();
     if (said === "" || said.endsWith("?")) return [];
     if (!ALLOWS.test(said) || REFUSES.test(said)) return [];
+    if (ALL.test(said)) return EXCEPT.test(said) ? [] : [...domains];
     const spoken = namesOf(domains);
     return domains.filter((domain) => names(said, domain, spoken.get(domain)));
 }

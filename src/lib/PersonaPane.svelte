@@ -8,6 +8,7 @@
      *  until the person closes it. Its voice plays from the
      *  page, not here, so it is heard from any session. */
     import { personaCall } from './persona-call.svelte.js'
+    import { FEW_SITES } from './call-asks.js'
     import VoiceMark from './VoiceMark.svelte'
 
     /** @type {HTMLVideoElement | undefined} */
@@ -90,7 +91,8 @@
                 <button class="btn secondary" onclick={() => personaCall.dismiss()}>Close</button>
             {/if}
             {#if personaCall.allowed}
-                <span class="status allowed">Allowed {personaCall.allowed.domains.join(', ')} by voice</span>
+                {@const allowed = personaCall.allowed.domains}
+                <span class="status allowed">Allowed {allowed.length > FEW_SITES ? `${allowed.length} sites` : allowed.join(', ')} by voice</span>
                 <button class="btn secondary small" onclick={() => personaCall.undoAllowed()}>Undo</button>
             {/if}
             {#if status}
