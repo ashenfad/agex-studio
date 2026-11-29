@@ -397,6 +397,8 @@ describe("words for the persona", () => {
         expect(doingWords("file_write", { path: "app/main.ts" })).toBe("writing the code");
         expect(doingWords("run_ts", {})).toBe("running code");
         expect(doingWords("something_new", {})).toBe("working");
+        expect(doingWords("request_sites", { domains: ["google.com"], why: "directions" })).toBe("waiting for permission to reach google.com, asked for on screen");
+        expect(doingWords("request_sites", {})).toBe("waiting for permission to reach some websites, asked for on screen");
     });
 
     it("say how a turn ended", () => {
