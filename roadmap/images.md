@@ -150,30 +150,62 @@ sent to the model with its thumbnail.
 ### Sync
 
 The full images travel apart from the sessions, on a branch of the
-sync repo, `media/store`. Its name has a `/`, so the session roster
-skips it as it skips `dbs/registry`, and it never shows as a session to
-download. It holds `media/<sha256>` for each image, and `uses/<session>`
-for each session: the hashes its head uses (the retention rule). Each
-update is a commit with no parent, built on the last one's tree, so the
-git history doesn't keep an image a sweep removed, and it lands with
-the same compare-and-swap as a session's push (`updateRefs`).
+sync repo, `media/store`, written as plain git (blobs, a tree, a
+commit) through kvgit's `GithubClient`, not as a kvgit branch. kvgit's
+roster lists only branches with a `kvgit/manifest.json`, and its trash
+only `archived/*`, so session sync never sees it: it never shows as a
+session to download, and emptying the trash leaves it. Its tree:
 
-- **Images first.** Before a device pushes a session, it uploads the
-  images the commits it's about to push refer to, and the session's
-  `uses`. Only once those have landed does it push the session, so a
-  reference that reaches the repo always has its image there. A
-  session whose images can't go up yet waits, as a push does on a
-  rate limit.
-- **Reading.** A device reads an image when it needs one: when the
-  transcript opens it, or when a request needs one it doesn't have.
-- **Sweeping.** A sweep of the branch keeps the union of every
-  session's `uses`, archived sessions' included, so it removes nothing
-  a session on another device still needs. Deleting a session
-  everywhere drops its `uses`.
+```
+media/<sha256>   an image's bytes
+uses.json        {"format": 1, "sessions": {"<session>": {"head": "<commit>", "media": ["<sha256>", …]}}}
+```
+
+`uses.json` says, for each synced session, the full images its head
+uses (the retention rule, with the pushing device's horizon) and which
+head that was. One file rather than one per session: every update is a
+compare-and-swap of the branch's one ref anyway, and a sweep reads it
+in one request.
+
+Each update is a commit with no parent, its tree built on the last
+one's (`POST git/trees` with `base_tree`), landed by a GraphQL
+`updateRefs` from the commit read to the new one (forced, since it
+doesn't descend): the same compare-and-swap a session's push uses. A
+lost race re-reads the branch and tries again. The git history keeps
+no image an update removed.
+
+- **Images first.** A sync pulls a session, and only when it then has
+  something to push does it update the branch: it uploads the images
+  in use at the head it will push that the branch lacks (one blob
+  each), sets the session's `uses.json` entry, and lands that, before
+  the session's push. A reference that reaches the repo always has its
+  image there. A session whose images can't go up yet (a rate limit, a
+  lost race tried too often) waits, as a push does. Nothing is written
+  when the head was already recorded, or uses no images.
+- **Two devices, one session.** An update replaces a session's entry
+  only when the entry's `head` is this push's head or one of its
+  ancestors (the device has it, after the pull); otherwise, the other
+  device's newer head, it keeps the union of both. A push that then
+  loses its race (the session diverged) never takes from the repo what
+  the other device's head needs; the next push from a device that has
+  both heads (keep mine writes on top of the synced one) replaces it.
+- **Sweeping, in every update.** An image no entry names goes in the
+  same commit. No minimum age is needed here: an image lands in the
+  same commit as the entry naming it. A session in the trash keeps its
+  entry, so a restore finds its images; emptying the trash removes the
+  entries of the sessions it deleted (and their images, with them).
+- **Reading, on demand.** A session's `media` store is read-through:
+  an image missing here is looked up on the branch (one GraphQL query
+  for the tree, kept a minute), read by its blob (`getBlobRaw`),
+  checked against its SHA-256 and put in the local media store; a miss
+  is remembered for a few minutes, so a request's images don't each
+  ask again. The model, the transcript and a bundle's export all read
+  through it.
 
 Until this lands, the studio keeps writing images inline (phase 2's
 last slice turns it on), so a session synced to another device never
-holds a reference that device can't fetch.
+holds a reference that device can't fetch. An older studio on another
+device reads a reference's thumbnail, and writes inline.
 
 ## Old sessions
 
@@ -225,13 +257,28 @@ Built with images still inline, then turned on.
 3. Compact forks in the new form.
 4. Bundles and gists with their images (bundle format 2), and those
    made "as it is now" in the new form.
-5. Turned on, once phase 3 has landed.
+5. Turned on, once phase 3 has landed (phase 3's last slice).
 
 ### Phase 3: sync
 
-The `media/store` branch: a session's images and its `uses` uploaded
-before its push, read on demand, swept by the union of every session's
-`uses`.
+All the studio's (`media-sync.js`), on kvgit's `GithubClient` as it is:
+no kvgit change. Tested on kvgit's fake GitHub, then live on a scratch
+sync repo.
+
+1. **The branch.** Read it (its commit, tree, `uses.json` and media
+   entries, in one query) and update it (blobs, a tree on the last
+   one's, a parentless commit, `updateRefs`; a lost race re-read and
+   retried), each update sweeping the images no entry names.
+2. **Images first.** `Sync.syncNow`: pull, then, with something to
+   push, the session's images and entry (the ancestry rule), then the
+   push; held on a rate limit; nothing written for a head already
+   recorded. Emptying the trash removes the deleted sessions' entries.
+3. **Reading on demand.** The read-through media store, for sessions'
+   requests, the transcript and bundles, with its miss cache.
+4. **Turned on** (phase 2's slice 5): `IMAGES_BY_REFERENCE` on, after a
+   live run on a scratch repo across two browsers: a screenshot taken
+   on one, opened full and sent full to the model on the other; a fold
+   and the horizon sweeping it from the branch.
 
 ## Decisions
 
@@ -240,7 +287,10 @@ Proposed defaults; each is a setting or a constant, so any can change:
 - **The horizon: 20 runs**, counted at each session's head, not days.
 - **Thumbnails: 480px across at most, WebP**, about 15–30 KB against a
   few hundred KB for a screenshot.
-- **Full images read on demand**, by the transcript and by requests.
+- **Full images read on demand**, by the transcript and by requests,
+  from the sync repo when not here.
+- **One `uses.json`** on the `media/store` branch, each entry with the
+  head it was written for, rather than a file per session.
 - **Bundles and gists carry the images in use**, not every image the
   history ever held.
 - **No history rewrite**; old sessions move over by a compact fork,
