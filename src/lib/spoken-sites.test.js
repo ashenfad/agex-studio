@@ -70,6 +70,16 @@ describe("allowing sites out loud", () => {
         }
     });
 
+    it("allows nothing for a question its transcript left without a \"?\"", () => {
+        const many = ["airbnb.com", "vrbo.com", "booking.com", "expedia.com"];
+        for (const line of ["Can I allow all", "Could you allow all", "Should we allow them all", "Do I allow everything", "What if I allow all", "How do I allow all", "If you allow all", "Should we allow Airbnb"]) {
+            expect(voiceApproval(line, many)).toEqual([]);
+        }
+        // a statement with the same words still allows
+        expect(voiceApproval("You can allow all.", many)).toEqual(many);
+        expect(voiceApproval("We can allow Airbnb.", many)).toEqual(["airbnb.com"]);
+    });
+
     it("allows only the site named when \"all\" qualifies it", () => {
         const many = ["airbnb.com", "vrbo.com", "booking.com", "expedia.com"];
         expect(voiceApproval("Allow every Airbnb site.", many)).toEqual(["airbnb.com"]);

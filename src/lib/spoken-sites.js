@@ -2,7 +2,8 @@
  * Sites allowed out loud ("allow github"), judged from the person's own
  * words, never by the persona or the agent. A line must name each site
  * it allows, with a verb that allows ("allow", "approve", "grant",
- * "permit"), and neither negate, ask, nor make an exception ("but",
+ * "permit"), and neither negate, ask (with or without its "?": "can I
+ * allow all"), nor make an exception ("but",
  * "except", "excluding", "minus": an exception is the card's to make).
  * Or it allows them all, as the card's Allow button does: "allow all",
  * "allow them all", "approve everything", and nothing more. Said with a
@@ -30,6 +31,10 @@ const ALLOWS = /\b(allow|allowed|approve|approved|grant|granted|permit|permitted
  *  "allow them all", "approve everything", "allow every site". Not "allow
  *  Airbnb, that's all". */
 const ALL = /\b(allow|approve|grant|permit)\s+(them\s+|these\s+|those\s+|'em\s+)?(all|every|everything)\b/;
+/** A question or a condition, which transcription may leave without its
+ *  "?": a verb before its subject ("can I", "could you", "should we"),
+ *  or a question's or a condition's word ("what", "how", "if"). */
+const ASKS = /\b(can|could|should|shall|may|might|would|will|do|does|did|must)\s+(i|we|you|they|it|he|she)\b|\b(what|why|how|which|whether|if)\b/;
 /** An exception, which only the card can make. */
 const EXCEPT = /\b(except|excepting|excluding|exclude|minus|save|but|besides|apart|other than|without|unless|skip|skipping|omit|omitting|leave out|leaving out|instead)\b/;
 const REFUSES = /\b(no|not|nope|never|deny|denied|refuse|block|stop|wait|cancel)\b|\b(don't|dont|doesn't|won't|can't|shouldn't|do not)\b|n't\b/;
@@ -142,7 +147,7 @@ function names(said, domain, name) {
  */
 export function voiceApproval(text, domains) {
     const said = heard(text).trim();
-    if (said === "" || said.endsWith("?")) return [];
+    if (said === "" || said.endsWith("?") || ASKS.test(said)) return [];
     if (!ALLOWS.test(said) || REFUSES.test(said) || EXCEPT.test(said)) return [];
     const spoken = namesOf(domains);
     const named = domains.filter((domain) => names(said, domain, spoken.get(domain)));
