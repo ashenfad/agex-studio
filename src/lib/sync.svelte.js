@@ -15,7 +15,9 @@
  * - **The repo's other sessions** show as cloud sessions to download,
  *   and its archived ones as the trash, restorable until emptied.
  *   Deleting a synced session asks whether to remove it here only or
- *   everywhere (into the trash).
+ *   everywhere (into the trash). What this device moves to or from the
+ *   trash, or empties from it, shows at once and stays so while the
+ *   repo's list of branches catches up (`sync-recent.js`).
  * - **What syncs:** sessions with a title (a new, untouched session
  *   stays local until its first turn), not a delegate's or a task's
  *   branch; and with each, its app's saved data, on a branch of its own
@@ -37,6 +39,7 @@ import { openStore } from "./store.js";
 import { studio } from "./studio.svelte.js";
 import { describe } from "./sync-connect.js";
 import { PACK_BYTES } from "./sync-limits.js";
+import { RecentChanges } from "./sync-recent.js";
 import { SessionBusy } from "./gate.js";
 import { APP_DATA, appBranch, commitAppData, moveAppData, readAppData } from "./app-data.js";
 import { read as readAppStorage, write as writeAppStorage } from "./app-storage.js";
@@ -121,6 +124,8 @@ export class Sync {
     /** @type {Map<string, ReturnType<typeof setTimeout>>} */
     #timers = new Map();
     #lastSweep = 0;
+    /** What this device just moved to or from the trash, or emptied. */
+    #recent = new RecentChanges();
     /** @type {Promise<PackRemote> | null} */
     #remote = null;
     #remoteKey = "";
@@ -514,6 +519,8 @@ export class Sync {
                 if (r.branch.includes(".") || r.branch.includes("/")) continue;
                 (r.archived ? archived : live).set(r.branch, r);
             }
+            // the repo's list can lag behind what this device just did
+            this.#recent.apply(live, archived);
             const here = new Set(this.studio.sessions.map((s) => s.name));
             /** @param {import("@agex-ts/kvgit/github").RosterEntry} r */
             const shown = (r) => {
@@ -666,9 +673,17 @@ export class Sync {
             if (hasApp) await remote.restoreBranch(app).catch(() => false);
             throw new Error("the session changed in the sync repo meanwhile; sync, then delete again");
         }
+        const info = this.studio.sessions.find((s) => s.name === name);
         // restorable from the trash, so its database stays named
         await this.studio.remove(name, { keepDb: true });
-        await this.sweep({ force: true });
+        if (has) {
+            // in the trash at once, and kept there while the repo's list catches up
+            this.#recent.note(name, "trash");
+            this.cloud = this.cloud.filter((c) => c.name !== name);
+            this.trash = [{ name, title: info?.title ?? "", updatedAt: info?.updatedAt ?? Date.now() }, ...this.trash.filter((t) => t.name !== name)];
+        }
+        // the rest checked against the repo in the background: the person needn't wait on it
+        void this.sweep({ force: true });
     }
 
     /** Bring a session back from the trash, here and in the repo.
@@ -676,6 +691,7 @@ export class Sync {
     async restore(name) {
         const remote = await this.#remoteNow();
         if (!(await remote.restoreBranch(name))) throw new Error("it couldn't be restored: is a session of that name back already?");
+        this.#recent.note(name, "live");
         await remote.restoreBranch(appBranch(name)).catch(() => false);
         const kv = (await openStore()).repo.store;
         await clearSyncHead(kv, name, remote);
@@ -688,21 +704,43 @@ export class Sync {
         await this.download(name);
     }
 
-    /** Delete every session in the repo's trash for good. */
+    /** Delete every session in the repo's trash for good. Rejects, the
+     *  trash shown as the repo has it, when another device changed the
+     *  trash meanwhile and nothing was deleted. */
     async emptyTrash() {
         const remote = await this.#remoteNow();
         const gone = this.trash.map((t) => t.name);
-        await remote.emptyTrash();
+        if ((await remote.emptyTrash()) === 0) {
+            // nothing deleted: the trash was empty already, or it changed meanwhile
+            await this.sweep({ force: true });
+            if (this.trash.length > 0) throw new Error("the trash changed on another device meanwhile: look it over, then empty it again");
+            return;
+        }
+        for (const name of gone) this.#recent.note(name, "gone");
         this.trash = [];
-        // gone for good: the databases they named are no longer theirs
-        // (one a session here still names stays named by it)
-        const store = await openStore();
-        const here = new Set(this.studio.sessions.map((s) => s.name));
-        for (const name of gone) if (!here.has(name)) await unlinkDb(store, name);
-        await exclusively(async () => {
-            await this.#syncDbsOf([]).catch(() => undefined);
-            await this.#sweepUnnamedDbs().catch(() => undefined);
-        });
+        // the rest in the background: the person needn't wait on it
+        void this.#forgetDbs(gone);
+    }
+
+    /**
+     * The databases sessions emptied from the trash named, let go: gone
+     * for good, they are no longer theirs (one a session here still
+     * names stays named by it).
+     *
+     * @param {string[]} gone
+     */
+    async #forgetDbs(gone) {
+        try {
+            const store = await openStore();
+            const here = new Set(this.studio.sessions.map((s) => s.name));
+            for (const name of gone) if (!here.has(name)) await unlinkDb(store, name);
+            await exclusively(async () => {
+                await this.#syncDbsOf([]).catch(() => undefined);
+                await this.#sweepUnnamedDbs().catch(() => undefined);
+            });
+        } catch (e) {
+            console.warn("couldn't let go of the emptied sessions' databases:", e);
+        }
     }
 
     /** Whether the repo holds session `name`, as last seen (what
