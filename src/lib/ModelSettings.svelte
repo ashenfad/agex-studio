@@ -1,15 +1,16 @@
 <script>
-    /** The model the studio talks to: OpenRouter or an endpoint of the
-     *  person's own (a direct provider, a local Meridian, a proxy), the
-     *  essentials up front and the rest under Advanced, summed up in a
+    /** The model the studio talks to: OpenRouter, an endpoint of the
+     *  person's own (a direct provider, a local Meridian, a proxy), or
+     *  their ChatGPT plan through the local helper, the essentials up front and the rest under Advanced, summed up in a
      *  line. It edits the settings it's given and saves nothing: its
      *  host keeps them until its own Save (`updateSettings`). Its fields
      *  stand in a column of their own, so it needs no frame around it. */
-    import { USAGE_URL, planModels, planStatus, startPlanSignIn } from './chatgpt-plan.js'
+    import { USAGE_URL, loadPlanModels, notePlanNoticeSeen, planCatalogStore, planModelInfo, planNoticeSeen, planSignOut, planStatus, startPlanSignIn } from './chatgpt-plan.js'
     import { errorText } from './errors.js'
+    import HelperPairing from './HelperPairing.svelte'
     import ModelPicker from './ModelPicker.svelte'
     import RouterKeyCheck from './RouterKeyCheck.svelte'
-    import { WINDOW_SHARE, foldBudgetOf } from './model.js'
+    import { WINDOW_SHARE, contextOf, foldBudgetOf } from './model.js'
     import { catalogStore, contextLabel, modelInfo, priceLabel } from './openrouter-models.js'
     import { endpointLabel, loadEndpoints, routeOf, withRoute } from './openrouter-routing.js'
 
@@ -64,44 +65,57 @@
         s.routerRouting = withRoute(s.routerRouting, s.routerModel, { ...route, ...patch })
     }
 
-    /** On a ChatGPT plan: the helper's word on the sign-in (undefined
-     *  before its first answer, null while it isn't answering), checked
-     *  every few seconds while this is open, so a sign-in finished in
-     *  its own tab shows here; and the plan's models, once signed in.
-     *  @type {Awaited<ReturnType<typeof planStatus>> | undefined} */
+    /** On a ChatGPT plan: whether this browser is paired with the local
+     *  helper (`HelperPairing`), the helper's word on the sign-in
+     *  (undefined before its first answer, null while it isn't
+     *  answering), checked every few seconds while this is open so a
+     *  sign-in finished in its own tab shows here, and the plan's models
+     *  once signed in.
+     *  @type {boolean | null} */
+    let paired = $state(null)
+    /** @type {Awaited<ReturnType<typeof planStatus>> | undefined} */
     let plan = $state(undefined)
-    /** @type {Awaited<ReturnType<typeof planModels>> | null} */
-    let planList = $state(null)
+    let planListed = $state(false)
     let planError = $state('')
+    /** The one-time "You're using your ChatGPT plan" notice, until dismissed. */
+    let showNotice = $state(false)
     $effect(() => {
-        if (s.accessMode !== 'chatgpt') return
+        if (s.accessMode !== 'chatgpt' || paired !== true) return
+        const url = s.helperUrl
         let live = true
         const check = async () => {
-            const now = await planStatus()
+            let now
+            try {
+                now = await planStatus(url)
+            } catch (e) {
+                if (live) planError = errorText(e)
+                return
+            }
             if (!live) return
             plan = now
-            if (now?.plan && planList === null) {
-                planList = []
-                planModels().then(
+            if (now?.plan && !planNoticeSeen()) showNotice = true
+            if (now?.plan && !planListed) {
+                planListed = true
+                loadPlanModels(url).then(
                     (list) => {
-                        if (!live) return
-                        planList = list
-                        if (s.chatgptModel === '' && list.length > 0) s.chatgptModel = list[0].slug
+                        if (live && s.chatgptModel === '' && list.length > 0) s.chatgptModel = list[0].slug
                     },
                     (e) => {
-                        planList = null
+                        planListed = false
                         if (live) planError = errorText(e)
                     },
                 )
             }
         }
-        check()
+        void check()
         const timer = setInterval(check, 3000)
         return () => {
             live = false
             clearInterval(timer)
         }
     })
+    /** What the plan's list says of the chosen model. */
+    const planInfo = $derived((void $planCatalogStore, s.accessMode === 'chatgpt' ? planModelInfo(s.chatgptModel) : null))
     /** Starts a sign-in with ChatGPT: a tab opened now, in the click (a
      *  tab opened after an await is blocked as a popup), sent to OpenAI's
      *  sign-in once the helper says where. */
@@ -110,13 +124,32 @@
         const tab = window.open('', '_blank')
         if (tab) tab.opener = null
         try {
-            const url = await startPlanSignIn()
+            const url = await startPlanSignIn(s.helperUrl)
             if (tab) tab.location.href = url
             else window.open(url, '_blank', 'noopener')
         } catch (e) {
             tab?.close()
             planError = errorText(e)
         }
+    }
+    let signingOut = $state(false)
+    async function signOutPlan() {
+        signingOut = true
+        planError = ''
+        try {
+            const revoked = await planSignOut(s.helperUrl)
+            if (!revoked) planError = 'Signed out here, but OpenAI didn\'t confirm it: you can disconnect agex studio in ChatGPT\'s settings too.'
+            planListed = false
+            plan = await planStatus(s.helperUrl)
+        } catch (e) {
+            planError = errorText(e)
+        } finally {
+            signingOut = false
+        }
+    }
+    function dismissNotice() {
+        notePlanNoticeSeen()
+        showNotice = false
     }
 
     /** Where the OpenRouter key stands, from its check: the link to make
@@ -128,8 +161,12 @@
     /** @param {number} n */
     const foldLabel = (n) => (n === 0 ? 'Never' : `Past ${contextLabel(n)} tokens`)
 
+    /** The model's context window, when its service's list says: again when a list arrives. */
+    const windowSize = $derived((void $catalogStore, void $planCatalogStore, contextOf(s)))
+
     /** What Advanced holds, in a line, so it needn't be opened to know. */
     const summary = $derived.by(() => {
+        void $planCatalogStore
         /** @type {string[]} */
         const parts = []
         if (s.accessMode === 'openrouter') {
@@ -140,8 +177,8 @@
             if (s.routerZdr) parts.push('zero retention')
         }
         // where the catalog doesn't say, the setting does
-        if (s.accessMode !== 'scripted' && info === null) parts.push(s.vision ? 'takes images' : 'text only')
-        if (s.accessMode === 'custom') parts.push(s.routerKey.trim() !== '' ? 'web & media on' : 'web & media off')
+        if (s.accessMode !== 'scripted' && info === null && planInfo === null) parts.push(s.vision ? 'takes images' : 'text only')
+        if (s.accessMode === 'custom' || s.accessMode === 'chatgpt') parts.push(s.routerKey.trim() !== '' ? 'web & media on' : 'web & media off')
         const fold = foldBudgetOf(s)
         parts.push(fold === 0 ? 'never folds' : `folds at ${contextLabel(fold)}`)
         return parts.join(' · ')
@@ -205,34 +242,53 @@
             <input class="input" bind:value={s.endpointModel} placeholder="the endpoint's name for it" />
         </label>
     {:else if s.accessMode === 'chatgpt'}
-        {#if plan === null}
-            <p class="hint under">The ChatGPT helper isn't answering at 127.0.0.1:8792. Run <code>pnpm chatgpt</code> on this computer: it signs you in with ChatGPT and carries the studio's model requests, so no token reaches this page.</p>
-        {:else if plan !== undefined && !plan.plan}
-            <div class="row">
-                <span class="name">Account</span>
-                <div><button class="connect" onclick={connectPlan}>Continue with ChatGPT</button></div>
-            </div>
-            <div class="under">
-                {#if plan.signing_in}<p class="hint">Finish signing in in the tab it opened.</p>{/if}
-                {#if plan.signed_in}<p class="hint warn-text">Signed in as {plan.email}, without plan usage: continue again and allow it.</p>{/if}
-                {#if plan.last_error}<p class="hint warn-text">The last sign-in ended: {plan.last_error}</p>{/if}
-                <p class="hint">Your ChatGPT Plus or Pro plan pays for the agent's model requests, with no API key.</p>
-            </div>
-        {:else if plan !== undefined}
-            <div class="row">
-                <span class="name">Account</span>
-                <span class="hint inline">{plan.email} · Using ChatGPT plan · <a href={USAGE_URL} target="_blank" rel="noreferrer">Manage usage</a></span>
-            </div>
-            <label class="row">
-                <span class="name">Model</span>
-                <select class="input" bind:value={s.chatgptModel}>
-                    {#if planList === null || planList.length === 0}
-                        <option value={s.chatgptModel}>{s.chatgptModel || "Loading the plan's models…"}</option>
-                    {:else}
-                        {#each planList as m (m.slug)}<option value={m.slug}>{m.name}{m.context !== null ? ` · ${contextLabel(m.context)} context` : ''}</option>{/each}
-                    {/if}
-                </select>
-            </label>
+        <HelperPairing url={s.helperUrl} bind:paired />
+        {#if paired === true && plan !== undefined && plan !== null}
+            {#if !plan.plan}
+                <div class="row">
+                    <span class="name">Account</span>
+                    <div><button class="connect" onclick={connectPlan}>Continue with ChatGPT</button></div>
+                </div>
+                <div class="under">
+                    {#if plan.signing_in}<p class="hint">Finish signing in in the tab it opened.</p>{/if}
+                    {#if plan.signed_in}<p class="hint warn-text">Signed in as {plan.email}, without plan usage: continue again and allow it.</p>{/if}
+                    {#if plan.last_error}<p class="hint warn-text">The last sign-in ended: {plan.last_error}</p>{/if}
+                    <p class="hint">A ChatGPT Plus or Pro plan pays for the agent's model requests, with no API key. <a href="/docs/#openai" target="_blank" rel="noreferrer">How it works</a></p>
+                </div>
+            {:else}
+                <div class="row">
+                    <span class="name">Account</span>
+                    <span class="hint inline">{plan.email} · Using ChatGPT plan · <a href={USAGE_URL} target="_blank" rel="noreferrer">Manage usage</a> · <button class="link" onclick={signOutPlan} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button></span>
+                </div>
+                {#if showNotice}
+                    <div class="notice" role="status">
+                        <strong>You're using your ChatGPT plan</strong>
+                        <p>The agent's model requests now count toward your ChatGPT plan's usage. You can see and limit what agex studio uses in ChatGPT's settings.</p>
+                        <div class="notice-actions">
+                            <a href={USAGE_URL} target="_blank" rel="noreferrer">Manage usage</a>
+                            <button class="btn secondary" onclick={dismissNotice}>Got it</button>
+                        </div>
+                    </div>
+                {/if}
+                <label class="row">
+                    <span class="name">Model</span>
+                    <select class="input" bind:value={s.chatgptModel}>
+                        {#if $planCatalogStore === null || $planCatalogStore.length === 0}
+                            <option value={s.chatgptModel}>{s.chatgptModel || "Loading the plan's models…"}</option>
+                        {:else}
+                            {#each $planCatalogStore as m (m.slug)}<option value={m.slug}>{m.name}</option>{/each}
+                            {#if s.chatgptModel !== '' && !$planCatalogStore.some((m) => m.slug === s.chatgptModel)}
+                                <option value={s.chatgptModel}>{s.chatgptModel} (no longer listed)</option>
+                            {/if}
+                        {/if}
+                    </select>
+                </label>
+                {#if planInfo !== null}
+                    <div class="under">
+                        <p class="hint">{[planInfo.context !== null ? `${contextLabel(planInfo.context)} context` : null, planInfo.images ? 'images' : 'text only'].filter((part) => part !== null).join(' · ')}</p>
+                    </div>
+                {/if}
+            {/if}
         {/if}
         {#if planError !== ''}<p class="hint under warn-text">{planError}</p>{/if}
     {/if}
@@ -303,7 +359,7 @@
                         <p class="hint">For every request to OpenRouter: the model, web search and media.</p>
                     </div>
                 {/if}
-                {#if info === null}
+                {#if info === null && planInfo === null}
                     <!-- an endpoint's model, or one OpenRouter doesn't list: only the person can say -->
                     <label class="check">
                         <input type="checkbox" bind:checked={s.vision} />
@@ -317,10 +373,16 @@
                         {#if !FOLD_PRESETS.includes(s.foldBudget)}<option value={s.foldBudget}>{foldLabel(s.foldBudget)}</option>{/if}
                     </select>
                 </label>
-                {#if info !== null && info.context !== null && s.foldBudget > 0 && foldBudgetOf(s) < s.foldBudget}
-                    <p class="hint under">Folds by {contextLabel(foldBudgetOf(s))} with this model: {Math.round(WINDOW_SHARE * 100)}% of its {contextLabel(info.context)} window.</p>
+                {#if windowSize !== null && s.foldBudget > 0 && foldBudgetOf(s) < s.foldBudget}
+                    <p class="hint under">Folds by {contextLabel(foldBudgetOf(s))} with this model: {Math.round(WINDOW_SHARE * 100)}% of its {contextLabel(windowSize)} window.</p>
                 {/if}
-                {#if s.accessMode === 'custom'}
+                {#if s.accessMode === 'chatgpt'}
+                    <label class="row">
+                        <span class="name">Helper</span>
+                        <input class="input" bind:value={s.helperUrl} placeholder="http://127.0.0.1:8791" spellcheck="false" autocomplete="off" />
+                    </label>
+                {/if}
+                {#if s.accessMode === 'custom' || s.accessMode === 'chatgpt'}
                     <div class="group">
                         <span class="sub">Web search and media</span>
                         <label class="row">
@@ -416,6 +478,38 @@
     .segments button.on {
         background: var(--input-bg);
         color: var(--text);
+    }
+    /* the first time a plan is in use, as OpenAI's guidelines ask */
+    .notice {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0.7rem 0.8rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        font-size: 0.85rem;
+    }
+    .notice p {
+        margin: 0;
+        color: var(--text-muted);
+    }
+    .notice-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 0.8rem;
+    }
+    .notice-actions a {
+        color: var(--accent);
+    }
+    .link {
+        background: none;
+        border: none;
+        padding: 0;
+        font: inherit;
+        color: var(--accent);
+        text-decoration: underline;
+        cursor: pointer;
     }
     /* OpenAI's sign-in button: black, its label as their guidelines give it */
     .connect {

@@ -24,7 +24,7 @@ describe("minting a call's token", () => {
 
     it("says a minter that doesn't answer may not be running, or may not answer this page", async () => {
         await expect(mintToken("http://127.0.0.1:8791", down)).rejects.toThrow(MinterError);
-        await expect(mintToken("http://127.0.0.1:8791", down)).rejects.toThrow(/pnpm minter/);
+        await expect(mintToken("http://127.0.0.1:8791", down)).rejects.toThrow(/pnpm helper/);
     });
 
     it("says why the minter refused", async () => {

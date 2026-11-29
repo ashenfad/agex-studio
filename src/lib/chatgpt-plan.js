@@ -1,77 +1,96 @@
 /**
- * A ChatGPT plan as the studio's model (a spike; roadmap/siwc.md). The
- * person signs in with ChatGPT through the local ChatGPT helper
- * (`pnpm chatgpt`, minter/chatgpt.js), which keeps the credentials and
- * carries the page's model requests to OpenAI: OpenAI answers a plan's
- * token without CORS headers, so the page can't call it directly, and
- * no token ever reaches the page.
+ * A ChatGPT plan as the studio's model. The person signs in with
+ * ChatGPT (OpenAI's Sign in with ChatGPT) through the local helper
+ * (`pnpm helper`, minter/), which keeps the credentials and carries the
+ * page's model requests to OpenAI: OpenAI answers a plan's token without
+ * CORS headers, so the page can't call it directly, and no token ever
+ * reaches the page.
  *
  * The AI SDK's OpenAI Responses model builds each request, aimed at the
- * helper's `/v1`; the helper reshapes it as plan usage takes it
- * (streamed, unstored, tools in a namespace, system text as
- * `instructions`, no `temperature` or `max_output_tokens`).
+ * helper's `/v1`; the helper reshapes it as plan usage takes it and
+ * sends it on the session's own WebSocket to OpenAI, which is all a
+ * plan's prompt cache spans. Each request carries the key this browser
+ * paired with (`helper-client.js`).
  */
 
 import { createOpenAI } from "@ai-sdk/openai";
+import { get, writable } from "svelte/store";
+import { HelperError, helperBase, helperHeaders, helperUnpaired, helperUnreachable } from "./helper-client.js";
+import { readLocal, writeLocal } from "./local.js";
 
-export const HELPER_URL = "http://127.0.0.1:8792";
 export const USAGE_URL = "https://chatgpt.com/settings/usage";
 
-/** A refusal from the helper, by its code (`sign_in_required`,
- *  `plan_not_enabled`, `helper_unreachable`). */
-export class PlanError extends Error {
-    /** @param {string} code @param {string} message */
-    constructor(code, message) {
-        super(message);
-        this.name = "PlanError";
-        this.code = code;
-    }
-}
+/** @typedef {typeof fetch} Fetch */
 
-/** @param {string} helper */
-const unreachable = (helper) => new PlanError("helper_unreachable", `The ChatGPT helper isn't answering at ${helper}. Start it with \`pnpm chatgpt\`.`);
+/**
+ * The helper's own refusal (`{error: "code", detail}`), in words for the
+ * person; null for anything else, OpenAI's errors included, which the
+ * AI SDK reads itself.
+ *
+ * @param {string} url @param {number} status @param {any} body
+ * @returns {HelperError | null}
+ */
+export function helperRefusal(url, status, body) {
+    const code = typeof body?.error === "string" ? body.error : null;
+    if (code === null) return null;
+    if (code === "unpaired") return helperUnpaired(url);
+    if (code === "sign_in_required") return new HelperError(code, "You're not signed in with ChatGPT, or the sign-in expired: Continue with ChatGPT in Settings → Model.");
+    if (code === "plan_not_enabled") return new HelperError(code, "You signed in with ChatGPT without letting agex studio use your plan: Continue with ChatGPT again in Settings → Model, and allow it.");
+    if (code === "refresh_unavailable") return new HelperError(code, "The helper couldn't renew your ChatGPT sign-in just now. Try again in a little while.");
+    return new HelperError(code, `The local helper answered ${status}${body?.detail ? `: ${body.detail}` : "."}`);
+}
 
 /**
  * `fetch` to the helper: without the placeholder key the SDK sends as a
- * bearer (the helper adds the real one), naming the session when there
- * is one, and with an unreachable helper said in words.
+ * bearer (the helper adds the plan's), with this browser's pairing key,
+ * naming the session when there is one, and with the helper's own
+ * refusals said in words.
  *
- * @param {string} helper @param {typeof fetch} base @param {string} [session]
- * @returns {typeof fetch}
+ * @param {string} url @param {Fetch} base @param {string} [session]
+ * @returns {Fetch}
  */
-function helperFetch(helper, base, session) {
-    return async (url, init) => {
+function helperFetch(url, base, session) {
+    return async (input, init) => {
         const headers = new Headers(init?.headers);
         headers.delete("authorization");
+        for (const [name, value] of Object.entries(helperHeaders(url))) headers.set(name, value);
         // the helper keeps a connection to OpenAI per session: the plan
         // caches prompts only within one
         if (session) headers.set("x-agex-session", session);
+        let response;
         try {
-            return await base(url, { ...init, headers });
+            response = await base(input, { ...init, headers, credentials: "omit" });
         } catch (e) {
             if (init?.signal?.aborted) throw e;
-            throw unreachable(helper);
+            throw helperUnreachable(url);
         }
+        if (!response.ok) {
+            const refusal = helperRefusal(url, response.status, await response.clone().json().catch(() => null));
+            if (refusal !== null) throw refusal;
+        }
+        return response;
     };
 }
 
+/** @type {Fetch} */
+const network = (input, init) => fetch(input, init);
+
 /**
  * The AI SDK model for `modelId` (a slug from the plan's model list) on
- * the person's ChatGPT plan. Every call goes with `store: false`, so
- * the SDK sends past reasoning whole (its encrypted content), not as a
- * reference to a stored response, which plan usage never keeps.
+ * the person's ChatGPT plan, through the helper at `url`. Every call
+ * goes with `store: false`, so the SDK sends past reasoning whole (its
+ * encrypted content), not as a reference to a stored response, which
+ * plan usage never keeps.
  *
  * `session` names whose requests these are: the helper carries a
- * session's requests on one connection to OpenAI, which is all the
- * plan's prompt cache spans.
+ * session's requests on one connection to OpenAI.
  *
  * @param {string} modelId
- * @param {{ helper?: string, fetch?: typeof fetch, session?: string }} [opts]
+ * @param {{ url: string, fetch?: Fetch, session?: string }} opts
  */
-export function planModel(modelId, opts = {}) {
-    const helper = opts.helper ?? HELPER_URL;
-    const base = opts.fetch ?? ((url, init) => fetch(url, init));
-    const model = createOpenAI({ apiKey: "chatgpt-helper", baseURL: `${helper}/v1`, fetch: helperFetch(helper, base, opts.session) }).responses(modelId);
+export function planModel(modelId, opts) {
+    const base = opts.fetch ?? network;
+    const model = createOpenAI({ apiKey: "chatgpt-helper", baseURL: `${helperBase(opts.url)}/v1`, fetch: helperFetch(opts.url, base, opts.session) }).responses(modelId);
     const unstored = (/** @type {any} */ options) => ({
         ...options,
         providerOptions: { ...options.providerOptions, openai: { ...options.providerOptions?.openai, store: false } },
@@ -82,18 +101,20 @@ export function planModel(modelId, opts = {}) {
     return wrapped;
 }
 
+/** @typedef {{ slug: string, name: string, context: number | null, images: boolean }} PlanModel */
+
 /**
  * The models the person's plan offers, in OpenAI's order: those meant
- * for a picker (`visibility: "list"`), with their context windows.
+ * for a picker (`visibility: "list"`), with their context windows and
+ * whether they take images.
  *
- * @param {{ helper?: string, fetch?: typeof fetch }} [opts]
- * @returns {Promise<{ slug: string, name: string, context: number | null, images: boolean }[]>}
+ * @param {string} url @param {Fetch} [fetchImpl]
+ * @returns {Promise<PlanModel[]>}
  */
-export async function planModels(opts = {}) {
-    const helper = opts.helper ?? HELPER_URL;
-    const response = await helperFetch(helper, opts.fetch ?? ((url, init) => fetch(url, init)))(`${helper}/v1/models`);
+export async function planModels(url, fetchImpl = network) {
+    const response = await helperFetch(url, fetchImpl)(`${helperBase(url)}/v1/models`);
     const body = await response.json().catch(() => null);
-    if (!response.ok) throw new PlanError(body?.error ?? "models", body?.detail ?? `The model list answered ${response.status}.`);
+    if (!response.ok) throw new HelperError("models", body?.error?.message ?? `The plan's model list answered ${response.status}.`);
     const models = Array.isArray(body?.models) ? body.models : [];
     return models
         .filter((/** @type {any} */ m) => m?.visibility === "list" && typeof m.slug === "string")
@@ -105,37 +126,86 @@ export async function planModels(opts = {}) {
         }));
 }
 
+/** The plan's models once listed (`loadPlanModels`); null before.
+ *  @type {import("svelte/store").Writable<PlanModel[] | null>} */
+export const planCatalogStore = writable(null);
+
+/** Lists the plan's models into `planCatalogStore`. @param {string} url @param {Fetch} [fetchImpl] */
+export async function loadPlanModels(url, fetchImpl = network) {
+    const list = await planModels(url, fetchImpl);
+    planCatalogStore.set(list);
+    return list;
+}
+
+/** What the plan's list says of `slug`; null before the list, or for a model it doesn't list.
+ *  @param {string} slug */
+export function planModelInfo(slug) {
+    return get(planCatalogStore)?.find((m) => m.slug === slug) ?? null;
+}
+
+/**
+ * The helper's word on the sign-in. Null when the helper isn't
+ * answering; a `HelperError` for this browser not being paired.
+ *
+ * @param {string} url @param {Fetch} [fetchImpl]
+ * @returns {Promise<{ signed_in: boolean, plan: boolean, email: string | null, signing_in: boolean, last_error: string | null } | null>}
+ */
+export async function planStatus(url, fetchImpl = network) {
+    let response;
+    try {
+        response = await helperFetch(url, fetchImpl)(`${helperBase(url)}/chatgpt/status`);
+    } catch (e) {
+        if (e instanceof HelperError && e.code === "unreachable") return null;
+        throw e;
+    }
+    return response.ok ? await response.json() : null;
+}
+
+/** @param {string} url @param {string} path @param {Fetch} fetchImpl */
+async function post(url, path, fetchImpl) {
+    const response = await helperFetch(url, fetchImpl)(`${helperBase(url)}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+    });
+    return response.json().catch(() => ({}));
+}
+
 /**
  * Starts a sign-in through the helper: the authorize URL, for the page
  * to open in a tab of its own; the helper hears the callback.
  *
- * @param {{ helper?: string }} [opts]
+ * @param {string} url @param {Fetch} [fetchImpl]
  * @returns {Promise<string>}
  */
-export async function startPlanSignIn(opts = {}) {
-    const helper = opts.helper ?? HELPER_URL;
-    let response;
-    try {
-        response = await fetch(`${helper}/chatgpt/sign-in`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-    } catch {
-        throw unreachable(helper);
-    }
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok || typeof body.authorize_url !== "string") throw new PlanError(body.error ?? "helper", body.detail ?? `The ChatGPT helper answered ${response.status}.`);
+export async function startPlanSignIn(url, fetchImpl = network) {
+    const body = await post(url, "/chatgpt/sign-in", fetchImpl);
+    if (typeof body?.authorize_url !== "string") throw new HelperError("sign_in", "The helper didn't say where to sign in.");
     return body.authorize_url;
 }
 
 /**
- * The helper's word on the sign-in. Null when the helper isn't answering.
+ * Signs out of ChatGPT: the helper revokes the sign-in at OpenAI and
+ * forgets its tokens. Whether OpenAI confirmed the revocation.
  *
- * @param {{ helper?: string }} [opts]
- * @returns {Promise<{ signed_in: boolean, plan: boolean, email: string | null, signing_in: boolean, last_error: string | null } | null>}
+ * @param {string} url @param {Fetch} [fetchImpl]
+ * @returns {Promise<boolean>}
  */
-export async function planStatus(opts = {}) {
-    try {
-        const response = await fetch(`${opts.helper ?? HELPER_URL}/chatgpt/status`);
-        return response.ok ? await response.json() : null;
-    } catch {
-        return null;
-    }
+export async function planSignOut(url, fetchImpl = network) {
+    const body = await post(url, "/chatgpt/sign-out", fetchImpl);
+    planCatalogStore.set(null);
+    return body?.revoked === true;
+}
+
+/** Where the first-use notice's dismissal is kept. */
+const NOTICE_KEY = "agex-studio-chatgpt-plan-notice";
+
+/** Whether the person has seen the "You're using your ChatGPT plan" notice. */
+export function planNoticeSeen() {
+    return readLocal(NOTICE_KEY) === "seen";
+}
+
+/** Remembers that the notice was seen, so it shows once. */
+export function notePlanNoticeSeen() {
+    writeLocal(NOTICE_KEY, "seen");
 }

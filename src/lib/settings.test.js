@@ -44,6 +44,20 @@ describe('settings', () => {
         expect(migrate(saved({ apiKey: 'x' }))).not.toHaveProperty('apiKey')
     })
 
+    it('read a saved minter URL as the helper URL, for calls and the ChatGPT plan alike', async () => {
+        const { DEFAULTS, migrate } = await import('./settings.js')
+        const saved = (over) => ({ ...DEFAULTS, ...over })
+        expect(migrate(saved({ minterUrl: 'http://127.0.0.1:9000' })).helperUrl).toBe('http://127.0.0.1:9000')
+        expect(migrate(saved({ minterUrl: 'http://127.0.0.1:9000', helperUrl: 'http://127.0.0.1:9100' })).helperUrl).toBe('http://127.0.0.1:9100')
+        expect(migrate(saved({ minterUrl: 'x' }))).not.toHaveProperty('minterUrl')
+    })
+
+    it('say a ChatGPT plan reaches a model once one is chosen', async () => {
+        const { DEFAULTS, isConfigured } = await import('./settings.js')
+        expect(isConfigured({ ...DEFAULTS, accessMode: 'chatgpt' })).toBe(false)
+        expect(isConfigured({ ...DEFAULTS, accessMode: 'chatgpt', chatgptModel: 'gpt-6.1-sol' })).toBe(true)
+    })
+
     it('read saved settings with one apiKey as two keys', async () => {
         localStorage.setItem('agex-studio-settings', JSON.stringify({ accessMode: 'custom', baseUrl: 'http://localhost:3456', apiKey: 'sk-or-v1-abc', model: 'm' }))
         const { getSettings } = await import('./settings.js')

@@ -77,9 +77,10 @@ export const STORAGE_KEY = "agex-studio-settings";
  *     their machine, and nobody without a minter should be asked).
  * @property {string} callService — the service calls are made on, by id
  *     (`call-services.js`).
- * @property {string} minterUrl — Nuance Live's: the local minter that
- *     mints the persona's session tokens (`pnpm minter`), which holds the
- *     Nuance key so the page never does.
+ * @property {string} helperUrl — the local helper (`pnpm helper`, minter/)
+ *     on this machine: it mints Nuance Live's session tokens, holding
+ *     the Nuance key so the page never does, and carries a ChatGPT plan's
+ *     sign-in and model requests. One URL for both.
  * @property {string} callSetup — Nuance Live's: the minter's setup calls
  *     are minted for.
  * @property {number} callHoldMinutes — how long a call may wait on hold,
@@ -117,7 +118,7 @@ export const DEFAULTS = {
     notifyOnFinish: false,
     personaCalls: false,
     callService: "nuance",
-    minterUrl: "http://127.0.0.1:8791",
+    helperUrl: "http://127.0.0.1:8791",
     callSetup: "builder",
     callHoldMinutes: 5,
     callVoiceApprovals: false,
@@ -140,22 +141,27 @@ function load() {
 }
 
 /**
- * Settings saved with one key and one model for every service, as each
- * service's own.
+ * Settings an earlier studio saved, in today's fields: one key and one
+ * model for every service as each service's own, and the minter's URL
+ * as the helper's.
  *
  * - `apiKey`: an OpenRouter key goes to `routerKey` (on OpenRouter, or
  *   one that looks like OpenRouter's left behind on a custom endpoint,
  *   which is never sent to that endpoint again); a custom endpoint's
  *   own, to `endpointKey`.
  * - `model`: to the model of the service it was saved with.
+ * - `minterUrl`: the helper's URL (`helperUrl`), for calls and the
+ *   ChatGPT plan alike.
  *
- * @param {Settings & { apiKey?: unknown, model?: unknown }} s
+ * @param {Settings & { apiKey?: unknown, model?: unknown, minterUrl?: unknown }} s
  * @returns {Settings}
  */
 export function migrate(s) {
-    const { apiKey, model, ...rest } = s;
+    const { apiKey, model, minterUrl, ...rest } = s;
     /** @type {Settings} */
     let out = rest;
+    // the minter's URL, from before it was the helper's for the ChatGPT plan too
+    if (typeof minterUrl === "string" && minterUrl.trim() !== "" && rest.helperUrl === DEFAULTS.helperUrl) out = { ...out, helperUrl: minterUrl };
     // a saved model, even a blank one the person cleared, overrides the default
     if (typeof model === "string") {
         if (rest.accessMode === "custom") out = { ...out, endpointModel: rest.endpointModel || model };

@@ -17,6 +17,7 @@
     import { errorText } from './errors.js'
     import Dialog from './Dialog.svelte'
     import ModelSettings from './ModelSettings.svelte'
+    import HelperPairing from './HelperPairing.svelte'
     import { getSettings, updateSettings } from './settings.js'
     import { GIST_TOKEN_URL } from './gist.js'
     import { notificationPermission, requestNotificationPermission } from './notify.js'
@@ -93,7 +94,7 @@
     }
     async function checkTheMinter() {
         checking = true
-        const [check, listed] = await Promise.all([checkMinter(s.minterUrl, fetch, s.callSetup), minterSetups(s.minterUrl)])
+        const [check, listed] = await Promise.all([checkMinter(s.helperUrl, fetch, s.callSetup), minterSetups(s.helperUrl)])
         minterCheck = check
         setups = listed
         checking = false
@@ -301,11 +302,12 @@
             {/each}
         </div>
         {#if service === 'nuance'}
-            <p class="hint">A voice and a face. Needs the minter, a local server holding your Nuance key: run <code>pnpm minter</code> in a studio checkout, with <code>NUANCE_API_KEY</code> in its <code>.env</code>.</p>
+            <p class="hint">A voice and a face. Needs the local helper, holding your Nuance key: run <code>pnpm helper</code> in a studio checkout, with <code>NUANCE_API_KEY</code> in its <code>.env</code>.</p>
             <label class="row">
-                <span class="name">Minter</span>
-                <input class="input" bind:value={s.minterUrl} placeholder="http://127.0.0.1:8791" spellcheck="false" autocomplete="off" />
+                <span class="name">Helper</span>
+                <input class="input" bind:value={s.helperUrl} placeholder="http://127.0.0.1:8791" spellcheck="false" autocomplete="off" />
             </label>
+            <HelperPairing url={s.helperUrl} />
             {#if setups.length > 1}
                 <label class="row">
                     <span class="name">Setup</span>
@@ -315,10 +317,10 @@
                 </label>
             {/if}
             <div class="actions-row">
-                <button class="btn secondary" onclick={checkTheMinter} disabled={checking || s.minterUrl.trim() === ''}>{checking ? 'Checking…' : 'Check'}</button>
+                <button class="btn secondary" onclick={checkTheMinter} disabled={checking || s.helperUrl.trim() === ''}>{checking ? 'Checking…' : 'Check'}</button>
                 {#if minterCheck}<span class="hint" class:warn={!minterCheck.ok}>{minterCheck.text}</span>{/if}
             </div>
-            <p class="hint">If your browser asks to let this page reach your device, that's the minter.</p>
+            <p class="hint">If your browser asks to let this page reach your device, that's the helper.</p>
         {:else if service === 'gpt-live'}
             <p class="hint">A voice only, on your OpenAI key (kept in this browser). OpenAI bills by the minute.</p>
             <label class="row">

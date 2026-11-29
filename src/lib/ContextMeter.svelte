@@ -4,8 +4,9 @@
      * the size past which earlier turns fold into a summary. A click
      * says what it means and offers to fold now.
      */
-    import { foldBudgetOf } from './model.js'
-    import { catalogStore, modelInfo } from './openrouter-models.js'
+    import { planCatalogStore } from './chatgpt-plan.js'
+    import { contextOf, foldBudgetOf } from './model.js'
+    import { catalogStore } from './openrouter-models.js'
     import { settingsStore } from './settings.js'
 
     /** @type {{ session: import('./session.svelte.js').ChatSession }} */
@@ -13,10 +14,10 @@
 
     let open = $state(false)
 
-    // both read OpenRouter's catalog: again when one arrives
-    const budget = $derived((void $catalogStore, foldBudgetOf($settingsStore)))
-    /** The model's context window, when OpenRouter's catalog says. */
-    const window = $derived((void $catalogStore, $settingsStore.accessMode === 'openrouter' ? (modelInfo($settingsStore.routerModel)?.context ?? null) : null))
+    // both read OpenRouter's catalog or the plan's model list: again when one arrives
+    const budget = $derived((void $catalogStore, void $planCatalogStore, foldBudgetOf($settingsStore)))
+    /** The model's context window, when its service's list says. */
+    const window = $derived((void $catalogStore, void $planCatalogStore, contextOf($settingsStore)))
     const tokens = $derived(session.context)
     const share = $derived(budget > 0 && tokens !== null ? Math.min(1, tokens / budget) : 0)
     const level = $derived(share >= 0.9 ? 'high' : share >= 0.6 ? 'mid' : 'low')
