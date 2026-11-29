@@ -36,13 +36,11 @@ class Distribution {
      */
     async importBundle(bytes, from = {}) {
         const { header } = readBundleHeader(bytes);
-        // its full images first, so a reference it brings never lands
-        // without its image; put again for an earlier import, whose may
-        // have been swept
-        if (header.format === 2) await putBundleMedia(bytes, (await openStore()).media);
         await this.studio.refresh();
         const known = this.studio.sessions.find((s) => s.source?.head === header.head);
         if (known !== undefined) {
+            // its full images again: an earlier import's may have been swept
+            if (header.format === 2) await putBundleMedia(bytes, (await openStore()).media);
             // opened from a gist now: where its updates come from
             if (from.gist !== undefined && JSON.stringify(known.source?.gist) !== JSON.stringify(from.gist)) {
                 await this.#setSource(known.name, { head: header.head, gist: from.gist });
@@ -52,7 +50,8 @@ class Distribution {
         }
         const store = await openStore();
         const branch = `${newName()}.import`;
-        await applyBundle(store.repo.store, bytes, branch);
+        // its full images with its commits, the pack checked before either
+        await applyBundle(store.repo.store, bytes, branch, { media: store.media });
         const name = await this.studio.adopt(branch, {
             title: header.title || "Imported",
             source: { head: header.head, ...(from.gist && { gist: from.gist }) },

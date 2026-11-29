@@ -90,6 +90,35 @@ describe("a bundle with its images (format 2)", () => {
         const media = new MediaStore(new Memory());
         await expect(putBundleMedia(damaged, media)).rejects.toThrow("damaged");
     });
+
+    it("writes its images with its commits, and none when its pack is damaged", async () => {
+        const { kv, head } = await source();
+        const bytes = await encodeBundle(kv, head, { title: "With images", shape: "current" }, IMAGES);
+        const { packAt } = readBundleHeader(bytes);
+        const media = new MediaStore(new Memory());
+        // a byte of the pack changed: the pack fails before an image is written
+        const broken = bytes.slice();
+        broken[packAt + 40] ^= 0xff;
+        await expect(applyBundle(new Memory(), broken, "copy", { media })).rejects.toThrow();
+        for (const m of IMAGES) expect(await media.has(m.sha256)).toBe(false);
+        // whole: both
+        await applyBundle(new Memory(), bytes, "copy", { media });
+        for (const m of IMAGES) expect(await media.get(m.sha256)).toEqual(m.bytes);
+    });
+
+    it("takes back the images it added when its commits don't land", async () => {
+        const { kv, head } = await source();
+        const bytes = await encodeBundle(kv, head, { title: "With images", shape: "current" }, IMAGES);
+        const media = new MediaStore(new Memory());
+        // one of them was here before
+        await media.put(/** @type {{ bytes: Uint8Array }} */ (IMAGES[0]).bytes);
+        // the branch exists already: the commits don't land
+        const other = new Memory();
+        await applyBundle(other, bytes, "copy");
+        await expect(applyBundle(other, bytes, "copy", { media })).rejects.toThrow();
+        expect(await media.has(/** @type {{ sha256: string }} */ (IMAGES[0]).sha256)).toBe(true);
+        expect(await media.has(/** @type {{ sha256: string }} */ (IMAGES[1]).sha256)).toBe(false);
+    });
 });
 
 describe("what a bundle carries", () => {
