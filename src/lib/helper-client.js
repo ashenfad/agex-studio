@@ -70,14 +70,16 @@ export const helperUnpaired = (url) =>
 
 /**
  * Whether this browser is paired with the helper at `url`: null when
- * the helper isn't answering.
+ * the helper isn't answering, "outdated" for a helper from before
+ * pairing (a minter that answers without the route).
  *
  * @param {string} url @param {typeof fetch} [fetchImpl]
- * @returns {Promise<boolean | null>}
+ * @returns {Promise<boolean | null | "outdated">}
  */
 export async function helperPaired(url, fetchImpl = (u, i) => fetch(u, i)) {
     try {
         const response = await fetchImpl(`${helperBase(url)}/pair`, { headers: helperHeaders(url), credentials: "omit" });
+        if (response.status === 404) return "outdated";
         if (!response.ok) return null;
         return (await response.json())?.paired === true;
     } catch {

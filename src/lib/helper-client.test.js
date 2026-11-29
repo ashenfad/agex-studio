@@ -45,7 +45,8 @@ describe('pairing with the helper', () => {
     it('asks the helper whether the key is still one it gave', async () => {
         const { fetch, calls } = helper(200, { paired: true })
         expect(await helperPaired(URL, fetch)).toBe(true)
-        expect(await helperPaired(URL, helper(404, {}).fetch)).toBeNull()
+        expect(await helperPaired(URL, helper(404, {}).fetch)).toBe('outdated')
+        expect(await helperPaired(URL, helper(500, {}).fetch)).toBeNull()
         expect(await helperPaired(URL, vi.fn(async () => Promise.reject(new TypeError('down'))))).toBeNull()
         expect(calls[0].url).toBe(`${URL}/pair`)
     })

@@ -104,7 +104,7 @@ export async function checkMinter(url, fetchImpl = fetch, setup = SETUP) {
     if (!response.ok) return { ok: false, text: minterRefusal(response.status, body) };
     if (!body?.key) return { ok: false, text: minterRefusal(503, { error: "no_key" }) };
     if (!Array.isArray(body.setups) || !body.setups.includes(setup)) return { ok: false, text: minterRefusal(404, { error: "setup" }, setup) };
-    return { ok: true, text: "The minter answers, with a key." };
+    return { ok: true, text: "The helper answers, with a Nuance key." };
 }
 
 /**
