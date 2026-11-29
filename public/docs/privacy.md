@@ -57,8 +57,10 @@ agex.studio connects out only when you choose to:
 - **Voice calls.** A call on OpenAI's GPT-Live sends your voice, and
   what the session's agent says it did, to OpenAI (api.openai.com),
   started with the OpenAI API key you've supplied. A call on Nuance
-  Live sends them to Nuance, started with a token the local helper
-  mints with your Nuance key. Their policies govern that traffic.
+  Live sends them to Nuance, and a call on Phonic to Phonic
+  (api.phonic.ai), each started with a token the local helper mints
+  with your key for that service. Their policies govern that traffic.
+  See [Voice calls](#calls).
 - **Web search, page reading and media.** When the agent searches
   the web, the query is routed via Perplexity's Sonar through
   OpenRouter using your key; when it reads a page, OpenRouter

@@ -36,7 +36,8 @@ your sign-in on your computer, and carries the agent's requests to
 OpenAI. Nothing goes through agex.studio. The helper is part of the
 studio's open-source repository, so you can read what it does.
 
-It's the same helper that mints Nuance Live tokens for voice calls.
+It's the same helper that starts Nuance Live and Phonic voice calls
+(see [Voice calls](#calls)).
 
 ### Run the helper
 
@@ -94,8 +95,9 @@ does for other models.
 - **Web search, page reading, images, speech and music.** These run on
   OpenRouter whatever the model. Add an OpenRouter key under
   **Advanced** to keep them.
-- **Voice calls.** A plan doesn't take audio. Use Nuance Live (the
-  helper, with a Nuance key) or GPT-Live with an API key (below).
+- **Voice calls.** A plan doesn't take audio. Use Phonic or Nuance
+  Live (the helper, with their keys) or GPT-Live with an API key
+  (below). See [Voice calls](#calls).
 
 ### Usage and limits
 
