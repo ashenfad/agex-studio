@@ -78,9 +78,9 @@ export const STORAGE_KEY = "agex-studio-settings";
  * @property {string} callService — the service calls are made on, by id
  *     (`call-services.js`).
  * @property {string} helperUrl — the local helper (`pnpm helper`, minter/)
- *     on this machine: it mints Nuance Live's session tokens, holding
- *     the Nuance key so the page never does, and carries a ChatGPT plan's
- *     sign-in and model requests. One URL for both.
+ *     on this machine: it mints Nuance Live's and Phonic's session
+ *     tokens, holding their keys so the page never does, and carries a
+ *     ChatGPT plan's sign-in and model requests. One URL for all.
  * @property {string} callSetup — Nuance Live's: the minter's setup calls
  *     are minted for.
  * @property {number} callHoldMinutes — how long a call may wait on hold,
@@ -93,6 +93,8 @@ export const STORAGE_KEY = "agex-studio-settings";
  *     starts each call with it, and the call never carries it.
  * @property {string} liveModel — OpenAI GPT-Live's: its model.
  * @property {string} liveVoice — OpenAI GPT-Live's: the persona's voice.
+ * @property {string} phonicVoice — Phonic's: the persona's voice (its
+ *     key is the helper's, `PHONIC_API_KEY`).
  */
 
 /** @type {Settings} */
@@ -125,6 +127,7 @@ export const DEFAULTS = {
     openaiKey: "",
     liveModel: "gpt-live-1.1",
     liveVoice: "marin",
+    phonicVoice: "sabrina",
 };
 
 /** @type {((s: Settings) => void)[]} */

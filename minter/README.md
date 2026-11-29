@@ -92,6 +92,8 @@ machine is trusted as anything that can read the helper's files.
 | `GET /health` | `{ok, key, setups}`: whether it has a Nuance key, and its setups' names |
 | `GET /setups` | each setup's `name`, `description`, `persona` and `delegation` |
 | `POST /token` | `{"setup": name}` in, `{token, setup, warnings}` out: a Nuance session token |
+| `GET /phonic/health` | `{ok, key}`: whether it has a Phonic key |
+| `POST /phonic/token` | `{token, expires_at}`: a Phonic session token for one call (Phonic's API answers only its own site's pages, so a page can't mint one) |
 | `GET /chatgpt/status` | whether someone is signed in with ChatGPT and allowed plan usage; no tokens |
 | `POST /chatgpt/sign-in` | `{authorize_url}`: OpenAI's sign-in, for the page to open; `{"open": true}` opens it in the system browser |
 | `GET /auth/callback` | where OpenAI's sign-in returns; exchanges the code |
@@ -205,5 +207,6 @@ helper answers its preflight's private-network question.
 | `HELPER_HOME` | where it keeps the ChatGPT sign-in and the paired browsers' keys; `~/.config/agex-studio` unless set |
 | `NUANCE_API_KEY` | the Nuance API key; without it every mint answers 503 |
 | `NUANCE_API_URL` | `https://api.nuancelabs.ai` unless set |
+| `PHONIC_API_KEY` | the Phonic API key (`ph_…`); without it every Phonic mint answers 503 |
 | `NUANCE_END_USER_ID` | your id for Nuance, so its policy pauses stop you and not the account; a hash of your user name and machine unless set |
 | `CHATGPT_HTTP_ONLY` | set: ChatGPT requests over HTTP only, none on a session's WebSocket (no prompt cache) |

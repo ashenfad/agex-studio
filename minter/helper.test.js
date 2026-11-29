@@ -26,6 +26,7 @@ function helperFor() {
     const handle = createHelper({
         minter: async () => Response.json({ by: "minter" }),
         chatgpt: async () => Response.json({ by: "chatgpt" }),
+        phonic: async () => Response.json({ by: "phonic" }),
         pairing,
         hosts: ["127.0.0.1:8791", "localhost:8791"],
     });
@@ -92,7 +93,7 @@ describe("the helper's gate", () => {
 
     it("turns away a browser that isn't paired, the studio's own origin included", async () => {
         const { handle } = helperFor();
-        for (const path of ["/health", "/token", "/chatgpt/status", "/v1/models"]) {
+        for (const path of ["/health", "/token", "/chatgpt/status", "/v1/models", "/phonic/token"]) {
             const answer = await handle(request(path, { headers: page() }));
             expect(answer.status).toBe(401);
             expect((await answer.json()).error).toBe("unpaired");
@@ -102,7 +103,7 @@ describe("the helper's gate", () => {
         expect((await handle(request("/v1/models", { headers: page("forged") }))).status).toBe(401);
     });
 
-    it("lets a paired page through to the minter's routes and the ChatGPT plan's", async () => {
+    it("lets a paired page through to the minter's routes, the ChatGPT plan's and Phonic's", async () => {
         const { handle, shown } = helperFor();
         const paired = await handle(request("/pair", { method: "POST", headers: page(), json: { code: shown[0] } }));
         expect(paired.status).toBe(200);
@@ -112,6 +113,7 @@ describe("the helper's gate", () => {
         expect(await (await handle(request("/token", { method: "POST", headers: page(key), json: {} }))).json()).toEqual({ by: "minter" });
         expect(await (await handle(request("/chatgpt/status", { headers: page(key) }))).json()).toEqual({ by: "chatgpt" });
         expect(await (await handle(request("/v1/responses", { method: "POST", headers: page(key), json: {} }))).json()).toEqual({ by: "chatgpt" });
+        expect(await (await handle(request("/phonic/token", { method: "POST", headers: page(key), json: {} }))).json()).toEqual({ by: "phonic" });
         // and unpaired, no longer
         await handle(request("/pair/forget", { method: "POST", headers: page(key), json: {} }));
         expect((await handle(request("/health", { headers: page(key) }))).status).toBe(401);

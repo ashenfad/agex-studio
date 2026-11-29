@@ -13,6 +13,7 @@
  *   NUANCE_API_KEY      the Nuance account's API key (nk_…); without it, every mint answers 503
  *   NUANCE_API_URL      Nuance's API, https://api.nuancelabs.ai unless set
  *   NUANCE_END_USER_ID  the person's id for Nuance; a hash of this account and machine unless set
+ *   PHONIC_API_KEY      the Phonic account's API key (ph_…); without it, every Phonic mint answers 503
  *   CHATGPT_HTTP_ONLY   set: ChatGPT requests over HTTP only, none on a session's WebSocket (no prompt cache)
  *
  * The minter's setups are the JSON files in setups/, each named for its file.
@@ -30,6 +31,7 @@ import { createSockets } from "./chatgpt-ws.js";
 import { createHandler, DEFAULT_API_URL, DEFAULT_ORIGINS } from "./handler.js";
 import { createHelper } from "./helper.js";
 import { createPairing } from "./pairing.js";
+import { createPhonicHandler } from "./phonic.js";
 
 /** The largest request body read: a ChatGPT request carries the
  *  conversation, its images too. */
@@ -147,6 +149,7 @@ const handle = createHelper({
         // a session's requests share a connection, and with it the plan's prompt cache
         sockets: process.env.CHATGPT_HTTP_ONLY ? undefined : createSockets({ url: "wss://api.openai.com/v1/responses", log }),
     }),
+    phonic: createPhonicHandler({ apiKey: process.env.PHONIC_API_KEY || undefined, log }),
     pairing,
     hosts,
     origins,
@@ -198,5 +201,6 @@ server.listen(port, "127.0.0.1", () => {
     console.log(`  pairing code: ${pairing.code}  (Settings → Model or Settings → Calls, in the studio)`);
     console.log(`  origins:      ${origins.join(", ")}`);
     console.log(`  calls:        ${process.env.NUANCE_API_KEY ? "NUANCE_API_KEY is set" : "NUANCE_API_KEY isn't set: Nuance mints answer 503"}; setups ${Object.keys(setups).join(", ") || "(none)"}`);
+    console.log(`  phonic:       ${process.env.PHONIC_API_KEY ? "PHONIC_API_KEY is set" : "PHONIC_API_KEY isn't set: Phonic mints answer 503"}`);
     console.log(`  ChatGPT:      sign-in returns to http://127.0.0.1:${port}/auth/callback; kept in ${join(home, "chatgpt.json")}`);
 });

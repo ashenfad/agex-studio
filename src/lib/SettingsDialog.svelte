@@ -29,6 +29,7 @@
     import { SERVICES, serviceOf } from './call-services.js'
     import { checkMinter, minterSetups } from './minter-client.js'
     import { LIVE_MODEL, LIVE_VOICES, checkLive } from './live-channel.js'
+    import { PHONIC_VOICES, checkPhonic } from './phonic-service.js'
 
     /** @type {{ onClose: () => void, tab?: 'model' | 'notify' | 'sync' | 'keys' | 'calls' }} */
     let { onClose, tab: firstTab = 'model' } = $props()
@@ -90,6 +91,15 @@
     async function checkGptLive() {
         checking = true
         liveCheck = await checkLive({ key: s.openaiKey, model: s.liveModel || LIVE_MODEL, voice: s.liveVoice })
+        checking = false
+    }
+    /** @type {{ ok: boolean, text: string } | null} */
+    let phonicCheck = $state(null)
+    /** Has the helper mint a Phonic token, which starts nothing: only on
+     *  this click, as for the minter. */
+    async function checkThePhonicHelper() {
+        checking = true
+        phonicCheck = await checkPhonic(s.helperUrl)
         checking = false
     }
     async function checkTheMinter() {
@@ -340,6 +350,23 @@
             <div class="actions-row">
                 <button class="btn secondary" onclick={checkGptLive} disabled={checking || s.openaiKey.trim() === ''}>{checking ? 'Checking…' : 'Check'}</button>
                 {#if liveCheck}<span class="hint" class:warn={!liveCheck.ok}>{liveCheck.text}</span>{/if}
+            </div>
+        {:else if service === 'phonic'}
+            <p class="hint">A voice only. Needs the local helper, holding your Phonic key: run <code>pnpm helper</code> in a studio checkout, with <code>PHONIC_API_KEY</code> in its <code>.env</code>. Phonic bills by the minute, long silences at a twentieth. <a href="/docs/#calls" target="_blank" rel="noreferrer">How it works</a></p>
+            <label class="row">
+                <span class="name">Helper</span>
+                <input class="input" bind:value={s.helperUrl} placeholder="http://127.0.0.1:8791" spellcheck="false" autocomplete="off" />
+            </label>
+            <HelperPairing url={s.helperUrl} />
+            <label class="row">
+                <span class="name">Voice</span>
+                <select class="input" bind:value={s.phonicVoice}>
+                    {#each PHONIC_VOICES as voice (voice)}<option value={voice}>{voice}</option>{/each}
+                </select>
+            </label>
+            <div class="actions-row">
+                <button class="btn secondary" onclick={checkThePhonicHelper} disabled={checking || s.helperUrl.trim() === ''}>{checking ? 'Checking…' : 'Check'}</button>
+                {#if phonicCheck}<span class="hint" class:warn={!phonicCheck.ok}>{phonicCheck.text}</span>{/if}
             </div>
         {/if}
         <h3>Every service</h3>

@@ -5,9 +5,10 @@
 
 import { liveService } from "./live-channel.js";
 import { nuanceService } from "./nuance-service.js";
+import { phonicService } from "./phonic-service.js";
 
 /** @type {import("./calls.js").CallService[]} */
-export const SERVICES = [nuanceService, liveService];
+export const SERVICES = [nuanceService, liveService, phonicService];
 
 /**
  * The service the settings choose; the first, for one this studio
