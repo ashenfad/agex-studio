@@ -65,7 +65,9 @@ cache.
     - a connection that won't open sends the request over HTTP,
       uncached.
   - **Sign-out**: revokes the refresh token at OpenAI's revocation
-    endpoint and forgets the tokens. The registration and host id stay.
+    endpoint and forgets the account and its registration (OpenAI
+    binds an issued client to its account), so any account may sign
+    in next. The host id stays.
 - **Pairing** (`minter/helper.js`, `minter/pairing.js`,
   `src/lib/helper-client.js`). See "Decisions".
 - **Errors in words.** OpenAI's refusals come back as the AI SDK reads

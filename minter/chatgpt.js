@@ -19,7 +19,7 @@
  *   GET  /chatgpt/status    whether someone is signed in and the plan scope granted; no tokens
  *   POST /chatgpt/sign-in   starts a sign-in: {authorize_url}, opened in the system browser on {"open": true}
  *   GET  /auth/callback     where OpenAI sends the browser back; exchanges the code
- *   POST /chatgpt/sign-out  revokes the refresh token and forgets the tokens
+ *   POST /chatgpt/sign-out  revokes the refresh token and forgets the account, so another may sign in
  *   GET  /v1/models         the plan's model list, from OpenAI
  *   POST /v1/responses      a Responses request, reshaped as plan usage takes it (`planBody`), streamed back
  *   POST /chatgpt/token     a current access token, for a local program only (no Origin): never a page
@@ -782,7 +782,9 @@ export function createChatGPTHandler(options) {
                     log(`sign-out: revocation failed: ${e instanceof Error ? e.message : e}`);
                 }
             }
-            await store.write(forget(saved));
+            // the account and its registration go too: OpenAI binds an issued
+            // client to its account, so the next sign-in may be anyone's
+            await store.write({ version: 1, hostId: saved.hostId, savedAt: new Date(now()).toISOString() });
             log(`signed out${revoked ? "" : " (remote revocation unconfirmed)"}`);
             return json(200, { revoked, usage_url: USAGE_URL }, cors);
         });

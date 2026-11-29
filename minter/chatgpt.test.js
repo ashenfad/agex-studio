@@ -273,18 +273,44 @@ describe("the ChatGPT helper", () => {
         expect((await answer.json()).error).toBe("plan_not_enabled");
     });
 
-    it("revokes the refresh token on sign-out and forgets the tokens", async () => {
-        const { handle, signIn, posts, memory } = helper();
-        const params = await signIn();
-        await handle(callback({ code: "c1", state: /** @type {string} */ (params.get("state")), client_id: ISSUED }));
+    it("revokes the refresh token on sign-out and forgets the account, so another may sign in", async () => {
+        let subject = "user-1";
+        /** @type {string | undefined} */
+        let nonceNow;
+        const { handle, signIn, posts, memory } = helper({
+            token: async (form) =>
+                Response.json({
+                    access_token: `at-${subject}`,
+                    refresh_token: `rt-${subject}`,
+                    id_token: await idToken({ sub: subject, aud: form.get("client_id"), ...(nonceNow && { nonce: nonceNow }) }),
+                    token_type: "Bearer",
+                    expires_in: 3600,
+                    scope: GRANTED,
+                }),
+        });
+        const first = await signIn();
+        nonceNow = first.get("nonce") ?? undefined;
+        await handle(callback({ code: "c1", state: /** @type {string} */ (first.get("state")), client_id: ISSUED }));
+        const hostId = memory.saved.hostId;
         const out = await (await handle(request("/chatgpt/sign-out", { method: "POST", json: {} }))).json();
         expect(out.revoked).toBe(true);
         const revoke = posts.find((p) => p.url.endsWith("/oauth/revoke"));
-        expect(revoke?.form.get("token")).toBe("rt_1");
+        expect(revoke?.form.get("token")).toBe("rt-user-1");
         expect(revoke?.form.get("token_type_hint")).toBe("refresh_token");
         expect(revoke?.form.get("client_id")).toBe(ISSUED);
-        expect(memory.saved).toMatchObject({ clientId: ISSUED, subject: "user-1" });
-        expect(memory.saved.accessToken).toBeUndefined();
+        // the host stays; the account and its registration go
+        expect(memory.saved).toEqual({ version: 1, hostId, savedAt: expect.any(String) });
+
+        // another account signs in next, as a new registration
+        subject = "user-2";
+        const second = await signIn();
+        expect(second.get("client_id")).toBe("dynamic_agent_client");
+        expect(second.get("agent_name_hint")).toBe("agex studio");
+        expect(second.get("ext_agent_host_id")).toBe(hostId);
+        nonceNow = second.get("nonce") ?? undefined;
+        const page = await handle(callback({ code: "c2", state: /** @type {string} */ (second.get("state")), client_id: "oaiapp_other" }));
+        expect(await page.text()).toContain("ChatGPT connected");
+        expect(memory.saved).toMatchObject({ subject: "user-2", clientId: "oaiapp_other", accessToken: "at-user-2" });
     });
 
     it("forwards the model list with the plan's token, answering the page's origin", async () => {

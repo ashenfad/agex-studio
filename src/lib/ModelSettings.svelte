@@ -252,7 +252,8 @@
                 <div class="under">
                     {#if plan.signing_in}<p class="hint">Finish signing in in the tab it opened.</p>{/if}
                     {#if plan.signed_in}<p class="hint warn-text">Signed in as {plan.email}, without plan usage: continue again and allow it.</p>{/if}
-                    {#if plan.last_error}<p class="hint warn-text">The last sign-in ended: {plan.last_error}</p>{/if}
+                    {#if plan.last_error}<p class="hint warn-text">The last sign-in ended: {plan.last_error === 'account_mismatch' ? 'that was a different ChatGPT account from the one signed in before' : plan.last_error}.</p>{/if}
+                    {#if plan.signed_in || plan.registered}<p class="hint">To use another ChatGPT account, <button class="link" onclick={signOutPlan} disabled={signingOut}>{signingOut ? 'signing out…' : 'sign out'}</button> first.</p>{/if}
                     <p class="hint">A ChatGPT Plus or Pro plan pays for the agent's model requests, with no API key. <a href="/docs/#openai" target="_blank" rel="noreferrer">How it works</a></p>
                 </div>
             {:else}

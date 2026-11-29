@@ -116,8 +116,9 @@ hour idle, and one each hour.
 ### Sign out
 
 **Sign out** (in Settings, beside your account) has the helper revoke
-the sign-in at OpenAI and forget it. You can also disconnect agex
-studio in ChatGPT's settings. **Unpair**, under the helper's address,
+the sign-in at OpenAI and forget it. Sign out first to switch to
+another ChatGPT account. You can also disconnect agex studio in
+ChatGPT's settings. **Unpair**, under the helper's address,
 makes this browser forget its pairing.
 
 ### Where things are kept

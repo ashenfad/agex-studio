@@ -95,7 +95,7 @@ machine is trusted as anything that can read the helper's files.
 | `GET /chatgpt/status` | whether someone is signed in with ChatGPT and allowed plan usage; no tokens |
 | `POST /chatgpt/sign-in` | `{authorize_url}`: OpenAI's sign-in, for the page to open; `{"open": true}` opens it in the system browser |
 | `GET /auth/callback` | where OpenAI's sign-in returns; exchanges the code |
-| `POST /chatgpt/sign-out` | revokes the sign-in at OpenAI and forgets its tokens |
+| `POST /chatgpt/sign-out` | revokes the sign-in at OpenAI and forgets the account, so another may sign in |
 | `GET /v1/models` | the plan's model list, from OpenAI |
 | `POST /v1/responses` | a Responses request, reshaped as plan usage takes it, streamed back as SSE |
 | `POST /chatgpt/token` | the access token itself, for a local program only (no `Origin`), never a page |
