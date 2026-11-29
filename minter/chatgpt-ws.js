@@ -217,6 +217,8 @@ export function createSockets(options) {
                 log(`socket ${key}: the page went; closing it to stop the response`);
                 end();
                 drop(key, mine);
+                // gone before the response began: nobody reads the stream, so the run ends here
+                if (!started) resolve({ status: 499, error: { error: "cancelled" } });
                 try {
                     controller.close();
                 } catch {

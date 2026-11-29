@@ -148,7 +148,7 @@ export function planModelInfo(slug) {
  * answering; a `HelperError` for this browser not being paired.
  *
  * @param {string} url @param {Fetch} [fetchImpl]
- * @returns {Promise<{ signed_in: boolean, plan: boolean, email: string | null, signing_in: boolean, last_error: string | null } | null>}
+ * @returns {Promise<{ signed_in: boolean, plan: boolean, email: string | null, registered: boolean, signing_in: boolean, last_error: string | null } | null>}
  */
 export async function planStatus(url, fetchImpl = network) {
     let response;
@@ -186,7 +186,8 @@ export async function startPlanSignIn(url, fetchImpl = network) {
 
 /**
  * Signs out of ChatGPT: the helper revokes the sign-in at OpenAI and
- * forgets its tokens. Whether OpenAI confirmed the revocation.
+ * forgets the account, so another may sign in next. Whether OpenAI
+ * confirmed the revocation.
  *
  * @param {string} url @param {Fetch} [fetchImpl]
  * @returns {Promise<boolean>}

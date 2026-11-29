@@ -153,6 +153,19 @@ describe("the helper's WebSockets", () => {
         expect(made).toHaveLength(2);
     });
 
+    it("ends a run whose page goes before OpenAI's first event, freeing what it held", async () => {
+        const { WebSocket, made } = fakeSockets(() => {});
+        const sockets = createSockets({ url: URL, WebSocket });
+        const page = new AbortController();
+        const running = sockets.run("s1", "at", BODY, page.signal);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(made[0].sent).toHaveLength(1);
+        page.abort();
+        expect(await running).toEqual({ status: 499, error: { error: "cancelled" } });
+        expect(made[0].closed).toBe(true);
+        expect(sockets.size).toBe(0);
+    });
+
     it("ends the stream with an error when OpenAI closes the connection mid-response", async () => {
         const { WebSocket } = fakeSockets((_request, socket) => {
             socket.emit({ type: "response.created", response: { id: "r" } });
