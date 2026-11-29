@@ -28,3 +28,8 @@ done.
   services fit (Nuance Live, OpenAI GPT-Live), how a call starts with a
   recap, holds as the person moves between sessions, ends with the
   session remembering, and what the voice may do for the person.
+- [siwc.md](siwc.md): a spike of the studio's agent on a person's
+  ChatGPT plan through Sign in with ChatGPT: a local helper for the
+  sign-in and, since OpenAI's plan route sends no CORS headers, for
+  every model request; what worked, what stays off a plan, and the
+  recommendation.
