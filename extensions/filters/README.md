@@ -122,13 +122,16 @@ neither widens the other's.
   `model-server.mjs` is a model service of the tests' own, in the
   OpenAI-compatible shape, so a turn on the person's-model path needs no
   key.
-- `build.mjs`, `dev-key.pub`, `site-key.pub`: the builds (below).
+- `build.mjs`, `dev-key.pub`, `site-key.pub`, `crx-key.pub`: the builds
+  (below).
 
 ## Building
 
 ```bash
 pnpm filters:build            # dist/prod: the store's
 pnpm filters:build --site     # dist/site: the studio's download, a fixed id
+pnpm filters:build --site --download dist   # and zipped into the built site
+pnpm filters:build --crx      # dist/crx: the studio's signed package, unpacked
 pnpm filters:build --dev      # dist/dev: a fixed id, for local work and the tests
 ```
 
@@ -138,6 +141,23 @@ minified except in the dev build, which also has the tests' ops
 The site and dev builds each carry a public key, which fixes the id an
 unpacked copy has (`src/ids.js`). Neither needs its private key, and
 neither's is kept. The icons are the browsing extension's.
+
+The studio's site offers it as its help page says
+([`public/docs/site-filters.md`](../../public/docs/site-filters.md)):
+the site build zipped, `/extension/agex-site-filters.zip`
+(`FILTERS_DOWNLOAD`), to load unpacked; and the crx build as a signed
+package, `/extension/agex-site-filters.crx` (`FILTERS_CRX`), for a
+browser that installs a `.crx` from a download (Bare on Android). The
+crx build's id comes from `crx-key.pub`, `bgcedeodeaobmllgkkjamapmnfppfbfg`
+(`CRX_FILTERS_ID`), and its `update_url` names
+`/extension/site-filters-updates.xml` (`FILTERS_UPDATES`), so the browser
+fetches a newer version on its own. Both come from the studio's deploy,
+not its build or dev server: the build job makes them (they bundle
+packages), and its sign job signs the crx build with the private half of
+`crx-key.pub`, the repository's secret `FILTERS_CRX_KEY`, through
+`extension/build.mjs --sign dist --filters <dir>`, which installs
+nothing. A browser takes an update only when the version is higher, so a
+change ships with a bump of `manifest.json`'s `version`.
 
 To try it: `chrome://extensions`, Developer mode, **Load unpacked**, and
 choose `extensions/filters/dist/dev`.

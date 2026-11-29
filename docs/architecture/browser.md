@@ -314,7 +314,10 @@ are and only the manifest differing:
   manifest's version is higher; the studio's note says so (`packed`).
   `extension/test/crx.e2e.mjs` has Chromium install, update and refuse
   a tampered copy, on macOS, the one place Chromium reads external
-  extensions from the profile.
+  extensions from the profile. The site-filter extension's package
+  (`extensions/filters/README.md`) is signed the same way, with a key of
+  its own, from a build the deploy's build job makes, since that
+  extension bundles packages.
 - **`--dev`**: a fixed id (`DEV_EXTENSION_ID`, `dev-key.pub`) that also
   answers `localhost` and `127.0.0.1`, with dev-only ops for the tests.
 - **plain**: the Chrome Web Store's, whose id the store gives
