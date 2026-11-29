@@ -189,6 +189,8 @@ export function createSockets(options) {
                     const left = (opening.get(key) ?? 1) - 1;
                     if (left > 0) opening.set(key, left);
                     else opening.delete(key);
+                    // a slot came free without a connection: a waiting request tries for one itself
+                    if (connection === undefined) wake(key);
                 }
                 // opened with the last sign-in's token: it goes, unused
                 if (generation !== admitted) {
