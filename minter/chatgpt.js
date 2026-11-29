@@ -442,13 +442,14 @@ export function createChatGPTHandler(options) {
      *
      * @param {Record<string, any>} data @param {string[]} [previousScopes]
      */
-    function tokensOf(data, previousScopes) {
+    function tokensOf(data, previousScopes, { refreshing = false } = {}) {
         const scopes = typeof data.scope === "string" ? data.scope.split(/\s+/).filter(Boolean) : previousScopes;
         if (!scopes) throw new AuthError("invalid_token_response", null, "no granted scopes");
         if (typeof data.access_token !== "string" || data.access_token === "") throw new AuthError("invalid_token_response", null, "no access token");
         if (String(data.token_type).toLowerCase() !== "bearer") throw new AuthError("invalid_token_response", null, `token type ${data.token_type}`);
         if (typeof data.expires_in !== "number" || data.expires_in <= 0) throw new AuthError("invalid_token_response", null, "no expiry");
-        if (scopes.includes("offline_access") && (typeof data.refresh_token !== "string" || data.refresh_token === "")) {
+        // a refresh may leave the refresh token as it was: the saved one stays
+        if (!refreshing && scopes.includes("offline_access") && (typeof data.refresh_token !== "string" || data.refresh_token === "")) {
             throw new AuthError("invalid_token_response", null, "no refresh token");
         }
         return {
@@ -585,7 +586,7 @@ export function createChatGPTHandler(options) {
                     refresh_token: saved.refreshToken,
                     resource: RESOURCE,
                 });
-                const tokens = tokensOf(data, saved.scopes);
+                const tokens = tokensOf(data, saved.scopes, { refreshing: true });
                 /** @type {Saved} */
                 let next = { ...saved, ...tokens, refreshToken: tokens.refreshToken ?? saved.refreshToken, savedAt: new Date(now()).toISOString() };
                 // the rotated refresh token is written before anything else can fail
@@ -719,6 +720,8 @@ export function createChatGPTHandler(options) {
             return json(400, { error: "body", detail: "the body is JSON" }, cors);
         }
         if (!isObject(body) || typeof body.model !== "string") return json(400, { error: "body", detail: "a Responses request names its model" }, cors);
+        // plan usage only streams; a request that didn't ask to gets the stream's end, whole
+        const whole = body.stream !== true;
         const shaped = planBody(body);
         /** @type {Record<string, number>} */
         const kinds = {};
@@ -736,7 +739,8 @@ export function createChatGPTHandler(options) {
             try {
                 const started = await sockets.run(key, /** @type {string} */ (saved.accessToken), shaped, request.signal);
                 if ("stream" in started) {
-                    return new Response(started.stream, { headers: { ...cors, "content-type": "text/event-stream", "cache-control": "no-store" } });
+                    const streamed = new Response(started.stream, { headers: { ...cors, "content-type": "text/event-stream", "cache-control": "no-store" } });
+                    return whole ? collected(streamed, cors) : streamed;
                 }
                 return json(started.status, started.error, cors);
             } catch (e) {
@@ -744,11 +748,45 @@ export function createChatGPTHandler(options) {
                 log(`responses: no socket for ${key} (${e instanceof Error ? e.message : e}); going over HTTP`);
             }
         }
-        return forward("/responses", {
+        const forwarded = await forward("/responses", {
             method: "POST",
             headers: { "content-type": "application/json", accept: "text/event-stream" },
             body: JSON.stringify(shaped),
         }, cors, request.signal);
+        return whole && forwarded.ok ? collected(forwarded, cors) : forwarded;
+    }
+
+    /**
+     * A streamed Responses answer as a non-streaming one: the response
+     * its last event carries, as JSON, which is what the AI SDK's
+     * `doGenerate` (a session's title, a call's recap) reads. A failure
+     * comes back as an error, in words.
+     *
+     * @param {Response} streamed @param {Record<string, string>} cors
+     */
+    async function collected(streamed, cors) {
+        const text = await streamed.text();
+        let last = null;
+        for (const line of text.split("\n")) {
+            if (!line.startsWith("data: ")) continue;
+            let event;
+            try {
+                event = JSON.parse(line.slice(6));
+            } catch {
+                continue;
+            }
+            if (["response.completed", "response.incomplete", "response.failed", "error"].includes(event?.type)) last = event;
+        }
+        if (last?.type === "response.completed" || last?.type === "response.incomplete") return json(200, last.response, cors);
+        if (last?.type === "response.failed") {
+            const { status, body } = planError(400, { error: last.response?.error ?? {} });
+            return json(status, body, cors);
+        }
+        if (last?.type === "error") {
+            const { status, body } = planError(typeof last.status === "number" ? last.status : 400, { error: last.error ?? {} });
+            return json(status, body, cors);
+        }
+        return json(502, { error: { message: "OpenAI's stream ended without a response.", type: "server_error", code: "stream_incomplete", param: null } }, cors);
     }
 
     /**

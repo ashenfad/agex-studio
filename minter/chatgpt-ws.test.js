@@ -244,4 +244,19 @@ describe("the helper's WebSockets", () => {
         sockets.close();
         void busy;
     });
+
+    it("wakes a request waiting on a session whose handshakes all failed", async () => {
+        const { WebSocket, made } = fakeSockets(undefined, { holdOpen: true });
+        const sockets = createSockets({ url: URL, WebSocket });
+        const runs = [1, 2, 3, 4, 5].map((n) => sockets.run("s1", "at", { ...BODY, model: `m${n}` }, new AbortController().signal));
+        const settled = runs.map((run) => run.then(() => "ok", (e) => (e instanceof SocketUnavailable ? "unavailable" : String(e))));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(made).toHaveLength(4);
+        for (const socket of made) socket.dispatchEvent(new Event("error"));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        // the queued fifth was woken and tried a handshake of its own
+        expect(made).toHaveLength(5);
+        made[4].dispatchEvent(new Event("error"));
+        expect(await Promise.all(settled)).toEqual(["unavailable", "unavailable", "unavailable", "unavailable", "unavailable"]);
+    });
 });

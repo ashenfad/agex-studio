@@ -222,6 +222,29 @@ describe("the ChatGPT helper", () => {
         expect(second.get("ext_agent_host_id")).toBe(first.get("ext_agent_host_id"));
     });
 
+    it("keeps the refresh token when a refresh doesn't rotate it", async () => {
+        let clock = Date.now();
+        let refreshed = 0;
+        const fake = helper({
+            now: () => clock,
+            token: async (form) => {
+                if (form.get("grant_type") === "refresh_token") {
+                    refreshed += 1;
+                    return Response.json({ access_token: "at_new", token_type: "Bearer", expires_in: 3600 });
+                }
+                return Response.json({ access_token: "at", refresh_token: "rt_kept", id_token: await idToken({ nonce: nonceOf }), token_type: "Bearer", expires_in: 3600, scope: GRANTED });
+            },
+        });
+        const params = await fake.signIn();
+        const nonceOf = params.get("nonce");
+        await fake.handle(callback({ code: "c1", state: /** @type {string} */ (params.get("state")), client_id: ISSUED }));
+        clock += 58 * 60_000;
+        const answer = await (await fake.handle(request("/chatgpt/token", { method: "POST", json: {}, origin: null }))).json();
+        expect(refreshed).toBe(1);
+        expect(answer.access_token).toBe("at_new");
+        expect(fake.memory.saved.refreshToken).toBe("rt_kept");
+    });
+
     it("refreshes a token close to expiry once for requests at once, keeping the rotated refresh token", async () => {
         let clock = Date.now();
         const { handle, signIn, posts, memory } = helper({ now: () => clock });
@@ -328,7 +351,7 @@ describe("the ChatGPT helper", () => {
     it("forwards a Responses request reshaped, its stream typed", async () => {
         const { handle, signedIn, api } = helper();
         await signedIn();
-        const answer = await handle(request("/v1/responses", { method: "POST", json: { model: "gpt-x", input: "hi", store: true, temperature: 0.2, max_output_tokens: 10 } }));
+        const answer = await handle(request("/v1/responses", { method: "POST", json: { model: "gpt-x", input: "hi", stream: true, store: true, temperature: 0.2, max_output_tokens: 10 } }));
         expect(answer.status).toBe(200);
         expect(answer.headers.get("content-type")).toBe("text/event-stream");
         expect(answer.headers.get("access-control-allow-origin")).toBe(STUDIO);
@@ -417,7 +440,7 @@ describe("the ChatGPT helper", () => {
         };
         const { handle, signedIn, api } = helper({ sockets });
         await signedIn();
-        const json = { model: "gpt-x", input: "hi", temperature: 1 };
+        const json = { model: "gpt-x", input: "hi", stream: true, temperature: 1 };
         const named = await handle(new Request(`${BASE}/v1/responses`, { method: "POST", headers: { origin: STUDIO, "content-type": "application/json", "x-agex-session": "my-session" }, body: JSON.stringify(json) }));
         expect(named.status).toBe(200);
         expect(named.headers.get("content-type")).toBe("text/event-stream");
@@ -438,6 +461,30 @@ describe("the ChatGPT helper", () => {
         expect(closed).toBe(1);
         await handle(request("/chatgpt/sign-out", { method: "POST", json: {} }));
         expect(closed).toBe(2);
+    });
+
+    it("answers a request that didn't ask to stream with the stream's end, whole", async () => {
+        const done = { id: "resp_1", object: "response", status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "A title" }] }] };
+        const sse = (/** @type {any[]} */ events) => events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+        const sockets = {
+            run: async () => ({ status: 200, stream: new Response(sse([{ type: "response.created" }, { type: "response.completed", response: done }])).body }),
+            close: () => {},
+        };
+        const { handle, signedIn, api } = helper({
+            sockets,
+            responses: () => new Response(new TextEncoder().encode(sse([{ type: "response.failed", response: { error: { code: "subscription_sharing_usage_limit_exceeded", message: "limit" } } }]))),
+        });
+        await signedIn();
+        // on a session's socket: the completed response, as JSON
+        const named = await handle(new Request(`${BASE}/v1/responses`, { method: "POST", headers: { origin: STUDIO, "content-type": "application/json", "x-agex-session": "s1" }, body: JSON.stringify({ model: "gpt-x", input: "title this" }) }));
+        expect(named.status).toBe(200);
+        expect(named.headers.get("content-type")).toBe("application/json");
+        expect(await named.json()).toEqual(done);
+        // over HTTP, upstream still streamed: a failure, in words
+        const plain = await handle(request("/v1/responses", { method: "POST", json: { model: "gpt-x", input: "title this" } }));
+        expect(api.at(-1)?.body.stream).toBe(true);
+        expect(plain.status).toBe(400);
+        expect((await plain.json()).error.message).toContain("https://chatgpt.com/settings/usage");
     });
 
     it("goes over HTTP when a session's socket can't be opened", async () => {
