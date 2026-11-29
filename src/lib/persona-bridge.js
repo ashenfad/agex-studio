@@ -43,7 +43,7 @@
  */
 
 import { errorText } from "./errors.js";
-import { allowedAnswer, allowedAside, allowedNote } from "./call-asks.js";
+import { allowedAnswer, allowedAside, allowedNote, sitesWords } from "./call-asks.js";
 import { applyEvent } from "./persona-transcript.js";
 
 /** The first line of a message that came by voice. */
@@ -248,7 +248,6 @@ const DOING = {
     browser: "working in a browser tab",
     set_variables: "changing the app's settings",
     request_secret: "waiting for a key, asked for on screen",
-    request_sites: "waiting for permission to reach some websites, asked for on screen",
 };
 
 /** @param {unknown} path */
@@ -269,6 +268,10 @@ function fileWords(path) {
  * @returns {string}
  */
 export function doingWords(name, args) {
+    if (name === "request_sites") {
+        const domains = Array.isArray(args?.domains) ? args.domains.map(String) : [];
+        return `waiting for permission to reach ${domains.length > 0 ? sitesWords(domains) : "some websites"}, asked for on screen`;
+    }
     if (name === "file_write") return `writing ${fileWords(args?.path)}`;
     if (name === "file_edit") return `editing ${fileWords(args?.path)}`;
     return DOING[name] ?? "working";

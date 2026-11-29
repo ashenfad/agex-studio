@@ -683,7 +683,9 @@ export class PersonaCall {
     #tellAsk(bridge, ask) {
         const byVoice = ask.kind === "sites" && this.#approvals();
         if (byVoice) this.#loadSpoken();
-        bridge.instruct(askNote(ask, { byVoice }));
+        // what to say to allow them, once what judges it has loaded; their domains till then
+        const names = byVoice && this.#spokenNow !== null && Array.isArray(ask.domains) ? this.#spokenNow.spokenNames(ask.domains) : null;
+        bridge.instruct(askNote(ask, { byVoice, names }));
     }
 
     /** Loads what judges sites allowed out loud, with the setting on. */

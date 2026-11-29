@@ -2,12 +2,22 @@ import { describe, expect, it } from "vitest";
 import { askNote, sitesWords } from "./call-asks.js";
 
 describe("what the persona is told when the agent asks", () => {
-    it("names the sites, and says they can be allowed out loud when they can", () => {
-        const ask = { kind: "sites", domains: ["github.com", "stripe.com"] };
-        expect(askNote(ask)).toContain("github.com and stripe.com");
-        expect(askNote(ask)).toContain("answer the card there");
-        expect(askNote(ask, { byVoice: true })).toContain('saying "allow" and its name');
+    it("names the sites and the agent's reason, and asks the persona to say both", () => {
+        const ask = { kind: "sites", domains: ["google.com"], why: "To get driving directions to the airport." };
+        const note = askNote(ask);
+        expect(note).toContain("google.com");
+        expect(note).toContain('says why: "To get driving directions to the airport."');
+        expect(note).toContain("which site, by name, and why");
+        expect(note).toContain("the card on screen");
+        expect(askNote({ kind: "sites", domains: ["github.com", "stripe.com"] })).toContain("github.com and stripe.com");
+    });
+
+    it("says what to say to allow them out loud, by name when it's known", () => {
+        const ask = { kind: "sites", domains: ["maps.google.com", "stripe.com"], why: "" };
+        expect(askNote(ask, { byVoice: true, names: ["google", "stripe"] })).toContain('saying "allow google and stripe"');
+        expect(askNote(ask, { byVoice: true })).toContain('saying "allow maps.google.com and stripe.com"');
         expect(askNote(ask, { byVoice: true })).toContain("don't hand it off");
+        expect(askNote(ask, { byVoice: true })).not.toContain("says why");
     });
 
     it("keeps keys, steps to confirm and handoffs on screen", () => {

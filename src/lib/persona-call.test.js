@@ -662,7 +662,7 @@ describe("a call and what its agent asks on screen", () => {
         on.fake.live();
         await settle();
         void on.asks.ask("s1", "sites", { domains: ["github.com"], why: "" });
-        expect(on.fake.notes().at(-1)?.[2]).toBe(askNote({ kind: "sites", domains: ["github.com"] }, { byVoice: true }));
+        expect(on.fake.notes().at(-1)?.[2]).toBe(askNote({ kind: "sites", domains: ["github.com"] }, { byVoice: true, names: ["github"] }));
     });
 
     it("allows the sites the person names out loud, and takes them back on Undo", async () => {
