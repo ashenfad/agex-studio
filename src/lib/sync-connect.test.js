@@ -1,6 +1,6 @@
 import { GithubError } from "@agex-ts/kvgit/github";
 import { describe, expect, it } from "vitest";
-import { RateHold, connectSync, describe as describeFailure, preferredRepo } from "./sync-connect.js";
+import { RateHold, connectSync, describe as describeFailure, heldRemote, preferredRepo } from "./sync-connect.js";
 
 /** A fetch answering GraphQL with these repos (or `status`). */
 function github(/** @type {any[]} */ repos, status = 200) {
@@ -103,5 +103,100 @@ describe("RateHold", () => {
         expect(e.kind).toBe("rate-limit");
         expect(e.retryAfterMs).toBe(240_000);
         expect(describeFailure(e)).toBe("GitHub is rate-limiting requests: sync waits about 4 minutes, then tries again.");
+    });
+});
+
+describe("RateHold across tabs", () => {
+    it("holds every tab that shares where the deadline is kept", () => {
+        let kept = 0;
+        const shared = { read: () => kept, write: (/** @type {number} */ until) => void (kept = until) };
+        const one = new RateHold(shared);
+        const other = new RateHold(shared);
+        one.note(new GithubError("rate-limit", 429, "limited", "", 120_000), 0);
+        expect(other.left(30_000)).toBe(90_000);
+        expect(other.error(30_000).retryAfterMs).toBe(90_000);
+    });
+
+    it("keeps the later deadline when another tab's is later", () => {
+        let kept = 500_000;
+        const hold = new RateHold({ read: () => kept, write: (until) => void (kept = until) });
+        hold.note(new GithubError("rate-limit", 429, "limited", "", 60_000), 0);
+        expect(kept).toBe(500_000);
+        expect(hold.left(0)).toBe(500_000);
+    });
+
+    it("reads an unreadable deadline as none", () => {
+        const hold = new RateHold({ read: () => Number.NaN });
+        expect(hold.left(0)).toBe(0);
+    });
+});
+
+describe("heldRemote", () => {
+    /** A remote whose methods count their calls, reading a private field
+     *  as kvgit's PackRemote does. */
+    class Remote {
+        #name = "repo";
+        calls = 0;
+        /** @type {unknown} */ fail = null;
+        get id() {
+            return this.#name;
+        }
+        async listRefs() {
+            this.calls++;
+            if (this.fail) throw this.fail;
+            return [this.#name];
+        }
+        async *fetch() {
+            this.calls++;
+            yield 1;
+            if (this.fail) throw this.fail;
+            yield 2;
+        }
+    }
+    const limited = () => new GithubError("rate-limit", 429, "limited", "", 120_000);
+
+    it("passes calls and properties through while nothing holds", async () => {
+        const inner = new Remote();
+        const remote = heldRemote(inner, new RateHold(), () => {});
+        expect(remote.id).toBe("repo");
+        expect(await remote.listRefs()).toEqual(["repo"]);
+        const got = [];
+        for await (const x of remote.fetch()) got.push(x);
+        expect(got).toEqual([1, 2]);
+        expect(remote).toBeInstanceOf(Remote);
+    });
+
+    it("notes a rate limit a call meets, then refuses every call before it reaches the remote", async () => {
+        const inner = new Remote();
+        const hold = new RateHold();
+        /** @type {unknown[]} */
+        const failed = [];
+        const remote = heldRemote(inner, hold, (e) => {
+            failed.push(e);
+            hold.note(e);
+        });
+        inner.fail = limited();
+        await expect(remote.listRefs()).rejects.toBe(inner.fail);
+        expect(failed).toEqual([inner.fail]);
+        expect(hold.left()).toBeGreaterThan(0);
+        inner.fail = null;
+        const before = inner.calls;
+        await expect(remote.listRefs()).rejects.toMatchObject({ kind: "rate-limit" });
+        await expect(remote.fetch().next()).rejects.toMatchObject({ kind: "rate-limit" });
+        expect(inner.calls).toBe(before);
+    });
+
+    it("notes a failure partway through a fetch", async () => {
+        const inner = new Remote();
+        /** @type {unknown[]} */
+        const failed = [];
+        const remote = heldRemote(inner, new RateHold(), (e) => failed.push(e));
+        inner.fail = limited();
+        const got = [];
+        await expect(async () => {
+            for await (const x of remote.fetch()) got.push(x);
+        }).rejects.toBe(inner.fail);
+        expect(got).toEqual([1]);
+        expect(failed).toEqual([inner.fail]);
     });
 });

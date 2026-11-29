@@ -22,7 +22,7 @@ Device-level things live in `localStorage`, never in a session: the
 settings (`agex-studio-settings`, keys included), the session last
 looked at (`agex-studio-current`), the apps' data
 (`agex-app:ts:<session>:<key>`), and small markers (when an app last
-wrote, gist update checks).
+wrote, gist update checks, the end of a rate limit's wait).
 
 ## The studio's plane
 
@@ -129,10 +129,12 @@ and a turn asked for during a sync waits for it (the session's gate,
 (`adoptPulled`: what is pending commits onto it, else it refreshes).
 A new session that has never been used stays local; dotted branches
 don't sync. A rate limit that names its wait (`retryAfterMs`) holds
-every sync until it's over (`RateHold`, `sync-connect.js`), since
-GitHub asks a limited client to send nothing more: a sync tried
-meanwhile fails at once, naming what's left, and a sweep runs at the
-end.
+every sync, in every tab, until it's over (`RateHold` in
+`sync-connect.js`, the deadline kept in localStorage), since GitHub
+asks a limited client to send nothing more. Every call on the remote is
+kept to it (`heldRemote`), whether a sync, a loop over databases, or
+the person's delete or restore: one tried meanwhile fails at once,
+naming what's left, and a sweep runs at the end.
 
 **Which repo.** What a session last shared with a repo (its sync
 head) is kept per repo, so changing the sync repo in the settings

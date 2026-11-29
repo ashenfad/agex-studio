@@ -37,7 +37,7 @@ import { readLocal, writeLocal } from "./local.js";
 import { getSettings, settingsStore } from "./settings.js";
 import { openStore } from "./store.js";
 import { studio } from "./studio.svelte.js";
-import { RateHold, describe } from "./sync-connect.js";
+import { RateHold, describe, heldRemote } from "./sync-connect.js";
 import { RecentChanges } from "./sync-recent.js";
 import { SessionBusy } from "./gate.js";
 import { APP_DATA, appBranch, commitAppData, moveAppData, readAppData } from "./app-data.js";
@@ -77,6 +77,9 @@ function setAppWrittenAt(name, at) {
 /** Where the repo this device's sync heads were recorded against is
  *  noted. */
 const notedRepo = localNote("agex-sync-repo");
+
+/** Where the deadline a rate limit named is kept, for every tab. */
+const HOLD_KEY = "agex-sync-hold";
 
 /** How often, at most, the page compares every session with the repo. */
 const SWEEP_EVERY = 5 * 60 * 1000;
@@ -130,8 +133,8 @@ export class Sync {
     /** @type {Promise<PackRemote> | null} */
     #remote = null;
     #remoteKey = "";
-    /** The wait a rate limit named, which holds every sync. */
-    #hold = new RateHold();
+    /** The wait a rate limit named, which holds every sync, in every tab. */
+    #hold = new RateHold({ read: () => Number(readLocal(HOLD_KEY) ?? 0), write: (until) => writeLocal(HOLD_KEY, String(until)) });
     /** The sweep at the hold's end. @type {ReturnType<typeof setTimeout> | undefined} */
     #holdTimer = undefined;
 
@@ -151,7 +154,8 @@ export class Sync {
     }
 
     /** The remote for the settings now, made once for them; refused
-     *  while a rate limit holds sync, so nothing reaches GitHub then. */
+     *  while a rate limit holds sync, and every call on it kept to the
+     *  hold (`heldRemote`), so nothing reaches GitHub then. */
     #remoteNow() {
         if (this.#hold.left() > 0) return Promise.reject(this.#hold.error());
         const s = getSettings();
@@ -182,7 +186,8 @@ export class Sync {
         const store = await openStore();
         await adoptRepo(store.repo, api === "" ? repo : `${api} ${repo}`, notedRepo);
         const client = new GithubClient({ token, repo, writeIntervalMs: 0, ...(api !== "" && { apiBase: api }) });
-        return new PackRemote(client, store.repo.store, { meta: (branch) => this.#meta(branch) });
+        const remote = new PackRemote(client, store.repo.store, { meta: (branch) => this.#meta(branch) });
+        return heldRemote(remote, this.#hold, (e) => this.#noteHold(e));
     }
 
     /** A sync that failed with `e`: when it is a rate limit naming its
