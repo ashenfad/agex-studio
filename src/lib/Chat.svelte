@@ -9,7 +9,7 @@
      * session opened by a visitor, say), the conversation reads and the
      * composer waits for one.
      */
-    import { errorText } from './errors.js'
+    import { errorText, linkedParts } from './errors.js'
     import Composer from './Composer.svelte'
     import DelegateStrip from './DelegateStrip.svelte'
     import EmptyState from './EmptyState.svelte'
@@ -300,7 +300,7 @@
             </div>
         {/each}
         {#if session.error}
-            <div class="error">{session.error}</div>
+            <div class="error">{#each linkedParts(session.error) as part, i (i)}{#if part.url}<a href={part.url} target="_blank" rel="noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}</div>
         {/if}
     </div>
     {#if session.redoHead !== null || session.notice || (!isConfigured($settingsStore) && session.runs.length > 0)}
