@@ -1,7 +1,8 @@
 # Images by reference
 
-Status: proposed (2026-11-29). Phase 1 is agex-ts's (world and the
-agex loop), phase 2 the studio's, phase 3 the studio's sync.
+Status: phase 1 released (agex-ts v0.6.11: world 0.3.0, agex-ts
+0.8.0), phase 2 under way (2026-11-29). Phase 1 is agex-ts's (world
+and the agex loop), phase 2 the studio's, phase 3 the studio's sync.
 
 ## Why
 
@@ -137,9 +138,10 @@ sent to the model with its thumbnail.
 - The transcript (`ToolStep.svelte`) as above.
 - The sweep: run between turns, when no session is busy, and after a
   fold.
-- Snapshots: `compactConversation` writes the new form, the full images
-  put in the store. A snapshot of an old session thereby moves it over
-  (see below).
+- Compact forks ("Fork as it is now"): `compactConversation` writes
+  the new form, each image a thumbnail and a reference, its full image
+  put in the media store before the fork's commit. A compact fork of an
+  old session thereby moves it over (see below).
 - Bundles and gists carry the images their head uses (the retention
   rule) beside the pack, and an import puts them in its store: the
   bundle's format goes to 2, which an older studio refuses with a
@@ -182,12 +184,15 @@ is. What moving it over can buy:
 |---|---|---|
 | Leave it | Nothing; its new turns are small | Nothing |
 | Convert its head (one commit) | What's made from it from then on: forks, bundles, gists | Its history still holds the inline images, so local and synced size stay |
-| **Compact it**: a snapshot in the new form becomes the session, the old one archived or deleted | Everything; Voxel Drone's 202 MiB of packs becomes a few MiB of session, plus the images in use | Undo before the snapshot |
+| **Compact-fork it**: a snapshot in the new form as a new session, the old one deleted once the fork looks right | Everything; Voxel Drone's 202 MiB of packs becomes a few MiB of session, plus the images in use | Undo before the snapshot, once the old one is deleted |
 | Rewrite all its history | Everything, and undo survives | Every commit's hash changes: a new session, delegates' and tags' commits, every device; much work for an undo rarely reached |
 
-The studio offers **Compact this session** for an old session: it is
-"Fork as it is now" writing the new form, in place of the session, with
-a warning that its undo history goes. No history is rewritten.
+An old session moves over by the compact fork the studio already has,
+"Fork as it is now", writing the new form: the fork is the session
+from then on, and the old one is deleted once the fork looks right. No
+history is rewritten, and nothing is compacted in place: that would
+drop the undo history at a click, and show every other device a
+history that diverged from the one it holds.
 
 ## Phases
 
@@ -217,8 +222,9 @@ Built with images still inline, then turned on.
 
 1. The thumbnailer, and the transcript's full image on demand.
 2. The sweep and its horizon (a setting, 20 runs by default).
-3. Snapshots in the new form, and **Compact this session**.
-4. Bundles and gists with their images (bundle format 2).
+3. Compact forks in the new form.
+4. Bundles and gists with their images (bundle format 2), and those
+   made "as it is now" in the new form.
 5. Turned on, once phase 3 has landed.
 
 ### Phase 3: sync
@@ -237,4 +243,5 @@ Proposed defaults; each is a setting or a constant, so any can change:
 - **Full images read on demand**, by the transcript and by requests.
 - **Bundles and gists carry the images in use**, not every image the
   history ever held.
-- **No history rewrite**; old sessions move over by compacting.
+- **No history rewrite**; old sessions move over by a compact fork,
+  and there is no in-place compaction.
