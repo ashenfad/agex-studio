@@ -28,6 +28,10 @@ done.
   services fit (Nuance Live, OpenAI GPT-Live), how a call starts with a
   recap, holds as the person moves between sessions, ends with the
   session remembering, and what the voice may do for the person.
+- [images.md](images.md): images by reference: a tool's image kept
+  in its run record as a thumbnail, the full image in a media store
+  outside the history with a rollback horizon, synced on its own;
+  and how old sessions move over.
 - [siwc.md](siwc.md): the studio's agent on a person's ChatGPT plan
   through Sign in with ChatGPT (adopted): why it takes the local helper
   for the sign-in and every model request, a WebSocket per session for
