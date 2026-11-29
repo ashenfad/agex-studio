@@ -11,7 +11,10 @@ studio's own tools, several steps, reasoning carried between them) all
 worked from the studio's page. But the page can't talk to OpenAI with
 a plan's token: OpenAI's answers to it carry no CORS headers. So the
 helper doesn't only receive the sign-in (which SIWC requires anyway);
-it also has to carry every model request.
+it also has to carry every model request. And it has to carry them
+over a WebSocket: the plan route caches prompts only within one
+WebSocket connection, never over HTTP, and an agent that resends its
+whole history every step is only viable with that cache.
 
 ## How it works in the spike
 
@@ -56,7 +59,10 @@ it also has to carry every model request.
   - `store: false` and `stream: true`, whatever was asked;
   - the fields plan usage refuses dropped (`temperature`,
     `max_output_tokens`, `previous_response_id`, …);
-  - the system text that opens the input becomes `instructions`;
+  - system items become developer ones, where they stand. The opening
+    developer message is part of the prefix the prompt cache keeps;
+    top-level `instructions` come after the input from GPT-6.2 on, and
+    are never cached;
   - top-level function tools are grouped in one namespace (`tools`),
     and a past call to one of them names it.
 
@@ -116,12 +122,41 @@ account.
   `{"detail": "…"}`, not `{"error": {…}}`. The streamed answer has no
   `Content-Type` (the helper adds `text/event-stream`) and no
   `x-request-id`.
-- **No prompt caching seen.** Three requests with the same 6K-token
-  prefix, with and without a `prompt_cache_key`, showed
-  `cached_tokens: 0` each time. With `store: false` and no
-  `previous_response_id`, every step sends the whole history again,
-  so a long session spends the plan's limits faster than its new
-  tokens suggest. The fold budget matters more on a plan.
+- **Prompt caching works only over a WebSocket.** With
+  `store: false` and no `previous_response_id`, every step of a turn
+  sends the whole history again, so caching decides what a session
+  costs. Over HTTP, the plan route caches nothing:
+  - Every request reported `cached_tokens: 0` and
+    `cache_write_tokens: 0`, byte-identical repeats included. That held
+    on GPT-6.2-Sol, GPT-6.1-Sol, GPT-6-Luna and GPT-5.6-Sol, at 6K and
+    52K tokens, with or without a `prompt_cache_key`.
+  - The caching controls the regular API offers these models are
+    refused: `prompt_cache_options` and `prompt_cache_breakpoint` both
+    answer "not supported on this model".
+
+  Over the Responses API's WebSocket mode (`wss://api.openai.com/v1/responses`,
+  the plan's token as the bearer), caching works, but only within one
+  connection:
+  - A repeat on the same connection read 7,424 of its 7,625 input
+    tokens from cache.
+  - A new connection started cold, even while the first was still open.
+  - An agent-shaped run on one connection (a growing history of tool
+    calls, the whole history resent each step, no
+    `previous_response_id`) read the previous step's entire input from
+    cache every step: 0, 36, 61, 72 and 77% of input over five steps,
+    and rising with the history.
+  - Cache writes were never reported.
+
+  A connection lasts at most 60 minutes, and its cache goes with it.
+  The catalog marks every model `prefer_websockets: true`, presumably
+  how Codex talks to it. So the helper has to carry the page's
+  requests over a WebSocket of its own, one per session; the page's
+  side can stay HTTP and SSE, since the events are the same. **The
+  spike's helper still forwards over HTTP, so the agent turns above
+  ran uncached.** One question stays open: whether cached tokens weigh
+  less against a plan's limits, as they cost less on the API (0.05× for
+  GPT-6.1-Sol and 6.2). The plan doesn't say; ChatGPT's usage page
+  shows only percentages.
 - **Agent code can reach the helper.** Code the agent runs executes
   in the world's worker, on the studio's origin, with the network's
   `fetch`. Asked to read `http://127.0.0.1:8792/chatgpt/status`, it
@@ -243,15 +278,21 @@ Adopt it as a fourth service for people running the local helper, not
 as a way to start on agex.studio. It works, and for someone who
 already has a plan it replaces paying per token. In order:
 
-1. Fold the helper into the minter (one `pnpm helper`, one port) and
+1. Carry the requests upstream over a WebSocket, one per session,
+   reconnecting at the 60-minute limit. The page names its session in
+   a header; the AI SDK side needs no change. Without this, every
+   agent step bills its whole history uncached, and the plan isn't a
+   viable model. Then measure on ChatGPT's usage page what a
+   typical session spends.
+2. Fold the helper into the minter (one `pnpm helper`, one port) and
    decide how the helper tells the page from agent code: the pairing
    secret above.
-2. Ship the access mode with the missing pieces above. Keep apps'
+3. Ship the access mode with the missing pieces above. Keep apps'
    agents and voice off the plan.
-3. Send OpenAI's interest form, describing the studio: a static page,
+4. Send OpenAI's interest form, describing the studio: a static page,
    a local helper, the person's own registration. Ask whether
    agex.studio qualifies, and for a public client with CORS.
-4. Package the helper (`npx`) so the setup is one command.
+5. Package the helper (`npx`) so the setup is one command.
 
 Until the form is answered, present it in the docs as the way to use
 a ChatGPT plan when running the helper, not as the studio's default.
