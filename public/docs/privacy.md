@@ -1,6 +1,6 @@
 # Privacy
 
-*Last updated: 2026-10-31.*
+*Last updated: 2026-11-28.*
 
 ## What agex.studio is
 
@@ -45,6 +45,20 @@ agex.studio connects out only when you choose to:
   that calls an agent sends its request to the provider of
   whoever is using the app, on their key. Their privacy practices
   govern that traffic; see their respective policies for details.
+- **Your ChatGPT plan, through the local helper.** If you choose your
+  ChatGPT plan as the model, your conversation goes from your browser
+  to the helper you run on your own computer, and from there to
+  OpenAI's API (api.openai.com). Signing in goes through OpenAI's
+  sign-in (auth.openai.com) in a tab of its own, which returns to the
+  helper. The helper keeps your ChatGPT sign-in in a file on your
+  computer that only your account can read; it never reaches the
+  page, agex.studio or anyone else. OpenAI's privacy policy governs
+  that traffic. See [Your OpenAI account](#openai).
+- **Voice calls.** A call on OpenAI's GPT-Live sends your voice, and
+  what the session's agent says it did, to OpenAI (api.openai.com),
+  started with the OpenAI API key you've supplied. A call on Nuance
+  Live sends them to Nuance, started with a token the local helper
+  mints with your Nuance key. Their policies govern that traffic.
 - **Web search, page reading and media.** When the agent searches
   the web, the query is routed via Perplexity's Sonar through
   OpenRouter using your key; when it reads a page, OpenRouter
@@ -105,6 +119,10 @@ for, is sent only to Google's APIs, and is not stored.
   tokens included.
 - **All local data**, settings, keys and tokens included: clear this
   site's data in your browser's settings.
+- **Your ChatGPT sign-in**: **Sign out** in Settings → Model, which
+  revokes it at OpenAI and deletes it from the helper; or disconnect
+  agex studio in ChatGPT's settings. Deleting
+  `~/.config/agex-studio/` removes everything the helper keeps.
 - **Synced sessions**: delete them everywhere from the session
   list and empty the trash, or delete the repository on GitHub.
 - **Google access**: visit your

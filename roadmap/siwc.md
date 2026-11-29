@@ -1,9 +1,12 @@
 # The agent on a ChatGPT plan: Sign in with ChatGPT
 
-Status: a spike, 2026-11-28, on `spike/siwc`. Not adopted. The question
-was whether the studio's agent can run on a person's ChatGPT Plus or
-Pro plan through OpenAI's Sign in with ChatGPT (SIWC), with no API
-key, and what it would take.
+Status: adopted, 2026-11-28, after a spike the same day (`spike/siwc`).
+The question was whether the studio's agent can run on a person's
+ChatGPT Plus or Pro plan through OpenAI's Sign in with ChatGPT (SIWC),
+with no API key, and what it would take. The spike's findings and
+measurements below still stand. "How it works" and "Decisions" now
+describe what was adopted, and "What's left" what wasn't. How to use
+it is in the in-app docs ([public/docs/openai.md](../public/docs/openai.md)).
 
 **The short answer: yes, with a local helper doing both halves.** A
 real sign-in, the plan's model list and real agent turns (the
@@ -18,25 +21,26 @@ whole history every step is only viable with that cache. With a
 WebSocket per session, 91% of a real session's input came from the
 cache.
 
-## How it works in the spike
+## How it works
 
-- **The ChatGPT helper** (`minter/chatgpt.js`, run by
-  `minter/chatgpt-serve.mjs` as `pnpm chatgpt`, on
-  `http://127.0.0.1:8792`). A sibling of the minter with the same
-  trust model. It answers only its own `Host`, only the studio's
-  pages' `Origin`s, and only JSON bodies. It does:
+- **The local helper** (`minter/`, `pnpm helper`, on
+  `http://127.0.0.1:8791`): the minter's process, which mints Nuance
+  Live tokens, now carries the ChatGPT plan too (`minter/chatgpt.js`),
+  on one port and behind one gate, pairing (below). It answers only
+  its own `Host`, only the studio's pages' `Origin`s, only JSON bodies,
+  and only a paired browser. For the plan it does:
   - **Sign-in.** OAuth with PKCE and dynamic client registration: the
     first sign-in sends `client_id=dynamic_agent_client`,
     `agent_name_hint=agex studio` and this install's
     `ext_agent_host_id` (a `urn:uuid:`, made once and kept). The
-    redirect is `http://127.0.0.1:8792/auth/callback`. The helper
+    redirect is `http://127.0.0.1:8791/auth/callback`. The helper
     checks `state`, exchanges the code with the issued client id
     (`oaiapp_…`, kept before the exchange so a failed code doesn't
     register a second client), and verifies the ID token. It checks
     the RS256 signature against OpenAI's JWKS (Web Crypto, no
     dependency), plus issuer, audience, expiry and nonce. It also
     checks that `chatgpt.tokens.use.direct` was granted.
-  - **Credentials** in `~/.config/agex-studio/chatgpt.json`, mode 0600
+  - **Credentials** in `~/.config/agex-studio/chatgpt.json` (`HELPER_HOME`), mode 0600
     in a 0700 directory, written whole (temporary file, renamed).
   - **Refresh**, serialized (the refresh token rotates), when a token
     has under 5 minutes left. The rotated refresh token is written
@@ -62,6 +66,14 @@ cache.
       uncached.
   - **Sign-out**: revokes the refresh token at OpenAI's revocation
     endpoint and forgets the tokens. The registration and host id stay.
+- **Pairing** (`minter/helper.js`, `minter/pairing.js`,
+  `src/lib/helper-client.js`). See "Decisions".
+- **Errors in words.** OpenAI's refusals come back as the AI SDK reads
+  them (`{error: {message, …}}`): plan usage's codes are explained (a
+  usage limit names `chatgpt.com/settings/usage`), and its bare
+  `{"detail"}` refusals are put in a sentence. A usage limit comes back
+  as 403, not the 429 a client retries; the chat shows the link as a
+  link.
 - **The page** (`src/lib/chatgpt-plan.js`): the AI SDK's OpenAI
   Responses model (`@ai-sdk/openai`, pinned at 4.0.94, the release on
   the same `@ai-sdk/provider` as the studio's Anthropic provider) with
@@ -186,66 +198,60 @@ account.
   plan's limits, as they cost less on the API (0.05× for GPT-6.1-Sol
   and 6.2). The plan doesn't say; ChatGPT's usage page shows only
   percentages.
-- **Agent code can reach the helper.** Code the agent runs executes
+- **Agent code could reach the helper.** Code the agent runs executes
   in the world's worker, on the studio's origin, with the network's
-  `fetch`. Asked to read `http://127.0.0.1:8792/chatgpt/status`, it
-  got the answer. To the helper it is the page. So a session's code,
-  a prompt-injected agent's included, could run prompts of its own on
-  the plan, or sign the person out. It could never read the tokens.
-  The minter has the same exposure for call tokens. See the open
-  decisions.
+  `fetch`. Asked to read the spike helper's `/chatgpt/status`, it got
+  the answer. To the helper it was the page. So a session's code, a
+  prompt-injected agent's included, could have run prompts of its own
+  on the plan, or signed the person out. It could never read the
+  tokens. The minter had the same exposure for call tokens. Pairing
+  closes it for both: asked again, the same code got `401 unpaired`
+  from the plan's routes and the minter's `/token`, a guessed pairing
+  code got 403, and `localStorage` was `undefined` in its worker.
 
 ## The access mode in Settings → Model
 
-The spike adds a third service, **ChatGPT plan** (`accessMode:
-"chatgpt"`, the model in `chatgptModel`):
+A third service, **ChatGPT plan** (`accessMode: "chatgpt"`, the model in
+`chatgptModel`, the helper's URL in `helperUrl`):
 
-- While the helper isn't answering: run `pnpm chatgpt`, and why it's
-  needed.
-- Not signed in: **Continue with ChatGPT** (OpenAI's label), which
-  opens OpenAI's sign-in in a tab. The settings notice the helper's
-  status change when it's done.
-- Signed in: the account, **Using ChatGPT plan** and a **Manage
-  usage** link to `chatgpt.com/settings/usage` (OpenAI's UI guidelines
-  ask for both), and a model picker from the plan's list, with each
-  model's context window.
-- Thinking applies as for any model.
+- **Pairing first**: while the helper isn't answering, how to start it;
+  then the code it printed, to pair this browser; then **Unpair**.
+- **Not signed in**: **Continue with ChatGPT** (OpenAI's label), which
+  opens OpenAI's sign-in in a tab. The settings notice when it's done.
+- **Signed in**: the account, **Using ChatGPT plan**, **Manage usage**
+  (`chatgpt.com/settings/usage`) and **Sign out**. The first time, a
+  "You're using your ChatGPT plan" notice, as OpenAI's guidelines ask.
+  A model picker from the plan's list, with each model's context
+  window and whether it takes images.
+- **From the plan's list**: the window feeds the fold budget and the
+  context meter, and images feed whether screenshots go to the model.
+- **Under Advanced**: the helper's URL, and the OpenRouter key for web
+  and media, as with an endpoint of your own.
+- **Thinking** applies as for any model.
 
-Left for an adopted version:
-
-- a sign-out button (the helper's route exists);
-- the one-time "You're using your ChatGPT plan" notice the
-  guidelines ask for;
-- a usage-limit error (`subscription_sharing_usage_limit_exceeded`,
-  429, documented but not provoked here) shown with **Manage usage**
-  as its action;
-- the `{"detail"}` errors put into words;
-- the context window feeding the fold budget and the context meter,
-  as OpenRouter's catalog does;
-- vision taken from `input_modalities`;
-- the OpenRouter key for web and media, as the custom endpoint offers
-  it (the spike doesn't show it);
-- the helper's URL as a setting.
+The minter's URL setting (`minterUrl`) became the helper's
+(`helperUrl`), one for calls and the plan. A saved one carries over.
 
 ## The cost of the helper, against the interest form
 
 Today a person who wants their plan in the studio has to:
 
 1. have Node 22 or later and the studio's repository (the helper lives
-   in it), and run `pnpm chatgpt`, keeping it running while they use
+   in it), and run `pnpm helper`, keeping it running while they use
    the studio;
-2. allow Chrome's prompt the first time agex.studio reaches their
+2. pair the browser once, with the code the helper prints;
+3. allow Chrome's prompt the first time agex.studio reaches their
    machine (a page on `localhost` doesn't ask). The studio's CSP
    already allows `http://127.0.0.1:*`;
-3. sign in once. The refresh token lasts 30 days and each refresh
+4. sign in once. The refresh token lasts 30 days and each refresh
    renews it, so a helper that runs at least monthly stays signed in.
 
 An OpenRouter key is a paste. So this is for people who already run
 something locally (the minter, a local Meridian), not a first-run
-path. What would bring the cost down: one helper for the minter and
-ChatGPT (one process, one port), published so that one `npx` command
-runs it without a clone, and optionally a login item so it's always
-there.
+path. The helper is now one process for calls and the plan. What
+would bring the cost down further: publishing it so that one `npx`
+command runs it without a clone, and optionally a login item so it's
+always there.
 
 **The interest form** is OpenAI's path for "a paid or remotely hosted
 app". The docs offer plan usage without it to open-source tools and
@@ -272,11 +278,11 @@ the helper unnecessary.
 - **Apps' model calls.** An app's agent tasks and `agex.model()` run
   on the viewer's model. On a plan, that would be someone else's code
   (a bundle, a published link) spending the person's plan, under the
-  studio's registration, inside limits the whole studio shares. The
-  spike refuses them on a plan (`ON_PLAN` in `app-tasks.svelte.js`)
-  before asking the person or metering anything.
+  studio's registration, inside limits the whole studio shares. They
+  are refused on a plan (`ON_PLAN` in `app-tasks.svelte.js`) before the
+  person is asked or anything is metered.
 - **Voice calls.** Plan usage takes no audio input, so GPT-Live calls
-  keep the person's OpenAI key, and Nuance calls the minter. A call's
+  keep the person's OpenAI key, and Nuance calls the helper's minter. A call's
   recap is text about the person's own session, and can run on the
   plan.
 - **Image generation**, which plan usage doesn't offer: `media` stays
@@ -285,41 +291,47 @@ the helper unnecessary.
 - What runs on the plan: the session's agent, its delegates, and
   tasks its own code defines (`agex.task`): all the person's own agent.
 
-## Open decisions
+## Decisions
 
-- **Keep agent code from spending the plan.** The helper can't tell
-  the page from the agent's code. Options:
-  - a pairing secret the page keeps in `localStorage`, which a
-    worker can't read, sent with every request (it has to stay out of
-    IndexedDB, which a worker can read);
-  - the world refusing loopback addresses in its `fetch` (code has
-    other ways out: `XMLHttpRequest`, `WebSocket`, `import()`);
-  - running agent code on an origin of its own.
+- **Pairing tells the page from agent code.** The helper can't tell
+  them apart by origin, so every browser request needs a key, and the
+  page gets its key by pairing:
+  - **The code.** The helper prints a code (40 bits, Crockford base32)
+    in its terminal, which no browser ever sees. The person types it
+    into Settings, and the page trades it for a 256-bit key.
+  - **Guesses.** A code pairs once, and five wrong guesses retire it;
+    either way the helper prints a new one.
+  - **Where the key lives.** The page keeps the key in `localStorage`
+    under its own name, which a worker can't read. It stays out of the
+    settings object, IndexedDB and sessions, all of which a worker or
+    a sync could reach. The agent's pages run in sandboxed iframes of
+    an opaque origin, which can't read it either.
+  - **Which requests need it.** A browser's request is one with an
+    `Origin` or `Sec-Fetch-*` headers, which a page can't leave off, so
+    a navigation or a no-cors fetch needs the key too. A request with
+    neither is a local program, trusted as anything that can read the
+    helper's files.
+  - **What's left open.** The sign-in callback (its `state` protects
+    it), pairing itself (the code protects it), and preflights.
 
-  The first is cheap and covers the minter too.
-- **One helper or two.** The spike keeps the ChatGPT helper beside
-  the minter, so as not to touch the calls work in flight. Adopted, it
-  belongs in the minter's process.
+  The other options were the world refusing loopback addresses in its
+  `fetch` (code has other ways out: `XMLHttpRequest`, `WebSocket`,
+  `import()`), and running agent code on an origin of its own (a large
+  change). Pairing covers the minter's routes too.
+- **One helper.** The ChatGPT routes live in the minter's process, on
+  its port, behind its gate: `pnpm helper`, with `pnpm minter` kept as
+  the same command.
 
-## Recommendation
+## What's left
 
-Adopt it as a fourth service for people running the local helper, not
-as a way to start on agex.studio. It works, and for someone who
-already has a plan it replaces paying per token. In order:
+1. **Measure what a typical session spends** on ChatGPT's usage page,
+   against a Plus plan's five-hour limit. The plan doesn't say whether
+   cached tokens weigh less.
+2. **Send OpenAI's interest form**, describing the studio: a static
+   page, a local helper, the person's own registration. Ask whether
+   agex.studio qualifies, and for a public client with CORS, which
+   would make the helper unnecessary.
+3. **Package the helper** (`npx`) so the setup is one command.
 
-1. Keep the WebSocket per session the spike built. Without it, every
-   agent step bills its whole history uncached, and the plan isn't a
-   viable model. Then measure on ChatGPT's usage page what a typical
-   session spends, against a Plus plan's five-hour limit.
-2. Fold the helper into the minter (one `pnpm helper`, one port) and
-   decide how the helper tells the page from agent code: the pairing
-   secret above.
-3. Ship the access mode with the missing pieces above. Keep apps'
-   agents and voice off the plan.
-4. Send OpenAI's interest form, describing the studio: a static page,
-   a local helper, the person's own registration. Ask whether
-   agex.studio qualifies, and for a public client with CORS.
-5. Package the helper (`npx`) so the setup is one command.
-
-Until the form is answered, present it in the docs as the way to use
-a ChatGPT plan when running the helper, not as the studio's default.
+Until the form is answered, the docs present the plan as a way to use
+the studio with the helper running, not as the studio's default.
