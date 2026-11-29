@@ -38,6 +38,9 @@ export const CALLBACK_PATH = "/auth/callback";
 /** First-time registration's client id; never one to save. */
 export const DYNAMIC_CLIENT = "dynamic_agent_client";
 export const USAGE_URL = "https://chatgpt.com/settings/usage";
+/** A studio session's name, as a request names it to share its session's connection. */
+const SESSION_KEY = /^[A-Za-z0-9_.:@+-]{1,200}$/;
+
 /** The namespace function tools go in: plan usage takes them only grouped. */
 export const TOOL_NAMESPACE = "tools";
 
@@ -253,6 +256,9 @@ async function callbackPage(title, text) {
  * @param {(url: string) => Promise<void>} [options.openBrowser]
  * @param {(line: string) => void} [options.log]
  * @param {string} [options.apiUrl]  where requests go: OpenAI's API root
+ * @param {ReturnType<typeof import("./chatgpt-ws.js").createSockets>} [options.sockets]  WebSocket
+ *   connections to OpenAI, one per studio session: a request naming its session
+ *   (`x-agex-session`) goes on its session's, and shares its prompt cache
  * @returns {(request: Request) => Promise<Response>}
  */
 export function createChatGPTHandler(options) {
@@ -267,6 +273,7 @@ export function createChatGPTHandler(options) {
         openBrowser,
         log = () => {},
         apiUrl = RESOURCE,
+        sockets,
     } = options;
     const redirectUri = `http://${callbackHost}${CALLBACK_PATH}`;
 
@@ -655,7 +662,23 @@ export function createChatGPTHandler(options) {
             kinds[kind] = (kinds[kind] ?? 0) + 1;
         }
         const tools = (shaped.tools ?? []).reduce((/** @type {number} */ n, /** @type {any} */ t) => n + (t?.type === "namespace" ? t.tools.length : 1), 0);
-        log(`responses: ${shaped.model}, effort ${shaped.reasoning?.effort ?? "-"}, ${tools} tools, input ${Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(", ")}`);
+        const session = request.headers.get("x-agex-session");
+        const key = session !== null && SESSION_KEY.test(session) ? session : null;
+        log(`responses: ${shaped.model}${key ? ` for ${key}` : ""}, effort ${shaped.reasoning?.effort ?? "-"}, ${tools} tools, input ${Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(", ")}`);
+        if (sockets && key !== null) {
+            const { saved, refusal } = await usable(cors);
+            if (refusal) return refusal;
+            try {
+                const started = await sockets.run(key, /** @type {string} */ (saved.accessToken), shaped, request.signal);
+                if ("stream" in started) {
+                    return new Response(started.stream, { headers: { ...cors, "content-type": "text/event-stream", "cache-control": "no-store" } });
+                }
+                return json(started.status, started.error, cors);
+            } catch (e) {
+                // no connection to be had: over HTTP, uncached, rather than not at all
+                log(`responses: no socket for ${key} (${e instanceof Error ? e.message : e}); going over HTTP`);
+            }
+        }
         return forward("/responses", {
             method: "POST",
             headers: { "content-type": "application/json", accept: "text/event-stream" },
@@ -724,7 +747,7 @@ export function createChatGPTHandler(options) {
             const headers = {
                 ...cors,
                 "access-control-allow-methods": "GET, POST",
-                "access-control-allow-headers": "content-type",
+                "access-control-allow-headers": "content-type, x-agex-session",
                 "access-control-max-age": "600",
             };
             if (request.headers.get("access-control-request-private-network") === "true") {

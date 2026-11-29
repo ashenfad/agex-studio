@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import { createSockets } from "./chatgpt-ws.js";
+
+const URL = "wss://api.openai.com/v1/responses";
+
+/**
+ * Fake WebSockets, each answering a `response.create` as `reply` says,
+ * and every one made, in order.
+ *
+ * @param {(request: any, socket: any) => void} [reply]
+ * @param {{ failOpen?: boolean }} [options]
+ */
+function fakeSockets(reply = completeWith("ok"), options = {}) {
+    /** @type {any[]} */
+    const made = [];
+    class FakeSocket extends EventTarget {
+        /** @param {string} url @param {any} init */
+        constructor(url, init) {
+            super();
+            this.url = url;
+            this.init = init;
+            /** @type {any[]} */
+            this.sent = [];
+            this.closed = false;
+            made.push(this);
+            queueMicrotask(() => this.dispatchEvent(new Event(options.failOpen ? "error" : "open")));
+        }
+        /** @param {string} data */
+        send(data) {
+            const request = JSON.parse(data);
+            this.sent.push(request);
+            queueMicrotask(() => reply(request, this));
+        }
+        close(code = 1000, reason = "") {
+            if (this.closed) return;
+            this.closed = true;
+            queueMicrotask(() => this.dispatchEvent(Object.assign(new Event("close"), { code, reason })));
+        }
+        /** @param {any} message */
+        emit(message) {
+            if (!this.closed) this.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify(message) }));
+        }
+    }
+    return { WebSocket: /** @type {typeof WebSocket} */ (/** @type {unknown} */ (FakeSocket)), made };
+}
+
+/** A reply streaming `text` and completing. @param {string} text */
+function completeWith(text) {
+    return (/** @type {any} */ _request, /** @type {any} */ socket) => {
+        socket.emit({ type: "response.created", response: { id: "resp_1" } });
+        socket.emit({ type: "response.output_text.delta", delta: text });
+        socket.emit({ type: "response.completed", response: { id: "resp_1", usage: { input_tokens: 100, output_tokens: 2, input_tokens_details: { cached_tokens: 80 } } } });
+    };
+}
+
+/** The `data:` events of an SSE stream. @param {ReadableStream<Uint8Array>} stream */
+async function events(stream) {
+    const text = await new Response(stream).text();
+    return text.split("\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)));
+}
+
+const BODY = { model: "gpt-x", store: false, stream: true, input: [{ role: "user", content: "hi" }] };
+
+describe("the helper's WebSockets", () => {
+    it("opens a session's connection with the plan's token, and relays its events as SSE", async () => {
+        const { WebSocket, made } = fakeSockets();
+        const sockets = createSockets({ url: URL, WebSocket });
+        const started = await sockets.run("s1", "at_1", BODY, new AbortController().signal);
+        if (!("stream" in started)) throw new Error("no stream");
+        expect((await events(started.stream)).map((e) => e.type)).toEqual(["response.created", "response.output_text.delta", "response.completed"]);
+        expect(made).toHaveLength(1);
+        expect(made[0].url).toBe(URL);
+        expect(made[0].init).toEqual({ headers: { authorization: "Bearer at_1" } });
+        // a WebSocket request has no transport fields
+        expect(made[0].sent).toEqual([{ type: "response.create", model: "gpt-x", store: false, input: [{ role: "user", content: "hi" }] }]);
+    });
+
+    it("keeps one connection per session", async () => {
+        const { WebSocket, made } = fakeSockets();
+        const sockets = createSockets({ url: URL, WebSocket });
+        for (const key of ["s1", "s1", "s2", "s1"]) {
+            const started = await sockets.run(key, "at_1", BODY, new AbortController().signal);
+            if ("stream" in started) await events(started.stream);
+        }
+        expect(made).toHaveLength(2);
+        expect(made[0].sent).toHaveLength(3);
+        expect(made[1].sent).toHaveLength(1);
+        expect(sockets.size).toBe(2);
+    });
+
+    it("runs a session's requests one after another", async () => {
+        /** @type {any[]} */
+        const pending = [];
+        const { WebSocket, made } = fakeSockets((_request, socket) => pending.push(socket));
+        const sockets = createSockets({ url: URL, WebSocket });
+        const first = sockets.run("s1", "at", BODY, new AbortController().signal);
+        const second = sockets.run("s1", "at", { ...BODY, model: "second" }, new AbortController().signal);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(made[0].sent.map((/** @type {any} */ r) => r.model)).toEqual(["gpt-x"]);
+        completeWith("one")(null, pending[0]);
+        const one = await first;
+        if ("stream" in one) await events(one.stream);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(made[0].sent.map((/** @type {any} */ r) => r.model)).toEqual(["gpt-x", "second"]);
+        completeWith("two")(null, pending[1]);
+        const two = await second;
+        expect("stream" in two && (await events(two.stream)).at(-1)?.type).toBe("response.completed");
+    });
+
+    it("answers a refusal before the response began as an HTTP error", async () => {
+        const { WebSocket } = fakeSockets((_request, socket) => socket.emit({ type: "error", status: 400, error: { code: "invalid_parameter", message: "no" } }));
+        const sockets = createSockets({ url: URL, WebSocket });
+        const started = await sockets.run("s1", "at", BODY, new AbortController().signal);
+        expect(started).toEqual({ status: 400, error: { error: { code: "invalid_parameter", message: "no" } } });
+        // the connection stays for the next request
+        expect(sockets.size).toBe(1);
+    });
+
+    it("closes the connection when the page goes, and opens a fresh one next time", async () => {
+        const { WebSocket, made } = fakeSockets((_request, socket) => socket.emit({ type: "response.created", response: { id: "r" } }));
+        const sockets = createSockets({ url: URL, WebSocket });
+        const page = new AbortController();
+        const started = await sockets.run("s1", "at", BODY, page.signal);
+        expect(started.status).toBe(200);
+        page.abort();
+        expect(made[0].closed).toBe(true);
+        const again = await sockets.run("s1", "at", BODY, new AbortController().signal);
+        expect(again.status).toBe(200);
+        expect(made).toHaveLength(2);
+    });
+
+    it("ends the stream with an error when OpenAI closes the connection mid-response", async () => {
+        const { WebSocket } = fakeSockets((_request, socket) => {
+            socket.emit({ type: "response.created", response: { id: "r" } });
+            socket.close(1011, "gone");
+        });
+        const sockets = createSockets({ url: URL, WebSocket });
+        const started = await sockets.run("s1", "at", BODY, new AbortController().signal);
+        if (!("stream" in started)) throw new Error("no stream");
+        const all = await events(started.stream);
+        expect(all.at(-1)).toMatchObject({ type: "error", error: { code: "stream_interrupted" } });
+        expect(sockets.size).toBe(0);
+    });
+
+    it("throws when a connection can't be opened, for the caller to go over HTTP", async () => {
+        const { WebSocket } = fakeSockets(undefined, { failOpen: true });
+        const sockets = createSockets({ url: URL, WebSocket });
+        await expect(sockets.run("s1", "at", BODY, new AbortController().signal)).rejects.toThrow(/didn't open/);
+    });
+
+    it("doesn't start on a connection near OpenAI's hour", async () => {
+        let clock = 0;
+        const { WebSocket, made } = fakeSockets();
+        const sockets = createSockets({ url: URL, WebSocket, now: () => clock });
+        const first = await sockets.run("s1", "at", BODY, new AbortController().signal);
+        if ("stream" in first) await events(first.stream);
+        clock += 56 * 60_000;
+        const second = await sockets.run("s1", "at_2", BODY, new AbortController().signal);
+        if ("stream" in second) await events(second.stream);
+        expect(made).toHaveLength(2);
+        expect(made[0].closed).toBe(true);
+        expect(made[1].init.headers.authorization).toBe("Bearer at_2");
+    });
+});

@@ -121,6 +121,10 @@ it signs you in with ChatGPT and carries the studio's model requests to
 OpenAI on your ChatGPT plan, so no token reaches the page
 (`chatgpt.js`, `chatgpt-serve.mjs`). Its credentials are in
 `~/.config/agex-studio/chatgpt.json` (`CHATGPT_HOME` moves them), and it
-answers the same pages the minter does (`MINTER_ORIGINS`). What it is
+answers the same pages the minter does (`MINTER_ORIGINS`). It carries
+each studio session's requests on a WebSocket to OpenAI of the session's
+own, since a plan caches prompts only within one connection
+(`chatgpt-ws.js`); `CHATGPT_HTTP_ONLY=1` sends everything over HTTP,
+uncached. What it is
 and what it found: [roadmap/siwc.md](../roadmap/siwc.md).
 
