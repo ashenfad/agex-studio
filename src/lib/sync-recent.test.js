@@ -26,13 +26,26 @@ describe("this device's recent changes to the sync repo", () => {
         expect([...lagging.archived.keys()]).toEqual([]);
     });
 
-    it("keep a trash just emptied empty, but not a live session of the name", () => {
+    it("keep a trash just emptied empty", () => {
         const recent = new RecentChanges();
         recent.note("s1", "gone", 0);
-        const lagging = repo(["s1"], ["s1"]);
+        const lagging = repo([], ["s1"]);
         recent.apply(lagging.live, lagging.archived, 1000);
-        expect([...lagging.live.keys()]).toEqual(["s1"]);
         expect([...lagging.archived.keys()]).toEqual([]);
+    });
+
+    it("keep a session deleted, then emptied from the trash, gone while the list still shows it live", () => {
+        const recent = new RecentChanges();
+        recent.note("s1", "trash", 0);
+        recent.note("s1", "gone", 500);
+        const lagging = repo(["s1"], []);
+        recent.apply(lagging.live, lagging.archived, 1000);
+        expect([...lagging.live.keys()]).toEqual([]);
+        expect([...lagging.archived.keys()]).toEqual([]);
+        // still kept until the list agrees
+        const again = repo(["s1"], []);
+        recent.apply(again.live, again.archived, 2000);
+        expect([...again.live.keys()]).toEqual([]);
     });
 
     it("let a change go once the repo agrees", () => {

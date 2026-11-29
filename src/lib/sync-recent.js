@@ -44,8 +44,14 @@ export class RecentChanges {
      */
     apply(live, archived, now = Date.now()) {
         for (const [name, { where, at }] of this.#changes) {
+            // emptied, a session is in neither: a list still showing it live
+            // lags behind its move to the trash too (its names are unique)
             const agrees =
-                where === "trash" ? !live.has(name) && archived.has(name) : where === "live" ? live.has(name) && !archived.has(name) : !archived.has(name);
+                where === "trash"
+                    ? !live.has(name) && archived.has(name)
+                    : where === "live"
+                      ? live.has(name) && !archived.has(name)
+                      : !live.has(name) && !archived.has(name);
             if (agrees || now - at > RECENT_MS) {
                 this.#changes.delete(name);
                 continue;
@@ -59,7 +65,7 @@ export class RecentChanges {
                 archived.delete(name);
                 if (entry !== undefined && !live.has(name)) live.set(name, entry);
             } else {
-                // emptied from the trash; a live session of the name is another
+                live.delete(name);
                 archived.delete(name);
             }
         }
