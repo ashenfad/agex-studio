@@ -29,14 +29,18 @@ export const STORAGE_KEY = "agex-studio-settings";
  *     on OpenRouter.
  * @property {string} endpointKey — a custom endpoint's own key, if it
  *     needs one; it goes only to that endpoint.
- * @property {"openrouter" | "custom" | "scripted"} accessMode — which
+ * @property {"openrouter" | "custom" | "chatgpt" | "scripted"} accessMode — which
  *     service: OpenRouter, an endpoint of the user's own (`baseUrl`, in
  *     the `wire` shape: a direct provider, a local Meridian, a
- *     self-hosted proxy), or, in dev builds only, a scripted model.
+ *     self-hosted proxy), the person's ChatGPT plan through the local
+ *     ChatGPT helper (a spike: `chatgpt-plan.js`), or, in dev builds
+ *     only, a scripted model.
  * @property {string} routerModel — the model on OpenRouter
  *     (`google/gemini-3.8-flash`), picked from its catalog or typed.
  * @property {string} endpointModel — the model a custom endpoint is
  *     asked for, by its own name.
+ * @property {string} chatgptModel — on a ChatGPT plan, the model, by the
+ *     slug the plan's model list gives (`gpt-6.1-sol`).
  * @property {Record<string, RouterRoute>} routerRouting — the route on
  *     OpenRouter for each model it's set for, by model id (each model
  *     has its own providers); a model without one is left to OpenRouter.
@@ -97,6 +101,7 @@ export const DEFAULTS = {
     accessMode: "openrouter",
     routerModel: "google/gemini-3.8-flash",
     endpointModel: "",
+    chatgptModel: "",
     routerRouting: {},
     routerDenyTraining: false,
     routerZdr: false,
@@ -199,5 +204,6 @@ export function getSettings() {
 export function isConfigured(s) {
     if (s.accessMode === "scripted") return true;
     if (s.accessMode === "custom") return s.endpointModel.trim() !== "" && s.baseUrl.trim() !== "";
+    if (s.accessMode === "chatgpt") return s.chatgptModel.trim() !== "";
     return s.routerModel.trim() !== "" && s.routerKey.trim() !== "";
 }

@@ -1,0 +1,789 @@
+/**
+ * The ChatGPT helper: signs the person in with ChatGPT (OpenAI's Sign in
+ * with ChatGPT, with the scopes that let a ChatGPT Plus or Pro plan pay
+ * for Responses API requests), keeps the credentials on disk, refreshes
+ * them, and carries the studio's model requests to OpenAI with them. No
+ * token ever reaches a page.
+ *
+ * Both halves have to be here. Sign-in: OpenAI redirects only to an
+ * HTTP loopback callback on 127.0.0.1 (`/auth/callback`, any port), so
+ * a page on agex.studio can't receive it. Requests: OpenAI answers a
+ * plan's token without `Access-Control-Allow-Origin`, so a page can't
+ * read the answer; the helper forwards the two routes plan usage takes
+ * and adds the CORS headers for the studio's pages.
+ *
+ * A web-standard handler, a `Request` in and a `Response` out, as the
+ * minter's is: `chatgpt-serve.mjs` runs it on Node.
+ *
+ * Routes:
+ *   GET  /chatgpt/status    whether someone is signed in and the plan scope granted; no tokens
+ *   POST /chatgpt/sign-in   starts a sign-in: {authorize_url}, opened in the system browser on {"open": true}
+ *   GET  /auth/callback     where OpenAI sends the browser back; exchanges the code
+ *   POST /chatgpt/sign-out  revokes the refresh token and forgets the tokens
+ *   GET  /v1/models         the plan's model list, from OpenAI
+ *   POST /v1/responses      a Responses request, reshaped as plan usage takes it (`planBody`), streamed back
+ *   POST /chatgpt/token     a current access token, for a local program only (no Origin): never a page
+ */
+
+import { DEFAULT_ORIGINS } from "./handler.js";
+
+export const ISSUER = "https://auth.openai.com";
+/** The audience every access token is for: the public API. */
+export const RESOURCE = "https://api.openai.com/v1";
+/** Identity, a refresh token, and plan usage for the Responses API. */
+export const SCOPES = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
+/** The scope without which a token can't spend the plan. */
+export const PLAN_SCOPE = "chatgpt.tokens.use.direct";
+export const CALLBACK_PATH = "/auth/callback";
+/** First-time registration's client id; never one to save. */
+export const DYNAMIC_CLIENT = "dynamic_agent_client";
+export const USAGE_URL = "https://chatgpt.com/settings/usage";
+/** The namespace function tools go in: plan usage takes them only grouped. */
+export const TOOL_NAMESPACE = "tools";
+
+/** Fields plan usage refuses in a Responses request. */
+export const REFUSED_FIELDS = [
+    "background",
+    "conversation",
+    "max_output_tokens",
+    "max_tool_calls",
+    "metadata",
+    "moderation",
+    "multi_agent",
+    "previous_response_id",
+    "prompt",
+    "prompt_cache_retention",
+    "safety_identifier",
+    "service_tier",
+    "temperature",
+    "top_logprobs",
+    "top_p",
+    "truncation",
+    "user",
+];
+
+/** @param {unknown} item */
+function isSystemItem(item) {
+    const { role, type } = /** @type {{ role?: unknown, type?: unknown }} */ (item ?? {});
+    return (type === undefined || type === "message") && (role === "system" || role === "developer");
+}
+
+/** A message item's text: its content as a string, or its text parts joined.
+ *  @param {any} item */
+function textOf(item) {
+    if (typeof item.content === "string") return item.content;
+    if (!Array.isArray(item.content)) return "";
+    return item.content.map((/** @type {any} */ part) => (typeof part?.text === "string" ? part.text : "")).join("");
+}
+
+/**
+ * A Responses request body as plan usage takes it:
+ *
+ * - streamed and unstored, without the fields it refuses;
+ * - the system text that opens the input as `instructions`, and any
+ *   later system item as a developer one;
+ * - top-level function tools grouped in one namespace, and a past call
+ *   to one of them (or a forced choice of one) naming it.
+ *
+ * @param {Record<string, any>} body
+ * @returns {Record<string, any>}
+ */
+export function planBody(body) {
+    const out = { ...body };
+    for (const field of REFUSED_FIELDS) delete out[field];
+    out.store = false;
+    out.stream = true;
+
+    const input = Array.isArray(out.input) ? out.input : typeof out.input === "string" ? [{ role: "user", content: out.input }] : [];
+    let start = 0;
+    const lead = [];
+    while (start < input.length && isSystemItem(input[start])) lead.push(textOf(input[start++]));
+    if (lead.length > 0) out.instructions = [out.instructions, ...lead].filter((t) => typeof t === "string" && t !== "").join("\n\n");
+
+    /** @type {Set<string>} */
+    const grouped = new Set();
+    if (Array.isArray(out.tools)) {
+        const functions = out.tools.filter((/** @type {any} */ t) => t?.type === "function");
+        if (functions.length > 0) {
+            for (const f of functions) grouped.add(f.name);
+            out.tools = [
+                ...out.tools.filter((/** @type {any} */ t) => t?.type !== "function"),
+                { type: "namespace", name: TOOL_NAMESPACE, description: "The tools this session's agent runs.", tools: functions },
+            ];
+        }
+    }
+    out.input = input.slice(start).map((/** @type {any} */ item) => {
+        if (item?.role === "system") return { ...item, role: "developer" };
+        if (item?.type === "function_call" && item.namespace == null && grouped.has(item.name)) return { ...item, namespace: TOOL_NAMESPACE };
+        return item;
+    });
+    if (out.tool_choice?.type === "function" && grouped.has(out.tool_choice.name)) out.tool_choice = { ...out.tool_choice, namespace: TOOL_NAMESPACE };
+    return out;
+}
+
+/** How long a sign-in may take, from the authorize URL to the callback. */
+const ATTEMPT_MS = 10 * 60_000;
+/** A token this close to expiry is refreshed before it's handed out. */
+const REFRESH_MARGIN_MS = 5 * 60_000;
+/** Refresh-token errors that mean signing in again. */
+const REAUTH_CODES = new Set([
+    "invalid_grant",
+    "invalid_refresh_token",
+    "token_expired",
+    "refresh_token_expired",
+    "refresh_token_invalidated",
+    "refresh_token_reused",
+]);
+
+/**
+ * What the helper keeps on disk: this machine's host id, and the one
+ * signed-in ChatGPT account's registration and tokens.
+ *
+ * @typedef {object} Saved
+ * @property {1} version
+ * @property {string} hostId  `urn:uuid:…`, this install's `ext_agent_host_id`, made once
+ * @property {string} [clientId]  the client id OpenAI issued at registration (`oaiapp_…`)
+ * @property {string} [subject]  the verified ID token's `sub`
+ * @property {string} [email]
+ * @property {string} [name]
+ * @property {string} [idToken]  kept for a later sign-in's identity check; never sent anywhere
+ * @property {string} [accessToken]
+ * @property {string} [refreshToken]
+ * @property {number} [expiresAt]  the access token's expiry, ms
+ * @property {number} [earliestRefreshAt]  ms; before it, a refresh is refused
+ * @property {string[]} [scopes]
+ * @property {string} [savedAt]
+ */
+
+/**
+ * Where `Saved` lives.
+ *
+ * @typedef {{ read(): Promise<Saved | null>, write(saved: Saved): Promise<void> }} Store
+ */
+
+/** @param {unknown} value */
+function isObject(value) {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @param {number} status
+ * @param {unknown} body
+ * @param {Record<string, string>} [headers]
+ */
+function json(status, body, headers = {}) {
+    return new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json", "cache-control": "no-store", ...headers },
+    });
+}
+
+/** @param {Uint8Array} bytes */
+function base64(bytes) {
+    let text = "";
+    for (const byte of bytes) text += String.fromCharCode(byte);
+    return btoa(text);
+}
+
+/** @param {Uint8Array} bytes */
+const base64url = (bytes) => base64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/** @param {string} text */
+function fromBase64url(text) {
+    const padded = text.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(text.length / 4) * 4, "=");
+    return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
+}
+
+/** @param {string} text */
+async function sha256(text) {
+    return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+}
+
+const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
+
+/** @param {string} a @param {string} b */
+function sameSecret(a, b) {
+    if (a.length !== b.length) return false;
+    let differ = 0;
+    for (let i = 0; i < a.length; i++) differ |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return differ === 0;
+}
+
+/** `earliest_refresh_at` as ms: unix seconds or an ISO time; 0 when absent.
+ *  @param {unknown} value */
+function earliestOf(value) {
+    if (typeof value === "number" && Number.isFinite(value)) return value * 1000;
+    if (typeof value === "string") {
+        const at = Date.parse(value);
+        return Number.isFinite(at) ? at : 0;
+    }
+    return 0;
+}
+
+/** An error from OpenAI's token or revocation endpoint, kept as it came.  */
+export class AuthError extends Error {
+    /** @param {string} code @param {number | null} status @param {string} [detail] */
+    constructor(code, status, detail) {
+        super(detail ? `${code}: ${detail}` : code);
+        this.code = code;
+        this.status = status;
+    }
+}
+
+/**
+ * The sign-in callback's page. The script drops the code from the
+ * address bar; the CSP lets that one script run and nothing else.
+ *
+ * @param {string} title @param {string} text
+ */
+async function callbackPage(title, text) {
+    const script = 'history.replaceState(null, "", "/auth/done");';
+    const hash = base64(await sha256(script));
+    const escape = (/** @type {string} */ s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+    return new Response(
+        `<!doctype html><html lang="en"><meta charset="utf-8"><title>${escape(title)}</title>` +
+            "<style>body{font:16px system-ui;max-width:32rem;margin:18vh auto;padding:24px}</style>" +
+            `<h1>${escape(title)}</h1><p>${escape(text)}</p><script>${script}</script></html>`,
+        {
+            headers: {
+                "content-type": "text/html; charset=utf-8",
+                "cache-control": "no-store",
+                "referrer-policy": "no-referrer",
+                "content-security-policy": `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'`,
+            },
+        },
+    );
+}
+
+/**
+ * The helper's handler.
+ *
+ * @param {object} options
+ * @param {Store} options.store
+ * @param {string} options.callbackHost  `127.0.0.1:<port>`: the redirect URI's host, the only one the callback answers on
+ * @param {string[]} options.hosts  the `host:port` values the API routes answer to
+ * @param {string[]} [options.origins]  the pages it answers
+ * @param {string} [options.appName]  `agent_name_hint` at first registration
+ * @param {typeof fetch} [options.fetch]
+ * @param {() => number} [options.now]
+ * @param {(url: string) => Promise<void>} [options.openBrowser]
+ * @param {(line: string) => void} [options.log]
+ * @param {string} [options.apiUrl]  where requests go: OpenAI's API root
+ * @returns {(request: Request) => Promise<Response>}
+ */
+export function createChatGPTHandler(options) {
+    const {
+        store,
+        callbackHost,
+        hosts,
+        origins = DEFAULT_ORIGINS,
+        appName = "agex studio",
+        fetch: fetchImpl = globalThis.fetch,
+        now = Date.now,
+        openBrowser,
+        log = () => {},
+        apiUrl = RESOURCE,
+    } = options;
+    const redirectUri = `http://${callbackHost}${CALLBACK_PATH}`;
+
+    /** @type {Promise<unknown>} */
+    let queue = Promise.resolve();
+    /**
+     * Runs `task` after every earlier one: a refresh rotates the refresh
+     * token, so two at once would spend the same one twice.
+     * @template T @param {() => Promise<T>} task @returns {Promise<T>}
+     */
+    function serial(task) {
+        const run = queue.then(task, task);
+        queue = run.catch(() => {});
+        return run;
+    }
+
+    /** The saved state, a host id made (and kept) the first time. */
+    async function load() {
+        const saved = await store.read();
+        if (saved !== null && typeof saved.hostId === "string") return saved;
+        /** @type {Saved} */
+        const fresh = { version: 1, hostId: `urn:uuid:${crypto.randomUUID()}` };
+        await store.write(fresh);
+        return fresh;
+    }
+
+    /** @type {Promise<Record<string, string>> | null} */
+    let discovered = null;
+    /** OpenAI's endpoints, from its OpenID configuration, every one on its own origin. */
+    function discovery() {
+        discovered ??= (async () => {
+            const response = await fetchImpl(`${ISSUER}/.well-known/openid-configuration`);
+            const config = await response.json();
+            if (!response.ok || !isObject(config) || config.issuer !== ISSUER) throw new Error("OpenAI's sign-in configuration didn't check out");
+            for (const key of ["authorization_endpoint", "token_endpoint", "jwks_uri"]) {
+                if (typeof config[key] !== "string" || new URL(config[key]).origin !== ISSUER) throw new Error(`OpenAI's ${key} isn't on ${ISSUER}`);
+            }
+            return /** @type {Record<string, string>} */ (config);
+        })().catch((error) => {
+            discovered = null;
+            throw error;
+        });
+        return discovered;
+    }
+
+    /**
+     * The ID token's claims, once its signature (against OpenAI's keys),
+     * issuer, audience, expiry and nonce check out.
+     *
+     * @param {string} idToken @param {string} clientId @param {string} [nonce]
+     */
+    async function verifyIdToken(idToken, clientId, nonce) {
+        const parts = idToken.split(".");
+        if (parts.length !== 3) throw new Error("the ID token isn't a JWT");
+        const [head, body, signature] = parts;
+        const decoder = new TextDecoder();
+        const header = JSON.parse(decoder.decode(fromBase64url(head)));
+        const claims = JSON.parse(decoder.decode(fromBase64url(body)));
+        if (header.alg !== "RS256") throw new Error(`the ID token is signed ${header.alg}, not RS256`);
+        const config = await discovery();
+        const keys = await (await fetchImpl(config.jwks_uri)).json();
+        const jwk = Array.isArray(keys?.keys) ? keys.keys.find((k) => k.kid === header.kid && k.kty === "RSA") : undefined;
+        if (!jwk) throw new Error(`no OpenAI key ${header.kid}`);
+        const key = await crypto.subtle.importKey("jwk", { kty: "RSA", n: jwk.n, e: jwk.e }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+        const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, fromBase64url(signature), new TextEncoder().encode(`${head}.${body}`));
+        if (!ok) throw new Error("the ID token's signature doesn't check out");
+        const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+        const at = now() / 1000;
+        if (claims.iss !== ISSUER) throw new Error("the ID token's issuer isn't OpenAI");
+        if (!audiences.includes(clientId)) throw new Error("the ID token is for another client");
+        if (audiences.length > 1 && claims.azp !== clientId) throw new Error("the ID token's azp isn't this client");
+        if (typeof claims.exp !== "number" || claims.exp < at - 5) throw new Error("the ID token has expired");
+        if (nonce !== undefined && claims.nonce !== nonce) throw new Error("the ID token's nonce isn't this sign-in's");
+        if (typeof claims.sub !== "string" || claims.sub === "") throw new Error("the ID token names no subject");
+        return claims;
+    }
+
+    /**
+     * A form POST to OpenAI's token endpoint: its JSON on 200, an
+     * `AuthError` with OpenAI's code otherwise.
+     *
+     * @param {Record<string, string>} form
+     */
+    async function tokenRequest(form) {
+        const config = await discovery();
+        const response = await fetchImpl(config.token_endpoint, {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+            body: new URLSearchParams(form),
+            signal: AbortSignal.timeout(30_000),
+        });
+        const text = await response.text();
+        let data;
+        try {
+            data = JSON.parse(text);
+        } catch {
+            data = text;
+        }
+        if (!response.ok) {
+            const code = isObject(data) ? String(data.error?.code ?? data.error ?? data.code ?? "token_error") : "token_error";
+            const detail = isObject(data) ? String(data.error_description ?? data.error?.message ?? data.detail ?? "") : String(data).slice(0, 200);
+            throw new AuthError(code, response.status, detail);
+        }
+        if (!isObject(data)) throw new AuthError("invalid_token_response", response.status);
+        return data;
+    }
+
+    /**
+     * The token fields of a token response, checked.
+     *
+     * @param {Record<string, any>} data @param {string[]} [previousScopes]
+     */
+    function tokensOf(data, previousScopes) {
+        const scopes = typeof data.scope === "string" ? data.scope.split(/\s+/).filter(Boolean) : previousScopes;
+        if (!scopes) throw new AuthError("invalid_token_response", null, "no granted scopes");
+        if (typeof data.access_token !== "string" || data.access_token === "") throw new AuthError("invalid_token_response", null, "no access token");
+        if (String(data.token_type).toLowerCase() !== "bearer") throw new AuthError("invalid_token_response", null, `token type ${data.token_type}`);
+        if (typeof data.expires_in !== "number" || data.expires_in <= 0) throw new AuthError("invalid_token_response", null, "no expiry");
+        if (scopes.includes("offline_access") && (typeof data.refresh_token !== "string" || data.refresh_token === "")) {
+            throw new AuthError("invalid_token_response", null, "no refresh token");
+        }
+        return {
+            accessToken: data.access_token,
+            refreshToken: data.refresh_token,
+            expiresAt: now() + data.expires_in * 1000,
+            earliestRefreshAt: earliestOf(data.earliest_refresh_at),
+            scopes,
+        };
+    }
+
+    /**
+     * The sign-in under way: its secrets, which never leave the helper,
+     * and the client id it was started with.
+     *
+     * @type {{ state: string, nonce: string, verifier: string, clientId: string | null, startedAt: number } | null}
+     */
+    let attempt = null;
+    /** How the last sign-in ended, when it didn't: shown by /chatgpt/status. */
+    let lastError = /** @type {string | null} */ (null);
+
+    async function startSignIn() {
+        const saved = await load();
+        const state = random();
+        const nonce = random();
+        const verifier = random();
+        attempt = { state, nonce, verifier, clientId: saved.clientId ?? null, startedAt: now() };
+        lastError = null;
+        const config = await discovery();
+        const url = new URL(config.authorization_endpoint);
+        url.search = new URLSearchParams({
+            client_id: saved.clientId ?? DYNAMIC_CLIENT,
+            response_type: "code",
+            redirect_uri: redirectUri,
+            scope: SCOPES,
+            resource: RESOURCE,
+            state,
+            nonce,
+            code_challenge_method: "S256",
+            code_challenge: base64url(await sha256(verifier)),
+            ext_agent_host_id: saved.hostId,
+        }).toString();
+        // the name only at registration; later sign-ins reuse the issued client
+        if (!saved.clientId) url.searchParams.set("agent_name_hint", appName);
+        // an email to pre-select the account; the ID token stays out of URLs
+        if (saved.email) url.searchParams.set("login_hint", saved.email);
+        return url.toString();
+    }
+
+    /** @param {URL} url */
+    async function callback(url) {
+        const returned = url.searchParams.get("state");
+        if (attempt === null || returned === null || url.searchParams.getAll("state").length !== 1 || !sameSecret(returned, attempt.state)) {
+            // an unrelated request mustn't end the sign-in under way
+            return callbackPage("Not this sign-in", "This sign-in isn't the one the studio started. Start it again from the studio.");
+        }
+        const pending = attempt;
+        attempt = null;
+        if (now() - pending.startedAt > ATTEMPT_MS) {
+            lastError = "expired";
+            return callbackPage("Sign-in took too long", "Start it again from the studio.");
+        }
+        const error = url.searchParams.get("error");
+        if (error !== null) {
+            lastError = error;
+            log(`sign-in: OpenAI answered ${error}`);
+            return callbackPage("ChatGPT wasn't connected", error === "access_denied" ? "You declined. The studio won't use your ChatGPT plan." : `OpenAI said: ${error}`);
+        }
+        const code = url.searchParams.get("code");
+        const issued = url.searchParams.get("client_id");
+        const clientId = issued ?? pending.clientId;
+        if (!code || !clientId || clientId === DYNAMIC_CLIENT || !/^[A-Za-z0-9_-]{1,200}$/.test(clientId) || (pending.clientId !== null && issued !== null && issued !== pending.clientId)) {
+            lastError = "registration_incomplete";
+            return callbackPage("ChatGPT wasn't connected", "OpenAI didn't finish registering the studio. Start it again from the studio.");
+        }
+        return serial(async () => {
+            let saved = await load();
+            if (saved.clientId !== clientId) {
+                // kept before the exchange: a code that fails mustn't cost a second registration
+                saved = { ...saved, clientId };
+                await store.write(saved);
+            }
+            try {
+                const data = await tokenRequest({
+                    grant_type: "authorization_code",
+                    client_id: clientId,
+                    code,
+                    code_verifier: pending.verifier,
+                    redirect_uri: redirectUri,
+                    resource: RESOURCE,
+                });
+                if (typeof data.id_token !== "string") throw new AuthError("invalid_id_token", null, "no ID token");
+                const claims = await verifyIdToken(data.id_token, clientId, pending.nonce);
+                if (saved.subject && claims.sub !== saved.subject) throw new AuthError("account_mismatch", null, "a different ChatGPT account than the one saved");
+                const tokens = tokensOf(data);
+                await store.write({
+                    ...saved,
+                    subject: claims.sub,
+                    ...(typeof claims.email === "string" && { email: claims.email }),
+                    ...(typeof claims.name === "string" && { name: claims.name }),
+                    idToken: data.id_token,
+                    ...tokens,
+                    savedAt: new Date(now()).toISOString(),
+                });
+                const plan = tokens.scopes.includes(PLAN_SCOPE);
+                log(`sign-in: ${claims.email ?? claims.sub}, plan usage ${plan ? "granted" : "NOT granted"}, scopes ${tokens.scopes.join(" ")}`);
+                return callbackPage(
+                    plan ? "ChatGPT connected" : "Signed in, without plan usage",
+                    plan ? "The studio can use your ChatGPT plan now. You can close this tab." : "You signed in but didn't allow the studio to use your ChatGPT plan.",
+                );
+            } catch (e) {
+                lastError = e instanceof AuthError ? e.code : "sign_in_failed";
+                log(`sign-in: failed: ${e instanceof Error ? e.message : e}`);
+                return callbackPage("ChatGPT wasn't connected", "The sign-in didn't complete. Start it again from the studio.");
+            }
+        });
+    }
+
+    /** The saved state with a current access token, refreshed first if needed. */
+    function current() {
+        return serial(async () => {
+            const saved = await load();
+            if (!saved.accessToken || !saved.clientId) return saved;
+            const at = now();
+            const due = (saved.expiresAt ?? 0) - at < REFRESH_MARGIN_MS;
+            const allowed = (saved.earliestRefreshAt ?? 0) <= at || (saved.expiresAt ?? 0) <= at;
+            if (!due || !allowed || !saved.refreshToken) return saved;
+            try {
+                const data = await tokenRequest({
+                    grant_type: "refresh_token",
+                    client_id: saved.clientId,
+                    refresh_token: saved.refreshToken,
+                    resource: RESOURCE,
+                });
+                const tokens = tokensOf(data, saved.scopes);
+                /** @type {Saved} */
+                let next = { ...saved, ...tokens, refreshToken: tokens.refreshToken ?? saved.refreshToken, savedAt: new Date(now()).toISOString() };
+                // the rotated refresh token is written before anything else can fail
+                await store.write(next);
+                if (typeof data.id_token === "string") {
+                    const claims = await verifyIdToken(data.id_token, saved.clientId);
+                    if (claims.sub !== saved.subject) throw new AuthError("account_mismatch", null, "the refreshed identity isn't the saved account");
+                    next = { ...next, idToken: data.id_token };
+                    await store.write(next);
+                }
+                log(`refreshed: expires ${new Date(next.expiresAt ?? 0).toISOString()}`);
+                return next;
+            } catch (e) {
+                if (e instanceof AuthError && (REAUTH_CODES.has(e.code) || e.code === "account_mismatch")) {
+                    log(`refresh: ${e.message}; signing in again is needed`);
+                    await store.write(forget(saved));
+                    throw e;
+                }
+                log(`refresh: ${e instanceof Error ? e.message : e}`);
+                // a network or server failure keeps the credentials; a later request tries again
+                if ((saved.expiresAt ?? 0) > at) return saved;
+                throw e;
+            }
+        });
+    }
+
+    /** `saved` without its tokens: the registration, account and host id stay.
+     *  @param {Saved} saved @returns {Saved} */
+    function forget(saved) {
+        const { idToken: _i, accessToken: _a, refreshToken: _r, expiresAt: _e, earliestRefreshAt: _ea, scopes: _s, ...rest } = saved;
+        return { ...rest, savedAt: new Date(now()).toISOString() };
+    }
+
+    /** @param {Saved} saved */
+    function statusOf(saved) {
+        return {
+            signed_in: Boolean(saved.accessToken),
+            plan: Boolean(saved.accessToken) && (saved.scopes ?? []).includes(PLAN_SCOPE),
+            email: saved.email ?? null,
+            name: saved.name ?? null,
+            registered: Boolean(saved.clientId),
+            signing_in: attempt !== null && now() - attempt.startedAt <= ATTEMPT_MS,
+            last_error: lastError,
+            usage_url: USAGE_URL,
+        };
+    }
+
+    /**
+     * A current access token with the plan scope, or the refusal to send
+     * instead: no one signed in, the scope not granted, a refresh failed.
+     *
+     * @param {Record<string, string>} cors
+     * @returns {Promise<{ saved: Saved, refusal: null } | { saved: null, refusal: Response }>}
+     */
+    async function usable(cors) {
+        let saved;
+        try {
+            saved = await current();
+        } catch (e) {
+            if (e instanceof AuthError && (REAUTH_CODES.has(e.code) || e.code === "account_mismatch")) {
+                return { saved: null, refusal: json(401, { error: "sign_in_required", detail: "the ChatGPT sign-in expired; sign in again" }, cors) };
+            }
+            return { saved: null, refusal: json(503, { error: "refresh_unavailable", detail: e instanceof Error ? e.message : String(e) }, cors) };
+        }
+        if (!saved.accessToken) return { saved: null, refusal: json(401, { error: "sign_in_required", detail: "no one is signed in with ChatGPT" }, cors) };
+        if (!(saved.scopes ?? []).includes(PLAN_SCOPE)) {
+            return { saved: null, refusal: json(403, { error: "plan_not_enabled", detail: "the sign-in didn't grant ChatGPT plan usage" }, cors) };
+        }
+        return { saved, refusal: null };
+    }
+
+    /**
+     * A request to OpenAI with the plan's token, its answer passed back
+     * as it comes (a stream stays a stream), with the CORS headers the
+     * page needs and OpenAI's own answer leaves out.
+     *
+     * @param {"/models" | "/responses"} path
+     * @param {RequestInit} init
+     * @param {Record<string, string>} cors
+     * @param {AbortSignal} signal  the page's request: when it goes, the upstream one does too
+     */
+    async function forward(path, init, cors, signal) {
+        const { saved, refusal } = await usable(cors);
+        if (refusal) return refusal;
+        let upstream;
+        try {
+            upstream = await fetchImpl(`${apiUrl}${path}`, {
+                ...init,
+                headers: { ...init.headers, authorization: `Bearer ${saved.accessToken}` },
+                // a redirect could carry the conversation somewhere else
+                redirect: "error",
+                signal,
+            });
+        } catch (e) {
+            if (signal.aborted) return json(499, { error: "cancelled" }, cors);
+            log(`${path}: unreachable: ${e}`);
+            return json(502, { error: "unreachable", detail: String(e) }, cors);
+        }
+        /** @type {Record<string, string>} */
+        const headers = { ...cors, "cache-control": "no-store" };
+        // the plan's stream comes without a Content-Type
+        const type = upstream.headers.get("content-type") ?? (path === "/responses" && upstream.ok ? "text/event-stream" : null);
+        if (type) headers["content-type"] = type;
+        const requestId = upstream.headers.get("x-request-id");
+        if (requestId) headers["x-request-id"] = requestId;
+        if (cors["access-control-allow-origin"]) headers["access-control-expose-headers"] = "x-request-id";
+        if (!upstream.ok) {
+            const text = await upstream.text();
+            log(`${path}: OpenAI answered ${upstream.status}: ${text.slice(0, 300)}`);
+            return new Response(text, { status: upstream.status, headers });
+        }
+        return new Response(upstream.body, { status: upstream.status, headers });
+    }
+
+    /** @param {Request} request @param {Record<string, string>} cors */
+    async function responses(request, cors) {
+        if (!(request.headers.get("content-type") ?? "").startsWith("application/json")) {
+            return json(415, { error: "content_type", detail: "a Responses request is JSON" }, cors);
+        }
+        let body;
+        try {
+            body = JSON.parse(await request.text());
+        } catch {
+            return json(400, { error: "body", detail: "the body is JSON" }, cors);
+        }
+        if (!isObject(body) || typeof body.model !== "string") return json(400, { error: "body", detail: "a Responses request names its model" }, cors);
+        const shaped = planBody(body);
+        /** @type {Record<string, number>} */
+        const kinds = {};
+        for (const item of shaped.input) {
+            const kind = item?.type ?? item?.role ?? "?";
+            kinds[kind] = (kinds[kind] ?? 0) + 1;
+        }
+        const tools = (shaped.tools ?? []).reduce((/** @type {number} */ n, /** @type {any} */ t) => n + (t?.type === "namespace" ? t.tools.length : 1), 0);
+        log(`responses: ${shaped.model}, effort ${shaped.reasoning?.effort ?? "-"}, ${tools} tools, input ${Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(", ")}`);
+        return forward("/responses", {
+            method: "POST",
+            headers: { "content-type": "application/json", accept: "text/event-stream" },
+            body: JSON.stringify(shaped),
+        }, cors, request.signal);
+    }
+
+    /**
+     * The access token itself, for a local program (curl, a script): a
+     * request with no Origin, as trusted as anything that can read the
+     * credentials file. Never a page.
+     */
+    async function token() {
+        const { saved, refusal } = await usable({});
+        if (refusal) return refusal;
+        return json(200, { access_token: saved.accessToken, expires_at: saved.expiresAt, email: saved.email ?? null });
+    }
+
+    /** @param {Record<string, string>} cors */
+    async function signOut(cors) {
+        return serial(async () => {
+            const saved = await load();
+            let revoked = true;
+            if (saved.refreshToken && saved.clientId) {
+                revoked = false;
+                try {
+                    const config = await discovery();
+                    if (typeof config.revocation_endpoint === "string" && new URL(config.revocation_endpoint).origin === ISSUER) {
+                        const response = await fetchImpl(config.revocation_endpoint, {
+                            method: "POST",
+                            headers: { "content-type": "application/x-www-form-urlencoded" },
+                            body: new URLSearchParams({ token: saved.refreshToken, token_type_hint: "refresh_token", client_id: saved.clientId }),
+                            signal: AbortSignal.timeout(15_000),
+                        });
+                        revoked = response.status === 200;
+                    }
+                } catch (e) {
+                    log(`sign-out: revocation failed: ${e instanceof Error ? e.message : e}`);
+                }
+            }
+            await store.write(forget(saved));
+            log(`signed out${revoked ? "" : " (remote revocation unconfirmed)"}`);
+            return json(200, { revoked, usage_url: USAGE_URL }, cors);
+        });
+    }
+
+    return async function handle(request) {
+        const url = new URL(request.url);
+
+        if (url.pathname === CALLBACK_PATH) {
+            // the redirect URI's own host: a rebinding page's name never matches
+            if (url.host !== callbackHost) return json(421, { error: "host", detail: `the callback answers as ${callbackHost}` });
+            if (request.method !== "GET") return json(405, { error: "method" });
+            return callback(url);
+        }
+
+        if (!hosts.includes(url.host)) return json(421, { error: "host", detail: `this server answers as ${hosts.join(" or ")}` });
+        const origin = request.headers.get("origin");
+        if (origin !== null && !origins.includes(origin)) return json(403, { error: "origin", detail: `${origin} isn't one of the studio's pages` });
+        /** @type {Record<string, string>} */
+        const cors = origin === null ? {} : { "access-control-allow-origin": origin, vary: "origin" };
+
+        if (request.method === "OPTIONS") {
+            if (origin === null) return json(400, { error: "preflight", detail: "a preflight names its origin" });
+            /** @type {Record<string, string>} */
+            const headers = {
+                ...cors,
+                "access-control-allow-methods": "GET, POST",
+                "access-control-allow-headers": "content-type",
+                "access-control-max-age": "600",
+            };
+            if (request.headers.get("access-control-request-private-network") === "true") {
+                headers["access-control-allow-private-network"] = "true";
+            }
+            return new Response(null, { status: 204, headers });
+        }
+
+        const route = `${request.method} ${url.pathname}`;
+        if (route === "GET /chatgpt/status") return json(200, statusOf(await load()), cors);
+        if (route === "GET /v1/models") return forward("/models", { headers: { accept: "application/json" } }, cors, request.signal);
+        if (route === "POST /v1/responses") return responses(request, cors);
+        if (request.method === "POST" && url.pathname.startsWith("/chatgpt/")) {
+            // a page elsewhere could post a form without asking first; JSON it can't
+            if (!(request.headers.get("content-type") ?? "").startsWith("application/json")) {
+                return json(415, { error: "content_type", detail: "the helper takes JSON bodies" }, cors);
+            }
+            let body;
+            try {
+                body = JSON.parse((await request.text()) || "{}");
+            } catch {
+                return json(400, { error: "body", detail: "the body is JSON" }, cors);
+            }
+            if (url.pathname === "/chatgpt/sign-in") {
+                let authorizeUrl;
+                try {
+                    authorizeUrl = await startSignIn();
+                } catch (e) {
+                    return json(502, { error: "discovery", detail: e instanceof Error ? e.message : String(e) }, cors);
+                }
+                if (isObject(body) && body.open === true && openBrowser) {
+                    await openBrowser(authorizeUrl).catch((e) => log(`sign-in: couldn't open the browser: ${e}`));
+                }
+                log("sign-in: started");
+                return json(200, { authorize_url: authorizeUrl }, cors);
+            }
+            if (url.pathname === "/chatgpt/token") {
+                if (origin !== null) return json(403, { error: "origin", detail: "the token goes to local programs only; a page's requests go through /v1" }, cors);
+                return token();
+            }
+            if (url.pathname === "/chatgpt/sign-out") return signOut(cors);
+        }
+        if (["/chatgpt/status", "/chatgpt/sign-in", "/chatgpt/token", "/chatgpt/sign-out", "/v1/models", "/v1/responses"].includes(url.pathname)) return json(405, { error: "method" }, cors);
+        return json(404, { error: "route" }, cors);
+    };
+}

@@ -5,6 +5,7 @@
      *  line. It edits the settings it's given and saves nothing: its
      *  host keeps them until its own Save (`updateSettings`). Its fields
      *  stand in a column of their own, so it needs no frame around it. */
+    import { USAGE_URL, planModels, planStatus, startPlanSignIn } from './chatgpt-plan.js'
     import { errorText } from './errors.js'
     import ModelPicker from './ModelPicker.svelte'
     import RouterKeyCheck from './RouterKeyCheck.svelte'
@@ -63,6 +64,61 @@
         s.routerRouting = withRoute(s.routerRouting, s.routerModel, { ...route, ...patch })
     }
 
+    /** On a ChatGPT plan: the helper's word on the sign-in (undefined
+     *  before its first answer, null while it isn't answering), checked
+     *  every few seconds while this is open, so a sign-in finished in
+     *  its own tab shows here; and the plan's models, once signed in.
+     *  @type {Awaited<ReturnType<typeof planStatus>> | undefined} */
+    let plan = $state(undefined)
+    /** @type {Awaited<ReturnType<typeof planModels>> | null} */
+    let planList = $state(null)
+    let planError = $state('')
+    $effect(() => {
+        if (s.accessMode !== 'chatgpt') return
+        let live = true
+        const check = async () => {
+            const now = await planStatus()
+            if (!live) return
+            plan = now
+            if (now?.plan && planList === null) {
+                planList = []
+                planModels().then(
+                    (list) => {
+                        if (!live) return
+                        planList = list
+                        if (s.chatgptModel === '' && list.length > 0) s.chatgptModel = list[0].slug
+                    },
+                    (e) => {
+                        planList = null
+                        if (live) planError = errorText(e)
+                    },
+                )
+            }
+        }
+        check()
+        const timer = setInterval(check, 3000)
+        return () => {
+            live = false
+            clearInterval(timer)
+        }
+    })
+    /** Starts a sign-in with ChatGPT: a tab opened now, in the click (a
+     *  tab opened after an await is blocked as a popup), sent to OpenAI's
+     *  sign-in once the helper says where. */
+    async function connectPlan() {
+        planError = ''
+        const tab = window.open('', '_blank')
+        if (tab) tab.opener = null
+        try {
+            const url = await startPlanSignIn()
+            if (tab) tab.location.href = url
+            else window.open(url, '_blank', 'noopener')
+        } catch (e) {
+            tab?.close()
+            planError = errorText(e)
+        }
+    }
+
     /** Where the OpenRouter key stands, from its check: the link to make
      *  one shows only while there's none, or a rejected one. */
     let keyStatus = $state(/** @type {'empty' | 'checking' | 'accepted' | 'rejected' | 'unknown'} */ ('empty'))
@@ -98,6 +154,7 @@
         <div class="segments" role="radiogroup" aria-labelledby="service">
             <button role="radio" aria-checked={s.accessMode === 'openrouter'} class:on={s.accessMode === 'openrouter'} onclick={() => (s.accessMode = 'openrouter')}>OpenRouter</button>
             <button role="radio" aria-checked={s.accessMode === 'custom'} class:on={s.accessMode === 'custom'} onclick={() => (s.accessMode = 'custom')}>My own endpoint</button>
+            <button role="radio" aria-checked={s.accessMode === 'chatgpt'} class:on={s.accessMode === 'chatgpt'} onclick={() => (s.accessMode = 'chatgpt')}>ChatGPT plan</button>
         </div>
     </div>
     {#if s.accessMode === 'scripted'}
@@ -147,6 +204,37 @@
             <span class="name">Model</span>
             <input class="input" bind:value={s.endpointModel} placeholder="the endpoint's name for it" />
         </label>
+    {:else if s.accessMode === 'chatgpt'}
+        {#if plan === null}
+            <p class="hint under">The ChatGPT helper isn't answering at 127.0.0.1:8792. Run <code>pnpm chatgpt</code> on this computer: it signs you in with ChatGPT and carries the studio's model requests, so no token reaches this page.</p>
+        {:else if plan !== undefined && !plan.plan}
+            <div class="row">
+                <span class="name">Account</span>
+                <div><button class="connect" onclick={connectPlan}>Continue with ChatGPT</button></div>
+            </div>
+            <div class="under">
+                {#if plan.signing_in}<p class="hint">Finish signing in in the tab it opened.</p>{/if}
+                {#if plan.signed_in}<p class="hint warn-text">Signed in as {plan.email}, without plan usage: continue again and allow it.</p>{/if}
+                {#if plan.last_error}<p class="hint warn-text">The last sign-in ended: {plan.last_error}</p>{/if}
+                <p class="hint">Your ChatGPT Plus or Pro plan pays for the agent's model requests, with no API key.</p>
+            </div>
+        {:else if plan !== undefined}
+            <div class="row">
+                <span class="name">Account</span>
+                <span class="hint inline">{plan.email} · Using ChatGPT plan · <a href={USAGE_URL} target="_blank" rel="noreferrer">Manage usage</a></span>
+            </div>
+            <label class="row">
+                <span class="name">Model</span>
+                <select class="input" bind:value={s.chatgptModel}>
+                    {#if planList === null || planList.length === 0}
+                        <option value={s.chatgptModel}>{s.chatgptModel || "Loading the plan's models…"}</option>
+                    {:else}
+                        {#each planList as m (m.slug)}<option value={m.slug}>{m.name}{m.context !== null ? ` · ${contextLabel(m.context)} context` : ''}</option>{/each}
+                    {/if}
+                </select>
+            </label>
+        {/if}
+        {#if planError !== ''}<p class="hint under warn-text">{planError}</p>{/if}
     {/if}
 
     {#if s.accessMode !== 'scripted'}
@@ -328,6 +416,17 @@
     .segments button.on {
         background: var(--input-bg);
         color: var(--text);
+    }
+    /* OpenAI's sign-in button: black, its label as their guidelines give it */
+    .connect {
+        background: #000;
+        color: #fff;
+        border: 1px solid #000;
+        border-radius: 7px;
+        padding: 0.4rem 0.9rem;
+        font: inherit;
+        font-size: 0.85rem;
+        cursor: pointer;
     }
     .advanced {
         border: 1px solid var(--border);

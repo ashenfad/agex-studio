@@ -36,6 +36,10 @@ import { scriptedNow } from "./scripted.js";
 import { getSettings, isConfigured } from "./settings.js";
 import { webHost } from "./web.js";
 
+/** Why an app's model call is refused on a ChatGPT plan (a spike:
+ *  roadmap/siwc.md). */
+export const ON_PLAN = "Apps' agents don't run on a ChatGPT plan: it pays for the studio's own agent only. Choose OpenRouter or your own endpoint in Settings → Model to run this app's agent.";
+
 /** The most model calls one task call makes. */
 const TASK_STEPS = 30;
 /** The most tokens one model call of an app's own agent asks for, and
@@ -330,6 +334,7 @@ class AppAgent {
         }
         const s = getSettings();
         if (!isConfigured(s)) throw new Error(NO_MODEL);
+        if (s.accessMode === "chatgpt") throw new Error(ON_PLAN);
         const generation = this.#generations.get(session) ?? 0;
         await this.#allow(session, opts, generation);
         await this.#limit(session, prompt, generation);
@@ -393,6 +398,7 @@ class AppAgent {
         const { messages, tools, settings } = checkModelCall(call);
         const s = getSettings();
         if (!isConfigured(s)) throw new Error(NO_MODEL);
+        if (s.accessMode === "chatgpt") throw new Error(ON_PLAN);
         const generation = this.#generations.get(session) ?? 0;
         await this.#allow(session, opts, generation, signal);
         await this.#limit(session, prompt, generation, true, signal);
@@ -441,6 +447,9 @@ class AppAgent {
  * @param {import("./settings.js").Settings} s @param {string} session
  */
 function modelFor(s, session) {
+    // an app's code spends the person's model; a ChatGPT plan is theirs
+    // for the studio's own agent only, not for apps someone else wrote
+    if (s.accessMode === "chatgpt") throw new Error(ON_PLAN);
     return scriptedNow(s) ?? buildModel(s, { session });
 }
 

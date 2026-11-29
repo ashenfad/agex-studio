@@ -113,3 +113,14 @@ minter answers its preflight's private-network question.
 | `MINTER_PORT` | `8791` unless set |
 | `MINTER_ORIGINS` | the pages it answers, in place of the studio's |
 | `NUANCE_END_USER_ID` | your id for Nuance, so its policy pauses stop you and not the account; a hash of your user name and machine unless set |
+
+## The ChatGPT helper (a spike)
+
+`pnpm chatgpt` runs a sibling of the minter on `http://127.0.0.1:8792`:
+it signs you in with ChatGPT and carries the studio's model requests to
+OpenAI on your ChatGPT plan, so no token reaches the page
+(`chatgpt.js`, `chatgpt-serve.mjs`). Its credentials are in
+`~/.config/agex-studio/chatgpt.json` (`CHATGPT_HOME` moves them), and it
+answers the same pages the minter does (`MINTER_ORIGINS`). What it is
+and what it found: [roadmap/siwc.md](../roadmap/siwc.md).
+

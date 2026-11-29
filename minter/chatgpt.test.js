@@ -1,0 +1,393 @@
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { planModel, planModels } from "../src/lib/chatgpt-plan.js";
+import { ISSUER, RESOURCE, SCOPES, TOOL_NAMESPACE, createChatGPTHandler, planBody } from "./chatgpt.js";
+
+const BASE = "http://127.0.0.1:8792";
+const STUDIO = "https://agex.studio";
+const ISSUED = "oaiapp_test123";
+const GRANTED = "chatgpt.tokens.use.direct email offline_access openid profile resource.invoke";
+
+const b64url = (/** @type {string | Uint8Array} */ v) => Buffer.from(v).toString("base64url");
+
+/** An RSA key pair, its public half as OpenAI's JWKS lists it. */
+async function keyPair() {
+    const pair = await crypto.subtle.generateKey(
+        { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+        true,
+        ["sign", "verify"],
+    );
+    const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+    return { privateKey: pair.privateKey, jwk: { ...jwk, kid: "k1", alg: "RS256", use: "sig" } };
+}
+const KEYS = await keyPair();
+
+/** An ID token signed with `KEYS`. @param {Record<string, unknown>} claims */
+async function idToken(claims, key = KEYS.privateKey) {
+    const head = b64url(JSON.stringify({ alg: "RS256", kid: "k1", typ: "JWT" }));
+    const body = b64url(JSON.stringify({ iss: ISSUER, aud: ISSUED, sub: "user-1", email: "a@example.com", iat: 1, exp: Math.floor(Date.now() / 1000) + 3600, ...claims }));
+    const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(`${head}.${body}`));
+    return `${head}.${body}.${b64url(new Uint8Array(signature))}`;
+}
+
+/** A store in memory. */
+function memoryStore() {
+    /** @type {any} */
+    let saved = null;
+    return {
+        store: { read: async () => (saved === null ? null : structuredClone(saved)), write: async (/** @type {any} */ s) => void (saved = structuredClone(s)) },
+        get saved() {
+            return saved;
+        },
+    };
+}
+
+/**
+ * A helper over a fake OpenAI, and the form posts that reached it.
+ *
+ * @param {{ token?: (form: URLSearchParams) => Response | Promise<Response>, responses?: () => Response, now?: () => number }} [fake]
+ */
+function helper(fake = {}) {
+    const posts = /** @type {{ url: string, form: URLSearchParams }[]} */ ([]);
+    /** What reached OpenAI's API: each request's URL, headers and JSON body. */
+    const api = /** @type {{ url: string, headers: Headers, body: any }[]} */ ([]);
+    const memory = memoryStore();
+    let rotation = 0;
+    const defaultToken = async (/** @type {URLSearchParams} */ form) => {
+        const nonce = form.get("grant_type") === "authorization_code" ? lastNonce : undefined;
+        rotation += 1;
+        return Response.json({
+            access_token: `at_${rotation}`,
+            refresh_token: `rt_${rotation}`,
+            id_token: await idToken(nonce === undefined ? {} : { nonce }),
+            token_type: "Bearer",
+            expires_in: 3600,
+            scope: GRANTED,
+        });
+    };
+    /** @type {string | undefined} */
+    let lastNonce;
+    const fetch = async (/** @type {string | URL} */ input, /** @type {RequestInit} */ init = {}) => {
+        const url = String(input);
+        if (url === `${ISSUER}/.well-known/openid-configuration`) {
+            return Response.json({
+                issuer: ISSUER,
+                authorization_endpoint: `${ISSUER}/api/accounts/authorize`,
+                token_endpoint: `${ISSUER}/api/accounts/oauth/token`,
+                revocation_endpoint: `${ISSUER}/api/accounts/oauth/revoke`,
+                jwks_uri: `${ISSUER}/.well-known/jwks.json`,
+            });
+        }
+        if (url === `${ISSUER}/.well-known/jwks.json`) return Response.json({ keys: [KEYS.jwk] });
+        if (url.startsWith(`${RESOURCE}/`)) {
+            api.push({ url, headers: new Headers(init.headers), body: init.body ? JSON.parse(String(init.body)) : undefined });
+            if (url.endsWith("/models")) {
+                return Response.json({
+                    models: [
+                        { slug: "gpt-x", display_name: "GPT-X", visibility: "list", context_window: 500000, input_modalities: ["text", "image"] },
+                        { slug: "internal", display_name: "Internal", visibility: "hide" },
+                    ],
+                });
+            }
+            if (fake.responses) return fake.responses();
+            // the plan's stream comes without a Content-Type
+            return new Response(new TextEncoder().encode('data: {"type":"response.completed"}\n\n'));
+        }
+        const form = new URLSearchParams(String(init.body));
+        posts.push({ url, form });
+        if (url.endsWith("/oauth/token")) return (fake.token ?? defaultToken)(form);
+        if (url.endsWith("/oauth/revoke")) return new Response(null, { status: 200 });
+        return new Response("not found", { status: 404 });
+    };
+    const handle = createChatGPTHandler({
+        store: memory.store,
+        callbackHost: "127.0.0.1:8792",
+        hosts: ["127.0.0.1:8792", "localhost:8792"],
+        fetch: /** @type {typeof globalThis.fetch} */ (fetch),
+        ...(fake.now && { now: fake.now }),
+    });
+    /** Starts a sign-in; its URL's parameters. */
+    async function signIn() {
+        const response = await handle(request("/chatgpt/sign-in", { method: "POST", json: {} }));
+        const url = new URL((await response.json()).authorize_url);
+        lastNonce = url.searchParams.get("nonce") ?? undefined;
+        return url.searchParams;
+    }
+    /** Signs in, as the browser's round trip would. */
+    async function signedIn() {
+        const params = await signIn();
+        await handle(callback({ code: "c1", state: /** @type {string} */ (params.get("state")), client_id: ISSUED }));
+    }
+    return { handle, posts, api, memory, signIn, signedIn };
+}
+
+/**
+ * @param {string} path
+ * @param {{ method?: string, origin?: string | null, json?: unknown, host?: string }} [init]
+ */
+function request(path, { method = "GET", origin = STUDIO, json, host = "127.0.0.1:8792" } = {}) {
+    /** @type {Record<string, string>} */
+    const headers = {};
+    if (origin !== null) headers.origin = origin;
+    if (json !== undefined) headers["content-type"] = "application/json";
+    return new Request(`http://${host}${path}`, { method, headers, body: json === undefined ? undefined : JSON.stringify(json) });
+}
+
+/** The callback OpenAI sends the browser to. @param {Record<string, string>} params */
+const callback = (params) => request(`/auth/callback?${new URLSearchParams(params)}`, { origin: null });
+
+describe("the ChatGPT helper", () => {
+    it("answers only its own host and the studio's pages", async () => {
+        const { handle } = helper();
+        expect((await handle(request("/chatgpt/status", { host: "evil.example:8792" }))).status).toBe(421);
+        expect((await handle(request("/chatgpt/status", { origin: "https://evil.example" }))).status).toBe(403);
+        expect((await handle(request("/chatgpt/status"))).status).toBe(200);
+        expect((await handle(request("/chatgpt/token", { method: "POST" }))).status).toBe(415);
+    });
+
+    it("starts a first sign-in as a new registration of this host", async () => {
+        const { signIn, memory } = helper();
+        const params = await signIn();
+        expect(params.get("client_id")).toBe("dynamic_agent_client");
+        expect(params.get("agent_name_hint")).toBe("agex studio");
+        expect(params.get("ext_agent_host_id")).toBe(memory.saved.hostId);
+        expect(memory.saved.hostId).toMatch(/^urn:uuid:[0-9a-f-]{36}$/);
+        expect(params.get("redirect_uri")).toBe(`${BASE}/auth/callback`);
+        expect(params.get("scope")).toBe(SCOPES);
+        expect(params.get("resource")).toBe(RESOURCE);
+        expect(params.get("code_challenge_method")).toBe("S256");
+        expect(params.get("id_token_hint")).toBeNull();
+    });
+
+    it("exchanges the code, keeps the tokens, and hands out only the access token", async () => {
+        const { handle, signIn, posts, memory } = helper();
+        const params = await signIn();
+        const page = await handle(callback({ code: "c1", state: /** @type {string} */ (params.get("state")), client_id: ISSUED, scope: GRANTED }));
+        expect(page.status).toBe(200);
+        expect(await page.text()).toContain("ChatGPT connected");
+
+        const exchange = posts.find((p) => p.form.get("grant_type") === "authorization_code");
+        expect(exchange?.form.get("client_id")).toBe(ISSUED);
+        expect(exchange?.form.get("redirect_uri")).toBe(`${BASE}/auth/callback`);
+        expect(exchange?.form.get("resource")).toBe(RESOURCE);
+        const verifier = /** @type {string} */ (exchange?.form.get("code_verifier"));
+        expect(createHash("sha256").update(verifier).digest("base64url")).toBe(params.get("code_challenge"));
+
+        expect(memory.saved).toMatchObject({ clientId: ISSUED, subject: "user-1", email: "a@example.com", accessToken: "at_1", refreshToken: "rt_1" });
+        const status = await (await handle(request("/chatgpt/status"))).json();
+        expect(status).toMatchObject({ signed_in: true, plan: true, email: "a@example.com" });
+        expect(JSON.stringify(status)).not.toMatch(/at_1|rt_1/);
+        // a local program may have the access token; a page never
+        const token = await handle(request("/chatgpt/token", { method: "POST", json: {}, origin: null }));
+        const body = await token.json();
+        expect(body.access_token).toBe("at_1");
+        expect(JSON.stringify(body)).not.toContain("rt_1");
+        expect((await handle(request("/chatgpt/token", { method: "POST", json: {} }))).status).toBe(403);
+    });
+
+    it("leaves the sign-in under way to a callback of another state, or on another host", async () => {
+        const { handle, signIn, posts } = helper();
+        const params = await signIn();
+        await handle(callback({ code: "c1", state: "forged", client_id: ISSUED }));
+        const local = await handle(new Request(`http://localhost:8792/auth/callback?${new URLSearchParams({ code: "c1", state: /** @type {string} */ (params.get("state")) })}`));
+        expect(local.status).toBe(421);
+        expect(posts).toHaveLength(0);
+        await handle(callback({ code: "c1", state: /** @type {string} */ (params.get("state")), client_id: ISSUED }));
+        expect(posts).toHaveLength(1);
+    });
+
+    it("keeps the issued client but no tokens when the ID token doesn't verify", async () => {
+        const other = await keyPair();
+        const { handle, signIn, memory } = helper({
+            token: async () => Response.json({ access_token: "at", refresh_token: "rt", id_token: await idToken({}, other.privateKey), token_type: "Bearer", expires_in: 3600, scope: GRANTED }),
+        });
+        const params = await signIn();
+        await handle(callback({ code: "c1", state: /** @type {string} */ (params.get("state")), client_id: ISSUED }));
+        expect(memory.saved.clientId).toBe(ISSUED);
+        expect(memory.saved.accessToken).toBeUndefined();
+        const again = await signIn();
+        expect(again.get("client_id")).toBe(ISSUED);
+        expect(again.get("agent_name_hint")).toBeNull();
+    });
+
+    it("signs in again with the saved client, the email as a hint", async () => {
+        const { handle, signIn } = helper();
+        const first = await signIn();
+        await handle(callback({ code: "c1", state: /** @type {string} */ (first.get("state")), client_id: ISSUED }));
+        const second = await signIn();
+        expect(second.get("client_id")).toBe(ISSUED);
+        expect(second.get("agent_name_hint")).toBeNull();
+        expect(second.get("login_hint")).toBe("a@example.com");
+        expect(second.get("ext_agent_host_id")).toBe(first.get("ext_agent_host_id"));
+    });
+
+    it("refreshes a token close to expiry once for requests at once, keeping the rotated refresh token", async () => {
+        let clock = Date.now();
+        const { handle, signIn, posts, memory } = helper({ now: () => clock });
+        const params = await signIn();
+        await handle(callback({ code: "c1", state: /** @type {string} */ (params.get("state")), client_id: ISSUED }));
+        clock += 58 * 60_000;
+        const answers = await Promise.all([1, 2, 3].map(() => handle(request("/chatgpt/token", { method: "POST", json: {}, origin: null })).then((r) => r.json())));
+        expect(answers.map((a) => a.access_token)).toEqual(["at_2", "at_2", "at_2"]);
+        const refreshes = posts.filter((p) => p.form.get("grant_type") === "refresh_token");
+        expect(refreshes).toHaveLength(1);
+        expect(refreshes[0].form.get("refresh_token")).toBe("rt_1");
+        expect(refreshes[0].form.get("client_id")).toBe(ISSUED);
+        expect(refreshes[0].form.get("scope")).toBeNull();
+        expect(memory.saved.refreshToken).toBe("rt_2");
+    });
+
+    it("asks for a new sign-in when the refresh token is spent", async () => {
+        let clock = Date.now();
+        let refreshFails = false;
+        const fake = helper({
+            now: () => clock,
+            token: async (form) => {
+                if (refreshFails && form.get("grant_type") === "refresh_token") return Response.json({ error: "invalid_grant" }, { status: 400 });
+                return Response.json({ access_token: "at", refresh_token: "rt", id_token: await idToken({ nonce: form.get("grant_type") === "authorization_code" ? nonceOf : undefined }), token_type: "Bearer", expires_in: 3600, scope: GRANTED });
+            },
+        });
+        const params = await fake.signIn();
+        const nonceOf = params.get("nonce");
+        await fake.handle(callback({ code: "c1", state: /** @type {string} */ (params.get("state")), client_id: ISSUED }));
+        expect(fake.memory.saved.accessToken).toBe("at");
+        refreshFails = true;
+        clock += 61 * 60_000;
+        const answer = await fake.handle(request("/v1/models"));
+        expect(answer.status).toBe(401);
+        expect((await answer.json()).error).toBe("sign_in_required");
+        expect(fake.memory.saved).toMatchObject({ clientId: ISSUED, subject: "user-1" });
+        expect(fake.memory.saved.refreshToken).toBeUndefined();
+    });
+
+    it("refuses a token the plan scope wasn't granted for", async () => {
+        const fake = helper({
+            token: async () => Response.json({ access_token: "at", refresh_token: "rt", id_token: await idToken({ nonce: nonceOf }), token_type: "Bearer", expires_in: 3600, scope: "openid profile email offline_access" }),
+        });
+        const params = await fake.signIn();
+        const nonceOf = params.get("nonce");
+        await fake.handle(callback({ code: "c1", state: /** @type {string} */ (params.get("state")), client_id: ISSUED }));
+        const answer = await fake.handle(request("/v1/responses", { method: "POST", json: { model: "gpt-x", input: "hi" } }));
+        expect(answer.status).toBe(403);
+        expect((await answer.json()).error).toBe("plan_not_enabled");
+    });
+
+    it("revokes the refresh token on sign-out and forgets the tokens", async () => {
+        const { handle, signIn, posts, memory } = helper();
+        const params = await signIn();
+        await handle(callback({ code: "c1", state: /** @type {string} */ (params.get("state")), client_id: ISSUED }));
+        const out = await (await handle(request("/chatgpt/sign-out", { method: "POST", json: {} }))).json();
+        expect(out.revoked).toBe(true);
+        const revoke = posts.find((p) => p.url.endsWith("/oauth/revoke"));
+        expect(revoke?.form.get("token")).toBe("rt_1");
+        expect(revoke?.form.get("token_type_hint")).toBe("refresh_token");
+        expect(revoke?.form.get("client_id")).toBe(ISSUED);
+        expect(memory.saved).toMatchObject({ clientId: ISSUED, subject: "user-1" });
+        expect(memory.saved.accessToken).toBeUndefined();
+    });
+
+    it("forwards the model list with the plan's token, answering the page's origin", async () => {
+        const { handle, signedIn, api } = helper();
+        expect((await handle(request("/v1/models"))).status).toBe(401);
+        await signedIn();
+        const answer = await handle(request("/v1/models"));
+        expect(answer.status).toBe(200);
+        expect(answer.headers.get("access-control-allow-origin")).toBe(STUDIO);
+        expect((await answer.json()).models).toHaveLength(2);
+        expect(api.at(-1)?.url).toBe(`${RESOURCE}/models`);
+        expect(api.at(-1)?.headers.get("authorization")).toBe("Bearer at_1");
+    });
+
+    it("forwards a Responses request reshaped, its stream typed", async () => {
+        const { handle, signedIn, api } = helper();
+        await signedIn();
+        const answer = await handle(request("/v1/responses", { method: "POST", json: { model: "gpt-x", input: "hi", store: true, temperature: 0.2, max_output_tokens: 10 } }));
+        expect(answer.status).toBe(200);
+        expect(answer.headers.get("content-type")).toBe("text/event-stream");
+        expect(answer.headers.get("access-control-allow-origin")).toBe(STUDIO);
+        expect(await answer.text()).toContain("response.completed");
+        const sent = api.at(-1);
+        expect(sent?.url).toBe(`${RESOURCE}/responses`);
+        expect(sent?.body).toEqual({ model: "gpt-x", input: [{ role: "user", content: "hi" }], store: false, stream: true });
+        expect((await handle(request("/v1/responses", { method: "POST", json: { model: "gpt-x" }, origin: "https://evil.example" }))).status).toBe(403);
+        expect((await handle(new Request(`${BASE}/v1/responses`, { method: "POST", headers: { origin: STUDIO, "content-type": "text/plain" }, body: "{}" }))).status).toBe(415);
+    });
+
+    it("passes OpenAI's refusal back as it came", async () => {
+        const { handle, signedIn } = helper({ responses: () => Response.json({ detail: "Unsupported parameter: x" }, { status: 400 }) });
+        await signedIn();
+        const answer = await handle(request("/v1/responses", { method: "POST", json: { model: "gpt-x", input: "hi" } }));
+        expect(answer.status).toBe(400);
+        expect(answer.headers.get("access-control-allow-origin")).toBe(STUDIO);
+        expect(await answer.json()).toEqual({ detail: "Unsupported parameter: x" });
+    });
+
+    it("carries the page's AI SDK model to OpenAI as plan usage takes it", async () => {
+        const { handle, signedIn, api } = helper({ responses: () => Response.json({ error: { message: "stop here", type: "invalid_request_error" } }, { status: 400 }) });
+        await signedIn();
+        // the page's fetch, as a browser sends it: from the studio's origin
+        const pageFetch = /** @type {typeof fetch} */ (async (url, init) => {
+            const headers = new Headers(init?.headers);
+            headers.set("origin", STUDIO);
+            return handle(new Request(String(url), { ...init, headers }));
+        });
+        expect(await planModels({ helper: BASE, fetch: pageFetch })).toEqual([{ slug: "gpt-x", name: "GPT-X", context: 500000, images: true }]);
+
+        const model = planModel("gpt-6.1-sol", { helper: BASE, fetch: pageFetch });
+        await expect(
+            model.doStream({
+                prompt: [
+                    { role: "system", content: "You are the studio's agent." },
+                    { role: "user", content: [{ type: "text", text: "list the files" }] },
+                    {
+                        role: "assistant",
+                        content: [
+                            { type: "reasoning", text: "", providerOptions: { openai: { itemId: "rs_1", reasoningEncryptedContent: "ENC" } } },
+                            { type: "tool-call", toolCallId: "call_1", toolName: "bash", input: { cmd: "ls" } },
+                        ],
+                    },
+                    { role: "tool", content: [{ type: "tool-result", toolCallId: "call_1", toolName: "bash", output: { type: "text", value: "a.txt" } }] },
+                ],
+                tools: [{ type: "function", name: "bash", description: "run a command", inputSchema: { type: "object", properties: { cmd: { type: "string" } }, required: ["cmd"] } }],
+                maxOutputTokens: 16000,
+                temperature: 0.3,
+                reasoning: "medium",
+            }),
+        ).rejects.toThrow();
+        const sent = api.at(-1);
+        expect(sent?.headers.get("authorization")).toBe("Bearer at_1");
+        const body = sent?.body;
+        expect(body).toMatchObject({ model: "gpt-6.1-sol", store: false, stream: true, instructions: "You are the studio's agent.", include: ["reasoning.encrypted_content"] });
+        for (const field of ["temperature", "max_output_tokens", "previous_response_id"]) expect(body).not.toHaveProperty(field);
+        expect(body.tools).toEqual([expect.objectContaining({ type: "namespace", name: TOOL_NAMESPACE, tools: [expect.objectContaining({ type: "function", name: "bash" })] })]);
+        expect(body.input.map((/** @type {any} */ i) => i.type ?? i.role)).toEqual(["user", "reasoning", "function_call", "function_call_output"]);
+        expect(body.input[1]).toMatchObject({ id: "rs_1", encrypted_content: "ENC" });
+        expect(body.input[2]).toMatchObject({ name: "bash", namespace: TOOL_NAMESPACE });
+    });
+});
+
+describe("planBody", () => {
+    it("moves later system items to developer ones and namespaces a forced function", () => {
+        const body = planBody({
+            model: "m",
+            input: [{ role: "user", content: "a" }, { role: "system", content: "b" }],
+            tools: [{ type: "function", name: "f" }, { type: "web_search" }],
+            tool_choice: { type: "function", name: "f" },
+        });
+        expect(body.instructions).toBeUndefined();
+        expect(body.input[1]).toEqual({ role: "developer", content: "b" });
+        expect(body.tools).toEqual([{ type: "web_search" }, { type: "namespace", name: TOOL_NAMESPACE, description: expect.any(String), tools: [{ type: "function", name: "f" }] }]);
+        expect(body.tool_choice).toEqual({ type: "function", name: "f", namespace: TOOL_NAMESPACE });
+    });
+
+    it("joins opening system and developer text into instructions", () => {
+        const body = planBody({
+            model: "m",
+            instructions: "first",
+            input: [{ role: "system", content: [{ type: "input_text", text: "second" }] }, { role: "developer", content: "third" }, { role: "user", content: "go" }],
+        });
+        expect(body.instructions).toBe("first\n\nsecond\n\nthird");
+        expect(body.input).toEqual([{ role: "user", content: "go" }]);
+    });
+});
+
