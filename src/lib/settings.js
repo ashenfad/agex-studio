@@ -55,6 +55,9 @@ export const STORAGE_KEY = "agex-studio-settings";
  *     model thinks per turn, which each provider maps for its model.
  * @property {number} foldBudget — the request size, in tokens, past
  *     which earlier turns are folded into a summary; 0 never folds.
+ * @property {number} mediaRuns — how many of each session's latest
+ *     turns keep their full images, for an undo (images kept by
+ *     reference; see `media-sweep.js`).
  * @property {boolean} vision — whether a custom endpoint's model takes
  *     images: a screenshot `test_app` takes, or an image `view_image`
  *     reads, is sent to it only then. On OpenRouter its catalog says,
@@ -112,6 +115,7 @@ export const DEFAULTS = {
     baseUrl: "",
     thinking: "medium",
     foldBudget: 150000,
+    mediaRuns: 20,
     vision: true,
     syncRepo: "",
     syncToken: "",

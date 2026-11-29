@@ -92,6 +92,15 @@ history. The model is sent the full image while the store keeps it.
 The transcript shows the thumbnail and opens the full image
 (`ImageView.svelte`), or says only the smaller copy is left.
 
+Nothing in the history keeps a full image, so the studio sweeps the
+media store (`media-sweep.js`): a while after each turn, fold or undo,
+once nothing in the page runs. It keeps what agex's `mediaInUse` names
+for every session in the store at its head, delegates' included (the
+images no fold covers, and those of its last `mediaRuns` turns, 20 by
+default), and at the redo point an undo left in a session open here.
+Everything else put more than an hour ago goes. It reads no session
+while nothing is that old, and keeps what it read by commit.
+
 It is off (`IMAGES_BY_REFERENCE`, `image-compact.js`) until sync
 carries the media store, so a synced session never refers to an image
 another device can't fetch; [the plan](../../roadmap/images.md) has

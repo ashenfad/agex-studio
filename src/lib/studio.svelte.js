@@ -20,6 +20,8 @@ import { browserExtension } from "./browser-extension.svelte.js";
 import { watchSites } from "./site-sync.js";
 import { browser } from "./browser.js";
 import { SharedTabs } from "./shared-tabs.svelte.js";
+import { MediaSweeper, horizonOf } from "./media-sweep.js";
+import { getSettings } from "./settings.js";
 
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
 /** @typedef {import("./store.js").SessionInfo} SessionInfo */
@@ -82,6 +84,15 @@ export class Studio {
     });
     /** @type {(() => void) | null} */
     #watchingShares = null;
+    /** The media store's sweep: after a turn or a fold, once nothing in
+     *  the page runs. It keeps what every session needs, and the redo
+     *  point an undo left in a session open here. */
+    #mediaSweep = new MediaSweeper({
+        store: openStore,
+        idle: () => !this.working(),
+        runs: () => horizonOf(getSettings().mediaRuns),
+        extra: () => [...this.#open.values()].flatMap((s) => (s.redoHead !== null ? [`${s.name}@${s.redoHead}`] : [])),
+    });
 
     /** Open the store, list the sessions, and open the one last looked
      *  at; with none, a new one, unless `empty` (a published session is
@@ -96,6 +107,8 @@ export class Studio {
         const target = this.sessions.find((s) => s.name === last) ?? this.sessions[0];
         if (target) await this.switchTo(target.name);
         else if (!empty) await this.create();
+        // what turns in earlier visits left to let go
+        this.#mediaSweep.soon();
     }
 
     /** The sessions the person made, newest first: a delegate's or a
@@ -152,6 +165,8 @@ export class Studio {
         session.onMeta = () => {
             void this.refresh();
             this.onChanged(session.name);
+            // after a turn, a fold, an undo: what the session no longer needs
+            this.#mediaSweep.soon();
         };
         this.#open.set(session.name, session);
         return session;
