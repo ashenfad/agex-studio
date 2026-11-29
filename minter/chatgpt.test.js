@@ -357,17 +357,19 @@ describe("the ChatGPT helper", () => {
         const sent = api.at(-1);
         expect(sent?.headers.get("authorization")).toBe("Bearer at_1");
         const body = sent?.body;
-        expect(body).toMatchObject({ model: "gpt-6.1-sol", store: false, stream: true, instructions: "You are the studio's agent.", include: ["reasoning.encrypted_content"] });
+        expect(body).toMatchObject({ model: "gpt-6.1-sol", store: false, stream: true, include: ["reasoning.encrypted_content"] });
+        expect(body).not.toHaveProperty("instructions");
         for (const field of ["temperature", "max_output_tokens", "previous_response_id"]) expect(body).not.toHaveProperty(field);
         expect(body.tools).toEqual([expect.objectContaining({ type: "namespace", name: TOOL_NAMESPACE, tools: [expect.objectContaining({ type: "function", name: "bash" })] })]);
-        expect(body.input.map((/** @type {any} */ i) => i.type ?? i.role)).toEqual(["user", "reasoning", "function_call", "function_call_output"]);
-        expect(body.input[1]).toMatchObject({ id: "rs_1", encrypted_content: "ENC" });
-        expect(body.input[2]).toMatchObject({ name: "bash", namespace: TOOL_NAMESPACE });
+        expect(body.input.map((/** @type {any} */ i) => i.type ?? i.role)).toEqual(["developer", "user", "reasoning", "function_call", "function_call_output"]);
+        expect(body.input[0]).toEqual({ role: "developer", content: "You are the studio's agent." });
+        expect(body.input[2]).toMatchObject({ id: "rs_1", encrypted_content: "ENC" });
+        expect(body.input[3]).toMatchObject({ name: "bash", namespace: TOOL_NAMESPACE });
     });
 });
 
 describe("planBody", () => {
-    it("moves later system items to developer ones and namespaces a forced function", () => {
+    it("makes system items developer ones and namespaces a forced function", () => {
         const body = planBody({
             model: "m",
             input: [{ role: "user", content: "a" }, { role: "system", content: "b" }],
@@ -380,14 +382,14 @@ describe("planBody", () => {
         expect(body.tool_choice).toEqual({ type: "function", name: "f", namespace: TOOL_NAMESPACE });
     });
 
-    it("joins opening system and developer text into instructions", () => {
+    it("keeps the opening system text in the input, as a developer message", () => {
         const body = planBody({
             model: "m",
             instructions: "first",
             input: [{ role: "system", content: [{ type: "input_text", text: "second" }] }, { role: "developer", content: "third" }, { role: "user", content: "go" }],
         });
-        expect(body.instructions).toBe("first\n\nsecond\n\nthird");
-        expect(body.input).toEqual([{ role: "user", content: "go" }]);
+        expect(body.instructions).toBe("first");
+        expect(body.input).toEqual([{ role: "developer", content: [{ type: "input_text", text: "second" }] }, { role: "developer", content: "third" }, { role: "user", content: "go" }]);
     });
 });
 
