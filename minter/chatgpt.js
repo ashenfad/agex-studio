@@ -554,6 +554,8 @@ export function createChatGPTHandler(options) {
                     savedAt: new Date(now()).toISOString(),
                 });
                 const plan = tokens.scopes.includes(PLAN_SCOPE);
+                // connections opened with another sign-in's token carry no request of this one's
+                sockets?.close();
                 log(`sign-in: ${claims.email ?? claims.sub}, plan usage ${plan ? "granted" : "NOT granted"}, scopes ${tokens.scopes.join(" ")}`);
                 return callbackPage(
                     plan ? "ChatGPT connected" : "Signed in, without plan usage",
@@ -785,6 +787,8 @@ export function createChatGPTHandler(options) {
             // the account and its registration go too: OpenAI binds an issued
             // client to its account, so the next sign-in may be anyone's
             await store.write({ version: 1, hostId: saved.hostId, savedAt: new Date(now()).toISOString() });
+            // the sessions' connections were opened as that account: none outlives it
+            sockets?.close();
             log(`signed out${revoked ? "" : " (remote revocation unconfirmed)"}`);
             return json(200, { revoked, usage_url: USAGE_URL }, cors);
         });

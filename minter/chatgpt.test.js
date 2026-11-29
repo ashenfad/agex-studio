@@ -429,6 +429,17 @@ describe("the ChatGPT helper", () => {
         expect(api.at(-1)?.url).toBe(`${RESOURCE}/responses`);
     });
 
+    it("closes every session's socket when an account signs in or out", async () => {
+        let closed = 0;
+        const sockets = { run: async () => ({ status: 200, stream: new Response("").body }), close: () => void (closed += 1) };
+        const { handle, signedIn } = helper({ sockets });
+        await signedIn();
+        // a connection opened as another sign-in mustn't carry this one's requests
+        expect(closed).toBe(1);
+        await handle(request("/chatgpt/sign-out", { method: "POST", json: {} }));
+        expect(closed).toBe(2);
+    });
+
     it("goes over HTTP when a session's socket can't be opened", async () => {
         const sockets = { run: async () => Promise.reject(new Error("the WebSocket to OpenAI didn't open")) };
         const { handle, signedIn, api } = helper({ sockets });

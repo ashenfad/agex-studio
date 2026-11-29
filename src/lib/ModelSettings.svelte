@@ -75,13 +75,22 @@
     let paired = $state(null)
     /** @type {Awaited<ReturnType<typeof planStatus>> | undefined} */
     let plan = $state(undefined)
-    let planListed = $state(false)
+    /** The helper the plan's model list was loaded from, so a change of
+     *  helper (or of account, after a sign-out) lists afresh; null when
+     *  none is loaded. Not state: only the checks read it. */
+    let listedFrom = /** @type {string | null} */ (null)
     let planError = $state('')
     /** The one-time "You're using your ChatGPT plan" notice, until dismissed. */
     let showNotice = $state(false)
     $effect(() => {
         if (s.accessMode !== 'chatgpt' || paired !== true) return
         const url = s.helperUrl
+        if (listedFrom !== null && listedFrom !== url) {
+            // another helper, perhaps another account: the last list isn't its
+            listedFrom = null
+            plan = undefined
+            planCatalogStore.set(null)
+        }
         let live = true
         const check = async () => {
             let now
@@ -94,14 +103,15 @@
             if (!live) return
             plan = now
             if (now?.plan && !planNoticeSeen()) showNotice = true
-            if (now?.plan && !planListed) {
-                planListed = true
+            if (now?.plan && listedFrom !== url) {
+                listedFrom = url
                 loadPlanModels(url).then(
                     (list) => {
-                        if (live && s.chatgptModel === '' && list.length > 0) s.chatgptModel = list[0].slug
+                        // a model this account doesn't offer, or none: its first
+                        if (live && list.length > 0 && !list.some((m) => m.slug === s.chatgptModel)) s.chatgptModel = list[0].slug
                     },
                     (e) => {
-                        planListed = false
+                        listedFrom = null
                         if (live) planError = errorText(e)
                     },
                 )
@@ -139,7 +149,7 @@
         try {
             const revoked = await planSignOut(s.helperUrl)
             if (!revoked) planError = 'Signed out here, but OpenAI didn\'t confirm it: you can disconnect agex studio in ChatGPT\'s settings too.'
-            planListed = false
+            listedFrom = null
             plan = await planStatus(s.helperUrl)
         } catch (e) {
             planError = errorText(e)
