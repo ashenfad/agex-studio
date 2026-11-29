@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { walkDelta } from "@agex-ts/kvgit";
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store } from "@agex-ts/world";
@@ -150,5 +151,59 @@ describe("snapshotBranch", () => {
         const commits = await commitsTo(store, head);
         expect(commits).toHaveLength(2);
         expect(commits[1].info).toEqual({ tool: "studio.snapshot", from: commit, session: "s" });
+    });
+});
+
+describe("a snapshot's conversation, by reference", () => {
+    const b64 = (/** @type {string} */ text) => btoa(text);
+    const sha = (/** @type {string} */ text) => createHash("sha256").update(text).digest("hex");
+    // valid base64 both ways, as the media store takes the full image's bytes
+    const compactB64 = async (/** @type {{ data: string, mediaType: string }} */ img) => ({ data: b64(`compact ${img.data}`), mediaType: "image/webp" });
+    const THUMB = { data: b64("tb"), mediaType: "image/webp" };
+    const tiny = async () => THUMB;
+
+    /** The image of tool call `id`'s result in `values`. @param {Map<string, unknown>} values @param {string} run @param {string} id */
+    const imageOf = (values, run, id) =>
+        /** @type {any} */ (values.get(`__conversation__/runs/${run}`)).messages.find((/** @type {any} */ m) => m.id === `${id}-result`).parts[0].images[0];
+
+    it("keeps every image as a thumbnail with a reference, its full image compacted in the media store", async () => {
+        const store = await Store.open(new Memory());
+        const out = await compactConversation(conversation([{ through: "a-result" }]), { compact: compactB64, thumbnail, media: { store: store.media, thumbnail: tiny } });
+        // folded or not, alike
+        for (const [run, id, data] of [["r1", "a", "A"], ["r1", "b", "B"], ["r2", "c", "C"]]) {
+            const full = `compact ${data}`;
+            expect(imageOf(out, run, id)).toEqual({ kind: "image", ...THUMB, ref: { sha256: sha(full), mediaType: "image/webp", bytes: full.length } });
+            expect(new TextDecoder().decode(/** @type {Uint8Array} */ (await store.media.get(sha(full))))).toBe(full);
+        }
+    });
+
+    it("keeps an image whole, compacted, when its thumbnail saves nothing", async () => {
+        const store = await Store.open(new Memory());
+        const same = async (/** @type {{ data: string, mediaType: string }} */ img) => img;
+        const out = await compactConversation(conversation(), { compact: compactB64, thumbnail, media: { store: store.media, thumbnail: same } });
+        expect(imageOf(out, "r2", "c")).toEqual({ kind: "image", data: b64("compact C"), mediaType: "image/webp" });
+        expect(await store.media.has(sha("compact C"))).toBe(false);
+    });
+
+    it("leaves an image that has a reference already as it is, with the media store or without", async () => {
+        const store = await Store.open(new Memory());
+        const values = conversation();
+        const run = /** @type {any} */ (values.get("__conversation__/runs/r2"));
+        const kept = { kind: "image", ...THUMB, ref: { sha256: sha("x"), mediaType: "image/png", bytes: 1 } };
+        run.messages[2].parts[0].images = [kept];
+        for (const opts of [{ compact: compactB64, thumbnail, media: { store: store.media, thumbnail: tiny } }, { compact, thumbnail }]) {
+            const out = await compactConversation(values, opts);
+            expect(imageOf(out, "r2", "c")).toBe(kept);
+        }
+    });
+
+    it("puts the full images before the snapshot's commit", async () => {
+        const { store, commit } = await session();
+        const head = await snapshotBranch(store, commit, "s.snap", { session: "s" }, { compact: compactB64, thumbnail, media: { store: store.media, thumbnail: tiny } });
+        const snap = await store.repo.snapshot({ commit: head });
+        const r2 = /** @type {any} */ (await snap.get("__conversation__/runs/r2"));
+        const { ref } = r2.messages[2].parts[0].images[0];
+        expect(ref.sha256).toBe(sha("compact C"));
+        expect(await store.media.has(ref.sha256)).toBe(true);
     });
 });

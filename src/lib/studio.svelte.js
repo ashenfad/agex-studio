@@ -21,6 +21,7 @@ import { watchSites } from "./site-sync.js";
 import { browser } from "./browser.js";
 import { SharedTabs } from "./shared-tabs.svelte.js";
 import { MediaSweeper, horizonOf } from "./media-sweep.js";
+import { IMAGES_BY_REFERENCE } from "./image-compact.js";
 import { getSettings } from "./settings.js";
 
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
@@ -296,7 +297,9 @@ export class Studio {
      * Fork the session being looked at: `full` carries its conversation,
      * `fresh` only its files, `compact` everything as it is now without
      * the history behind it (much smaller; its earlier turns can't be
-     * undone). The fork is looked at next.
+     * undone), its images by reference once `IMAGES_BY_REFERENCE`: how
+     * an old session moves over, the old one deleted after. The fork is
+     * looked at next.
      *
      * With `ownDb`, the fork takes a copy of the app's database of its
      * own, rather than sharing it.
@@ -313,7 +316,9 @@ export class Studio {
             const name = await forkSharing(from.name, async (as) => {
                 const made = await from.edit(async (ws) => {
                     if (ws.uncommitted) await ws.commit({ tool: "studio.fork" });
-                    await snapshotBranch(store, ws.head, snap, { session: from.name });
+                    // its images by reference, once sessions keep them that way: the
+                    // full images in the media store before the fork's commit lands
+                    await snapshotBranch(store, ws.head, snap, { session: from.name }, IMAGES_BY_REFERENCE ? { media: { store: store.media } } : {});
                     return true;
                 });
                 return made === null ? null : this.adopt(snap, { title: `${from.title || "Untitled"} (compact)` }, as);

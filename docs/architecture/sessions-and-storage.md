@@ -80,7 +80,14 @@ fold in force covers, which the model is no longer sent and only the
 transcript shows, becomes a thumbnail (at most 480px across, WebP);
 every other large image is re-encoded as WebP when that is at most
 three quarters of its size. Compact forks, current-state bundles and
-gists all go through it.
+gists all go through it. Given a media store, it keeps every image by
+reference instead, folded or not: compacted, its full image put in the
+store before the snapshot's commit, and a thumbnail with a `ref` in
+the record (an image that has a reference already stays as it is). A
+compact fork does this once `IMAGES_BY_REFERENCE` is on, which is how
+an old session moves over: compact-fork it, then delete the old one.
+Bundles and gists keep their images inline until they carry the
+images with them.
 
 ### Images by reference
 
