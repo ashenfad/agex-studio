@@ -6,6 +6,8 @@
  *   provider routing set for the model (`openrouter-routing.js`).
  * - **A custom endpoint:** Anthropic-shaped (a direct key, a local
  *   Meridian, a proxy) or OpenAI-compatible (vLLM, Ollama, LiteLLM).
+ * - **A ChatGPT plan** (a spike): OpenAI's Responses API through the
+ *   local ChatGPT helper, which holds the sign-in (`chatgpt-plan.js`).
  * - **A scripted model,** in dev builds only, for the driver's checks.
  *
  * An Anthropic-shaped custom endpoint gets an `x-session-affinity` key
@@ -17,6 +19,7 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
+import { planModel } from "./chatgpt-plan.js";
 import { fittingImages } from "./image-fit.js";
 import { ROUTER_HEADERS } from "./openrouter-api.js";
 import { modelInfo } from "./openrouter-models.js";
@@ -138,6 +141,7 @@ function baseModel(s, opts) {
             ...(opts.fetch && { fetch: opts.fetch }),
         })(modelOf(s), provider && { provider });
     }
+    if (s.accessMode === "chatgpt") return planModel(modelOf(s), opts.fetch ? { fetch: opts.fetch } : {});
     if (s.accessMode !== "custom") {
         throw new Error(`no model for access mode ${JSON.stringify(s.accessMode)}`);
     }
@@ -168,7 +172,7 @@ export function thinkingOf(s) {
 /** The model the settings' service is asked for.
  *  @param {Settings} s */
 export function modelOf(s) {
-    return (s.accessMode === "custom" ? s.endpointModel : s.routerModel).trim();
+    return (s.accessMode === "custom" ? s.endpointModel : s.accessMode === "chatgpt" ? s.chatgptModel : s.routerModel).trim();
 }
 
 /** Whether the model in use takes images: on OpenRouter as its catalog
