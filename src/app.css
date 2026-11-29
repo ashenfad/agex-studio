@@ -356,6 +356,24 @@ code, kbd, samp, pre {
     to { transform: rotate(360deg); }
 }
 
+/* Something under way: a small turning ring before what is happening. */
+.under-way {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--text-muted);
+}
+.under-way::before {
+    content: "";
+    flex: none;
+    width: 0.75em;
+    height: 0.75em;
+    border: 2px solid currentColor;
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
+
 /* ---------------------------------------------------------------------------
  * The agent's work, quietly: "Ran code 2 times ⌄", "Thought ⌄", each a
  * line in place between the agent's prose. Text rather than chrome (no
