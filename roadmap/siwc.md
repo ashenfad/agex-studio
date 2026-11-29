@@ -14,7 +14,9 @@ helper doesn't only receive the sign-in (which SIWC requires anyway);
 it also has to carry every model request. And it has to carry them
 over a WebSocket: the plan route caches prompts only within one
 WebSocket connection, never over HTTP, and an agent that resends its
-whole history every step is only viable with that cache.
+whole history every step is only viable with that cache. With a
+WebSocket per session, 91% of a real session's input came from the
+cache.
 
 ## How it works in the spike
 
@@ -46,6 +48,18 @@ whole history every step is only viable with that cache.
     the refresh token ever reaches a page. `POST /chatgpt/token` hands
     the access token only to a request without an `Origin` (curl, a
     script), never to a page.
+  - **A WebSocket to OpenAI per session** (`minter/chatgpt-ws.js`).
+    The page names its session (`x-agex-session`), and the helper
+    sends that session's requests as `response.create` events on one
+    connection to `wss://api.openai.com/v1/responses`, relaying the
+    events back as SSE. A plan caches prompts only within one
+    connection (below). Details:
+    - one request at a time per connection;
+    - a connection is replaced before OpenAI's 60-minute limit, closed
+      after 30 idle minutes, and at most 16 are kept;
+    - a page that goes closes its connection, which stops the response;
+    - a connection that won't open sends the request over HTTP,
+      uncached.
   - **Sign-out**: revokes the refresh token at OpenAI's revocation
     endpoint and forgets the tokens. The registration and host id stay.
 - **The page** (`src/lib/chatgpt-plan.js`): the AI SDK's OpenAI
@@ -152,14 +166,26 @@ account.
 
   A connection lasts at most 60 minutes, and its cache goes with it.
   The catalog marks every model `prefer_websockets: true`, presumably
-  how Codex talks to it. So the helper has to carry the page's
-  requests over a WebSocket of its own, one per session; the page's
-  side can stay HTTP and SSE, since the events are the same. **The
-  spike's helper still forwards over HTTP, so the agent turns above
-  ran uncached.** One question stays open: whether cached tokens weigh
-  less against a plan's limits, as they cost less on the API (0.05× for
-  GPT-6.1-Sol and 6.2). The plan doesn't say; ChatGPT's usage page
-  shows only percentages.
+  how Codex talks to it.
+- **With a WebSocket per session, the studio's agent is cached.** The
+  agent turns earlier in this list went over HTTP, uncached. After the
+  helper moved each session onto a connection of its own, two real
+  turns ran in one session on GPT-6.1-Sol (build a small app, then
+  change it):
+  - The first step was cold (a new connection). The second read 50%
+    from cache: step one had brought in about 8.5K new tokens. Every
+    step after read 96 to 99%.
+  - The second turn's first step read 99%, its connection kept from
+    the first turn.
+  - Across both turns' 16 model calls, two small title calls among
+    them, 235,136 of 257,117 input tokens came from cache: 91%.
+
+  A session pays in full only for what's new, plus one cold step per
+  connection: the first, after 30 idle minutes, and once an hour. One
+  question stays open: whether cached tokens weigh less against a
+  plan's limits, as they cost less on the API (0.05× for GPT-6.1-Sol
+  and 6.2). The plan doesn't say; ChatGPT's usage page shows only
+  percentages.
 - **Agent code can reach the helper.** Code the agent runs executes
   in the world's worker, on the studio's origin, with the network's
   `fetch`. Asked to read `http://127.0.0.1:8792/chatgpt/status`, it
@@ -281,12 +307,10 @@ Adopt it as a fourth service for people running the local helper, not
 as a way to start on agex.studio. It works, and for someone who
 already has a plan it replaces paying per token. In order:
 
-1. Carry the requests upstream over a WebSocket, one per session,
-   reconnecting at the 60-minute limit. The page names its session in
-   a header; the AI SDK side needs no change. Without this, every
+1. Keep the WebSocket per session the spike built. Without it, every
    agent step bills its whole history uncached, and the plan isn't a
-   viable model. Then measure on ChatGPT's usage page what a
-   typical session spends.
+   viable model. Then measure on ChatGPT's usage page what a typical
+   session spends, against a Plus plan's five-hour limit.
 2. Fold the helper into the minter (one `pnpm helper`, one port) and
    decide how the helper tells the page from agent code: the pairing
    secret above.
