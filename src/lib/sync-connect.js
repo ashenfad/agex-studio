@@ -100,24 +100,42 @@ function waitText(ms) {
 }
 
 /**
- * How long sync waits for GitHub, across every session. A client GitHub
- * rate-limits is to send nothing more until the wait GitHub names is
- * over, so the wait one session's sync was told holds them all.
+ * How long sync waits for GitHub, across every session and every tab. A
+ * client GitHub rate-limits is to send nothing more until the wait
+ * GitHub names is over, so the wait one sync was told holds them all.
+ * The deadline is kept where every tab reads it (`shared`: the studio
+ * gives it localStorage), so another tab holds too.
  */
 export class RateHold {
     #until = 0;
+    #read;
+    #write;
+
+    /** @param {{ read?: () => number, write?: (until: number) => void }} [shared]
+     *  where the deadline is kept for every tab; this hold's alone without */
+    constructor({ read = () => 0, write = () => {} } = {}) {
+        this.#read = read;
+        this.#write = write;
+    }
+
+    /** The deadline: this hold's or the one kept for every tab, the later. */
+    #deadline() {
+        const kept = this.#read();
+        return Math.max(this.#until, Number.isFinite(kept) ? kept : 0);
+    }
 
     /** Hold for the wait `e` names, if it is a rate limit that names one;
      *  whether it was. @param {unknown} e @param {number} [now] */
     note(e, now = Date.now()) {
         if (!(e instanceof GithubError) || e.kind !== "rate-limit" || e.retryAfterMs === undefined) return false;
-        this.#until = Math.max(this.#until, now + e.retryAfterMs);
+        this.#until = Math.max(this.#deadline(), now + e.retryAfterMs);
+        this.#write(this.#until);
         return true;
     }
 
     /** How long is left to wait, in ms: 0 once sync may go. @param {number} [now] */
     left(now = Date.now()) {
-        return Math.max(0, this.#until - now);
+        return Math.max(0, this.#deadline() - now);
     }
 
     /** What a sync tried during the hold fails with: a rate limit naming
@@ -125,4 +143,49 @@ export class RateHold {
     error(now = Date.now()) {
         return new GithubError("rate-limit", 0, "held for GitHub's rate limit", "", this.left(now));
     }
+}
+
+/**
+ * `remote` with every call kept to `hold`: refused while it holds, before
+ * anything reaches GitHub, and a failure handed to `failed`, which notes
+ * a rate limit's wait. Each method runs on `remote` itself, so a loop or
+ * an action that already has the remote stops at a hold one of its calls
+ * met, as a sync that asks for the remote anew does.
+ *
+ * @template {object} R
+ * @param {R} remote
+ * @param {RateHold} hold
+ * @param {(e: unknown) => void} failed
+ * @returns {R}
+ */
+export function heldRemote(remote, hold, failed) {
+    /** @type {any} */
+    const target = remote;
+    return new Proxy(target, {
+        get(target, prop) {
+            const value = Reflect.get(target, prop, target);
+            if (typeof value !== "function") return value;
+            if (prop === "fetch") {
+                // an async iterable, read as it goes
+                return async function* (/** @type {unknown[]} */ ...args) {
+                    if (hold.left() > 0) throw hold.error();
+                    try {
+                        yield* value.apply(target, args);
+                    } catch (e) {
+                        failed(e);
+                        throw e;
+                    }
+                };
+            }
+            return async (/** @type {unknown[]} */ ...args) => {
+                if (hold.left() > 0) throw hold.error();
+                try {
+                    return await value.apply(target, args);
+                } catch (e) {
+                    failed(e);
+                    throw e;
+                }
+            };
+        },
+    });
 }
