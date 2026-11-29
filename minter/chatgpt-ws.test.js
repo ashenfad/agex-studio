@@ -259,4 +259,35 @@ describe("the helper's WebSockets", () => {
         made[4].dispatchEvent(new Event("error"));
         expect(await Promise.all(settled)).toEqual(["unavailable", "unavailable", "unavailable", "unavailable", "unavailable"]);
     });
+
+    it("ends a request whose page goes mid-handshake at once, and keeps the connection for the next", async () => {
+        const { WebSocket, made } = fakeSockets(completeWith("ok"), { holdOpen: true });
+        const sockets = createSockets({ url: URL, WebSocket });
+        const page = new AbortController();
+        const running = sockets.run("s1", "at", BODY, page.signal);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        page.abort();
+        expect(await running).toEqual({ status: 499, error: { error: "cancelled" } });
+        // the handshake finishes later: the connection waits, idle, for the session's next request
+        made[0].finishOpen();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        const next = await sockets.run("s1", "at", BODY, new AbortController().signal);
+        if ("stream" in next) await events(next.stream);
+        expect(made).toHaveLength(1);
+        expect(made[0].sent).toHaveLength(1);
+    });
+
+    it("counts connections still opening toward the cap, and sends past it over HTTP", async () => {
+        const { WebSocket, made } = fakeSockets(undefined, { holdOpen: true });
+        const sockets = createSockets({ url: URL, WebSocket });
+        const runs = Array.from({ length: 16 }, (_, n) => sockets.run(`s${n}`, "at", BODY, new AbortController().signal).catch(() => null));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(made).toHaveLength(16);
+        await expect(sockets.run("s16", "at", BODY, new AbortController().signal)).rejects.toBeInstanceOf(SocketUnavailable);
+        expect(made).toHaveLength(16);
+        sockets.close();
+        for (const socket of made) socket.dispatchEvent(new Event("error"));
+        await Promise.all(runs);
+    });
 });
+

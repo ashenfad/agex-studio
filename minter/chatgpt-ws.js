@@ -75,6 +75,8 @@ export function createSockets(options) {
     /** Advanced by `close()`: a connection opened, or a request admitted, under an
      *  earlier one belongs to a sign-in that has since changed. */
     let generation = 0;
+    /** Connections being opened, every session's: they count toward `MAX_CONNECTIONS` too. */
+    let openingTotal = 0;
 
     /** @param {string} key @param {Connection} connection */
     function forget(key, connection) {
@@ -110,7 +112,7 @@ export function createSockets(options) {
         for (;;) {
             const all = [...open].flatMap(([key, pool]) => pool.map((connection) => /** @type {const} */ ([key, connection])));
             const idle = all.filter(([, c]) => !c.busy);
-            if (all.length < MAX_CONNECTIONS || idle.length === 0) break;
+            if (all.length + openingTotal < MAX_CONNECTIONS || idle.length === 0) break;
             const [key, connection] = idle.reduce((a, b) => (a[1].usedAt <= b[1].usedAt ? a : b));
             drop(key, connection);
         }
@@ -180,31 +182,54 @@ export function createSockets(options) {
             }
             const count = pool.length + (opening.get(key) ?? 0);
             if (count < PER_SESSION) {
+                // every session's connections, opening ones included, within the cap; past it, over HTTP
+                if ([...open.values()].reduce((n, p) => n + p.length, 0) + openingTotal >= MAX_CONNECTIONS) {
+                    throw new SocketUnavailable(`${MAX_CONNECTIONS} connections to OpenAI are open already`);
+                }
                 opening.set(key, (opening.get(key) ?? 0) + 1);
-                /** @type {Connection} */
-                let connection;
-                try {
-                    connection = await connect(key, token);
-                } finally {
+                openingTotal += 1;
+                const settle = () => {
+                    openingTotal -= 1;
                     const left = (opening.get(key) ?? 1) - 1;
                     if (left > 0) opening.set(key, left);
                     else opening.delete(key);
-                    // a slot came free without a connection: a waiting request tries for one itself
-                    if (connection === undefined) wake(key);
-                }
-                // opened with the last sign-in's token: it goes, unused
-                if (generation !== admitted) {
-                    connection.closed = true;
-                    connection.ws.close();
-                    current();
-                }
-                if (!connection.closed) open.set(key, [...(open.get(key) ?? []), connection]);
-                if (signal.aborted) {
-                    // the page went during the handshake: the connection stays for the next request
-                    wake(key);
+                };
+                // it joins the pool busy, for this request, unless the sign-in changed meanwhile
+                const opened = connect(key, token).then(
+                    (connection) => {
+                        settle();
+                        if (generation !== admitted) {
+                            connection.closed = true;
+                            connection.ws.close();
+                        } else if (!connection.closed) {
+                            connection.busy = true;
+                            open.set(key, [...(open.get(key) ?? []), connection]);
+                        }
+                        return connection;
+                    },
+                    (e) => {
+                        settle();
+                        // a slot came free without a connection: a waiting request tries for one itself
+                        wake(key);
+                        throw e;
+                    },
+                );
+                /** @type {Promise<null>} */
+                const gone = new Promise((resolve) => {
+                    if (signal.aborted) resolve(null);
+                    else signal.addEventListener("abort", () => resolve(null), { once: true });
+                });
+                const connection = await Promise.race([opened, gone]);
+                if (connection === null) {
+                    // the page went mid-handshake: a connection that opens anyway is the next request's
+                    opened.then((c) => {
+                        c.busy = false;
+                        wake(key);
+                    }, () => {});
                     return null;
                 }
-                connection.busy = true;
+                current();
+                if (connection.closed) continue;
                 return connection;
             }
             await new Promise((resolve) => {
