@@ -19,10 +19,11 @@ class Pcm16Capture extends AudioWorkletProcessor {
         this.filled = 0;
         this.at = 0;
         this.last = 0;
+        this.quiet = new Float32Array(128);
     }
     process(inputs) {
-        const input = inputs[0][0];
-        if (!input) return true;
+        // a source with nothing to give (a disabled or ended track) is silence, which still goes
+        const input = inputs[0][0] ?? this.quiet;
         // linear interpolation across the block, carrying the position over
         while (this.at < input.length) {
             const i = Math.floor(this.at);
@@ -60,7 +61,7 @@ export function base64Of(buffer) {
 /**
  * The microphone as PCM16 chunks at `rate`, `chunkMs` long, base64, to
  * `onChunk`: one every `chunkMs` for as long as it runs, silence while
- * the track is disabled.
+ * the track gives nothing (disabled, or ended).
  *
  * @param {MediaStream} stream
  * @param {(base64: string) => void} onChunk

@@ -33,7 +33,7 @@
 
 import { voiceName } from "./calls.js";
 import { errorText } from "./errors.js";
-import { playback, startCapture } from "./pcm-audio.js";
+import { base64Of, playback, startCapture } from "./pcm-audio.js";
 import { PHONIC_VOICE, PhonicError } from "./phonic-service.js";
 
 const PHONIC_WS = "wss://api.phonic.ai/v1/sts/ws";
@@ -48,6 +48,8 @@ const CHUNK_MS = 20;
 export const SETTLE_YOU_MS = 400;
 /** How long a call may take to start. */
 const START_MS = 20_000;
+/** How long a goodbye may play before a call the voice ended closes. */
+const GOODBYE_MS = 10_000;
 /** How many times in a row a dropped connection is resumed. */
 const RESUMES = 3;
 /** How long a reply asked for may take to start before the next may be asked. */
@@ -203,6 +205,7 @@ export function startFailure(error) {
  *   interrupted?: () => void,
  *   handOff?: (id: string, request: string) => void,
  *   quiet?: () => void,
+ *   ended?: () => void,
  * }} [hooks]
  * @param {{ setTimer?: typeof setTimeout, clearTimer?: typeof clearTimeout }} [timers]
  */
@@ -296,6 +299,9 @@ export function phonicReader(emit, hooks = {}, { setTimer = setTimeout, clearTim
                 break;
             case "assistant_chose_not_to_respond":
                 hooks.quiet?.();
+                break;
+            case "assistant_ended_conversation":
+                hooks.ended?.();
                 break;
             case "warning":
                 console.warn("Phonic:", m.warning?.message ?? m);
@@ -420,6 +426,19 @@ export function phonicChannel({
                 asked = due = 0;
                 speakSoon();
             },
+            // Phonic leaves the socket open for the page to close, once the goodbye has played
+            ended: () => {
+                const finish = (waited = 0) => {
+                    if (over) return;
+                    if (player?.busy() && waited < GOODBYE_MS) {
+                        setTimeout(() => finish(waited + 150), 150);
+                        return;
+                    }
+                    emit({ type: "ended", why: `${voiceName(voice)} ended the call.` });
+                    close();
+                };
+                finish();
+            },
         },
     );
 
@@ -525,7 +544,8 @@ export function phonicChannel({
         await connectSocket(null);
         if (over) return;
         // sent all the time, silence while muted: Phonic closes a socket that goes quiet
-        capture = await startCapture(opened, (chunk) => send({ type: "audio_chunk", audio: chunk }), { rate: IN_RATE, chunkMs: CHUNK_MS });
+        const silence = base64Of(new ArrayBuffer(Math.round((IN_RATE * CHUNK_MS) / 1000) * 2));
+        capture = await startCapture(opened, (chunk) => send({ type: "audio_chunk", audio: muted ? silence : chunk }), { rate: IN_RATE, chunkMs: CHUNK_MS });
         emit({ type: "connected" });
         emit({ type: "ready" });
     };
@@ -570,7 +590,7 @@ export function phonicChannel({
         },
         async setMuted(next) {
             muted = next;
-            // a disabled track captures silence, which still goes: Phonic closes a socket that goes quiet
+            // muted, the chunks still go, as silence: Phonic closes a socket that goes quiet
             for (const track of mic?.getAudioTracks() ?? []) track.enabled = !next;
             return muted;
         },

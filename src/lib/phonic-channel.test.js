@@ -73,6 +73,17 @@ describe("Phonic's messages as the call's events", () => {
         vi.useRealTimers();
     });
 
+    it("tells the channel when the voice ends the call", () => {
+        const { read, events } = readerFor();
+        const ended = vi.fn();
+        const withEnd = phonicReader((event) => events.push(event), { ended });
+        withEnd({ type: "assistant_ended_conversation" });
+        read({ type: "assistant_ended_conversation" });
+        expect(ended).toHaveBeenCalledTimes(1);
+        expect(events).toEqual([]);
+        vi.useRealTimers();
+    });
+
     it("takes only its own tool's calls as hand-offs", () => {
         const { read, events, hooks } = readerFor();
         read({ type: "tool_call", tool_call_id: "x", tool_name: "something_else", parameters: {} });
