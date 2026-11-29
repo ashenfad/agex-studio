@@ -124,8 +124,10 @@ export class Sync {
     /** @type {Map<string, ReturnType<typeof setTimeout>>} */
     #timers = new Map();
     #lastSweep = 0;
-    /** What this device just moved to or from the trash, or emptied. */
+    /** What this device just moved to or from the trash, or emptied, in
+     *  the repo `#recentRepo` names. */
     #recent = new RecentChanges();
+    #recentRepo = "";
     /** @type {Promise<PackRemote> | null} */
     #remote = null;
     #remoteKey = "";
@@ -150,6 +152,12 @@ export class Sync {
         const s = getSettings();
         const key = `${s.syncRepo}|${s.syncToken}|${s.syncApi}`;
         if (this.#remote === null || key !== this.#remoteKey) {
+            // what this device just did was to the repo it used then: another repo's sessions owe it nothing
+            const repo = `${s.syncApi.trim()} ${s.syncRepo.trim()}`;
+            if (repo !== this.#recentRepo) {
+                this.#recent = new RecentChanges();
+                this.#recentRepo = repo;
+            }
             const remote = this.#connect(s.syncRepo.trim(), s.syncToken.trim(), s.syncApi.trim());
             // one that failed to open is tried afresh next time
             remote.catch(() => {
@@ -770,6 +778,8 @@ export class Sync {
         this.trash = [];
         this.problem = null;
         this.#remote = null;
+        this.#recent = new RecentChanges();
+        this.#recentRepo = "";
     }
 }
 
