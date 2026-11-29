@@ -1,9 +1,11 @@
-// The signed package (`crx` in build.mjs), installed by Chromium itself:
+// The signed packages (`crx` in build.mjs), installed by Chromium itself:
 // its update manifest fetched, the package downloaded and its signature
 // checked, the extension's id taken from the key, and an update taken
 // when the manifest offers a newer version. A browser that installs a
 // `.crx` (Bare on Android) does the same with the studio's, from a
-// download and then from its `update_url`.
+// download and then from its `update_url`. The site-filter extension's
+// package (`extensions/filters/build.mjs --crx`) is installed too, as its
+// own extension.
 //
 // Chromium installs it here as an external extension, from a file in
 // the profile's `External Extensions` folder that names the update
@@ -17,7 +19,7 @@
 //     pnpm extension:test
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -29,6 +31,7 @@ import { crx, idOf, updateManifest } from "../build.mjs";
 import { build, chromiumPath } from "./harness.mjs";
 
 const ext = fileURLToPath(new URL("..", import.meta.url));
+const filters = fileURLToPath(new URL("../../extensions/filters", import.meta.url));
 /** The Chromium the tests start, found before the first. */
 let chrome = "";
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -49,9 +52,12 @@ function kill(browser) {
 
 /**
  * A Chromium whose profile installs the test's extension from a local
- * update manifest, offering whatever package `offer` was last given.
+ * update manifest, offering whatever package `offer` was last given,
+ * made from the crx build in `source`.
+ *
+ * @param {string} source
  */
-async function chromium() {
+async function chromium(source) {
     const scratch = mkdtempSync(join(tmpdir(), "agex-crx-test-"));
     /** @type {{ version: string, bytes: Buffer } | null} */
     let offered = null;
@@ -98,7 +104,7 @@ async function chromium() {
          */
         offer(version, { tamper = false } = {}) {
             const dir = mkdtempSync(join(scratch, "build-"));
-            cpSync(join(ext, "dist", "crx"), dir, { recursive: true });
+            cpSync(source, dir, { recursive: true });
             const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
             Object.assign(manifest, { version, key, update_url: `${origin}/updates.xml` });
             writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest));
@@ -153,10 +159,10 @@ async function chromium() {
     };
 }
 
-
 describe("the signed package", { skip: process.platform !== "darwin" && "only Chromium on macOS installs an external extension from the profile" }, () => {
     before(async () => {
         build("--crx");
+        execFileSync(process.execPath, [join(filters, "build.mjs"), "--crx"], { stdio: "ignore" });
         chrome = await chromiumPath();
     });
 
@@ -164,7 +170,7 @@ describe("the signed package", { skip: process.platform !== "darwin" && "only Ch
         /** @type {Awaited<ReturnType<typeof chromium>>} */
         let browser;
         before(async () => {
-            browser = await chromium();
+            browser = await chromium(join(ext, "dist", "crx"));
             browser.offer("0.1.0");
             browser.start();
         });
@@ -192,7 +198,7 @@ describe("the signed package", { skip: process.platform !== "darwin" && "only Ch
         /** @type {Awaited<ReturnType<typeof chromium>>} */
         let browser;
         before(async () => {
-            browser = await chromium();
+            browser = await chromium(join(ext, "dist", "crx"));
             browser.offer("0.1.0", { tamper: true });
             browser.start();
         });
@@ -202,6 +208,24 @@ describe("the signed package", { skip: process.platform !== "darwin" && "only Ch
             for (const end = Date.now() + 30_000; Date.now() < end && !browser.served().includes("/0.1.0.crx"); ) await sleep(250);
             assert.ok(browser.served().includes("/0.1.0.crx"), `never downloaded; served ${browser.served().join(", ")}`);
             assert.equal(await browser.waitFor("0.1.0", 8_000), null);
+        });
+    });
+
+    describe("the site-filter extension's", () => {
+        /** @type {Awaited<ReturnType<typeof chromium>>} */
+        let browser;
+        before(async () => {
+            browser = await chromium(join(filters, "dist", "crx"));
+            browser.offer("0.1.0");
+            browser.start();
+        });
+        after(() => browser?.close());
+
+        it("is installed, bundle and pages and all", async () => {
+            const manifest = await browser.waitFor("0.1.0", 30_000);
+            assert.ok(manifest, `not installed; served ${browser.served().join(", ")}`);
+            assert.equal(manifest.name, "Agex Site Filters");
+            assert.deepEqual(manifest.sandbox, { pages: ["sandbox.html"] });
         });
     });
 });

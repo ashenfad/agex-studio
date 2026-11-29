@@ -5,6 +5,8 @@
  *
  *     node extensions/filters/build.mjs          # the store's
  *     node extensions/filters/build.mjs --site   # the studio's download: a fixed id
+ *     node extensions/filters/build.mjs --site --download dist   # and zipped into the built site
+ *     node extensions/filters/build.mjs --crx    # the studio's signed package, unpacked: a fixed id
  *     node extensions/filters/build.mjs --dev    # a fixed id, for local work and the tests
  *
  * Its scripts are bundled (esbuild, as Vite has it): the extension runs
@@ -13,6 +15,13 @@
  * the studio is, since it reuses the studio's model settings. The site and dev builds carry a public key each
  * (`site-key.pub`, `dev-key.pub`), which fixes an unpacked copy's id
  * (`src/ids.js`); no private key is needed for either, nor kept.
+ *
+ * The crx build is the one the studio offers as a signed package, for a
+ * browser that installs a `.crx` from a download (Bare on Android): its
+ * id (`CRX_FILTERS_ID`) comes from `crx-key.pub`, and its manifest names
+ * the update manifest the studio serves beside it. It is built here, with
+ * the packages it bundles, and signed apart from them, by
+ * `extension/build.mjs --sign`, in the studio's deploy.
  */
 
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -21,8 +30,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { build as vite } from "vite";
-import { idOf } from "../../extension/build.mjs";
-import { DEV_FILTERS_ID, SITE_FILTERS_ID } from "./src/ids.js";
+import { SITE, idOf, zip } from "../../extension/build.mjs";
+import { CRX_FILTERS_ID, DEV_FILTERS_ID, FILTERS_DOWNLOAD, FILTERS_UPDATES, SITE_FILTERS_ID } from "./src/ids.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
@@ -32,6 +41,7 @@ const root = join(here, "..", "..");
 const MODES = {
     prod: null,
     site: { key: "site-key.pub", id: SITE_FILTERS_ID, suffix: "" },
+    crx: { key: "crx-key.pub", id: CRX_FILTERS_ID, suffix: "" },
     dev: { key: "dev-key.pub", id: DEV_FILTERS_ID, suffix: " (dev)" },
 };
 
@@ -50,7 +60,7 @@ export const SANDBOX_CSP = "sandbox allow-scripts; default-src 'none'; script-sr
 /**
  * Build `mode` into `extensions/filters/dist/<mode>/`: the directory built.
  *
- * @param {"prod" | "site" | "dev"} mode
+ * @param {"prod" | "site" | "crx" | "dev"} mode
  * @returns {Promise<string>}
  */
 export async function build(mode) {
@@ -63,6 +73,8 @@ export async function build(mode) {
         manifest.key = key;
         manifest.name += fixed.suffix;
     }
+    // a package keeps itself up to date from the studio's update manifest
+    if (mode === "crx") manifest.update_url = SITE + FILTERS_UPDATES;
     // the tests' sites (`test/harness.mjs` sends them to this machine), reachable with no click
     if (mode === "dev") manifest.host_permissions = ["*://*.filters.test/*"];
     manifest.content_security_policy = { sandbox: SANDBOX_CSP };
@@ -121,7 +133,18 @@ function esbuild() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-    const mode = process.argv.includes("--dev") ? "dev" : process.argv.includes("--site") ? "site" : "prod";
+    const args = process.argv.slice(2);
+    const mode = args.includes("--dev") ? "dev" : args.includes("--site") ? "site" : args.includes("--crx") ? "crx" : "prod";
     const out = await build(mode);
     console.log(`built ${out}${MODES[mode] ? ` (id ${MODES[mode].id})` : ""}`);
+    const at = args.indexOf("--download");
+    if (at >= 0) {
+        const site = args[at + 1];
+        if (mode !== "site") throw new Error("--download zips the site build: --site --download dist");
+        if (!site || site.startsWith("--")) throw new Error("--download takes the built site's directory: --download dist");
+        const path = join(site, FILTERS_DOWNLOAD.slice(1));
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, zip(out, "agex-site-filters"));
+        console.log(`wrote ${path}`);
+    }
 }

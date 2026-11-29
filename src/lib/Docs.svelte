@@ -18,6 +18,7 @@
         { slug: 'the-agent', title: 'The agent' },
         { slug: 'openai', title: 'Your OpenAI account' },
         { slug: 'browser', title: 'Browser tabs' },
+        { slug: 'site-filters', title: 'Site filters' },
         { slug: 'sessions', title: 'Sessions & files' },
         { slug: 'sharing', title: 'Sharing' },
         { slug: 'about', title: 'About' },

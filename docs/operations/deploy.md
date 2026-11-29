@@ -33,10 +33,11 @@ git push origin main
     ▼
 GitHub Actions: .github/workflows/deploy.yml
     ▼
-sign: the extension's package, from a fresh checkout   (EXTENSION_CRX_KEY)
+build: install, then vite build → dist/   (Google ids from repo secrets)
+    + the site-filter extension: its zip into dist/, its crx build
     ▼
-install, then vite build → dist/   (Google ids from repo secrets)
-    + the signed package into dist/extension/
+sign: from a fresh checkout, nothing installed   (EXTENSION_CRX_KEY, FILTERS_CRX_KEY)
+    both extensions' signed packages into dist/extension/
     ▼
 actions/deploy-pages publishes dist/
     ▼
@@ -71,18 +72,30 @@ runs the extension's end-to-end tests in Chromium.
 The Google ids stay as they are: `VITE_GOOGLE_CLIENT_ID` and
 `VITE_GOOGLE_API_KEY`, from the repo's secrets.
 
-The extension's signed package (`dist/extension/agex-studio.crx`) and
-its update manifest (`dist/extension/updates.xml`) come from the
-workflow's `sign` job, not the build: `node extension/build.mjs --sign`
-with the private key in the secret `EXTENSION_CRX_KEY` (PEM), from a
-fresh checkout with nothing installed, so the key meets no package or
-install script. The build job downloads them into `dist/extension/`
-beside the zip. Without the secret the sign job fails, and with it the
-deploy. The key's public half is `extension/crx-key.pub`; the key
-itself is kept only as that secret and wherever the maintainer backs it
-up. Lost, it can't be read back: a new key means a new extension id
-(`CRX_EXTENSION_ID`), which people installed from the old package have
-to install afresh.
+The extensions' downloads, beside the browsing extension's zip in
+`dist/extension/`:
+
+- **The site-filter extension's zip** (`agex-site-filters.zip`), made by
+  the build job (`extensions/filters/build.mjs --site --download dist`),
+  since that extension bundles packages. The build job also makes its
+  crx build, unpacked, for the sign job.
+- **Both extensions' signed packages** (`agex-studio.crx`,
+  `agex-site-filters.crx`) and their update manifests (`updates.xml`,
+  `site-filters-updates.xml`), made by the `sign` job:
+  `node extension/build.mjs --sign dist --filters <the filter extension's
+  crx build>`, from a fresh checkout with nothing installed, so the keys
+  meet no package or install script. Each extension has its own key, in
+  the secrets `EXTENSION_CRX_KEY` and `FILTERS_CRX_KEY` (PEM). The sign
+  job takes the site from the build job, adds the packages, and uploads
+  it for the deploy. Without either secret it fails, and with it the
+  deploy.
+
+The dev server and `pnpm build` make neither the filter extension's zip
+nor any package. The keys' public halves are `extension/crx-key.pub` and
+`extensions/filters/crx-key.pub`; the keys themselves are kept only as
+those secrets and wherever the maintainer backs them up. Lost, a key
+can't be read back: a new one means a new extension id, and people who
+installed the old package have to install afresh.
 
 ## The checklist
 

@@ -80,6 +80,7 @@ pnpm extension:build --site      # dist/site: the studio's download, a fixed id
 pnpm extension:build --crx       # dist/crx: the studio's signed package, unpacked
 pnpm extension:build --dev       # dist/dev: a fixed id, and local dev servers
 pnpm extension:build --sign dist # the signed package and its update manifest, into dist/extension/
+pnpm extension:build --sign dist --filters extensions/filters/dist/crx   # and the site-filter extension's
 ```
 
 The sources are plain modules, copied as they are, with the icons in
@@ -113,7 +114,10 @@ The key is the repository's secret `EXTENSION_CRX_KEY`, used only by the
 deploy's signing job (`.github/workflows/deploy.yml`), and kept nowhere in
 the repository: whoever holds it can ship an update browsers take as this
 extension. Without it a build has no package, and the dev server serves
-none. A browser takes an update only when the version is higher, so a
+none. With `--filters`, `--sign` also signs the site-filter extension's
+crx build, which its own build makes (it bundles packages), with that
+extension's own key, `FILTERS_CRX_KEY` (`PACKAGES` in `build.mjs`); it
+signs every package before writing any. A browser takes an update only when the version is higher, so a
 change to the extension ships with a bump of `manifest.json`'s `version`.
 
 To try it: `chrome://extensions`, Developer mode, **Load unpacked**, and

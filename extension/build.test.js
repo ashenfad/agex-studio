@@ -1,10 +1,15 @@
+import { execFileSync } from "node:child_process";
 import { createHash, createPublicKey, generateKeyPairSync, verify } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { SITE, build, crx, idOf, pack, updateManifest, zip } from "./build.mjs";
+import { fileURLToPath } from "node:url";
+import { CRX_FILTERS_ID, FILTERS_UPDATES } from "../extensions/filters/src/ids.js";
+import { PACKAGES, SITE, build, crx, idOf, pack, updateManifest, zip } from "./build.mjs";
 import { CRX_EXTENSION_ID, EXTENSION_UPDATES } from "./src/protocol.js";
+
+const repo = fileURLToPath(new URL("..", import.meta.url));
 
 /** The names in a zip's central directory, in order. @param {Buffer} z */
 function names(z) {
@@ -117,21 +122,56 @@ describe("the signed package", () => {
         );
     });
 
-    it("is signed only with the private half of crx-key.pub", () => {
-        const site = mkdtempSync(join(tmpdir(), "agex-crx-site-"));
+    it("packs a build of its package with the package's key: the package and its update manifest, where the site serves them", () => {
+        const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+        const pub = join(dir, "..", `${dir.split("/").pop()}.pub`);
+        writeFileSync(pub, spki.toString("base64"));
         try {
-            expect(() => pack(site, privateKey.export({ type: "pkcs8", format: "pem" }).toString())).toThrow(/isn't the private half of crx-key\.pub/);
+            const pkg = { pub, id: idOf(spki.toString("base64")), crx: "/x/y.crx", updates: "/x/y.xml", env: "Y_KEY" };
+            writeFileSync(join(dir, "manifest.json"), JSON.stringify({ name: "x", version: "1.2", manifest_version: 3, key: spki.toString("base64"), update_url: `${SITE}/x/y.xml` }));
+            const [[crxAt, bytes], [updatesAt, xml]] = pack({ dir, pkg, privateKey: pem });
+            expect([crxAt, updatesAt]).toEqual(["/x/y.crx", "/x/y.xml"]);
+            expect(/** @type {Buffer} */ (bytes).equals(crx(dir, pem))).toBe(true);
+            expect(xml).toContain(`<app appid='${pkg.id}'>`);
+            expect(xml).toContain(`codebase='${SITE}/x/y.crx' version='1.2'`);
+            // a build whose manifest names another update manifest isn't this package's
+            writeFileSync(join(dir, "manifest.json"), JSON.stringify({ name: "x", version: "1.2", manifest_version: 3, key: spki.toString("base64"), update_url: `${SITE}/elsewhere.xml` }));
+            expect(() => pack({ dir, pkg, privateKey: pem })).toThrow(/names .*elsewhere\.xml for its updates/);
         } finally {
-            rmSync(site, { recursive: true, force: true });
+            rmSync(pub, { force: true });
+            writeFileSync(join(dir, "manifest.json"), '{"name":"x","version":"1.0","manifest_version":3}');
         }
+    });
+
+    it("refuses a build that isn't the package's, and a key that isn't the package's", () => {
+        const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+        expect(() => pack({ dir, pkg: PACKAGES.browsing, privateKey: pem })).toThrow(/isn't the package's build/);
+        expect(() => pack({ dir: build("crx"), pkg: PACKAGES.browsing, privateKey: pem })).toThrow(/isn't the private half of extension\/crx-key\.pub/);
     });
 });
 
-describe("the crx build", () => {
+describe("the packages", () => {
+    it("each have the id their public key gives, and a place of their own", () => {
+        for (const pkg of Object.values(PACKAGES)) expect(idOf(readFileSync(join(repo, pkg.pub), "utf8").trim())).toBe(pkg.id);
+        expect(PACKAGES.browsing.id).toBe(CRX_EXTENSION_ID);
+        expect(PACKAGES.filters.id).toBe(CRX_FILTERS_ID);
+        const paths = Object.values(PACKAGES).flatMap((p) => [p.crx, p.updates, p.pub, p.env]);
+        expect(new Set(paths).size).toBe(paths.length);
+    });
+});
+
+describe("the crx builds", () => {
     it("has the id the studio looks for, and names the studio's update manifest", () => {
         const manifest = JSON.parse(readFileSync(join(build("crx"), "manifest.json"), "utf8"));
         expect(idOf(manifest.key)).toBe(CRX_EXTENSION_ID);
         expect(manifest.update_url).toBe(SITE + EXTENSION_UPDATES);
         expect(manifest.externally_connectable.matches).toEqual(["https://agex.studio/*"]);
+    });
+
+    it("of the site-filter extension has its own id, and names its own update manifest", { timeout: 60_000 }, () => {
+        execFileSync(process.execPath, [join(repo, "extensions", "filters", "build.mjs"), "--crx"], { stdio: "ignore" });
+        const manifest = JSON.parse(readFileSync(join(repo, "extensions", "filters", "dist", "crx", "manifest.json"), "utf8"));
+        expect(idOf(manifest.key)).toBe(CRX_FILTERS_ID);
+        expect(manifest.update_url).toBe(SITE + FILTERS_UPDATES);
     });
 });

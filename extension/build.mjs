@@ -8,6 +8,7 @@
  *     node extension/build.mjs --crx    # the studio's signed package, unpacked: a fixed id, agex.studio only
  *     node extension/build.mjs --dev    # a fixed id, and local dev servers
  *     node extension/build.mjs --sign dist   # the signed package and its update manifest, into the built site
+ *     node extension/build.mjs --sign dist --filters <dir>   # and the site-filter extension's, from its crx build
  *
  * The sources are plain modules and pages, copied as they are (tests left out),
  * with the icons (`icons.mjs` draws them); only the manifest differs. The site and dev builds each carry a public
@@ -23,10 +24,14 @@
  * id (`CRX_EXTENSION_ID`) comes from `crx-key.pub`, and its manifest names
  * the update manifest the studio serves beside it. `--sign` packs it with
  * the private half of that key, read from `EXTENSION_CRX_KEY` (PEM) and
- * kept nowhere in the repository. The studio's deploy runs it in a job
- * of its own, from a fresh checkout with nothing installed, so the key
- * meets this script and no package. It imports only Node's own modules
- * and the extension's sources, and must go on doing so.
+ * kept nowhere in the repository. With `--filters`, it also signs the
+ * site-filter extension's crx build (`extensions/filters/build.mjs
+ * --crx`, built where its packages are installed) with that extension's
+ * own key, from `FILTERS_CRX_KEY`. The studio's deploy runs it in a job
+ * of its own, from a fresh checkout with nothing installed, so the keys
+ * meet this script and no package. It imports only Node's own modules
+ * and the extensions' own source files (no package), and must go on
+ * doing so.
  *
  * The studio's own build zips the site build into its download
  * (`zip`, from `vite.config.js`).
@@ -34,10 +39,11 @@
 
 import { KeyObject, createHash, createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateRawSync } from "node:zlib";
 import { originMatcher, untrusted } from "./src/origins.js";
+import { CRX_FILTERS_ID, FILTERS_CRX, FILTERS_UPDATES } from "../extensions/filters/src/ids.js";
 import { CRX_EXTENSION_ID, DEV_EXTENSION_ID, DEV_MATCHES, EXTENSION_CRX, EXTENSION_UPDATES, SITE_EXTENSION_ID, STUDIO_MATCHES } from "./src/protocol.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -171,32 +177,44 @@ export function updateManifest({ id, version, codebase, bytes }) {
 }
 
 /**
- * The crx build signed with `privateKey`, and its update manifest,
- * written into `site` (the studio's built site) at `EXTENSION_CRX` and
- * `EXTENSION_UPDATES`: the files written. The key must be the private
- * half of `crx-key.pub`, so the package has the id the studio looks for.
- *
- * @param {string} site @param {string} privateKey  PEM
- * @returns {string[]}
+ * @typedef {{ pub: string, id: string, crx: string, updates: string, env: string }} Package
+ *   `pub`: the public half of its key, a path from the repository's top
+ *   (or an absolute one);
+ *   `id`: the id that key gives; `crx`, `updates`: where the site serves
+ *   the package and its update manifest; `env`: the variable `--sign`
+ *   reads the private half from (PEM).
  */
-export function pack(site, privateKey) {
-    const expected = readFileSync(join(here, "crx-key.pub"), "utf8").trim();
+
+/** The packages the studio's site serves, each its own extension, signed
+ *  with a key of its own. @type {{ browsing: Package, filters: Package }} */
+export const PACKAGES = {
+    browsing: { pub: "extension/crx-key.pub", id: CRX_EXTENSION_ID, crx: EXTENSION_CRX, updates: EXTENSION_UPDATES, env: "EXTENSION_CRX_KEY" },
+    filters: { pub: "extensions/filters/crx-key.pub", id: CRX_FILTERS_ID, crx: FILTERS_CRX, updates: FILTERS_UPDATES, env: "FILTERS_CRX_KEY" },
+};
+
+/**
+ * `dir`, a crx build of `pkg`'s extension, signed with `privateKey`, and
+ * its update manifest: each file's path in the site (`pkg.crx`,
+ * `pkg.updates`) and its contents. The build must carry the package's
+ * public key and name its update manifest, and the key must be that
+ * public key's private half, so what is signed is the build the studio
+ * offers, under the id it says.
+ *
+ * @param {{ dir: string, pkg: Package, privateKey: string }} opts
+ * @returns {[string, Buffer | string][]}
+ */
+export function pack({ dir, pkg, privateKey }) {
+    const expected = readFileSync(resolve(here, "..", pkg.pub), "utf8").trim();
+    const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+    if (manifest.key !== expected) throw new Error(`${dir} isn't the package's build: its manifest's key isn't ${pkg.pub}`);
+    if (manifest.update_url !== SITE + pkg.updates) throw new Error(`${dir} names ${manifest.update_url} for its updates, not ${SITE + pkg.updates}`);
     const given = createPublicKey(privateKey).export({ type: "spki", format: "der" }).toString("base64");
-    if (given !== expected) throw new Error(`the signing key isn't the private half of crx-key.pub: it gives id ${idOf(given)}, not ${CRX_EXTENSION_ID}`);
-    const dir = build("crx");
+    if (given !== expected) throw new Error(`the signing key isn't the private half of ${pkg.pub}: it gives id ${idOf(given)}, not ${pkg.id}`);
     const bytes = crx(dir, privateKey);
-    const { version } = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
-    const updates = updateManifest({ id: CRX_EXTENSION_ID, version, codebase: SITE + EXTENSION_CRX, bytes });
-    /** @type {[string, Buffer | string][]} */
-    const out = [
-        [join(site, EXTENSION_CRX.slice(1)), bytes],
-        [join(site, EXTENSION_UPDATES.slice(1)), updates],
+    return [
+        [pkg.crx, bytes],
+        [pkg.updates, updateManifest({ id: pkg.id, version: manifest.version, codebase: SITE + pkg.crx, bytes })],
     ];
-    for (const [path, data] of out) {
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, data);
-    }
-    return out.map(([path]) => path);
 }
 
 /** A protobuf field of bytes: its tag, its length, then `bytes`. @param {number} field @param {Buffer} bytes */
@@ -243,13 +261,35 @@ export function idOf(key) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const args = process.argv.slice(2);
-    const at = args.indexOf("--sign");
-    if (at >= 0) {
-        const site = args[at + 1];
-        const key = process.env.EXTENSION_CRX_KEY;
-        if (!site || site.startsWith("--")) throw new Error("--sign takes the built site's directory: --sign dist");
-        if (!key) throw new Error("--sign needs the signing key, as PEM, in EXTENSION_CRX_KEY");
-        for (const path of pack(site, key)) console.log(`wrote ${path} (id ${CRX_EXTENSION_ID})`);
+    /** The value after `flag`, a directory, or null without the flag. @param {string} flag @param {string} example */
+    const dirAfter = (flag, example) => {
+        const at = args.indexOf(flag);
+        if (at < 0) return null;
+        const dir = args[at + 1];
+        if (!dir || dir.startsWith("--")) throw new Error(`${flag} takes a directory: ${flag} ${example}`);
+        return dir;
+    };
+    /** @param {Package} pkg */
+    const keyOf = (pkg) => {
+        const key = process.env[pkg.env];
+        if (!key) throw new Error(`signing ${pkg.id} needs its key, as PEM, in ${pkg.env}`);
+        return key;
+    };
+    const site = dirAfter("--sign", "dist");
+    const filters = dirAfter("--filters", "extensions/filters/dist/crx");
+    if (filters !== null && site === null) throw new Error("--filters names a build for --sign to sign: --sign dist --filters <dir>");
+    if (site !== null) {
+        /** @type {[Package, string][]} */
+        const signing = [[PACKAGES.browsing, build("crx")]];
+        if (filters !== null) signing.push([PACKAGES.filters, filters]);
+        // every package signed before anything is written
+        const files = signing.flatMap(([pkg, dir]) => pack({ dir, pkg, privateKey: keyOf(pkg) }));
+        for (const [at, data] of files) {
+            const path = join(site, at.slice(1));
+            mkdirSync(dirname(path), { recursive: true });
+            writeFileSync(path, data);
+            console.log(`wrote ${path}`);
+        }
     } else {
         const mode = args.includes("--dev") ? "dev" : args.includes("--site") ? "site" : args.includes("--crx") ? "crx" : "prod";
         const out = build(mode);
