@@ -2,9 +2,13 @@
  * Sites allowed out loud ("allow github"), judged from the person's own
  * words, never by the persona or the agent. A line must name each site
  * it allows, with a verb that allows ("allow", "approve", "grant",
- * "permit"), and neither negate nor ask. Or it allows them all ("allow
- * all", "allow them all", "approve everything"), as the card's Allow
- * button does, when it makes no exception ("all but Expedia").
+ * "permit"), and neither negate, ask, nor make an exception ("but",
+ * "except", "excluding", "minus": an exception is the card's to make).
+ * Or it allows them all, as the card's Allow button does: "allow all",
+ * "allow them all", "approve everything", and nothing more. Said with a
+ * site's name ("allow every Airbnb site"), "all" allows that site; with
+ * anything else ("allow all of the rentals"), nothing: a blanket
+ * approval fails closed.
  *
  * A site is named by its whole domain, or by its spoken name: the label
  * of its registrable domain before the public suffix, from the full
@@ -27,7 +31,7 @@ const ALLOWS = /\b(allow|allowed|approve|approved|grant|granted|permit|permitted
  *  Airbnb, that's all". */
 const ALL = /\b(allow|approve|grant|permit)\s+(them\s+|these\s+|those\s+|'em\s+)?(all|every|everything)\b/;
 /** An exception, which only the card can make. */
-const EXCEPT = /\b(except|but|besides|apart|other than|without|only|unless)\b/;
+const EXCEPT = /\b(except|excepting|excluding|exclude|minus|save|but|besides|apart|other than|without|unless|skip|skipping|omit|omitting|leave out|leaving out|instead)\b/;
 const REFUSES = /\b(no|not|nope|never|deny|denied|refuse|block|stop|wait|cancel)\b|\b(don't|dont|doesn't|won't|can't|shouldn't|do not)\b|n't\b/;
 /** Words a line may hold besides the sites and still only allow them:
  *  the verbs, assent, courtesy, fillers and the words that join them. */
@@ -139,10 +143,15 @@ function names(said, domain, name) {
 export function voiceApproval(text, domains) {
     const said = heard(text).trim();
     if (said === "" || said.endsWith("?")) return [];
-    if (!ALLOWS.test(said) || REFUSES.test(said)) return [];
-    if (ALL.test(said)) return EXCEPT.test(said) ? [] : [...domains];
+    if (!ALLOWS.test(said) || REFUSES.test(said) || EXCEPT.test(said)) return [];
     const spoken = namesOf(domains);
-    return domains.filter((domain) => names(said, domain, spoken.get(domain)));
+    const named = domains.filter((domain) => names(said, domain, spoken.get(domain)));
+    if (ALL.test(said)) {
+        // every site only for a line that says nothing more; with names, those sites; anything else, nothing
+        if (named.length === 0) return onlyAllows(said, []) ? [...domains] : [];
+        return onlyAllows(said, named) ? named : [];
+    }
+    return named;
 }
 
 /**

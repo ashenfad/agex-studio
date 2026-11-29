@@ -64,6 +64,22 @@ describe("allowing sites out loud", () => {
         expect(voiceApproval("Don't allow all.", many)).toEqual([]);
         expect(voiceApproval("Should I allow them all?", many)).toEqual([]);
         expect(voiceApproval("Allow Airbnb, that's all.", many)).toEqual(["airbnb.com"]);
+        // exclusions however they're worded, and qualifiers it can't read, fail closed
+        for (const line of ["Allow all excluding Expedia.", "Allow all minus Expedia.", "Allow all save Expedia.", "Allow all, skip Expedia.", "Allow all of the rentals."]) {
+            expect(voiceApproval(line, many)).toEqual([]);
+        }
+    });
+
+    it("allows only the site named when \"all\" qualifies it", () => {
+        const many = ["airbnb.com", "vrbo.com", "booking.com", "expedia.com"];
+        expect(voiceApproval("Allow every Airbnb site.", many)).toEqual(["airbnb.com"]);
+        expect(voiceApproval("Allow all Airbnb and Vrbo sites.", many)).toEqual(["airbnb.com", "vrbo.com"]);
+    });
+
+    it("allows nothing for a named site said with an exception", () => {
+        const many = ["airbnb.com", "vrbo.com", "booking.com", "expedia.com"];
+        expect(voiceApproval("Allow Airbnb except Expedia.", many)).toEqual([]);
+        expect(voiceApproval("Allow Airbnb, excluding Expedia.", many)).toEqual([]);
     });
 
     it("allows nothing without a site named", () => {
