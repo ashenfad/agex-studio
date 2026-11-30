@@ -207,15 +207,23 @@ A server is needed only where a service refuses pages:
 ## What it looks like
 
 - **The call band**, above the session: the face slot, the captions,
-  a microphone that toggles mute, and Hang up. The captions also show, faintly, what the front was
-  told (the recap, progress, answers, instructions), so the whole round
-  trip is visible. Sites allowed out loud show there, with Undo.
+  a microphone that toggles mute, and Hang up. The captions are what
+  was said, either side; what the studio told the front (the recap,
+  progress, answers, instructions) is kept in the session's record of
+  the call, not shown. They follow the latest words unless the person
+  scrolls up to read. Sites allowed out loud show there, with Undo.
   Hanging up closes it (the session keeps the call); a
   call the studio or the service ended stays, saying why, with Call
-  again and Close.
-- **A chip in the header** while a call runs: "On a call · Clock app",
-  "· on hold" when away, with Back and Hang up. On a narrow screen,
-  where the session list is a closed drawer, it is the only sign.
+  again and Close. On a phone or a window short of height it is a
+  strip: a small face, the latest couple of lines, the controls.
+- **A chip where the band isn't**: in the header while the person looks
+  at another session ("On hold · Clock app", with Back, Move here and
+  Hang up; on a narrow screen, where the session list is a closed
+  drawer, it is the only sign), and in the app's bar while the app is
+  full screen, where the band steps aside: "On a call with Sabrina",
+  the microphone and Hang up, or on hold, Back and Move here. A call
+  that ends there says why, with Call again and Close. In the call's
+  own session the band has the controls, and the header has no chip.
 - **A phone mark in the session list**, after the title of the call's
   session: the accent colour while live, muted on hold. Its row opens
   the session, which takes the call off hold.
@@ -229,7 +237,8 @@ A server is needed only where a service refuses pages:
 1. **Calls belong to a session** (done): the
    call's session, hold on leaving it (muted, the front told), the
    chip, the mark in the list, move or keep when calling from
-   elsewhere, the hold timeout, the front's notes in the captions. The
+   elsewhere, the hold timeout, the front's notes in the captions
+   (taken out again once calls settled: the record keeps them). The
    chip offers the move (Move here) rather than the call button, which
    shows only when no call runs. On a phone's header it fits only the
    phone, Back and End: the muted phone says it holds, and moving waits

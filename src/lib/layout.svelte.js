@@ -42,16 +42,16 @@ export class Layout {
     }
 
     /**
-     * Shows `view`. On a narrow screen, which can't show the two side by
-     * side, the app beside the chat is the app's pane.
+     * Shows `view`. On a narrow screen, which shows one pane at a time,
+     * the app beside the chat is the app's pane, and the app alone is
+     * that pane too, filling the window.
      *
      * @param {View} view
      */
     show(view) {
         this.fullscreen = view === "app";
-        if (view === "app") return;
-        if (this.narrow) this.mobileView = view === "split" ? "app" : "chat";
-        else this.setShowApp(view === "split");
+        if (this.narrow) this.mobileView = view === "chat" ? "chat" : "app";
+        else if (view !== "app") this.setShowApp(view === "split");
     }
 }
 
