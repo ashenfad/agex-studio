@@ -125,7 +125,10 @@ function setup({ recaps = {}, approvals = false } = {}) {
     /** @type {Record<string, (recap: import("./call-recap.js").Recap | null) => void>} */
     const waiting = {};
     const brief = vi.fn(async (/** @type {string} */ name) => (name in recaps ? recaps[name] : new Promise((resolve) => (waiting[name] = resolve))));
-    const call = new PersonaCall({ open, find, brief: /** @type {any} */ (brief), holdFor: () => HOLD_MS, asks, sites: async () => sites, spoken: async () => spokenSites, approvals: () => approvals });
+    /** The sessions with work going on (a turn running, a delegate working), by name. */
+    const busy = new Set();
+    const working = async (/** @type {string} */ name) => busy.has(name);
+    const call = new PersonaCall({ open, find, brief: /** @type {any} */ (brief), holdFor: () => HOLD_MS, working, asks, sites: async () => sites, spoken: async () => spokenSites, approvals: () => approvals });
     // the person looks at the session they call from, as the page tells the call
     call.looking("s1");
     /** @param {string} name @param {import("./call-recap.js").Recap | null} recap */
@@ -133,7 +136,7 @@ function setup({ recaps = {}, approvals = false } = {}) {
         waiting[name]?.(recap);
         await settle();
     };
-    return { call, fake, open, sessions, brief, give, asks, sites, granted };
+    return { call, fake, open, sessions, brief, give, asks, sites, granted, busy };
 }
 
 const RECAP = { fresh: false, text: 'About the session "Clock app": A clock, ticking.' };
@@ -444,7 +447,7 @@ describe("a call on hold", () => {
         expect(fake.notes()).toContainEqual(["answer", "del_1", 'In the session "Clock app": The builder says: The clock is ready.']);
     });
 
-    it("ends after a while on hold, once nothing is pending", async () => {
+    it("ends once quiet a while on hold, counted from the end of its work", async () => {
         vi.useFakeTimers();
         const { call, fake, sessions } = setup();
         void call.start("s1");
@@ -456,12 +459,41 @@ describe("a call on hold", () => {
         await settle();
         // a hand-off still open: the call waits for its answer
         vi.advanceTimersByTime(HOLD_MS + HOLD_CHECK_MS);
+        await settle();
         expect(fake.channel.disconnect).not.toHaveBeenCalled();
         sessions.s1.tell({ type: "ended", status: "completed", reply: "Done.", error: null });
-        vi.advanceTimersByTime(HOLD_CHECK_MS);
+        expect(fake.notes()).toContainEqual(["answer", "del_1", "The builder says: Done."]);
+        // the quiet counts from the answer, not from the hold's start
+        vi.advanceTimersByTime(HOLD_MS - HOLD_CHECK_MS);
+        await settle();
+        expect(fake.channel.disconnect).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(2 * HOLD_CHECK_MS);
         await settle();
         expect(fake.channel.disconnect).toHaveBeenCalledOnce();
-        expect(call.ended).toBe("The call ended after 5 minutes on hold.");
+        expect(call.ended).toBe("The call ended after 5 quiet minutes on hold.");
+    });
+
+    it("waits on hold while its session works, with no hand-off open", async () => {
+        vi.useFakeTimers();
+        const { call, fake, busy } = setup();
+        void call.start("s1");
+        fake.live();
+        // a turn running that no hand-off waits on: typed, woken, or one whose hand-off an early word answered
+        busy.add("s1");
+        call.looking("s2");
+        await settle();
+        for (let i = 0; i < 3; i++) {
+            vi.advanceTimersByTime(HOLD_MS);
+            await settle();
+        }
+        expect(fake.channel.disconnect).not.toHaveBeenCalled();
+        busy.delete("s1");
+        vi.advanceTimersByTime(HOLD_MS - HOLD_CHECK_MS);
+        await settle();
+        expect(fake.channel.disconnect).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(2 * HOLD_CHECK_MS);
+        await settle();
+        expect(fake.channel.disconnect).toHaveBeenCalledOnce();
     });
 });
 

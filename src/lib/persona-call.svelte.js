@@ -5,7 +5,9 @@
  * there (`persona-bridge.js`). While the person looks at another session
  * the call holds: their microphone is muted, the persona is told, and it
  * still tells that session's news; back in it, the call goes on. A call
- * left on hold with nothing pending ends.
+ * on hold waits as long as its session has work going on (a hand-off
+ * still open, a turn running, a delegate working), so it is there to
+ * tell the news; once all has been quiet on hold for a while, it ends.
  *
  * Each call is a channel (`calls.js`) on the service the settings choose
  * (`call-services.js`): this file knows no service's own terms. The
@@ -163,8 +165,9 @@ export class PersonaCall {
     #looking = null;
     /** The hold muted the microphone, so coming back unmutes it. */
     #holdMuted = false;
-    /** When the hold began. */
-    #heldSince = 0;
+    /** When the call on hold was last seen with work going on in its
+     *  session, or the hold began: it ends once quiet this long. */
+    #quietSince = 0;
     /** @type {ReturnType<typeof setInterval> | null} */
     #holdTimer = null;
     /** The recap of the call's session, once it has come.
@@ -209,6 +212,7 @@ export class PersonaCall {
     #find;
     #brief;
     #holdFor;
+    #working;
     #askQueue;
     #sites;
     #spoken;
@@ -219,7 +223,8 @@ export class PersonaCall {
      * @param {() => Channel} [deps.open]  a channel for one call, on the service the settings choose
      * @param {(name: string) => Promise<CallSession | null>} [deps.find]  a session open in this page, by name
      * @param {(name: string) => Promise<import("./call-recap.js").Recap | null>} [deps.brief]  a session's recap, by name
-     * @param {() => number} [deps.holdFor]  how long a call may wait on hold, with nothing pending, in ms
+     * @param {() => number} [deps.holdFor]  how long a call may wait on hold, all quiet, in ms
+     * @param {(name: string) => Promise<boolean>} [deps.working]  whether a session has work going on: a turn running, or a delegate working
      * @param {import("./asks.svelte.js").Asks} [deps.asks]  what agents ask the person on screen
      * @param {() => Promise<CallSites>} [deps.sites]  the page's requests for sites
      * @param {() => Promise<typeof import("./spoken-sites.js")>} [deps.spoken]  what judges sites allowed out loud
@@ -238,6 +243,10 @@ export class PersonaCall {
             return session === undefined ? null : recapNow(session);
         },
         holdFor = () => Math.max(1, getSettings().callHoldMinutes) * 60_000,
+        working = async (name) => {
+            const session = (await import("./studio.svelte.js")).studio.opened(name);
+            return session !== undefined && (session.busy || session.jobs.some((job) => job.status === "running"));
+        },
         asks = pageAsks,
         sites = async () => (await import("./site-requests.svelte.js")).siteRequests,
         spoken = () => import("./spoken-sites.js"),
@@ -247,6 +256,7 @@ export class PersonaCall {
         this.#find = find;
         this.#brief = brief;
         this.#holdFor = holdFor;
+        this.#working = working;
         this.#askQueue = asks;
         this.#sites = sites;
         this.#spoken = spoken;
@@ -560,7 +570,7 @@ export class PersonaCall {
         const away = this.#looking !== this.session;
         if (away && !this.held) {
             this.held = true;
-            this.#heldSince = Date.now();
+            this.#quietSince = Date.now();
             this.#holdTimer ??= setInterval(() => this.#holdTooLong(), HOLD_CHECK_MS);
             if (tell) this.#bridge?.context(STEPPED_AWAY);
             if (!this.muted) {
@@ -705,13 +715,27 @@ export class PersonaCall {
         if (this.#bridge !== null && ask !== undefined) this.#tellAsk(this.#bridge, ask);
     }
 
-    /** A call on hold long enough, with nothing still to be told, ends. */
-    #holdTooLong() {
+    /**
+     * A call on hold that has been quiet long enough ends. Work in its
+     * session (a hand-off still open, a turn running, whatever started
+     * it, or a delegate working) keeps it, and quiet is counted from
+     * when the work was last seen, so the news of work that ends is told
+     * before the call does.
+     */
+    async #holdTooLong() {
+        if (!this.held) return;
+        const name = this.session;
+        const busy = (this.#bridge?.open.length ?? 0) > 0 || (name !== null && (await this.#working(name).catch(() => false)));
+        // back, moved or over while it looked
+        if (!this.held || this.session !== name) return;
+        if (busy) {
+            this.#quietSince = Date.now();
+            return;
+        }
         const holdFor = this.#holdFor();
-        if (!this.held || Date.now() - this.#heldSince < holdFor) return;
-        if ((this.#bridge?.open.length ?? 0) > 0) return;
+        if (Date.now() - this.#quietSince < holdFor) return;
         const minutes = Math.round(holdFor / 60_000);
-        void this.hangUp(`The call ended after ${minutes} minute${minutes === 1 ? "" : "s"} on hold.`);
+        void this.hangUp(`The call ended after ${minutes} quiet minute${minutes === 1 ? "" : "s"} on hold.`);
     }
 
     #stopHoldTimer() {
