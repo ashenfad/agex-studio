@@ -118,8 +118,10 @@ same page in a hidden iframe, loaded from another site
 - **The layout**: the session list folds away (☰ or ⌘B; a drawer on a
   narrow screen); the chat and the workbench split where the person
   drags the divider, kept between visits, and dragging it past the left
-  edge hides the chat; on a narrow screen one pane shows at a time, a
-  round button switching them.
+  edge hides the chat; on a narrow screen one pane shows at a time: the
+  chat under the studio's header, whose app button brings the app's
+  pane, or the app's pane alone, the header stepping aside as it does
+  for full screen, its bar starting with the way back to the chat.
 - **Workbench**: beside the chat, two tabs under one bar. App: the
   preview, rebuilt on request, its agent meter, and full screen (Esc
   back). Files: the session's files as a tree, each opening in a modal

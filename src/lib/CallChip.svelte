@@ -1,13 +1,15 @@
 <script>
     /** The call where its band isn't shown: in the header while the
      *  person looks at another session, and in the app's bar while the
-     *  app is full screen. It says whose session the call is in and
-     *  whether it is on hold, with the band's controls: the microphone
-     *  (not on hold, which mutes it), Hang up, and away from the call's
-     *  session, Back to it or Move here. A call that ended while the app
-     *  was full screen says why here, with Call again and Close. On a
-     *  phone the app's bar has room for a few words ("On a call", "On
-     *  hold"); the header has room for the icons alone. */
+     *  app's pane is on its own (full screen, or a phone's app pane). It
+     *  says whose session the call is in and whether it is on hold, with
+     *  the band's controls: the microphone (not on hold, which mutes it),
+     *  Hang up, and away from the call's session, Back to it or Move
+     *  here. A call that ended while the app's pane was on its own says
+     *  why here, with Call again and Close. On a phone the app's bar has
+     *  room for a few words ("On a call", "On hold"), which give way to
+     *  the controls when the bar is full; the header has room for the
+     *  icons alone. */
     import { personaCall } from './persona-call.svelte.js'
     import CallMic from './CallMic.svelte'
     import PhoneIcon from './PhoneIcon.svelte'
@@ -75,6 +77,10 @@
     .phone {
         display: inline-flex;
         color: var(--accent);
+    }
+    /* in the app's bar, beside the tabs: its words give way before its controls */
+    .chip.bar {
+        flex: 0 1 auto;
     }
     .held .phone,
     .held .what,

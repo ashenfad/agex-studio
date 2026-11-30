@@ -227,8 +227,9 @@ A server is needed only where a service refuses pages:
 - **A chip where the band isn't**: in the header while the person looks
   at another session ("On hold · Clock app", with Back, Move here and
   Hang up; on a narrow screen, where the session list is a closed
-  drawer, it is the only sign), and in the app's bar while the app is
-  full screen, where the band steps aside: "On a call with Sabrina",
+  drawer, it is the only sign), and in the app's bar while the app's
+  pane is on its own (full screen, or a phone's app pane), where the
+  header and the band step aside: "On a call with Sabrina",
   the microphone and Hang up, or on hold, Back and Move here. A call
   that ends there says why, with Call again and Close. In the call's
   own session the band has the controls, and the header has no chip.
@@ -250,8 +251,8 @@ A server is needed only where a service refuses pages:
    chip offers the move (Move here) rather than the call button, which
    shows only when no call runs. On a phone's header it fits only the
    phone, Back and End: the muted phone says it holds, and moving waits
-   for a wider screen. In the app's bar, full screen, it says only "On
-   a call" or "On hold".
+   for a wider screen. In a phone's app bar it says only "On a call" or
+   "On hold", words that give way to the controls when the bar is full.
 2. **Starting fast** (done): the greeting at
    once, the facts, the recap and its cache (`call-recap.js`). A recap
    in time is told with the greeting; a late one as a note and an

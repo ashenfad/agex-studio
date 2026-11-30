@@ -6,8 +6,8 @@
      * left edge brings it back. `appOnly` shows the workbench alone (full
      * screen), and `single` the chat alone (the workbench hidden).
      *
-     * On a narrow screen one pane shows at a time, and a round button
-     * switches between them.
+     * On a narrow screen one pane shows at a time, `mobileView`'s: the
+     * chat's header and the app's bar each have the way to the other.
      */
     import { onMount } from 'svelte'
     import { readLocal, writeLocal } from './local.js'
@@ -16,11 +16,10 @@
      *   single?: boolean,
      *   appOnly?: boolean,
      *   mobileView?: 'chat' | 'app',
-     *   onToggleMobile?: () => void,
      *   children: import('svelte').Snippet,
      *   side: import('svelte').Snippet,
      * }} */
-    let { single = false, appOnly = false, mobileView = 'chat', onToggleMobile, children, side } = $props()
+    let { single = false, appOnly = false, mobileView = 'chat', children, side } = $props()
 
     const RATIO_KEY = 'agex-split'
     const FOLDED_KEY = 'agex-chat-folded'
@@ -155,26 +154,6 @@
         {#if folded && !appOnly}
             <button class="unfold" onclick={unfold} title="Show the chat" aria-label="Show the chat"></button>
         {/if}
-        {#if !appOnly}
-            <button
-                class="fab"
-                onclick={onToggleMobile}
-                title={mobileView === 'chat' ? 'Show the app' : 'Show the chat'}
-                aria-label={mobileView === 'chat' ? 'Show the app' : 'Show the chat'}
-            >
-                {#if mobileView === 'chat'}
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="2" y="3" width="20" height="14" rx="2"></rect>
-                        <line x1="8" y1="21" x2="16" y2="21"></line>
-                        <line x1="12" y1="17" x2="12" y2="21"></line>
-                    </svg>
-                {:else}
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-                    </svg>
-                {/if}
-            </button>
-        {/if}
     {/if}
 </div>
 
@@ -275,9 +254,6 @@
         background: color-mix(in srgb, var(--accent) 40%, transparent);
         outline: none;
     }
-    .fab {
-        display: none;
-    }
     @media (max-width: 768px) {
         .divider,
         .unfold {
@@ -295,26 +271,6 @@
         }
         .split.mobile-app .side {
             display: flex;
-        }
-        .fab {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            position: fixed;
-            right: 1rem;
-            bottom: 5rem;
-            z-index: 20;
-            width: 44px;
-            height: 44px;
-            border-radius: 50%;
-            border: 1px solid var(--border);
-            background: var(--surface);
-            color: var(--text);
-            cursor: pointer;
-            box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
-        }
-        .mobile-app .fab {
-            bottom: 1rem;
         }
     }
 </style>
