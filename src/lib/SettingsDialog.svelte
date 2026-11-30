@@ -376,10 +376,10 @@
             <span class="name">On hold</span>
             <span class="inline">
                 <input class="input minutes" type="number" min="1" max="60" bind:value={s.callHoldMinutes} />
-                minutes, then the call ends
+                quiet minutes, then the call ends
             </span>
         </label>
-        <p class="hint">In another session, a call waits on hold: your mic muted, its news still told. With nothing pending, it ends after this long.</p>
+        <p class="hint">In another session, a call waits on hold: your mic muted, its news still told. It waits while its session's agent works, however long, and ends once all has been quiet this long.</p>
         <label class="check">
             <input type="checkbox" bind:checked={s.callVoiceApprovals} />
             Allow sites by voice

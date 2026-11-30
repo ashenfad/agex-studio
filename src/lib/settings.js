@@ -87,7 +87,9 @@ export const STORAGE_KEY = "agex-studio-settings";
  * @property {string} callSetup — Nuance Live's: the minter's setup calls
  *     are minted for.
  * @property {number} callHoldMinutes — how long a call may wait on hold,
- *     with nothing pending, before it ends.
+ *     all quiet, before it ends: work in its session (a hand-off open, a
+ *     turn running, a delegate working) keeps it, and the quiet counts
+ *     from when the work ended.
  * @property {boolean} callVoiceApprovals — on a call, the agent's request
  *     for sites can be answered out loud ("allow github"), as well as on
  *     its card. Keys, browser steps to confirm and handoffs stay on screen.
@@ -126,7 +128,7 @@ export const DEFAULTS = {
     callService: "nuance",
     helperUrl: "http://127.0.0.1:8791",
     callSetup: "builder",
-    callHoldMinutes: 5,
+    callHoldMinutes: 15,
     callVoiceApprovals: false,
     openaiKey: "",
     liveModel: "gpt-live-1.1",

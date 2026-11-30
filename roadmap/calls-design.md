@@ -141,8 +141,12 @@ A server is needed only where a service refuses pages:
    one); the front is told the person stepped away, hears nothing, and
    should keep what it says short and ask nothing; it still tells its
    session's news. Coming back unmutes (unless the person had muted)
-   and tells the front. A call left on hold with nothing pending hangs
-   up after a few minutes: calls are paid by the minute and capped.
+   and tells the front. A call on hold waits while its session works (a
+   hand-off open, a turn running, a delegate working), so it can tell
+   the news when the work ends, however long it takes; once all has been
+   quiet on hold for a while (15 minutes by default, counted from when
+   the work ended), it hangs up: calls are paid by the minute and
+   capped.
 7. **One call at a time; moving it is explicit.** Calling from another
    session while a call runs offers to move it there or keep it. Moved,
    the front is told the person moved and given the new session's
