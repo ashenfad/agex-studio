@@ -91,6 +91,16 @@ full images with it (below).
 
 ### Images by reference
 
+Images were most of what a session weighed. A screenshot in a run
+record is in every commit after it, and goes wherever the session goes:
+its sync, every fork, its bundles and gists. An audit of a real sync
+repo found them 79–95% of its heaviest sessions' bytes, while the text
+of a session's history (its code, notes and conversation) came to a few
+MB. The model stops being sent an image once a fold covers its message,
+so most of those bytes did nothing: the record now keeps a thumbnail,
+and the full image lives outside the history for as long as something
+can still use it.
+
 agex can keep a tool's image by reference (`SessionOptions.media`): the
 run record holds a thumbnail (`referenceThumbnail`, the same 480px
 WebP, for an image past `THUMB_MIN`), with a `ref` to the full image in
@@ -105,15 +115,29 @@ once nothing in the page runs. It keeps what agex's `mediaInUse` names
 for every session in the store at its head, delegates' included (the
 images no fold covers, and those of its last `mediaRuns` turns, 20 by
 default), and at the redo point an undo left in a session open here.
-Everything else put more than an hour ago goes. It reads no session
-while nothing is that old, and keeps what it read by commit.
+Everything else put more than an hour ago goes (the hour covers an
+image a turn has put and not committed yet). It reads no session while
+nothing is that old, and keeps what it read by commit. The horizon is
+counted in turns, not days, so a session left alone for a month keeps
+what it had. Past it, an undo or a checkout still restores a run, its
+text and its thumbnails; a message it brings back from under the fold
+goes to the model as its thumbnail.
 
 It is on (`IMAGES_BY_REFERENCE`, `image-compact.js`), with sync
 carrying the full images (below), so a synced session never refers to
 an image another device can't fetch. Turned off, sessions keep their
 images whole again, and those holding references keep working: the
 full images read from this device's media store, the smaller copies
-elsewhere. [The plan](../../roadmap/images.md) has the rest.
+elsewhere.
+
+Sessions from before keep their images inline, and every reader takes
+them. One moves over by a compact fork ("Fork as it is now", above),
+the old one deleted once the fork looks right: the fork holds its
+images by reference, and deleting the old one everywhere (then
+emptying the trash) is what frees its weight, here and in the sync
+repo. Nothing is compacted in place, and no history is rewritten:
+either would drop the undo history at a click, and show every other
+device a history that diverged from the one it holds.
 
 `Studio.adopt(branch, meta)` turns a branch made outside the world (a
 snapshot, a bundle's commits) into a session: a full fork of it, so
@@ -239,11 +263,13 @@ can commit beside the sync, so the head is read again once its images
 are up (a moved head's go up too), and a head the push sent that moved
 after that has its images put up right after the push; one whose images
 then can't go up is owed, and its next sync puts them up though it has
-nothing to push. A session whose images can't go up waits: a rate limit holds it as any
-sync, and a branch that kept moving tries again in 15 seconds. A
-session in the trash keeps its entry, so a restore finds its images;
-emptying the trash drops the entries of the sessions it deleted
-(`dropSessionMedia`).
+nothing to push. A session whose images can't go up waits: a rate
+limit holds it as any sync, and a branch that kept moving tries again
+in 15 seconds. A session in the trash keeps its entry, so a restore
+finds its images; emptying the trash drops the entries of the sessions
+it deleted (`dropSessionMedia`), each only while it is for the head the
+session was deleted at, and not while the repo holds the session again
+(another device synced its copy again meanwhile).
 
 Full images are read on demand. Sessions' requests (agex's
 `SessionOptions.media.store`), delegates', the transcript's open image
@@ -258,6 +284,37 @@ agex asks again with each request for an image its store lacks. While
 sync isn't connected, or a rate limit holds it, only what's here is
 read. With `IMAGES_BY_REFERENCE` off, the media branch is neither
 written nor read.
+
+**Space on GitHub.** An image the media branch lets go is out of reach
+from the next commit, since none has a parent, but GitHub frees what
+no ref reaches on its own schedule, which it doesn't document, and the
+size it reports for a repo lags far behind (0 KB through a live check
+that uploaded megabytes). A session's branch never shrinks: each push's
+commit has a parent, so every pack it pushed stays reachable until the
+branch is deleted. So the repo grows by thumbnails with each turn,
+holds the full images some session's head still uses, and gives back
+an old session's weight only once that session is deleted for good.
+
+**Limits.**
+
+- Each device keeps its own horizon. One with a shorter horizon can let
+  an image go from the branch that one with a longer horizon still
+  counts in use and never read: that device's push goes without it
+  (no device can put it up any more; the sync warns, `unavailable`),
+  and readers keep its thumbnail.
+- A device syncing its copy of a session again, at exactly the head it
+  was deleted at, while another device empties the trash, can lose that
+  session's images: its images step sees the old entry and writes
+  nothing, and the drop takes it.
+- What a session owes lives in the page; a reload forgets it, and the
+  session's next push sets its entry again.
+- `mediaInUse` reads every run at a head, so the first push of each
+  head of an old session, whose records hold their images inline, reads
+  them all.
+- kvgit's fake GitHub doesn't answer the media branch's read query, so
+  `media-sync.test.js` answers it in GitHub's shape; the live check
+  ([live-sync-check.md](../operations/live-sync-check.md)) is what
+  checks the real one.
 
 ## Gists and links
 

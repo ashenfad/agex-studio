@@ -40,6 +40,9 @@ and services).
 
 - [deploy.md](operations/deploy.md): the build, hosting, and the
   deploy-day checklist.
+- [live-sync-check.md](operations/live-sync-check.md): sync checked
+  against real GitHub as two devices, before a change to what it
+  writes or reads ships: the scratch repo, the token, the steps.
 
 ## Conventions for these docs
 
