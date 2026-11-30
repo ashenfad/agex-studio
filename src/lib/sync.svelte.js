@@ -723,6 +723,8 @@ export class Sync {
             const title = this.studio.sessions.find((s) => s.name === name)?.title || "Untitled";
             await this.studio.forkAs(name, `${title} (this device)`);
             await this.studio.moveTo(name, remoteHead);
+            // the synced head may name images the media branch got since it was listed
+            fullImages.refresh();
         };
         // held, it's refused (SessionBusy) before the fork while a turn
         // runs, so a refusal leaves no copy behind, and no turn starts
