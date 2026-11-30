@@ -304,15 +304,23 @@ async function device({ runs = 20, media = true } = {}) {
         kv,
         remote,
         media: branch,
-        /** Sync session `name`. @param {string} name @param {{ media?: import("./media-sync.js").MediaBranchLike }} [over] */
+        /**
+         * Sync session `name`. `head` stands in for reading its head
+         * here (another tab's turn may commit as it's read); `owed`, a
+         * head pushed ahead of its images.
+         * @param {string} name
+         * @param {{ media?: import("./media-sync.js").MediaBranchLike, head?: () => Promise<string | null>, owed?: boolean }} [over]
+         */
         sync: (name, over = {}) =>
             syncSession({
                 kv,
                 remote,
                 media: over.media ?? (media ? branch : null),
                 name,
+                head: over.head ?? (() => store.repo.branches.get(name)),
                 inUse: (head) => inUse(name, head),
                 images: (sha256) => store.media.get(sha256),
+                ...(over.owed !== undefined && { owed: over.owed }),
             }),
         inUse,
         /** Session `name`'s head here. @param {string} name */
@@ -475,6 +483,85 @@ describe("images first", () => {
         expect(gh.refs.has("refs/heads/s")).toBe(true);
         expect(await entryOf("s")).toEqual({ head: await a.head("s"), media: [] });
         expect(held()).toEqual([]);
+    });
+
+    it("puts up the images of a head another tab committed as the images went up", async () => {
+        const a = await device();
+        await (await a.session("s", [shoots, says("one")], [1])).say("one");
+        /** @type {number[][]} */
+        const atPush = [];
+        const push = a.remote.push.bind(a.remote);
+        a.remote.push = async (...args) => {
+            atPush.push(held());
+            return push(...args);
+        };
+        let first = true;
+        const out = await a.sync("s", {
+            head: async () => {
+                // another tab's turn commits once the first head's images are up
+                if (first) {
+                    first = false;
+                    await (await a.session("s", [shoots, says("two")], [2])).say("two");
+                }
+                return a.head("s");
+            },
+        });
+        expect(out.status).toBe("created");
+        expect(out.push?.localHead).toBe(await a.head("s"));
+        // both heads' images were up before the push went
+        expect(atPush).toEqual([[1, 2]]);
+        expect(await entryOf("s")).toEqual({ head: await a.head("s"), media: [shaOf(1), shaOf(2)].sort() });
+    });
+
+    it("puts up, right after the push, the images of a head committed after the last look", async () => {
+        const a = await device();
+        await (await a.session("s", [shoots, says("one")], [1])).say("one");
+        let first = true;
+        const out = await a.sync("s", {
+            head: async () => {
+                const head = await a.head("s");
+                // committed after the head was read, before the push reads it
+                if (first) {
+                    first = false;
+                    await (await a.session("s", [shoots, says("two")], [2])).say("two");
+                }
+                return head;
+            },
+        });
+        expect(out.status).toBe("created");
+        expect(out.media).toBe("updated");
+        expect(out.push?.localHead).toBe(await a.head("s"));
+        expect(await entryOf("s")).toEqual({ head: await a.head("s"), media: [shaOf(1), shaOf(2)].sort() });
+        expect(held()).toEqual([1, 2]);
+    });
+
+    it("owes a pushed head's images when the branch kept moving, and puts them up next time", async () => {
+        const a = await device();
+        await (await a.session("s", [shoots, says("one")], [1])).say("one");
+        let first = true;
+        let n = 0;
+        const out = await a.sync("s", {
+            head: async () => {
+                const head = await a.head("s");
+                if (first) {
+                    first = false;
+                    await (await a.session("s", [shoots, says("two")], [2])).say("two");
+                    // from the session's push on, another device keeps writing the media branch
+                    gh.beforeMutation = () => {
+                        if (gh.refs.has("refs/heads/s")) gh.plant(MEDIA_BRANCH, { noise: String(++n) });
+                    };
+                }
+                return head;
+            },
+        });
+        expect(out.media).toBe("moving");
+        expect(out.push?.status).toBe("created");
+        gh.beforeMutation = null;
+        // nothing to push, but the images it owes go up
+        const again = await a.sync("s", { owed: true });
+        expect(again.status).toBe("up-to-date");
+        expect(again.media).toBe("updated");
+        expect(await entryOf("s")).toEqual({ head: await a.head("s"), media: [shaOf(1), shaOf(2)].sort() });
     });
 
     it("holds the push while the media branch keeps moving", async () => {
