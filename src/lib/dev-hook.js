@@ -15,6 +15,8 @@
  *     __studio.vault.add({ label, value, origins }); __studio.vault.entries()   // never values
  *     __studio.extension.status(); await __studio.extension.call('tabs', { session })
  *     __studio.saveRuns()   // the session's runs, with usage, as a JSON download
+ *     __studio.images(); await __studio.scriptSeen()   // images by reference
+ *     await __studio.fullImage(sha256); await __studio.media()
  */
 
 import { appDbs } from "./app-db-clients.js";
@@ -24,7 +26,10 @@ import { liveBusy } from "./app-busy.js";
 import { dbRestores } from "./db-restore.svelte.js";
 import { base64ToBytes, bytesToBase64 } from "./bytes.js";
 import { distribution } from "./distribution.svelte.js";
-import { script } from "./scripted.js";
+import { script, scriptSent } from "./scripted.js";
+import { sha256Hex } from "@agex-ts/world";
+import { fullImages } from "./media-read.js";
+import { openStore } from "./store.js";
 import { getSettings, updateSettings } from "./settings.js";
 import { vault } from "./vault.svelte.js";
 import { keyRequests } from "./key-requests.svelte.js";
@@ -131,6 +136,47 @@ export function installDevHook(studio, sync) {
         },
         async transcript() {
             return session().runs.map(flatten);
+        },
+        /** The current session's tools' images, as its run records hold
+         *  them: the image's media type and size, and its `ref` (the full
+         *  image's SHA-256, media type and size) when it's kept by
+         *  reference. Never the bytes. */
+        images() {
+            return session().runs.flatMap((run) =>
+                run.messages.flatMap((m) =>
+                    m.parts.flatMap((p) =>
+                        p.kind === "tool_result" ? (p.images ?? []).map((i) => ({ mediaType: i.mediaType, bytes: base64ToBytes(i.data).length, ref: i.ref ?? null })) : [],
+                    ),
+                ),
+            );
+        },
+        /** The images in what the scripted model was last sent: each
+         *  one's SHA-256, size and media type. Never the bytes. */
+        async scriptSeen() {
+            const out = [];
+            for (const m of scriptSent.last ?? []) {
+                for (const p of m.parts) {
+                    if (p.kind !== "tool_result") continue;
+                    for (const i of p.images ?? []) {
+                        const bytes = base64ToBytes(i.data);
+                        out.push({ sha256: await sha256Hex(bytes), bytes: bytes.length, mediaType: i.mediaType });
+                    }
+                }
+            }
+            return out;
+        },
+        /** A full image as the transcript reads it (from the sync repo when
+         *  not here): its SHA-256 and size, or null. @param {string} sha256 */
+        async fullImage(sha256) {
+            const bytes = await fullImages.get(sha256);
+            return bytes === null ? null : { sha256: await sha256Hex(bytes), bytes: bytes.length };
+        },
+        /** The full images this device's media store holds: each one's
+         *  SHA-256 and when it was put (seconds). */
+        async media() {
+            const out = [];
+            for await (const entry of (await openStore()).media.list()) out.push(entry);
+            return out;
         },
         /** @param {string} [dir] */
         async files(dir = "/workspace") {

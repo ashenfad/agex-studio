@@ -42,11 +42,13 @@ export const THUMB_QUALITY = 0.7;
 export const THUMB_MIN = 40_000;
 
 /**
- * Whether sessions keep their tools' images by reference. Off until the
- * studio's sync carries the media store: a session synced to another
- * device must not refer to a full image that device can't fetch.
+ * Whether sessions keep their tools' images by reference, and sync
+ * carries the full images on the repo's media branch (`media-sync.js`)
+ * so another device can fetch them. Off, sessions keep their images
+ * whole, and those that hold references keep working: the full images
+ * read from this device's media store, the smaller copies elsewhere.
  */
-export const IMAGES_BY_REFERENCE = false;
+export const IMAGES_BY_REFERENCE = true;
 
 /**
  * `image` as a session keeps it when a tool returns it: re-encoded as

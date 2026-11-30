@@ -84,7 +84,7 @@ gists all go through it. Given a media store, it keeps every image by
 reference instead, folded or not: compacted, its full image put in the
 store before the snapshot's commit, and a thumbnail with a `ref` in
 the record (an image that has a reference already stays as it is). A
-compact fork, a current-state bundle and a gist do this once
+compact fork, a current-state bundle and a gist do this while
 `IMAGES_BY_REFERENCE` is on: that is how an old session moves over
 (compact-fork it, then delete the old one), and a bundle carries the
 full images with it (below).
@@ -108,10 +108,12 @@ default), and at the redo point an undo left in a session open here.
 Everything else put more than an hour ago goes. It reads no session
 while nothing is that old, and keeps what it read by commit.
 
-It is off (`IMAGES_BY_REFERENCE`, `image-compact.js`) until sync
-carries the media store, so a synced session never refers to an image
-another device can't fetch; [the plan](../../roadmap/images.md) has
-the rest.
+It is on (`IMAGES_BY_REFERENCE`, `image-compact.js`), with sync
+carrying the full images (below), so a synced session never refers to
+an image another device can't fetch. Turned off, sessions keep their
+images whole again, and those holding references keep working: the
+full images read from this device's media store, the smaller copies
+elsewhere. [The plan](../../roadmap/images.md) has the rest.
 
 `Studio.adopt(branch, meta)` turns a branch made outside the world (a
 snapshot, a bundle's commits) into a session: a full fork of it, so
@@ -254,8 +256,8 @@ session; an image the branch lacks is remembered for 5 minutes, and one
 it couldn't be asked for (offline, a server error) for 30 seconds, since
 agex asks again with each request for an image its store lacks. While
 sync isn't connected, or a rate limit holds it, only what's here is
-read. Like the rest of images by reference, the media branch is off
-until `IMAGES_BY_REFERENCE` is on.
+read. With `IMAGES_BY_REFERENCE` off, the media branch is neither
+written nor read.
 
 ## Gists and links
 
