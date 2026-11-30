@@ -166,8 +166,9 @@ A server is needed only where a service refuses pages:
     voice can't change, the voice goes by its own name: its prompt ("You
     are Meridian"), the primer's call-time part, `say`, and the chip and
     captions. Nuance's is its setup's persona (Sam); OpenAI's, the voice
-    chosen. The chat shows a voice message as what the person said, the
-    voice's side quieter between.
+    chosen. The chat shows a voice message as what the person said; the
+    voice's side, between their words, is folded behind a toggle on the
+    message's label, quieter when opened.
 10. **The service is chosen in settings.** Settings has a Calls section:
     calls on or off, then one tab per
     service, the chosen tab being the one calls use. Each holds its own

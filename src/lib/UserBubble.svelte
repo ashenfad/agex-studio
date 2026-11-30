@@ -4,8 +4,8 @@
      * chips (each opening the file), the tabs it shared as chips too, and a
      * label when it wasn't an
      * ordinary message (sent mid-turn, or waiting to be). One that came by
-     * voice shows what the person said, with the voice's side of the call
-     * quieter between, under a label saying so.
+     * voice shows what the person said, under a label saying so; the
+     * voice's side of the call, between their words, opens from the label.
      */
     import FileModal from './FileModal.svelte'
     import { attachmentsOf, sharesOf } from './notes.js'
@@ -18,6 +18,12 @@
     const parts = $derived({ paths: attachedTo.paths, ...sharesOf(attachedTo.text) })
     /** What was said, when it came by voice. */
     const spoken = $derived(voiceLines(parts.text))
+    /** How many of the voice's lines a message by voice holds: they're
+     *  folded away while the person's own words are there to show. */
+    const voiceCount = $derived(spoken?.filter((line) => line.who === 'voice').length ?? 0)
+    const foldable = $derived(voiceCount > 0 && spoken !== null && spoken.some((line) => line.who === 'person'))
+    let unfolded = $state(false)
+    const shown = $derived(foldable && !unfolded ? (spoken ?? []).filter((line) => line.who === 'person') : spoken)
     /** @type {string | null} */
     let opened = $state(null)
 
@@ -29,6 +35,17 @@
     {#if label || onWithdraw || spoken}
         <div class="label">
             {label || 'By voice'}
+            {#if foldable}
+                <button
+                    class="fold"
+                    onclick={() => (unfolded = !unfolded)}
+                    aria-expanded={unfolded}
+                    title={unfolded ? "Hide the voice's side of the call" : "Show the voice's side of the call, between your words"}
+                >
+                    <svg class="chevron" class:open={unfolded} width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+                    {voiceCount} {voiceCount === 1 ? 'line' : 'lines'} from the voice
+                </button>
+            {/if}
             {#if onWithdraw}<button class="withdraw" onclick={onWithdraw} title="Take it back" aria-label="Take it back">✕</button>{/if}
         </div>
     {/if}
@@ -42,10 +59,10 @@
             {/each}
         </div>
     {/if}
-    {#if spoken}
+    {#if shown}
         <div class="spoken">
-            {#each spoken as line, i (i)}
-                <div class={line.who}>{#if line.who === 'voice'}<span class="tag">voice</span>{/if}{line.text}</div>
+            {#each shown as line, i (i)}
+                <div class={line.who}>{line.text}</div>
             {/each}
         </div>
     {:else if parts.text.trim() !== ''}<div class="text">{parts.text}</div>{/if}
@@ -81,12 +98,6 @@
         font-size: 0.82rem;
         color: var(--text-muted);
     }
-    .spoken .tag {
-        font-size: 0.66rem;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        margin-right: 0.35rem;
-    }
     .label {
         display: flex;
         align-items: center;
@@ -97,6 +108,36 @@
         text-transform: uppercase;
         color: var(--text-muted);
         margin-bottom: 0.2rem;
+    }
+    /* the voice's side of the call, folded: quieter than the label it sits in */
+    .fold {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.2rem;
+        background: none;
+        border: none;
+        padding: 0;
+        color: var(--text-muted);
+        font: inherit;
+        font-weight: 500;
+        letter-spacing: normal;
+        text-transform: none;
+        font-size: 0.72rem;
+        cursor: pointer;
+    }
+    .fold:hover {
+        color: var(--text);
+    }
+    .chevron {
+        transition: transform 0.15s;
+    }
+    .chevron.open {
+        transform: rotate(90deg);
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .chevron {
+            transition: none;
+        }
     }
     .withdraw {
         margin-left: auto;
