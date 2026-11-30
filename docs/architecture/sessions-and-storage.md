@@ -163,7 +163,8 @@ first commit.
 an undo, a rename, files added: `Studio.onChanged`). Every session is
 compared with the roster on arrival and when the page comes back into
 view, at most every 5 minutes (`sweep`), and synced if it differs. A
-sync pulls, then pushes, fast-forward only (`syncBranch`), one at a
+sync pulls, then pushes, fast-forward only (`syncSession` in
+`media-sync.js`, on kvgit's `pullBranch` and `pushBranch`), one at a
 time per browser (a Web Lock), never beside the session's turn or
 fold: a sync that finds one waits to be scheduled again at its end,
 and a turn asked for during a sync waits for it (the session's gate,
@@ -210,6 +211,33 @@ seconds after the app writes, and with each session sync; the sweep
 syncs it when its head differs. Two devices' writes settle on the
 later (`at`). It is archived, restored and deleted with its session,
 and never listed as a session.
+
+**Full images.** The full images of images kept by reference travel on
+a branch of their own, `media/store` (`media-sync.js`), written as plain
+git through kvgit's `GithubClient`: `media/<sha256>` for each image, and
+one `uses.json` naming, for each synced session, the head it was
+written for and the images that head uses. kvgit's roster lists only
+branches with a manifest, so it never shows as a session. Each update
+is one commit with no parent, its tree built on the last one's, landed
+by a forced `updateRefs` from the commit read: a lost race reads the
+branch again and tries again, up to 5 times. Every update lets go of
+the images no entry names, and the branch's history keeps nothing it
+removed.
+
+Images go first. A session's sync pulls, and only when it then has
+something to push does it put up the images its head uses that the
+branch lacks and set its entry (`putSessionMedia`), before the push, so
+a reference never reaches the repo without its image. The entry is
+replaced when its head is this push's head or one of its ancestors
+here; otherwise (another device's head, the session diverged) it keeps
+both heads' images, so a push that loses its race never takes what the
+other head needs. Nothing is written for a head already recorded. A
+session whose images can't go up waits: a rate limit holds it as any
+sync, and a branch that kept moving tries again in 15 seconds. A
+session in the trash keeps its entry, so a restore finds its images;
+emptying the trash drops the entries of the sessions it deleted
+(`dropSessionMedia`). Like the rest of images by reference, it is off
+until `IMAGES_BY_REFERENCE` is on.
 
 ## Gists and links
 
