@@ -218,14 +218,15 @@ export class MediaBranchRemote {
      * up to `UPDATE_TRIES` times.
      *
      * An image the branch lacks and `images` can't give (null) can't be
-     * fetched from here either: no entry names it.
+     * fetched from here either: no entry names it, and the result lists
+     * it as `unavailable`.
      *
      * @param {(uses: Uses, branch: MediaBranch) => Uses | null | Promise<Uses | null>} edit
      *   what `uses.json` should say, given what it says (a copy, to
      *   change); null for no change
      * @param {{ images: (sha256: string) => Promise<Uint8Array | null>, message?: string }} opts
      *   `images`: the bytes of an image to upload
-     * @returns {Promise<{ status: UpdateStatus, branch: MediaBranch }>}
+     * @returns {Promise<{ status: UpdateStatus, branch: MediaBranch, unavailable: string[] }>}
      *   the branch as this update left it, or as last read
      */
     async update(edit, { images, message = "Update the media store" }) {
@@ -234,7 +235,7 @@ export class MediaBranchRemote {
         let branch = await this.read();
         for (let tries = 0; tries < UPDATE_TRIES; tries++) {
             const edited = await edit(copyUses(branch.uses), branch);
-            if (edited === null) return { status: "unchanged", branch };
+            if (edited === null) return { status: "unchanged", branch, unavailable: [] };
             const uses = copyUses(edited);
             /** @type {Set<string>} */
             const unavailable = new Set();
@@ -265,18 +266,19 @@ export class MediaBranchRemote {
                 if (!keep.has(sha256)) tree.push({ path: `media/${sha256}`, mode: "100644", type: "blob", sha: null });
             }
             const text = usesText(uses);
-            if (tree.length === 0 && text === branch.usesText) return { status: "unchanged", branch };
+            const missing = [...unavailable].sort();
+            if (tree.length === 0 && text === branch.usesText) return { status: "unchanged", branch, unavailable: missing };
             tree.push({ path: USES, mode: "100644", type: "blob", content: text });
             const made = await this.#client.request("POST", "git/trees", { ...(branch.tree !== null && { base_tree: branch.tree }), tree });
             const treeSha = /** @type {{ sha: string }} */ (made).sha;
             const commit = /** @type {{ sha: string }} */ (await this.#client.request("POST", "git/commits", { message, tree: treeSha, parents: [] })).sha;
             const after = await this.#land(branch, commit);
             if (after === null) {
-                return { status: "updated", branch: { repoId: branch.repoId, commit, tree: treeSha, uses: parseUses(text), usesText: text, media } };
+                return { status: "updated", branch: { repoId: branch.repoId, commit, tree: treeSha, uses: parseUses(text), usesText: text, media }, unavailable: missing };
             }
             branch = after;
         }
-        return { status: "moving", branch };
+        return { status: "moving", branch, unavailable: [] };
     }
 
     /**
@@ -319,7 +321,7 @@ export class MediaBranchRemote {
 /**
  * @typedef {{
  *   read(): Promise<MediaBranch>,
- *   update(edit: (uses: Uses, branch: MediaBranch) => Uses | null | Promise<Uses | null>, opts: { images: (sha256: string) => Promise<Uint8Array | null>, message?: string }): Promise<{ status: UpdateStatus, branch: MediaBranch }>,
+ *   update(edit: (uses: Uses, branch: MediaBranch) => Uses | null | Promise<Uses | null>, opts: { images: (sha256: string) => Promise<Uint8Array | null>, message?: string }): Promise<{ status: UpdateStatus, branch: MediaBranch, unavailable: string[] }>,
  * }} MediaBranchLike a `MediaBranchRemote`, or one kept to sync's rate-limit hold
  */
 
@@ -339,6 +341,12 @@ export class MediaBranchRemote {
  * for `head` already, or when `head` uses no images and the session
  * has no entry; `inUse` isn't asked in the first case.
  *
+ * An image `head` uses that neither this device nor the branch has is
+ * `unavailable`: no device can put it up any more (another device with a
+ * shorter horizon let it go from the branch, and this one never read
+ * it), so the push doesn't wait for it, and readers keep its thumbnail,
+ * as for any image past the horizon.
+ *
  * @param {MediaBranchLike} media
  * @param {{
  *   kv: import("@agex-ts/kvgit").KVStore,
@@ -347,7 +355,7 @@ export class MediaBranchRemote {
  *   inUse: (head: string) => Promise<ReadonlySet<string>>,
  *   images: (sha256: string) => Promise<Uint8Array | null>,
  * }} opts `images`: an image's bytes, from the store's media store
- * @returns {Promise<UpdateStatus>}
+ * @returns {Promise<{ status: UpdateStatus, unavailable: string[] }>}
  */
 export async function putSessionMedia(media, { kv, name, head, inUse, images }) {
     /** @type {ReadonlySet<string> | null} */
@@ -368,24 +376,26 @@ export async function putSessionMedia(media, { kv, name, head, inUse, images }) 
         },
         { images, message: `Images for ${name}` },
     );
-    return out.status;
+    return { status: out.status, unavailable: out.unavailable };
 }
 
 /**
- * Take sessions `names` off the branch, and the images only they named:
- * sessions deleted for good (emptied from the trash).
+ * Take sessions deleted for good (emptied from the trash) off the
+ * branch, and the images only they named: each by the head it was
+ * deleted at. An entry for another head stays: the session was pushed
+ * again since (another device synced its copy again), and that push
+ * needs its images.
  *
  * @param {MediaBranchLike} media
- * @param {Iterable<string>} names
+ * @param {ReadonlyMap<string, string>} deleted each session's head when deleted, by name
  * @returns {Promise<UpdateStatus>}
  */
-export async function dropSessionMedia(media, names) {
-    const gone = [...names];
+export async function dropSessionMedia(media, deleted) {
     const out = await media.update(
         (uses) => {
-            const named = gone.filter((name) => name in uses.sessions);
+            const named = [...deleted].filter(([name, head]) => uses.sessions[name]?.head === head);
             if (named.length === 0) return null;
-            for (const name of named) delete uses.sessions[name];
+            for (const [name] of named) delete uses.sessions[name];
             return uses;
         },
         { images: async () => null, message: "Let go of deleted sessions' images" },
@@ -394,9 +404,11 @@ export async function dropSessionMedia(media, names) {
 }
 
 /**
- * @typedef {import("@agex-ts/kvgit").SyncOutcome & { media: UpdateStatus | null }} SessionOutcome
+ * @typedef {import("@agex-ts/kvgit").SyncOutcome & { media: UpdateStatus | null, unavailable: string[] }} SessionOutcome
  *   `media`: what putting up the images did, null when there was nothing
- *   to push (or no media branch); `moving` means the head wasn't pushed
+ *   to push (or no media branch); `moving` means the head wasn't pushed.
+ *   `unavailable`: images the head uses that no device can put up any
+ *   more (`putSessionMedia`)
  */
 
 /**
@@ -419,14 +431,14 @@ export async function dropSessionMedia(media, names) {
  */
 export async function syncSession({ kv, remote, media, name, inUse, images }) {
     const pull = await pullBranch(kv, remote, name);
-    if (pull.status === "diverged" || pull.status === "remote-gone") return { status: pull.status, pull, push: null, media: null };
-    /** @type {UpdateStatus | null} */
+    if (pull.status === "diverged" || pull.status === "remote-gone") return { status: pull.status, pull, push: null, media: null, unavailable: [] };
+    /** @type {{ status: UpdateStatus, unavailable: string[] } | null} */
     let put = null;
     // something to push: the head the push reads (a session being synced is held, so no turn moves it)
     if (media !== null && pull.localHead !== null && pull.localHead !== pull.remoteHead) {
         put = await putSessionMedia(media, { kv, name, head: pull.localHead, inUse, images });
-        if (put === "moving") return { status: pull.status, pull, push: null, media: put };
+        if (put.status === "moving") return { status: pull.status, pull, push: null, media: put.status, unavailable: [] };
     }
     const push = await pushBranch(kv, remote, name);
-    return { status: push.status === "up-to-date" ? pull.status : push.status, pull, push, media: put };
+    return { status: push.status === "up-to-date" ? pull.status : push.status, pull, push, media: put?.status ?? null, unavailable: put?.unavailable ?? [] };
 }

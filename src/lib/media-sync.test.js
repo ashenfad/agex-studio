@@ -425,8 +425,8 @@ describe("images first", () => {
         const head = /** @type {string} */ (await a.head("s"));
         const theirs = "e".repeat(64);
         await a.media.update(set("s", theirs, [5]), { images });
-        const status = await putSessionMedia(a.media, { kv: a.kv, name: "s", head, inUse: (h) => a.inUse("s", h), images: (sha) => a.store.media.get(sha) });
-        expect(status).toBe("updated");
+        const put = await putSessionMedia(a.media, { kv: a.kv, name: "s", head, inUse: (h) => a.inUse("s", h), images: (sha) => a.store.media.get(sha) });
+        expect(put).toEqual({ status: "updated", unavailable: [] });
         expect(await entryOf("s")).toEqual({ head, media: [shaOf(1), shaOf(5)].sort() });
         expect(held()).toEqual([1, 5]);
     });
@@ -442,17 +442,17 @@ describe("images first", () => {
         const head = /** @type {string} */ (await a.head("s"));
         expect(await a.inUse("s", head)).toEqual(new Set());
         const args = { kv: a.kv, name: "s", head, inUse: (/** @type {string} */ h) => a.inUse("s", h), images };
-        expect(await putSessionMedia(a.media, args)).toBe("updated");
+        expect((await putSessionMedia(a.media, args)).status).toBe("updated");
         expect(await entryOf("s")).toBeUndefined();
         expect(held()).toEqual([]);
         // no images and no entry: nothing to write
-        expect(await putSessionMedia(a.media, args)).toBe("unchanged");
+        expect((await putSessionMedia(a.media, args)).status).toBe("unchanged");
     });
 
     it("doesn't ask what a head uses when its entry is for that head", async () => {
         const a = await device();
         await a.media.update(set("s", "h1", [1]), { images });
-        const status = await putSessionMedia(a.media, {
+        const put = await putSessionMedia(a.media, {
             kv: a.kv,
             name: "s",
             head: "h1",
@@ -461,7 +461,20 @@ describe("images first", () => {
             },
             images,
         });
-        expect(status).toBe("unchanged");
+        expect(put.status).toBe("unchanged");
+    });
+
+    it("pushes a head using an image no device has any more, which keeps its thumbnail", async () => {
+        const a = await device();
+        await (await a.session("s", [shoots, says("one")], [1])).say("one");
+        // let go here, and never on the branch (another device's shorter horizon swept it)
+        await a.store.media.delete([shaOf(1)]);
+        const out = await a.sync("s");
+        expect(out.status).toBe("created");
+        expect(out.unavailable).toEqual([shaOf(1)]);
+        expect(gh.refs.has("refs/heads/s")).toBe(true);
+        expect(await entryOf("s")).toEqual({ head: await a.head("s"), media: [] });
+        expect(held()).toEqual([]);
     });
 
     it("holds the push while the media branch keeps moving", async () => {
@@ -505,9 +518,18 @@ describe("images first", () => {
         const remote = new MediaBranchRemote(clientOn(gh));
         await remote.update(set("a", "h1", [1, 2]), { images });
         await remote.update(set("b", "h2", [2, 3]), { images });
-        expect(await dropSessionMedia(remote, ["a", "gone"])).toBe("updated");
+        expect(await dropSessionMedia(remote, new Map([["a", "h1"], ["gone", "h9"]]))).toBe("updated");
         expect(Object.keys((await remote.read()).uses.sessions)).toEqual(["b"]);
         expect(held()).toEqual([2, 3]);
-        expect(await dropSessionMedia(remote, ["gone"])).toBe("unchanged");
+        expect(await dropSessionMedia(remote, new Map([["gone", "h9"]]))).toBe("unchanged");
+    });
+
+    it("keeps an emptied session's entry for another head, pushed again since", async () => {
+        const remote = new MediaBranchRemote(clientOn(gh));
+        // emptied at h1, and synced again from another device's copy at h2
+        await remote.update(set("a", "h2", [1]), { images });
+        expect(await dropSessionMedia(remote, new Map([["a", "h1"]]))).toBe("unchanged");
+        expect(await entryOf("a")).toEqual({ head: "h2", media: [shaOf(1)] });
+        expect(held()).toEqual([1]);
     });
 });
