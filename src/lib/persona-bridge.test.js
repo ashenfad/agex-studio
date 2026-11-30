@@ -7,6 +7,7 @@ import {
     PROGRESS_EVERY_MS,
     PersonaBridge,
     SAID,
+    REPLY_WAIT,
     SETTLE_MS,
     SPOKEN_MAX,
     TOGETHER,
@@ -60,11 +61,17 @@ function fakeSession(name = "s1") {
     };
 }
 
-/** @param {ReturnType<typeof fakeSession> | null} session */
-function setup(session = fakeSession()) {
+/** A hand-off that goes at once, waiting for no reply of the persona's. */
+const NO_WAIT = { startMs: 0, maxMs: 0 };
+
+/**
+ * @param {ReturnType<typeof fakeSession> | null} session
+ * @param {{ startMs: number, maxMs: number }} [replyWait]
+ */
+function setup(session = fakeSession(), replyWait = NO_WAIT) {
     /** @type {any[]} */
     const sent = [];
-    const bridge = new PersonaBridge({ channel: recording(sent), current: () => session });
+    const bridge = new PersonaBridge({ channel: recording(sent), current: () => session, replyWait });
     return { bridge, sent, session: /** @type {ReturnType<typeof fakeSession>} */ (session) };
 }
 
@@ -95,19 +102,79 @@ describe("a hand-off", () => {
         bridge.event(spoke("Hi! What shall we build?"));
         bridge.event(spoken);
         bridge.event(heard("A todo list, please."));
-        bridge.event(spoke("Sure,"));
         bridge.event(handOff("del_1"));
-        bridge.event(spoke(" passing that on."));
         await flush();
         expect(session.said).toEqual([`${MARKER}\nVoice: Hi! What shall we build?\nPerson: A todo list, please.`]);
         expect(bridge.open).toEqual(["del_1"]);
 
-        // the reply under way at the first hand-off opens the next one's words
-        bridge.event(spoken);
         bridge.event(heard("Make it dark."));
         bridge.event(handOff("del_2"));
         await flush();
-        expect(session.said[1]).toBe(`${MARKER}\nVoice: Sure, passing that on.\nPerson: Make it dark.`);
+        expect(session.said[1]).toBe(`${MARKER}\nPerson: Make it dark.`);
+    });
+
+    it("goes with the persona's reply to it, under way or just after", async () => {
+        const { bridge, session } = setup(fakeSession(), REPLY_WAIT);
+        bridge.event(heard("A todo list, please."));
+        bridge.event(spoke("Sure,"));
+        bridge.event(handOff("del_1"));
+        bridge.event(spoke(" passing that on."));
+        await flush();
+        // the reply still going: the hand-off waits for its end
+        expect(session.say).not.toHaveBeenCalled();
+        bridge.event(spoken);
+        await flush();
+        expect(session.said).toEqual([`${MARKER}\nPerson: A todo list, please.\nVoice: Sure, passing that on.`]);
+
+        // a reply that begins just after the hand-off goes with it too
+        bridge.event(heard("Make it dark."));
+        bridge.event(handOff("del_2"));
+        vi.advanceTimersByTime(REPLY_WAIT.startMs - 500);
+        bridge.event(spoke("Ooh, dark it is."));
+        bridge.event(spoken);
+        await flush();
+        expect(session.said[1]).toBe(`${MARKER}\nPerson: Make it dark.\nVoice: Ooh, dark it is.`);
+
+        // and isn't sent again with the next
+        bridge.event(heard("And a timer."));
+        bridge.event(handOff("del_3"));
+        vi.advanceTimersByTime(REPLY_WAIT.startMs);
+        await flush();
+        expect(session.said[2]).toBe(`${MARKER}\nPerson: And a timer.`);
+    });
+
+    it("leaves the person's next words, and a reply too long to wait for, to the next", async () => {
+        const { bridge, session } = setup(fakeSession(), REPLY_WAIT);
+        bridge.event(heard("A todo list."));
+        bridge.event(handOff("del_1"));
+        bridge.event(spoke("On it."));
+        bridge.event(spoken);
+        bridge.event(heard("Oh, and dark."));
+        await flush();
+        expect(session.said).toEqual([`${MARKER}\nPerson: A todo list.\nVoice: On it.`]);
+
+        bridge.event(handOff("del_2"));
+        bridge.event(spoke("Dark, got it, and while the builder works on that, here's a long thought"));
+        vi.advanceTimersByTime(REPLY_WAIT.maxMs);
+        await flush();
+        expect(session.said[1]).toBe(`${MARKER}\nPerson: Oh, and dark.`);
+        bridge.event(spoken);
+        bridge.event(heard("Thanks."));
+        bridge.event(handOff("del_3"));
+        vi.advanceTimersByTime(REPLY_WAIT.startMs);
+        await flush();
+        expect(session.said[2]).toBe(`${MARKER}\nVoice: Dark, got it, and while the builder works on that, here's a long thought\nPerson: Thanks.`);
+    });
+
+    it("sends nothing once the call is over while it waits for the reply", async () => {
+        const { bridge, session } = setup(fakeSession(), REPLY_WAIT);
+        bridge.event(heard("A todo list."));
+        bridge.event(handOff("del_1"));
+        bridge.close();
+        await flush();
+        vi.advanceTimersByTime(REPLY_WAIT.maxMs);
+        await flush();
+        expect(session.say).not.toHaveBeenCalled();
     });
 
     it("waits for the person's words to settle, but not long", async () => {
@@ -332,7 +399,7 @@ describe("the call's own session", () => {
         const session = fakeSession("s1");
         /** @type {any[]} */
         const sent = [];
-        const bridge = new PersonaBridge({ channel: recording(sent), current: () => session, home: () => "s1" });
+        const bridge = new PersonaBridge({ channel: recording(sent), current: () => session, home: () => "s1", replyWait: NO_WAIT });
         bridge.attend(session);
         return { bridge, sent, session };
     }

@@ -74,7 +74,11 @@ What the studio needs of a voice service, whichever it is:
 Where the front writes the request into a tool's arguments, the bridge
 still sends the call's own words (the lines since the last hand-off),
 and the arguments only as a hint: the agent reads what the person
-said, not a model's rewording.
+said, not a model's rewording. The front's own reply to a hand-off ("I'll
+get the builder on it") goes with it, not with the next: the bridge
+waits a moment for that reply to begin and a few seconds at most for it
+to end, so each message, and the chat's bubble of it, ends where its
+request was taken.
 
 What the spike built that is the studio's, not Nuance's: which session
 a hand-off goes to, the lines it carries, following the agent's turns,

@@ -12,7 +12,11 @@
  * line labelled with who said it, under a first line marking it as
  * spoken. The person's words settle once the persona opens its reply,
  * which may come just after the hand-off, so a hand-off waits briefly
- * for them. A turn running already takes the message as a note.
+ * for them. The persona's reply to the hand-off ("I'll get the builder
+ * on it") comes as it goes or just after, and is sent with it, not with
+ * the next: a hand-off waits a moment for that reply to begin, then for
+ * it to end, a while at most. A turn running already takes the message
+ * as a note.
  *
  * Whichever turn takes it (the one it starts, the one it reaches as a
  * note, or the next when it came too late for that one) reports back
@@ -52,6 +56,9 @@ export const MARKER = "[via: voice call]";
 export const PROGRESS_EVERY_MS = 20_000;
 /** How long a hand-off waits for the person's words to settle. */
 export const SETTLE_MS = 2_000;
+/** How long a hand-off waits for the persona to begin its reply to it,
+ *  and the most it waits for that reply, all told. */
+export const REPLY_WAIT = { startMs: 1_500, maxMs: 8_000 };
 /** The most an append may hold. */
 export const APPEND_MAX = 2_000;
 /** The most of an answer given to the persona to say. */
@@ -320,6 +327,10 @@ export class PersonaBridge {
      *  carries them or the wait for one ends.
      *  @type {Map<string, { domains: string[], only: boolean, timer: ReturnType<typeof setTimeout> }>} */
     #handled = new Map();
+    /** Hand-offs waiting for the persona's reply to them: each looks
+     *  again as the call's events come. @type {Set<(why: "event" | "start" | "max") => void>} */
+    #replyWaits = new Set();
+    #replyWait;
     #closed = false;
 
     /**
@@ -327,11 +338,13 @@ export class PersonaBridge {
      * @param {Pick<import("./calls.js").Channel, "note">} deps.channel  the call's, to tell the persona through
      * @param {() => BridgeSession | null | Promise<BridgeSession | null>} deps.current  the call's session, where hand-offs go
      * @param {() => string | null} [deps.home]  the call's session's name now: news from any other is named
+     * @param {{ startMs: number, maxMs: number }} [deps.replyWait]  how long a hand-off waits for the persona's reply to it (`REPLY_WAIT`); a most of 0 waits for none
      */
-    constructor({ channel, current, home = () => null }) {
+    constructor({ channel, current, home = () => null, replyWait = REPLY_WAIT }) {
         this.#channel = channel;
         this.#current = current;
         this.#home = home;
+        this.#replyWait = replyWait;
     }
 
     /**
@@ -400,6 +413,7 @@ export class PersonaBridge {
         this.#lines = applyEvent(this.#lines, event);
         if (event.type === "hand-off") this.#arrived.push(event.id);
         this.#takeArrived(false);
+        for (const look of [...this.#replyWaits]) look("event");
     }
 
     /**
@@ -432,6 +446,7 @@ export class PersonaBridge {
         this.#handled.clear();
         if (this.#settle !== null) clearTimeout(this.#settle);
         this.#settle = null;
+        for (const look of [...this.#replyWaits]) look("max");
     }
 
     /** @param {boolean} force  without waiting for the person's words */
@@ -485,12 +500,57 @@ export class PersonaBridge {
         return { domains, lines: told, onlyHandled: any && onlyHandled };
     }
 
+    /**
+     * The persona's reply to a hand-off just made, once said: what it
+     * said from the hand-off on, up to the person's next words (which
+     * stay for the next hand-off). It waits for the reply to begin, a
+     * moment, then for it to end, a while at most; a reply still going
+     * when the wait ends stays for the next hand-off too.
+     *
+     * @returns {Promise<Line[]>}
+     */
+    #replyTo() {
+        const { startMs, maxMs } = this.#replyWait;
+        if (maxMs <= 0) return Promise.resolve([]);
+        return new Promise((resolve) => {
+            let began = false;
+            /** @type {ReturnType<typeof setTimeout>[]} */
+            const timers = [];
+            /** @param {"event" | "start" | "max"} why */
+            const look = (why) => {
+                const replying = this.#lines.some((line) => line.who === "persona" && line.live);
+                if (replying) began = true;
+                const done = why === "max" || this.#closed || (began ? !replying : why === "start");
+                if (!done) return;
+                this.#replyWaits.delete(look);
+                for (const timer of timers) clearTimeout(timer);
+                resolve(this.#takeReply());
+            };
+            this.#replyWaits.add(look);
+            timers.push(setTimeout(() => look("max"), maxMs));
+            if (startMs > 0) timers.push(setTimeout(() => look("start"), startMs));
+            look(startMs > 0 ? "event" : "start");
+        });
+    }
+
+    /** The persona's settled lines at the head of what was said, taken. */
+    #takeReply() {
+        const end = this.#lines.findIndex((line) => line.who !== "persona" || line.live);
+        const upTo = end === -1 ? this.#lines.length : end;
+        const reply = this.#lines.slice(0, upTo);
+        this.#lines = this.#lines.slice(upTo);
+        return reply;
+    }
+
     /** @param {string} id @param {Line[]} said */
     async #handOff(id, said) {
         const claimed = this.#claim(said);
         // only sites allowed out loud, which the studio has done: no request for the agent
         if (claimed.onlyHandled) return this.#note("answer", allowedAnswer(claimed.domains), id);
-        const lines = claimed.lines;
+        // the persona's reply to the hand-off goes with it, not with the next
+        const reply = await this.#replyTo();
+        if (this.#closed) return;
+        const lines = [...claimed.lines, ...reply];
         const session = await this.#current();
         if (this.#closed) return;
         if (session === null) return this.#note("answer", NO_SESSION, id);

@@ -128,7 +128,9 @@ function setup({ recaps = {}, approvals = false } = {}) {
     /** The sessions with work going on (a turn running, a delegate working), by name. */
     const busy = new Set();
     const working = async (/** @type {string} */ name) => busy.has(name);
-    const call = new PersonaCall({ open, find, brief: /** @type {any} */ (brief), holdFor: () => HOLD_MS, working, asks, sites: async () => sites, spoken: async () => spokenSites, approvals: () => approvals });
+    // hand-offs go at once: waiting for the persona's reply is the bridge's tests'
+    const replyWait = { startMs: 0, maxMs: 0 };
+    const call = new PersonaCall({ open, find, brief: /** @type {any} */ (brief), holdFor: () => HOLD_MS, working, asks, sites: async () => sites, spoken: async () => spokenSites, approvals: () => approvals, replyWait });
     // the person looks at the session they call from, as the page tells the call
     call.looking("s1");
     /** @param {string} name @param {import("./call-recap.js").Recap | null} recap */
