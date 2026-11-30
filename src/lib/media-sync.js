@@ -1,0 +1,310 @@
+/**
+ * The media branch: the full images synced sessions refer to, on a
+ * branch of the sync repo of their own, `media/store`, apart from the
+ * sessions. A tool's image kept by reference is a thumbnail in its run
+ * record and the full image in the store's media store; the full image
+ * goes to other devices through this branch.
+ *
+ *     media/<sha256>   an image's bytes
+ *     uses.json        {"format": 1, "sessions": {"<session>": {"head": "<commit>", "media": ["<sha256>", …]}}}
+ *
+ * `uses.json` says, for each synced session, the full images its head
+ * uses and which head that was. The branch is plain git (blobs, a tree,
+ * a commit), not a kvgit branch: kvgit's roster lists only branches with
+ * a manifest, and its trash only `archived/*`, so session sync never
+ * sees it.
+ *
+ * Every update is one commit with no parent, its tree built on the last
+ * one's, landed by `updateRefs` from the commit read (forced, since it
+ * doesn't descend): the compare-and-swap a session's push uses. A lost
+ * race reads the branch again and tries again. Each update lets go of
+ * the images no entry names, so the branch holds what some synced
+ * session's head uses, and its history nothing an update removed.
+ */
+
+import { GithubError } from "@agex-ts/kvgit/github";
+
+export const MEDIA_BRANCH = "media/store";
+const REF = `refs/heads/${MEDIA_BRANCH}`;
+const USES = "uses.json";
+const ZERO_OID = "0".repeat(40);
+const SHA256 = /^[0-9a-f]{64}$/;
+
+/** How many times an update tries, losing a race each time, before it
+ *  leaves the branch to a later sync. */
+export const UPDATE_TRIES = 5;
+
+/**
+ * @typedef {{ head: string, media: string[] }} UsesEntry
+ * @typedef {{ format: 1, sessions: Record<string, UsesEntry> }} Uses
+ * @typedef {{
+ *   repoId: string,
+ *   commit: string | null,
+ *   tree: string | null,
+ *   uses: Uses,
+ *   usesText: string | null,
+ *   media: Map<string, string>,
+ * }} MediaBranch the branch as read: `commit` and `tree` null when there
+ *   is no branch yet; `media` each image it holds, by SHA-256, to its git
+ *   blob's SHA.
+ * @typedef {"updated" | "unchanged" | "moving"} UpdateStatus `moving`: it
+ *   lost the race `UPDATE_TRIES` times, and nothing landed.
+ */
+
+const READ_QUERY = `query MediaBranch($owner: String!, $name: String!, $q: String!) {
+  repository(owner: $owner, name: $name) {
+    id
+    ref(qualifiedName: $q) {
+      target {
+        oid
+        ... on Commit {
+          tree { oid }
+          uses: file(path: "${USES}") { oid object { ... on Blob { text isTruncated } } }
+          media: file(path: "media") { object { ... on Tree { entries { name oid } } } }
+        }
+      }
+    }
+  }
+}`;
+
+const UPDATE_REFS = `mutation($repoId: ID!, $updates: [RefUpdate!]!) {
+  updateRefs(input: {repositoryId: $repoId, refUpdates: $updates}) { clientMutationId }
+}`;
+
+/** Nothing in use: what the branch says before its first update. @returns {Uses} */
+export function noUses() {
+    return { format: 1, sessions: {} };
+}
+
+/**
+ * `uses.json`'s text, read; an error naming what is wrong when it isn't
+ * one this studio reads.
+ *
+ * @param {string} text
+ * @returns {Uses}
+ */
+export function parseUses(text) {
+    /** @type {any} */
+    let value;
+    try {
+        value = JSON.parse(text);
+    } catch {
+        throw new Error("the media branch's uses.json isn't JSON");
+    }
+    if (value?.format !== 1) throw new Error(`the media branch is format ${JSON.stringify(value?.format)}, which this studio doesn't read`);
+    const sessions = value.sessions;
+    if (typeof sessions !== "object" || sessions === null || Array.isArray(sessions)) throw new Error("the media branch's uses.json names no sessions");
+    /** @type {Record<string, UsesEntry>} */
+    const out = {};
+    for (const [name, entry] of Object.entries(sessions)) {
+        if (typeof entry?.head !== "string" || !Array.isArray(entry.media) || !entry.media.every((/** @type {unknown} */ m) => typeof m === "string" && SHA256.test(m))) {
+            throw new Error(`the media branch's entry for ${JSON.stringify(name)} isn't one this studio reads`);
+        }
+        out[name] = { head: entry.head, media: [...entry.media] };
+    }
+    return { format: 1, sessions: out };
+}
+
+/**
+ * `uses` as `uses.json` holds it: sessions by name, each one's images
+ * sorted and once.
+ *
+ * @param {Uses} uses
+ */
+export function usesText(uses) {
+    /** @type {Record<string, UsesEntry>} */
+    const sessions = {};
+    for (const name of Object.keys(uses.sessions).sort()) {
+        const entry = /** @type {UsesEntry} */ (uses.sessions[name]);
+        sessions[name] = { head: entry.head, media: [...new Set(entry.media)].sort() };
+    }
+    return `${JSON.stringify({ format: 1, sessions })}\n`;
+}
+
+/** Every image an entry of `uses` names. @param {Uses} uses */
+export function namedMedia(uses) {
+    /** @type {Set<string>} */
+    const out = new Set();
+    for (const entry of Object.values(uses.sessions)) for (const sha256 of entry.media) out.add(sha256);
+    return out;
+}
+
+/** A copy of `uses` an edit may change. @param {Uses} uses @returns {Uses} */
+function copyUses(uses) {
+    return { format: 1, sessions: Object.fromEntries(Object.entries(uses.sessions).map(([name, e]) => [name, { head: e.head, media: [...e.media] }])) };
+}
+
+/** A GraphQL failure as the sync reads one. @param {string} what @param {import("@agex-ts/kvgit/github").GraphqlError[]} errors */
+function graphqlFailure(what, errors) {
+    const message = errors.map((e) => `${e.type ?? "ERROR"}: ${e.message}`).join("; ");
+    return new GithubError("validation", 200, `the media branch's ${what}: ${message || "no data"}`);
+}
+
+/**
+ * The media branch of the repo `client` reaches: read it, and update its
+ * `uses.json` with the images that takes.
+ */
+export class MediaBranchRemote {
+    #client;
+    #owner;
+    #name;
+
+    /** @param {import("@agex-ts/kvgit/github").GithubClient} client */
+    constructor(client) {
+        this.#client = client;
+        const [owner = "", name = ""] = client.repo.split("/");
+        this.#owner = owner;
+        this.#name = name;
+    }
+
+    /**
+     * The branch as it is now: its commit and tree, what `uses.json`
+     * says, and the images it holds. One query, and a read of
+     * `uses.json`'s blob when the query's text of it is cut short.
+     *
+     * @returns {Promise<MediaBranch>}
+     */
+    async read() {
+        /** @typedef {{ oid: string, object: { text?: string | null, isTruncated?: boolean } | null }} UsesNode */
+        /** @typedef {{ object: { entries?: Array<{ name: string, oid: string }> } | null }} MediaNode */
+        /** @typedef {{ oid: string, tree?: { oid: string }, uses?: UsesNode | null, media?: MediaNode | null }} Target */
+        const res = await this.#client.graphql(READ_QUERY, { owner: this.#owner, name: this.#name, q: REF });
+        // GitHub reports a path the commit lacks (a branch with no images yet) as NOT_FOUND beside the data
+        const errors = res.errors.filter((e) => !(e.type === "NOT_FOUND" && (e.path?.at(-1) === "uses" || e.path?.at(-1) === "media")));
+        const data = /** @type {{ repository: { id: string, ref: { target: Target } | null } } | null} */ (res.data);
+        if (data === null || errors.length > 0) throw graphqlFailure("read", errors);
+        const { id: repoId, ref } = data.repository;
+        if (ref === null) return { repoId, commit: null, tree: null, uses: noUses(), usesText: null, media: new Map() };
+        const target = ref.target;
+        /** @type {string | null} */
+        let text = null;
+        if (target.uses != null) {
+            const object = target.uses.object;
+            text = typeof object?.text === "string" && object.isTruncated !== true ? object.text : await this.#blobText(target.uses.oid);
+        }
+        /** @type {Map<string, string>} */
+        const media = new Map();
+        for (const entry of target.media?.object?.entries ?? []) {
+            if (SHA256.test(entry.name)) media.set(entry.name, entry.oid);
+        }
+        return {
+            repoId,
+            commit: target.oid,
+            tree: target.tree?.oid ?? null,
+            uses: text === null ? noUses() : parseUses(text),
+            usesText: text,
+            media,
+        };
+    }
+
+    /** A blob's bytes as text. @param {string} sha */
+    async #blobText(sha) {
+        const bytes = await this.#client.getBlobRaw(sha);
+        if (bytes === null) throw new Error("the media branch's uses.json can't be read");
+        return new TextDecoder().decode(bytes);
+    }
+
+    /**
+     * Change what `uses.json` says by `edit`, and land it with the images
+     * it then names that the branch lacks, letting go of those it no
+     * longer names. A lost race reads the branch again and edits that,
+     * up to `UPDATE_TRIES` times.
+     *
+     * An image the branch lacks and `images` can't give (null) can't be
+     * fetched from here either: no entry names it.
+     *
+     * @param {(uses: Uses, branch: MediaBranch) => Uses | null} edit what
+     *   `uses.json` should say, given what it says (a copy, to change);
+     *   null for no change
+     * @param {{ images: (sha256: string) => Promise<Uint8Array | null>, message?: string }} opts
+     *   `images`: the bytes of an image to upload
+     * @returns {Promise<{ status: UpdateStatus, branch: MediaBranch }>}
+     *   the branch as this update left it, or as last read
+     */
+    async update(edit, { images, message = "Update the media store" }) {
+        /** Each image uploaded, by SHA-256, to its blob: kept across tries. @type {Map<string, string>} */
+        const uploaded = new Map();
+        let branch = await this.read();
+        for (let tries = 0; tries < UPDATE_TRIES; tries++) {
+            const edited = edit(copyUses(branch.uses), branch);
+            if (edited === null) return { status: "unchanged", branch };
+            const uses = copyUses(edited);
+            /** @type {Set<string>} */
+            const unavailable = new Set();
+            for (const sha256 of namedMedia(uses)) {
+                if (branch.media.has(sha256) || uploaded.has(sha256)) continue;
+                const bytes = await images(sha256);
+                if (bytes === null) unavailable.add(sha256);
+                else uploaded.set(sha256, await this.#client.createBlob(bytes));
+            }
+            if (unavailable.size > 0) {
+                for (const entry of Object.values(uses.sessions)) entry.media = entry.media.filter((s) => !unavailable.has(s));
+            }
+            const keep = namedMedia(uses);
+            /** @type {Array<Record<string, string | null>>} */
+            const tree = [];
+            /** @type {Map<string, string>} */
+            const media = new Map();
+            for (const sha256 of keep) {
+                const held = branch.media.get(sha256);
+                if (held !== undefined) media.set(sha256, held);
+                else {
+                    const sha = /** @type {string} */ (uploaded.get(sha256));
+                    media.set(sha256, sha);
+                    tree.push({ path: `media/${sha256}`, mode: "100644", type: "blob", sha });
+                }
+            }
+            for (const sha256 of branch.media.keys()) {
+                if (!keep.has(sha256)) tree.push({ path: `media/${sha256}`, mode: "100644", type: "blob", sha: null });
+            }
+            const text = usesText(uses);
+            if (tree.length === 0 && text === branch.usesText) return { status: "unchanged", branch };
+            tree.push({ path: USES, mode: "100644", type: "blob", content: text });
+            const made = await this.#client.request("POST", "git/trees", { ...(branch.tree !== null && { base_tree: branch.tree }), tree });
+            const treeSha = /** @type {{ sha: string }} */ (made).sha;
+            const commit = /** @type {{ sha: string }} */ (await this.#client.request("POST", "git/commits", { message, tree: treeSha, parents: [] })).sha;
+            const after = await this.#land(branch, commit);
+            if (after === null) {
+                return { status: "updated", branch: { repoId: branch.repoId, commit, tree: treeSha, uses: parseUses(text), usesText: text, media } };
+            }
+            branch = after;
+        }
+        return { status: "moving", branch };
+    }
+
+    /**
+     * Move the branch from the commit `branch` was read at to `commit`;
+     * null when it moved, else the branch as it is now (another device
+     * moved it first). GitHub refuses a lost race with a generic error,
+     * so a refusal reads the branch again: at `commit`, it landed after
+     * all (an answer lost on the way); moved elsewhere, the race was
+     * lost; where it was, the refusal was something else, which throws.
+     *
+     * @param {MediaBranch} branch
+     * @param {string} commit
+     * @returns {Promise<MediaBranch | null>}
+     */
+    async #land(branch, commit) {
+        const before = branch.commit ?? ZERO_OID;
+        /** @type {import("@agex-ts/kvgit/github").GraphqlError[]} */
+        let errors = [];
+        /** @type {unknown} */
+        let failure = null;
+        try {
+            const res = await this.#client.graphql(
+                UPDATE_REFS,
+                { repoId: branch.repoId, updates: [{ name: REF, beforeOid: before, afterOid: commit, force: true }] },
+                { mutation: true },
+            );
+            errors = res.errors;
+        } catch (e) {
+            if (!(e instanceof GithubError) || (e.kind !== "network" && e.kind !== "server")) throw e;
+            failure = e;
+        }
+        if (failure === null && errors.length === 0) return null;
+        const now = await this.read();
+        if (now.commit === commit) return null;
+        if ((now.commit ?? ZERO_OID) !== before) return now;
+        throw failure ?? graphqlFailure("update", errors);
+    }
+}
