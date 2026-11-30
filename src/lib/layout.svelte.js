@@ -41,6 +41,14 @@ export class Layout {
         return this.showApp ? "split" : "chat";
     }
 
+    /** The app's pane on its own, with the studio's header stepped
+     *  aside: full screen, or a narrow screen's app pane. Its bar then
+     *  holds what the header and the call's band would: the call's
+     *  chip, and on a narrow screen the way back to the chat. */
+    get appAlone() {
+        return this.fullscreen || (this.narrow && this.mobileView === "app");
+    }
+
     /**
      * Shows `view`. On a narrow screen, which shows one pane at a time,
      * the app beside the chat is the app's pane, and the app alone is

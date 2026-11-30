@@ -52,6 +52,9 @@
     const showApp = $derived(layout.showApp)
     const mobileView = $derived(layout.mobileView)
     const fullscreen = $derived(layout.fullscreen)
+    /** The app's pane on its own (full screen, or a phone's app pane):
+     *  the header steps aside, its bar holding the call and the way back. */
+    const appAlone = $derived(layout.appAlone)
 
     function toggleSessions() {
         if (narrow) drawerOpen = !drawerOpen
@@ -66,8 +69,11 @@
         showSettings = true
     }
 
+    /** Beside the chat on a wide screen; on a narrow one, whose header
+     *  shows only with the chat, the app's pane in its place. */
     function toggleApp() {
-        layout.setShowApp(!layout.showApp)
+        if (narrow) layout.show('split')
+        else layout.setShowApp(!layout.showApp)
     }
 
     // an app asking for what it needs waits on the person: on a narrow
@@ -227,12 +233,12 @@
             studio.current?.name === personaCall.session &&
             (personaCall.active || personaCall.lines.length > 0 || personaCall.failure !== null || personaCall.ended !== null),
     )
-    /** As its band, above the session; with the app full screen, as its
-     *  chip in the app's bar. */
-    const showCall = $derived(callHere && !fullscreen)
-    /** The call's chip in the app's bar, while the app is full screen:
-     *  for a call here, or one on hold in another session. */
-    const callInBar = $derived(fullscreen && (callHere || personaCall.active))
+    /** As its band, above the session; with the app's pane on its own
+     *  (full screen, or a phone's app pane), as its chip in the app's bar. */
+    const showCall = $derived(callHere && !appAlone)
+    /** The call's chip in the app's bar, while the app's pane is on its
+     *  own: for a call here, or one on hold in another session. */
+    const callInBar = $derived(appAlone && (callHere || personaCall.active))
     /** The call's chip in the header: a call away from the session shown. */
     const callInHeader = $derived(personaCall.active && !showCall)
 </script>
@@ -245,7 +251,7 @@
         <button class="pill" onclick={() => (playing = false)} title="The conversation and files behind this app">agex studio · how it was made</button>
     </div>
 {:else}
-<div class="shell" class:fullscreen>
+<div class="shell" class:fullscreen class:app-alone={appAlone}>
     <header class:calling={callInHeader}>
         <button
             class="icon"
@@ -261,17 +267,15 @@
         {#if syncMark}
             <button class="icon sync-mark" title={syncMark.title} aria-label={syncMark.title} onclick={() => (narrow ? (drawerOpen = true) : (railOpen = true))}>{syncMark.glyph}</button>
         {/if}
-        {#if !narrow}
-            <button
-                class="icon"
-                class:on={showApp}
-                onclick={toggleApp}
-                aria-label={showApp ? 'Hide the app and files' : 'Show the app and files'}
-                title={showApp ? 'Hide the app and files' : 'Show the app and files'}
-            >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="14" y1="4" x2="14" y2="20"></line></svg>
-            </button>
-        {/if}
+        <button
+            class="icon"
+            class:on={!narrow && showApp}
+            onclick={toggleApp}
+            aria-label={!narrow && showApp ? 'Hide the app and files' : 'Show the app and files'}
+            title={!narrow && showApp ? 'Hide the app and files' : 'Show the app and files'}
+        >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="14" y1="4" x2="14" y2="20"></line></svg>
+        </button>
         <a class="icon" href="/docs/" target="_blank" rel="noreferrer" aria-label="Help: the docs" title="Help: how the studio works (opens the docs)">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
         </a>
@@ -317,12 +321,17 @@
                     <SplitPane
                         single={!narrow && !showApp && !fullscreen}
                         appOnly={fullscreen}
-                        {mobileView}
-                        onToggleMobile={() => (layout.mobileView = layout.mobileView === 'chat' ? 'app' : 'chat')}
+                        mobileView={fullscreen ? 'app' : mobileView}
                     >
                         <Chat {session} onSettings={openSettings} />
                         {#snippet side()}
-                            <Workbench {session} {fullscreen} onFullscreen={(on) => (layout.fullscreen = on)} call={callInBar ? callChip : undefined} />
+                            <Workbench
+                                {session}
+                                {fullscreen}
+                                onFullscreen={(on) => (layout.fullscreen = on)}
+                                onChat={narrow ? () => layout.show('chat') : undefined}
+                                call={callInBar ? callChip : undefined}
+                            />
                         {/snippet}
                     </SplitPane>
                 {/key}
@@ -342,7 +351,8 @@
     <audio bind:this={callAudio} autoplay></audio>
 {/if}
 
-{#if fullscreen}
+{#if fullscreen && !narrow}
+    <!-- a narrow screen's app bar has the way back to the chat -->
     <button class="pill" onclick={() => (layout.fullscreen = false)} title="Back to the chat (Esc)">agex studio · back to the chat</button>
 {/if}
 {#if showSettings}
@@ -453,8 +463,8 @@
     main > :global(.split) {
         flex: 1;
     }
-    /* the app alone: the studio's chrome steps aside */
-    .shell.fullscreen header,
+    /* the app's pane on its own: the studio's chrome steps aside */
+    .shell.app-alone header,
     .shell.fullscreen aside,
     .shell.fullscreen main > .note {
         display: none;

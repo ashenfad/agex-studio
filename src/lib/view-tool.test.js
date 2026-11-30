@@ -51,6 +51,21 @@ describe("the page's layout", () => {
         layout.show("chat");
         expect([layout.view, layout.fullscreen, layout.mobileView]).toEqual(["chat", false, "chat"]);
     });
+
+    it("has the app's pane alone full screen, and on a narrow screen as the pane shown", () => {
+        const layout = new Layout();
+        layout.show("split");
+        expect(layout.appAlone).toBe(false);
+        layout.show("app");
+        expect(layout.appAlone).toBe(true);
+        layout.show("chat");
+        layout.narrow = true;
+        expect(layout.appAlone).toBe(false);
+        layout.show("split");
+        expect(layout.appAlone).toBe(true);
+        layout.show("app");
+        expect(layout.appAlone).toBe(true);
+    });
 });
 
 describe("the view tool", () => {

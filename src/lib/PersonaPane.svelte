@@ -4,9 +4,10 @@
      *  call's audio), what was said, and the call's controls. What the
      *  studio told the persona is kept in the session's record of the
      *  call, not shown here. It shows in the call's session only, and not
-     *  while the app is full screen (the call's chip stands in for it
-     *  there and elsewhere). On a phone or a short window it is a strip:
-     *  a small face, the latest lines, the controls. Hanging up closes it;
+     *  while the app's pane is on its own, full screen or a phone's app
+     *  pane (the call's chip stands in for it there and elsewhere). On a
+     *  phone or a short window it is a strip: a small face, the latest
+     *  lines, the controls. Hanging up closes it;
      *  a call the studio or the service ended keeps its transcript here,
      *  saying why, until the person closes it. Its voice plays from the
      *  page, not here, so it is heard from any session. */

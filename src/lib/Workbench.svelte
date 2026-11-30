@@ -5,7 +5,10 @@
      * shown can do: rebuilding the app, its agent meter, full screen; or
      * adding files. The app stays loaded while the files are shown. A
      * call's chip leads the bar's actions when the page gives one (with
-     * the app full screen, where the call's band steps aside).
+     * the app's pane on its own, where the call's band steps aside). On
+     * a narrow screen, where the studio's header steps aside for it, the
+     * bar starts with the way back to the chat; on a phone, adding files
+     * is two icons.
      */
     import AgentMeter from './AgentMeter.svelte'
     import AppPreview from './AppPreview.svelte'
@@ -13,8 +16,8 @@
     import { isDriveImportAvailable } from './drive-import.js'
     import FilesPanel from './FilesPanel.svelte'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession, fullscreen?: boolean, onFullscreen?: (on: boolean) => void, call?: import('svelte').Snippet }} */
-    let { session, fullscreen = false, onFullscreen, call } = $props()
+    /** @type {{ session: import('./session.svelte.js').ChatSession, fullscreen?: boolean, onFullscreen?: (on: boolean) => void, onChat?: () => void, call?: import('svelte').Snippet }} */
+    let { session, fullscreen = false, onFullscreen, onChat, call } = $props()
 
     /** @type {'app' | 'files'} */
     let tab = $state('app')
@@ -47,6 +50,12 @@
 
 <div class="bench">
     <div class="bar" role="tablist">
+        {#if onChat}
+            <!-- first, where a phone's way back sits, so a full bar can't push it off -->
+            <button class="act" onclick={onChat} title="Back to the chat" aria-label="Show the chat">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+            </button>
+        {/if}
         {#if !fullscreen}
             <button role="tab" class="tab" class:on={tab === 'app'} aria-selected={tab === 'app'} onclick={() => (tab = 'app')}>App</button>
             <button role="tab" class="tab" class:on={tab === 'files'} aria-selected={tab === 'files'} onclick={() => (tab = 'files')}>
@@ -83,9 +92,15 @@
                 {/if}
             </button>
         {:else}
-            <button class="add" onclick={() => files?.upload()} disabled={session.busy} title={session.busy ? 'A turn is running' : 'Add files from this device to uploads/'}>Upload</button>
+            <button class="add" onclick={() => files?.upload()} disabled={session.busy} title={session.busy ? 'A turn is running' : 'Add files from this device to uploads/'} aria-label="Upload">
+                <svg class="glyph" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                <span class="word">Upload</span>
+            </button>
             {#if drive}
-                <button class="add" onclick={() => files?.fromDrive()} disabled={session.busy} title={session.busy ? 'A turn is running' : 'Add files from Google Drive to uploads/'}>From Drive</button>
+                <button class="add" onclick={() => files?.fromDrive()} disabled={session.busy} title={session.busy ? 'A turn is running' : 'Add files from Google Drive to uploads/'} aria-label="From Drive">
+                    <svg class="glyph" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path></svg>
+                    <span class="word">From Drive</span>
+                </button>
             {/if}
         {/if}
     </div>
@@ -180,6 +195,8 @@
         font-variant-numeric: tabular-nums;
     }
     .add {
+        display: flex;
+        align-items: center;
         background: var(--surface);
         border: 1px solid var(--border);
         color: var(--text);
@@ -196,8 +213,28 @@
         flex: 1;
         min-height: 0;
     }
+    .add .glyph {
+        display: none;
+    }
     @media (max-width: 768px) {
         .full {
+            display: none;
+        }
+    }
+    /* a phone: a call's chip, the agent meter and adding files all fit
+       beside the tabs, the words giving way first */
+    @media (max-width: 700px) {
+        .bar {
+            gap: 0.4rem;
+            padding: 0 0.5rem;
+        }
+        .add {
+            padding: 0.2rem 0.4rem;
+        }
+        .add .glyph {
+            display: block;
+        }
+        .add .word {
             display: none;
         }
     }
