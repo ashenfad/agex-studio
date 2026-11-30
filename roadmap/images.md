@@ -1,8 +1,10 @@
 # Images by reference
 
 Status: phase 1 released (agex-ts v0.6.11: world 0.3.0, agex-ts
-0.8.0), phase 2 under way (2026-11-29). Phase 1 is agex-ts's (world
-and the agex loop), phase 2 the studio's, phase 3 the studio's sync.
+0.8.0); phase 2 slices 1-4 and phase 3 slices 1-3 built, off behind
+`IMAGES_BY_REFERENCE` (studio stack #275, 2026-11-29); next, the live
+run and turning it on. Phase 1 is agex-ts's (world and the agex loop),
+phase 2 the studio's, phase 3 the studio's sync.
 
 ## Why
 
@@ -278,7 +280,90 @@ sync repo.
 4. **Turned on** (phase 2's slice 5): `IMAGES_BY_REFERENCE` on, after a
    live run on a scratch repo across two browsers: a screenshot taken
    on one, opened full and sent full to the model on the other; a fold
-   and the horizon sweeping it from the branch.
+   and the horizon sweeping it from the branch. In detail below.
+
+### Slice 4: the live run, then on
+
+One branch on top of slice 3: the flag on, the few dev-hook calls the
+run needs, and the tests and docs that said "off". The live run is made
+from that branch, so it checks what ships; the PR follows once it
+passes.
+
+**The branch.**
+
+- `IMAGES_BY_REFERENCE = true`. The settings' Images section (the
+  horizon) shows; the test that pinned the flag off now pins it on;
+  the architecture doc loses its "off until" notes.
+- Dev-hook calls (`dev-hook.js`, dev builds only), for the run:
+  `scriptSeen()`, the images in what the scripted model was last sent
+  (each one's SHA-256 and length, never the bytes); `fullImage(sha256)`,
+  a full image read through `fullImages` (its SHA-256 and length, or
+  null); `media()`, what the local media store holds. The scripted
+  model keeps the messages it was sent (`ScriptedProvider.seen`) for
+  `scriptSeen`.
+
+**The run.** Two browsers as two devices: two `scripts/drive.mjs`
+profiles (`--profile`, each its own IndexedDB and localStorage) on one
+port (4175: no app preview is needed, so not 4173), with the scripted
+model (no model key), syncing to `ashenfad/agex-sync-test`, the
+scratch repo made for live checks. Never the real sync repo.
+
+The token is the person's: once per profile they run, in their own
+terminal, the drive command that stores the sync settings in it
+(`DRIVE_SYNC_REPO=ashenfad/agex-sync-test DRIVE_SYNC_TOKEN=$(gh auth
+token)`, with an empty script and no prompts); the hook's `configure`
+merges, so later runs without those variables keep them. The agent
+running the checks never handles the token.
+
+Before: the repo holds only `main`; note its size (`gh api
+repos/ashenfad/agex-sync-test --jq .size`).
+
+1. **A takes a screenshot.** On A: a new session; a PNG of a few
+   hundred KB uploaded (`upload`: a gradient scene, which WebP shrinks;
+   noise would stay inline as larger in WebP); a scripted turn calling
+   `view_image` on it, then a reply; a sync (`sync.now`). Check:
+   - the run record holds a thumbnail with a `ref`, and `media()` the
+     full image;
+   - on GitHub, `media/store` holds `media/<sha256>` with those bytes
+     (`gh api …/git/blobs/<sha>`), and `uses.json` names the session at
+     A's head; its commit has no parent;
+   - the session's branch holds the thumbnail, not the full image (its
+     packs a few KB of image, not hundreds).
+2. **B reads it.** On B: `sync.sweep`, `sync.download(<session>)`,
+   open it. Check: `media()` lacks the image. Then a scripted
+   text-only turn: `scriptSeen()` shows the full image sent (its
+   SHA-256 and length), not the thumbnail, and `media()` now holds it,
+   read once from the branch by that request. `fullImage(<sha256>)`, as
+   the transcript reads it, gives the same image from B's store.
+3. **B pushes on.** A text-only turn on B and a sync: `uses.json`'s
+   entry moves to B's head (A's head is its ancestor), the image still
+   named; no image uploaded again.
+4. **The horizon lets it go.** On A: pull B's head, the horizon at 1
+   (`configure({ mediaRuns: 1 })`), two text-only turns and a fold
+   (`foldNow`), a sync. Check: the entry no longer names the image, and
+   `media/store` no longer holds it (a new parentless commit). A
+   device without its own copy now opens the smaller copy, and says so.
+5. **The trash.** On A: the session deleted everywhere, the trash
+   emptied. Check: `uses.json` no longer has its entry.
+6. **Afterwards.** The repo's size again (GitHub frees what no ref
+   reaches on its own schedule, so it may not have moved yet; again a
+   day later, for the record). Then the test branches deleted from
+   `agex-sync-test` (`media/store`, sessions, app data), leaving `main`
+   as it was found.
+
+What fails stops the run: a fix, its test on the fake GitHub where it
+can have one (the real read query's shape is what the fake can't
+check), and the run again from the step that failed.
+
+**Then on.** The PR, Codex, merged after the stack below it (#273 to
+#280, in order). Once deployed, the studio writes new images by
+reference, and the person's real sync repo gets its `media/store`
+branch with the first push that has an image. Old sessions stay as
+they are until compact-forked ("Fork as it is now") and the old one
+deleted, which is what shrinks the sync repo, once GitHub frees it.
+Turning the flag off again stops new references; sessions that hold
+some keep working, the full images read from this device's media store
+and the smaller copies elsewhere.
 
 ## Decisions
 
