@@ -20,8 +20,15 @@
  * race reads the branch again and tries again. Each update lets go of
  * the images no entry names, so the branch holds what some synced
  * session's head uses, and its history nothing an update removed.
+ *
+ * Images go first: a session's sync pulls, and only when it then has
+ * something to push does it put up the images its head uses and set
+ * its entry, before the push (`syncSession`). A session emptied from
+ * the trash loses its entry (`dropSessionMedia`); one in the trash
+ * keeps it, so a restore finds its images.
  */
 
+import { isAncestor, pullBranch, pushBranch } from "@agex-ts/kvgit";
 import { GithubError } from "@agex-ts/kvgit/github";
 
 export const MEDIA_BRANCH = "media/store";
@@ -213,9 +220,9 @@ export class MediaBranchRemote {
      * An image the branch lacks and `images` can't give (null) can't be
      * fetched from here either: no entry names it.
      *
-     * @param {(uses: Uses, branch: MediaBranch) => Uses | null} edit what
-     *   `uses.json` should say, given what it says (a copy, to change);
-     *   null for no change
+     * @param {(uses: Uses, branch: MediaBranch) => Uses | null | Promise<Uses | null>} edit
+     *   what `uses.json` should say, given what it says (a copy, to
+     *   change); null for no change
      * @param {{ images: (sha256: string) => Promise<Uint8Array | null>, message?: string }} opts
      *   `images`: the bytes of an image to upload
      * @returns {Promise<{ status: UpdateStatus, branch: MediaBranch }>}
@@ -226,7 +233,7 @@ export class MediaBranchRemote {
         const uploaded = new Map();
         let branch = await this.read();
         for (let tries = 0; tries < UPDATE_TRIES; tries++) {
-            const edited = edit(copyUses(branch.uses), branch);
+            const edited = await edit(copyUses(branch.uses), branch);
             if (edited === null) return { status: "unchanged", branch };
             const uses = copyUses(edited);
             /** @type {Set<string>} */
@@ -307,4 +314,119 @@ export class MediaBranchRemote {
         if ((now.commit ?? ZERO_OID) !== before) return now;
         throw failure ?? graphqlFailure("update", errors);
     }
+}
+
+/**
+ * @typedef {{
+ *   read(): Promise<MediaBranch>,
+ *   update(edit: (uses: Uses, branch: MediaBranch) => Uses | null | Promise<Uses | null>, opts: { images: (sha256: string) => Promise<Uint8Array | null>, message?: string }): Promise<{ status: UpdateStatus, branch: MediaBranch }>,
+ * }} MediaBranchLike a `MediaBranchRemote`, or one kept to sync's rate-limit hold
+ */
+
+/**
+ * Put up what session `name`'s head `head` needs before that head is
+ * pushed: the full images it uses (`inUse`) that the branch lacks, and
+ * its entry naming them, so a reference that reaches the repo always has
+ * its image there.
+ *
+ * The entry is replaced only when its head is `head` or one of its
+ * ancestors here (this device has it). Otherwise it is another device's
+ * head of the session, not pulled here (they diverged), and the entry
+ * keeps the images of both, under `head`: a push of `head` that then
+ * loses its race never takes from the repo what the other head needs,
+ * and a later push of a head that has both (keep mine writes on top of
+ * the synced one) replaces it. Nothing is written when the entry is
+ * for `head` already, or when `head` uses no images and the session
+ * has no entry; `inUse` isn't asked in the first case.
+ *
+ * @param {MediaBranchLike} media
+ * @param {{
+ *   kv: import("@agex-ts/kvgit").KVStore,
+ *   name: string,
+ *   head: string,
+ *   inUse: (head: string) => Promise<ReadonlySet<string>>,
+ *   images: (sha256: string) => Promise<Uint8Array | null>,
+ * }} opts `images`: an image's bytes, from the store's media store
+ * @returns {Promise<UpdateStatus>}
+ */
+export async function putSessionMedia(media, { kv, name, head, inUse, images }) {
+    /** @type {ReadonlySet<string> | null} */
+    let used = null;
+    const out = await media.update(
+        async (uses) => {
+            const entry = uses.sessions[name];
+            if (entry?.head === head) return null;
+            used ??= await inUse(head);
+            if (used.size === 0 && entry === undefined) return null;
+            if (entry === undefined || (await isAncestor(kv, entry.head, head))) {
+                if (used.size === 0) delete uses.sessions[name];
+                else uses.sessions[name] = { head, media: [...used] };
+            } else {
+                uses.sessions[name] = { head, media: [...new Set([...entry.media, ...used])] };
+            }
+            return uses;
+        },
+        { images, message: `Images for ${name}` },
+    );
+    return out.status;
+}
+
+/**
+ * Take sessions `names` off the branch, and the images only they named:
+ * sessions deleted for good (emptied from the trash).
+ *
+ * @param {MediaBranchLike} media
+ * @param {Iterable<string>} names
+ * @returns {Promise<UpdateStatus>}
+ */
+export async function dropSessionMedia(media, names) {
+    const gone = [...names];
+    const out = await media.update(
+        (uses) => {
+            const named = gone.filter((name) => name in uses.sessions);
+            if (named.length === 0) return null;
+            for (const name of named) delete uses.sessions[name];
+            return uses;
+        },
+        { images: async () => null, message: "Let go of deleted sessions' images" },
+    );
+    return out.status;
+}
+
+/**
+ * @typedef {import("@agex-ts/kvgit").SyncOutcome & { media: UpdateStatus | null }} SessionOutcome
+ *   `media`: what putting up the images did, null when there was nothing
+ *   to push (or no media branch); `moving` means the head wasn't pushed
+ */
+
+/**
+ * Sync session `name` with the repo, images first: a pull, then, with
+ * something to push, its head's images and entry on the media branch
+ * (`putSessionMedia`), then the push. Without `media`, as kvgit's
+ * `syncBranch`. Images that can't go up stop the push: a failure throws
+ * (a rate limit's included), and a branch that kept moving answers
+ * `media: "moving"` without pushing, for a later sync.
+ *
+ * @param {{
+ *   kv: import("@agex-ts/kvgit").KVStore,
+ *   remote: import("@agex-ts/kvgit").Remote,
+ *   media: MediaBranchLike | null,
+ *   name: string,
+ *   inUse: (head: string) => Promise<ReadonlySet<string>>,
+ *   images: (sha256: string) => Promise<Uint8Array | null>,
+ * }} opts
+ * @returns {Promise<SessionOutcome>}
+ */
+export async function syncSession({ kv, remote, media, name, inUse, images }) {
+    const pull = await pullBranch(kv, remote, name);
+    if (pull.status === "diverged" || pull.status === "remote-gone") return { status: pull.status, pull, push: null, media: null };
+    /** @type {UpdateStatus | null} */
+    let put = null;
+    // something to push: the head the push reads (a session being synced is held, so no turn moves it)
+    if (media !== null && pull.localHead !== null && pull.localHead !== pull.remoteHead) {
+        put = await putSessionMedia(media, { kv, name, head: pull.localHead, inUse, images });
+        if (put === "moving") return { status: pull.status, pull, push: null, media: put };
+    }
+    const push = await pushBranch(kv, remote, name);
+    return { status: push.status === "up-to-date" ? pull.status : push.status, pull, push, media: put };
 }

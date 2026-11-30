@@ -29,10 +29,16 @@
  *   to it. Two devices' changes rebase; a conflict waits for the person
  *   to pick a side (`resolveDb`); a database over the cap stays here
  *   until allowed (`allowLarge`). They never show as sessions.
+ * - **Full images** (a tool's image kept by reference: `media-sync.js`),
+ *   on a branch of their own (`media/store`): those a session's head
+ *   uses go up before its push, so the repo never holds a reference
+ *   without its image; a session whose images can't go up yet waits.
+ *   Emptying the trash lets go of its sessions' images.
  */
 
 import { MergeChoice, clearSyncHead, deleteRemoteBranch, getSyncHead, pullBranch, syncBranch } from "@agex-ts/kvgit";
 import { GithubClient, PackRemote } from "@agex-ts/kvgit/github";
+import { mediaInUse } from "agex-ts";
 import { readLocal, writeLocal } from "./local.js";
 import { getSettings, settingsStore } from "./settings.js";
 import { openStore } from "./store.js";
@@ -49,6 +55,9 @@ import { dbRestores } from "./db-restore.svelte.js";
 import { dbLog, syncDb, syncRegistry } from "./db-sync.js";
 import { Debouncer } from "./debounce.js";
 import { Sweeper } from "./store-sweep.js";
+import { IMAGES_BY_REFERENCE } from "./image-compact.js";
+import { horizonOf } from "./media-sweep.js";
+import { MediaBranchRemote, dropSessionMedia, syncSession } from "./media-sync.js";
 
 /** How long after a change a session is pushed. */
 const PUSH_DELAY = 4000;
@@ -58,6 +67,10 @@ const APP_DATA_DELAY = 10_000;
 const DB_RETRY_DELAY = 15_000;
 /** How long an app that keeps writing puts off its data's and database's sync, at most. */
 const APP_MAX_WAIT = 60_000;
+/** How long after the media branch kept moving a session's sync tries again. */
+const MEDIA_RETRY_DELAY = 15_000;
+/** How many heads' images in use are kept. */
+const IN_USE_KEPT = 50;
 
 /** Whether database `id` may sync past the cap. @param {string} id */
 function largeAllowed(id) {
@@ -137,6 +150,10 @@ export class Sync {
     #hold = new RateHold({ read: () => Number(readLocal(HOLD_KEY) ?? 0), write: (until) => writeLocal(HOLD_KEY, String(until)) });
     /** The sweep at the hold's end. @type {ReturnType<typeof setTimeout> | undefined} */
     #holdTimer = undefined;
+    /** The media branch beside each remote. @type {WeakMap<PackRemote, MediaBranchRemote>} */
+    #medias = new WeakMap();
+    /** The full images each head uses, by `<head>:<runs>`: a commit's runs never change. @type {Map<string, ReadonlySet<string>>} */
+    #inUse = new Map();
 
     /** Whether the settings connect sync: following them, so connecting
      *  sweeps at once and disconnecting forgets this device's state. */
@@ -188,6 +205,41 @@ export class Sync {
         const client = new GithubClient({ token, repo, writeIntervalMs: 0, ...(api !== "" && { apiBase: api }) });
         const remote = new PackRemote(client, store.repo.store, { meta: (branch) => this.#meta(branch) });
         return heldRemote(remote, this.#hold, (e) => this.#noteHold(e));
+    }
+
+    /** The media branch of `remote`'s repo, on its client and kept to
+     *  the same hold. @param {PackRemote} remote */
+    #mediaOf(remote) {
+        let media = this.#medias.get(remote);
+        if (media === undefined) {
+            media = heldRemote(new MediaBranchRemote(remote.client), this.#hold, (e) => this.#noteHold(e));
+            this.#medias.set(remote, media);
+        }
+        return media;
+    }
+
+    /** The full images session `name`'s head `head` uses, as agex's
+     *  `mediaInUse` names them with the horizon setting.
+     *  @param {string} name @param {string} head */
+    async #mediaInUseAt(name, head) {
+        const runs = horizonOf(getSettings().mediaRuns);
+        const key = `${head}:${runs}`;
+        const known = this.#inUse.get(key);
+        if (known !== undefined) return known;
+        const ws = await (await openStore()).resolve(`${name}@${head}`);
+        /** @type {ReadonlySet<string>} */
+        let inUse;
+        try {
+            inUse = await mediaInUse(ws, { runs });
+        } finally {
+            await ws.close();
+        }
+        this.#inUse.set(key, inUse);
+        for (const old of this.#inUse.keys()) {
+            if (this.#inUse.size <= IN_USE_KEPT) break;
+            this.#inUse.delete(old);
+        }
+        return inUse;
     }
 
     /** A sync that failed with `e`: when it is a rate limit naming its
@@ -469,10 +521,13 @@ export class Sync {
     }
 
     /**
-     * Pull session `name`, then push it. A session with a turn running
-     * waits for the turn to end; one open here takes in what was pulled.
-     * Its app's data and database sync after it (the database unless
-     * `dbs` is false: a sweep syncs every database at its end).
+     * Pull session `name`, then push it, the full images its head uses
+     * going up first (`syncSession`). A session with a turn running
+     * waits for the turn to end; one open here takes in what was pulled;
+     * one whose images can't go up yet (the media branch kept moving)
+     * tries again a little later. Its app's data and database sync after
+     * it (the database unless `dbs` is false: a sweep syncs every
+     * database at its end).
      *
      * @param {string} name
      * @param {{ dbs?: boolean }} [opts]
@@ -490,9 +545,17 @@ export class Sync {
             this.#mark(name, "syncing");
             try {
                 const remote = await this.#remoteNow();
-                const kv = (await openStore()).repo.store;
+                const store = await openStore();
+                const kv = store.repo.store;
                 const run = async () => {
-                    const out = await syncBranch(kv, remote, name);
+                    const out = await syncSession({
+                        kv,
+                        remote,
+                        media: IMAGES_BY_REFERENCE ? this.#mediaOf(remote) : null,
+                        name,
+                        inUse: (head) => this.#mediaInUseAt(name, head),
+                        images: (sha256) => store.media.get(sha256),
+                    });
                     if (out.pull.status === "fast-forwarded" || out.pull.status === "created") {
                         moved = true;
                         await session?.adoptPulled();
@@ -506,6 +569,12 @@ export class Sync {
                     if (!(e instanceof SessionBusy)) throw e;
                     // a turn started while the remote was reached
                     this.#mark(name, "pending", "after the turn");
+                    return;
+                }
+                if (out.media === "moving") {
+                    // another device kept writing the media branch: the push waits for its images
+                    this.schedule(name, MEDIA_RETRY_DELAY);
+                    this.#mark(name, "pending", "waiting to upload its images");
                     return;
                 }
                 // its app's data and database beside it (a failure there isn't the session's)
@@ -757,6 +826,26 @@ export class Sync {
         this.trash = [];
         // the rest in the background: the person needn't wait on it
         void this.#forgetDbs(gone);
+        if (IMAGES_BY_REFERENCE) void this.#forgetMedia(remote, gone);
+    }
+
+    /**
+     * The full images of sessions emptied from the trash, let go from the
+     * media branch: their entries go, and the images no other entry names
+     * with them. A session the repo holds again (restored elsewhere
+     * meanwhile) keeps its entry.
+     *
+     * @param {PackRemote} remote
+     * @param {string[]} gone
+     */
+    async #forgetMedia(remote, gone) {
+        try {
+            const live = new Set((await remote.roster()).filter((r) => !r.archived).map((r) => r.branch));
+            await dropSessionMedia(this.#mediaOf(remote), gone.filter((name) => !live.has(name)));
+        } catch (e) {
+            this.#noteHold(e);
+            console.warn("couldn't let go of the emptied sessions' images:", e);
+        }
     }
 
     /**

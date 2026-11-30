@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { Memory } from "@agex-ts/kvgit/backends/memory";
-import { GithubClient, PackRemote, gitBlobSha1 } from "@agex-ts/kvgit/github";
+import { GithubClient, GithubError, PackRemote, gitBlobSha1 } from "@agex-ts/kvgit/github";
 import { FakeGithub } from "@agex-ts/kvgit/github/fake";
+import { Store } from "@agex-ts/world";
+import { Agent, ScriptedProvider, mediaInUse, toBase64 } from "agex-ts";
 import { beforeEach, describe, expect, it } from "vitest";
-import { MEDIA_BRANCH, MediaBranchRemote, UPDATE_TRIES, noUses, parseUses, usesText } from "./media-sync.js";
+import { MEDIA_BRANCH, MediaBranchRemote, UPDATE_TRIES, dropSessionMedia, noUses, parseUses, putSessionMedia, syncSession, usesText } from "./media-sync.js";
 
 /** The fake's repository id. */
 const REPO_ID = "R_1";
@@ -54,19 +56,28 @@ async function answerRead(gh, vars, truncate) {
 /**
  * A client on `gh` that also answers the media branch's read.
  * `loseAnswers`: how many `updateRefs` answers are lost on the way back
- * (applied, then a 502).
+ * (applied, then a 502); `readFailure`: what the next read of the media
+ * branch is answered with instead.
  *
  * @param {FakeGithub} gh
- * @param {{ truncate?: boolean, loseAnswers?: number }} [opts]
+ * @param {{ truncate?: boolean, loseAnswers?: number, readFailure?: () => Response }} [opts]
  */
 function clientOn(gh, opts = {}) {
     let lose = opts.loseAnswers ?? 0;
+    let readFailure = opts.readFailure;
     /** @type {typeof fetch} */
     const fetchImpl = async (input, init) => {
         const request = new Request(input, init);
         if (request.method === "POST" && new URL(request.url).pathname.endsWith("/graphql")) {
             const { query, variables } = JSON.parse(await request.clone().text());
-            if (query.includes("query MediaBranch")) return answerRead(gh, variables, opts.truncate ?? false);
+            if (query.includes("query MediaBranch")) {
+                if (readFailure !== undefined) {
+                    const failure = readFailure();
+                    readFailure = undefined;
+                    return failure;
+                }
+                return answerRead(gh, variables, opts.truncate ?? false);
+            }
             if (query.includes("updateRefs(") && lose > 0) {
                 lose -= 1;
                 await gh.fetch(request);
@@ -256,5 +267,247 @@ describe("the media branch", () => {
         expect(gh.refs.has(REF)).toBe(true);
         const refs = await new PackRemote(client, new Memory()).listRefs();
         expect(refs.map((r) => r.branch)).not.toContain(MEDIA_BRANCH);
+    });
+});
+
+/** @typedef {import("@agex-ts/world/conformance").ModelStep} ModelStep */
+
+/** @param {Partial<ModelStep>} over @returns {ModelStep} */
+const step = (over) => ({ kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0, ...over });
+const says = (/** @type {string} */ text) => step({ text });
+const shoots = step({ tool_calls: [{ name: "shot", args: {} }] });
+const THUMB = { data: toBase64(new TextEncoder().encode("thumb")), mediaType: "image/webp" };
+
+/**
+ * A device on `gh`: its own store, a remote for its sessions and one for
+ * the media branch.
+ *
+ * @param {{ runs?: number, media?: boolean }} [opts] `runs`: the horizon;
+ *   `media`: whether its sync puts up images
+ */
+async function device({ runs = 20, media = true } = {}) {
+    const store = await Store.open(new Memory());
+    const kv = store.repo.store;
+    const remote = new PackRemote(clientOn(gh), kv);
+    const branch = new MediaBranchRemote(clientOn(gh));
+    /** What head `head` of session `name` uses. @param {string} name @param {string} head */
+    const inUse = async (name, head) => {
+        const ws = await store.resolve(`${name}@${head}`);
+        try {
+            return await mediaInUse(ws, { runs });
+        } finally {
+            await ws.close();
+        }
+    };
+    return {
+        store,
+        kv,
+        remote,
+        media: branch,
+        /** Sync session `name`. @param {string} name @param {{ media?: import("./media-sync.js").MediaBranchLike }} [over] */
+        sync: (name, over = {}) =>
+            syncSession({
+                kv,
+                remote,
+                media: over.media ?? (media ? branch : null),
+                name,
+                inUse: (head) => inUse(name, head),
+                images: (sha256) => store.media.get(sha256),
+            }),
+        inUse,
+        /** Session `name`'s head here. @param {string} name */
+        head: (name) => store.repo.branches.get(name),
+        /**
+         * An agent session on `name` whose `shot` tool returns images
+         * `shots` in turn, kept by reference.
+         * @param {string} name @param {ModelStep[]} steps @param {number[]} shots
+         */
+        async session(name, steps, shots) {
+            let k = 0;
+            /** @type {import("@agex-ts/world").Tool} */
+            const shot = {
+                name: "shot",
+                description: "Takes a screenshot.",
+                parameters: { type: "object", properties: {} },
+                async call() {
+                    const n = /** @type {number} */ (shots[k++]);
+                    return { text: `screenshot ${n}`, images: [{ data: toBase64(nth(n)), format: "png" }], isError: false };
+                },
+            };
+            return new Agent({ model: new ScriptedProvider(steps) }).session(await store.open(name), {
+                tools: [shot],
+                toolOptions: { vision: true },
+                media: { thumbnail: async () => THUMB },
+            });
+        },
+    };
+}
+
+/** What the media branch says of session `name`. @param {string} name */
+const entryOf = async (name) => (await new MediaBranchRemote(clientOn(gh)).read()).uses.sessions[name];
+
+describe("images first", () => {
+    it("puts up a session's images before its push, then nothing while its head is recorded", async () => {
+        const a = await device();
+        const s = await a.session("s", [shoots, says("one")], [1]);
+        await s.say("one");
+        /** @type {number[][]} */
+        const atPush = [];
+        const push = a.remote.push.bind(a.remote);
+        a.remote.push = async (...args) => {
+            atPush.push(held());
+            return push(...args);
+        };
+        const out = await a.sync("s");
+        expect(out.status).toBe("created");
+        expect(out.media).toBe("updated");
+        // the image was on the branch when the session's push went
+        expect(atPush).toEqual([[1]]);
+        expect(await entryOf("s")).toEqual({ head: await a.head("s"), media: [shaOf(1)] });
+        const before = gh.refs.get(REF);
+        const again = await a.sync("s");
+        expect(again.status).toBe("up-to-date");
+        expect(again.media).toBeNull();
+        expect(gh.refs.get(REF)).toBe(before);
+    });
+
+    it("replaces the entry with each later head, letting go of what it stopped using", async () => {
+        const a = await device({ runs: 1 });
+        const s = await a.session("s", [shoots, says("one"), shoots, says("two"), shoots, says("three"), says("SUMMARY")], [1, 2, 3]);
+        await s.say("one");
+        await a.sync("s");
+        await s.say("two");
+        await a.sync("s");
+        expect(held()).toEqual([1, 2]);
+        await s.say("three");
+        expect(await s.fold()).not.toBeNull();
+        expect((await a.sync("s")).media).toBe("updated");
+        expect(await entryOf("s")).toEqual({ head: await a.head("s"), media: [shaOf(3)] });
+        expect(held()).toEqual([3]);
+    });
+
+    it("lets another device's later head replace the entry, with images it never held", async () => {
+        const a = await device();
+        await (await a.session("s", [shoots, says("one")], [1])).say("one");
+        await a.sync("s");
+        const b = await device();
+        const pulled = await b.sync("s");
+        expect(pulled.status).toBe("created");
+        expect(pulled.media).toBeNull();
+        expect(await b.store.media.has(shaOf(1))).toBe(false);
+        await (await b.session("s", [shoots, says("four")], [4])).say("four");
+        const out = await b.sync("s");
+        expect(out.status).toBe("pushed");
+        expect(await entryOf("s")).toEqual({ head: await b.head("s"), media: [shaOf(1), shaOf(4)].sort() });
+        expect(held()).toEqual([1, 4]);
+    });
+
+    it("writes nothing for a session that diverged", async () => {
+        const a = await device();
+        await (await a.session("s", [shoots, says("one")], [1])).say("one");
+        await a.sync("s");
+        const b = await device();
+        await b.sync("s");
+        await (await a.session("s", [shoots, says("two")], [2])).say("two");
+        await a.sync("s");
+        const head = gh.refs.get(REF);
+        await (await b.session("s", [shoots, says("three")], [3])).say("three");
+        const out = await b.sync("s");
+        expect(out.status).toBe("diverged");
+        expect(out.media).toBeNull();
+        expect(gh.refs.get(REF)).toBe(head);
+        expect(held()).toEqual([1, 2]);
+    });
+
+    it("keeps both heads' images when the entry is another device's head not here", async () => {
+        const a = await device();
+        await (await a.session("s", [shoots, says("one")], [1])).say("one");
+        const head = /** @type {string} */ (await a.head("s"));
+        const theirs = "e".repeat(64);
+        await a.media.update(set("s", theirs, [5]), { images });
+        const status = await putSessionMedia(a.media, { kv: a.kv, name: "s", head, inUse: (h) => a.inUse("s", h), images: (sha) => a.store.media.get(sha) });
+        expect(status).toBe("updated");
+        expect(await entryOf("s")).toEqual({ head, media: [shaOf(1), shaOf(5)].sort() });
+        expect(held()).toEqual([1, 5]);
+    });
+
+    it("replaces an entry for an ancestor, and drops it once the head uses no images", async () => {
+        const a = await device({ runs: 1 });
+        const s = await a.session("s", [shoots, says("one"), says("two"), says("SUMMARY")], [1]);
+        await s.say("one");
+        const first = /** @type {string} */ (await a.head("s"));
+        await a.media.update(set("s", first, [1, 5]), { images });
+        await s.say("two");
+        await s.fold();
+        const head = /** @type {string} */ (await a.head("s"));
+        expect(await a.inUse("s", head)).toEqual(new Set());
+        const args = { kv: a.kv, name: "s", head, inUse: (/** @type {string} */ h) => a.inUse("s", h), images };
+        expect(await putSessionMedia(a.media, args)).toBe("updated");
+        expect(await entryOf("s")).toBeUndefined();
+        expect(held()).toEqual([]);
+        // no images and no entry: nothing to write
+        expect(await putSessionMedia(a.media, args)).toBe("unchanged");
+    });
+
+    it("doesn't ask what a head uses when its entry is for that head", async () => {
+        const a = await device();
+        await a.media.update(set("s", "h1", [1]), { images });
+        const status = await putSessionMedia(a.media, {
+            kv: a.kv,
+            name: "s",
+            head: "h1",
+            inUse: async () => {
+                throw new Error("asked");
+            },
+            images,
+        });
+        expect(status).toBe("unchanged");
+    });
+
+    it("holds the push while the media branch keeps moving", async () => {
+        const a = await device();
+        await (await a.session("s", [shoots, says("one")], [1])).say("one");
+        let n = 0;
+        gh.beforeMutation = () => {
+            n += 1;
+            gh.plant(MEDIA_BRANCH, { noise: String(n) });
+        };
+        const out = await a.sync("s");
+        expect(out.media).toBe("moving");
+        expect(out.push).toBeNull();
+        expect(gh.refs.has("refs/heads/s")).toBe(false);
+    });
+
+    it("holds the push on a rate limit, failing as one", async () => {
+        const a = await device();
+        await (await a.session("s", [shoots, says("one")], [1])).say("one");
+        const limited = new MediaBranchRemote(
+            clientOn(gh, { readFailure: () => new Response(JSON.stringify({ message: "rate limited" }), { status: 429, headers: { "retry-after": "120", "content-type": "application/json" } }) }),
+        );
+        const failure = await a.sync("s", { media: limited }).catch((e) => e);
+        expect(failure).toBeInstanceOf(GithubError);
+        expect(failure.kind).toBe("rate-limit");
+        expect(failure.retryAfterMs).toBe(120_000);
+        expect(gh.refs.has("refs/heads/s")).toBe(false);
+    });
+
+    it("syncs as kvgit's syncBranch without a media branch", async () => {
+        const a = await device({ media: false });
+        await (await a.session("s", [shoots, says("one")], [1])).say("one");
+        const out = await a.sync("s");
+        expect(out.status).toBe("created");
+        expect(out.media).toBeNull();
+        expect((await a.sync("s")).status).toBe("up-to-date");
+        expect(gh.refs.has(REF)).toBe(false);
+    });
+
+    it("takes emptied sessions off, keeping the images others name", async () => {
+        const remote = new MediaBranchRemote(clientOn(gh));
+        await remote.update(set("a", "h1", [1, 2]), { images });
+        await remote.update(set("b", "h2", [2, 3]), { images });
+        expect(await dropSessionMedia(remote, ["a", "gone"])).toBe("updated");
+        expect(Object.keys((await remote.read()).uses.sessions)).toEqual(["b"]);
+        expect(held()).toEqual([2, 3]);
+        expect(await dropSessionMedia(remote, ["gone"])).toBe("unchanged");
     });
 });
