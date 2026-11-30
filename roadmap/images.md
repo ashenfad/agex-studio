@@ -2,8 +2,8 @@
 
 Status: phase 1 released (agex-ts v0.6.11: world 0.3.0, agex-ts
 0.8.0); phase 2 slices 1-4 and phase 3 slices 1-3 built, off behind
-`IMAGES_BY_REFERENCE` (studio stack #275, 2026-11-29); next, the live
-run and turning it on. Phase 1 is agex-ts's (world and the agex loop),
+`IMAGES_BY_REFERENCE` (studio stack #275, 2026-11-29); the live run
+passed on the scratch repo and the flag goes on in #281. Phase 1 is agex-ts's (world and the agex loop),
 phase 2 the studio's, phase 3 the studio's sync.
 
 ## Why
