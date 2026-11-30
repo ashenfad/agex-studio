@@ -32,7 +32,7 @@
 import { asks as pageAsks } from "./asks.svelte.js";
 import { askNote, revokedNote } from "./call-asks.js";
 import { serviceOf } from "./call-services.js";
-import { PersonaBridge, liveCall } from "./persona-bridge.js";
+import { PersonaBridge, REPLY_WAIT, liveCall } from "./persona-bridge.js";
 import { applyEvent, withNote } from "./persona-transcript.js";
 import { getSettings } from "./settings.js";
 
@@ -217,6 +217,7 @@ export class PersonaCall {
     #sites;
     #spoken;
     #approvals;
+    #replyWait;
 
     /**
      * @param {object} [deps]
@@ -229,6 +230,7 @@ export class PersonaCall {
      * @param {() => Promise<CallSites>} [deps.sites]  the page's requests for sites
      * @param {() => Promise<typeof import("./spoken-sites.js")>} [deps.spoken]  what judges sites allowed out loud
      * @param {() => boolean} [deps.approvals]  whether sites may be allowed out loud
+     * @param {{ startMs: number, maxMs: number }} [deps.replyWait]  how long a hand-off waits for the persona's reply to it (`persona-bridge.js`)
      */
     constructor({
         open = () => {
@@ -251,6 +253,7 @@ export class PersonaCall {
         sites = async () => (await import("./site-requests.svelte.js")).siteRequests,
         spoken = () => import("./spoken-sites.js"),
         approvals = () => getSettings().callVoiceApprovals === true,
+        replyWait = REPLY_WAIT,
     } = {}) {
         this.#open = open;
         this.#find = find;
@@ -261,6 +264,7 @@ export class PersonaCall {
         this.#sites = sites;
         this.#spoken = spoken;
         this.#approvals = approvals;
+        this.#replyWait = replyWait;
     }
 
     /** Whether a call is starting, running or ending. */
@@ -311,6 +315,7 @@ export class PersonaCall {
             },
             current: () => (this.session === null ? null : this.#find(this.session)),
             home: () => this.session,
+            replyWait: this.#replyWait,
         });
         this.#bridge = bridge;
         liveCall.bridge = bridge;

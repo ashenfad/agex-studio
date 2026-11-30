@@ -309,7 +309,7 @@ describe("GPT-Live's words", () => {
     it("carry the whole request when the hand-off comes before the person's words settle", async () => {
         vi.useFakeTimers();
         const session = { name: "s1", say: vi.fn(async () => {}), watchTurns: () => () => {} };
-        const bridge = new PersonaBridge({ channel: { note: async () => {} }, current: () => /** @type {any} */ (session) });
+        const bridge = new PersonaBridge({ channel: { note: async () => {} }, current: () => /** @type {any} */ (session), replyWait: { startMs: 0, maxMs: 0 } });
         const read = liveReader((event) => bridge.event(event));
         read({ type: "session.input_transcript.delta", delta: "Can you build" });
         // GPT-Live hands off before its transcript of the person is done
