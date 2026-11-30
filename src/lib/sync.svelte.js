@@ -577,6 +577,9 @@ export class Sync {
                     this.#mark(name, "pending", "waiting to upload its images");
                     return;
                 }
+                if (out.unavailable.length > 0) {
+                    console.warn(`session ${name} synced without ${out.unavailable.length} full image(s) no device has any more: they show as their smaller copies`);
+                }
                 // its app's data and database beside it (a failure there isn't the session's)
                 await this.#syncApp(name).catch((e) => this.#noteHold(e));
                 if (dbs) await this.#syncDbsOf([name]).catch((e) => this.#noteHold(e));
@@ -816,6 +819,8 @@ export class Sync {
     async emptyTrash() {
         const remote = await this.#remoteNow();
         const gone = this.trash.map((t) => t.name);
+        // the head each archived session goes at, which its images are let go by
+        const deleted = IMAGES_BY_REFERENCE ? new Map((await remote.roster()).filter((r) => r.archived).map((r) => [r.branch, r.head])) : null;
         if ((await remote.emptyTrash()) === 0) {
             // nothing deleted: the trash was empty already, or it changed meanwhile
             await this.sweep({ force: true });
@@ -826,22 +831,23 @@ export class Sync {
         this.trash = [];
         // the rest in the background: the person needn't wait on it
         void this.#forgetDbs(gone);
-        if (IMAGES_BY_REFERENCE) void this.#forgetMedia(remote, gone);
+        if (deleted !== null) void this.#forgetMedia(remote, deleted);
     }
 
     /**
      * The full images of sessions emptied from the trash, let go from the
      * media branch: their entries go, and the images no other entry names
      * with them. A session the repo holds again (restored elsewhere
-     * meanwhile) keeps its entry.
+     * meanwhile) keeps its entry, and so does one whose entry is for
+     * another head than it was deleted at (pushed again since).
      *
      * @param {PackRemote} remote
-     * @param {string[]} gone
+     * @param {Map<string, string>} deleted each session's head when emptied, by name
      */
-    async #forgetMedia(remote, gone) {
+    async #forgetMedia(remote, deleted) {
         try {
             const live = new Set((await remote.roster()).filter((r) => !r.archived).map((r) => r.branch));
-            await dropSessionMedia(this.#mediaOf(remote), gone.filter((name) => !live.has(name)));
+            await dropSessionMedia(this.#mediaOf(remote), new Map([...deleted].filter(([name]) => !live.has(name))));
         } catch (e) {
             this.#noteHold(e);
             console.warn("couldn't let go of the emptied sessions' images:", e);
