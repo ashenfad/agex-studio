@@ -411,6 +411,10 @@ export async function dropSessionMedia(media, deleted) {
  *   more (`putSessionMedia`)
  */
 
+/** How many times the images step follows a head that moved under it
+ *  (another tab's turn) before the push goes. */
+const HEAD_TRIES = 3;
+
 /**
  * Sync session `name` with the repo, images first: a pull, then, with
  * something to push, its head's images and entry on the media branch
@@ -419,26 +423,63 @@ export async function dropSessionMedia(media, deleted) {
  * (a rate limit's included), and a branch that kept moving answers
  * `media: "moving"` without pushing, for a later sync.
  *
+ * kvgit's push reads the head it sends itself, and a turn in another tab
+ * can commit beside this page's sync. So the head is read again after
+ * its images went up, and a head that moved has its images put up too;
+ * a head that moved after that, which the push then sends, has its
+ * images put up right after the push. When those can't go up (the
+ * branch kept moving), the answer is `media: "moving"` with the push
+ * done: the session owes its images, and a sync with `owed` puts up its
+ * head's images though it has nothing to push.
+ *
  * @param {{
  *   kv: import("@agex-ts/kvgit").KVStore,
  *   remote: import("@agex-ts/kvgit").Remote,
  *   media: MediaBranchLike | null,
  *   name: string,
+ *   head: () => Promise<string | null>,
  *   inUse: (head: string) => Promise<ReadonlySet<string>>,
  *   images: (sha256: string) => Promise<Uint8Array | null>,
- * }} opts
+ *   owed?: boolean,
+ * }} opts `head`: the session's head here now
  * @returns {Promise<SessionOutcome>}
  */
-export async function syncSession({ kv, remote, media, name, inUse, images }) {
+export async function syncSession({ kv, remote, media, name, head: headNow, inUse, images, owed = false }) {
     const pull = await pullBranch(kv, remote, name);
     if (pull.status === "diverged" || pull.status === "remote-gone") return { status: pull.status, pull, push: null, media: null, unavailable: [] };
-    /** @type {{ status: UpdateStatus, unavailable: string[] } | null} */
-    let put = null;
-    // something to push: the head the push reads (a session being synced is held, so no turn moves it)
-    if (media !== null && pull.localHead !== null && pull.localHead !== pull.remoteHead) {
-        put = await putSessionMedia(media, { kv, name, head: pull.localHead, inUse, images });
-        if (put.status === "moving") return { status: pull.status, pull, push: null, media: put.status, unavailable: [] };
+    /** @type {UpdateStatus | null} */
+    let status = null;
+    /** @type {Set<string>} */
+    const unavailable = new Set();
+    /** Put up `head`'s images; whether they went up. @param {MediaBranchLike} media @param {string} head */
+    const put = async (media, head) => {
+        const out = await putSessionMedia(media, { kv, name, head, inUse, images });
+        for (const sha256 of out.unavailable) unavailable.add(sha256);
+        if (out.status === "moving") return false;
+        if (status !== "updated") status = out.status;
+        return true;
+    };
+    const moving = (/** @type {import("@agex-ts/kvgit").SyncResult | null} */ push) => ({
+        status: push === null || push.status === "up-to-date" ? pull.status : push.status,
+        pull,
+        push,
+        media: /** @type {UpdateStatus} */ ("moving"),
+        unavailable: [...unavailable].sort(),
+    });
+    let head = pull.localHead;
+    if (media !== null && head !== null && (head !== pull.remoteHead || owed)) {
+        for (let tries = 1; ; tries++) {
+            if (!(await put(media, head))) return moving(null);
+            const now = await headNow();
+            if (now === null || now === head || tries >= HEAD_TRIES) break;
+            head = now;
+        }
     }
     const push = await pushBranch(kv, remote, name);
-    return { status: push.status === "up-to-date" ? pull.status : push.status, pull, push, media: put?.status ?? null, unavailable: put?.unavailable ?? [] };
+    const sent = push.status === "pushed" || push.status === "created";
+    if (media !== null && sent && push.localHead !== null && push.localHead !== head) {
+        // a head committed after the last look went with the push: its images right after
+        if (!(await put(media, push.localHead))) return moving(push);
+    }
+    return { status: push.status === "up-to-date" ? pull.status : push.status, pull, push, media: status, unavailable: [...unavailable].sort() };
 }

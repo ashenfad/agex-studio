@@ -231,8 +231,13 @@ a reference never reaches the repo without its image. The entry is
 replaced when its head is this push's head or one of its ancestors
 here; otherwise (another device's head, the session diverged) it keeps
 both heads' images, so a push that loses its race never takes what the
-other head needs. Nothing is written for a head already recorded. A
-session whose images can't go up waits: a rate limit holds it as any
+other head needs. Nothing is written for a head already recorded.
+kvgit's push reads the head it sends itself, and a turn in another tab
+can commit beside the sync, so the head is read again once its images
+are up (a moved head's go up too), and a head the push sent that moved
+after that has its images put up right after the push; one whose images
+then can't go up is owed, and its next sync puts them up though it has
+nothing to push. A session whose images can't go up waits: a rate limit holds it as any
 sync, and a branch that kept moving tries again in 15 seconds. A
 session in the trash keeps its entry, so a restore finds its images;
 emptying the trash drops the entries of the sessions it deleted

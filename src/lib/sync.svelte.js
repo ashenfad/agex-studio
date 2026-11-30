@@ -154,6 +154,9 @@ export class Sync {
     #medias = new WeakMap();
     /** The full images each head uses, by `<head>:<runs>`: a commit's runs never change. @type {Map<string, ReadonlySet<string>>} */
     #inUse = new Map();
+    /** Sessions pushed ahead of their head's images (the media branch
+     *  kept moving): their next sync puts them up. @type {Set<string>} */
+    #mediaOwed = new Set();
 
     /** Whether the settings connect sync: following them, so connecting
      *  sweeps at once and disconnecting forgets this device's state. */
@@ -553,8 +556,10 @@ export class Sync {
                         remote,
                         media: IMAGES_BY_REFERENCE ? this.#mediaOf(remote) : null,
                         name,
+                        head: async () => ((await store.repo.branches.has(name)) ? store.repo.branches.get(name) : null),
                         inUse: (head) => this.#mediaInUseAt(name, head),
                         images: (sha256) => store.media.get(sha256),
+                        owed: this.#mediaOwed.has(name),
                     });
                     if (out.pull.status === "fast-forwarded" || out.pull.status === "created") {
                         moved = true;
@@ -572,11 +577,14 @@ export class Sync {
                     return;
                 }
                 if (out.media === "moving") {
-                    // another device kept writing the media branch: the push waits for its images
+                    // another device kept writing the media branch: the push waits for its images,
+                    // or, gone ahead with a head another tab committed, owes them
+                    if (out.push !== null) this.#mediaOwed.add(name);
                     this.schedule(name, MEDIA_RETRY_DELAY);
                     this.#mark(name, "pending", "waiting to upload its images");
                     return;
                 }
+                if (out.media !== null) this.#mediaOwed.delete(name);
                 if (out.unavailable.length > 0) {
                     console.warn(`session ${name} synced without ${out.unavailable.length} full image(s) no device has any more: they show as their smaller copies`);
                 }
@@ -896,6 +904,7 @@ export class Sync {
         clearTimeout(this.#holdTimer);
         this.#holdTimer = undefined;
         this.#timers.clear();
+        this.#mediaOwed.clear();
         this.#appTimers.clear();
         this.#dbTimers.clear();
         this.dbs = {};
