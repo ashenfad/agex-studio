@@ -1,14 +1,18 @@
 <script>
     /** The call with the live persona, as a band above its session: its
      *  face (its video, or for a voice alone a mark that moves with the
-     *  call's audio), what was said, what the studio told the persona, and the
-     *  call's controls. It shows in the call's session only (the header's
-     *  chip shows the call elsewhere). Hanging up closes it; a call the
-     *  studio or the service ended keeps its transcript here, saying why,
-     *  until the person closes it. Its voice plays from the
+     *  call's audio), what was said, and the call's controls. What the
+     *  studio told the persona is kept in the session's record of the
+     *  call, not shown here. It shows in the call's session only, and not
+     *  while the app is full screen (the call's chip stands in for it
+     *  there and elsewhere). On a phone or a short window it is a strip:
+     *  a small face, the latest lines, the controls. Hanging up closes it;
+     *  a call the studio or the service ended keeps its transcript here,
+     *  saying why, until the person closes it. Its voice plays from the
      *  page, not here, so it is heard from any session. */
     import { personaCall } from './persona-call.svelte.js'
     import { FEW_SITES } from './call-asks.js'
+    import CallMic from './CallMic.svelte'
     import VoiceMark from './VoiceMark.svelte'
 
     /** @type {HTMLVideoElement | undefined} */
@@ -20,13 +24,33 @@
         if (video) return personaCall.attachVideo(video)
     })
 
-    /** What each note was, as a label. */
-    const NOTE_KINDS = { context: 'context', progress: 'progress', answer: 'to tell you', tell: 'to tell you', instruct: 'to say now' }
+    /** What was said, either side: the notes the studio sent stay out. */
+    const said = $derived(personaCall.lines.filter((line) => line.who !== 'note'))
 
-    // the latest words in view as they arrive
+    /** The captions follow the latest words, unless the person scrolled
+     *  up to read; scrolled back down, they follow again. */
+    let following = true
+    /** How near the end counts as at it, in pixels. */
+    const NEAR_END = 24
+
+    function onScroll() {
+        if (captions) following = captions.scrollHeight - captions.scrollTop - captions.clientHeight < NEAR_END
+    }
+
     $effect(() => {
-        void personaCall.lines
-        captions?.scrollTo({ top: captions.scrollHeight })
+        void said
+        if (following) captions?.scrollTo({ top: captions.scrollHeight })
+    })
+
+    // a band that changes size (a window resized, a phone turned) keeps the latest words in view
+    $effect(() => {
+        const el = captions
+        if (!el) return
+        const resized = new ResizeObserver(() => {
+            if (following) el.scrollTop = el.scrollHeight
+        })
+        resized.observe(el)
+        return () => resized.disconnect()
     })
 
     const veil = $derived(
@@ -50,41 +74,19 @@
         {#if veil}<div class="veil">{veil}</div>{/if}
     </div>
     <div class="side">
-        <ol class="captions" bind:this={captions} aria-live="polite">
-            {#each personaCall.lines as line, i (i)}
-                {#if line.who === 'note'}
-                    <li class="note" title="What the studio told {personaCall.name}">
-                        <span class="who">→ {personaCall.name}</span>
-                        <span class="kind">{NOTE_KINDS[line.kind ?? 'context']}</span>
-                        {line.text}
-                    </li>
-                {:else}
-                    <li class={line.who} class:live={line.live}>
-                        <span class="who">{line.who === 'you' ? 'You' : personaCall.name}</span>
-                        {line.text}{line.cut ? '…' : ''}
-                    </li>
-                {/if}
+        <ol class="captions" bind:this={captions} onscroll={onScroll} aria-live="polite">
+            {#each said as line, i (i)}
+                <li class={line.who} class:live={line.live}>
+                    <span class="who">{line.who === 'you' ? 'You' : personaCall.name}</span>
+                    {line.text}{line.cut ? '…' : ''}
+                </li>
             {:else}
                 {#if personaCall.phase === 'live'}<li class="hint">Say something: {personaCall.name} is listening.</li>{/if}
             {/each}
         </ol>
         <div class="controls">
             {#if personaCall.active}
-                <button
-                    class="mic"
-                    class:off={personaCall.muted}
-                    onclick={() => personaCall.toggleMute()}
-                    disabled={personaCall.phase !== 'live'}
-                    aria-pressed={personaCall.muted}
-                    aria-label="Mute"
-                    title={personaCall.muted ? 'Unmute your microphone' : 'Mute your microphone'}
-                >
-                    {#if personaCall.muted}
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="1" y1="1" x2="23" y2="23"></line><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"></path><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
-                    {:else}
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
-                    {/if}
-                </button>
+                <CallMic />
                 <button class="btn hang" onclick={() => personaCall.hangUp()} disabled={personaCall.phase === 'ending'}>Hang up</button>
             {:else}
                 <button class="btn" onclick={() => personaCall.session !== null && personaCall.start(personaCall.session)}>Call again</button>
@@ -96,7 +98,7 @@
                 <button class="btn secondary small" onclick={() => personaCall.undoAllowed()}>Undo</button>
             {/if}
             {#if status}
-                <span class="status" class:warn={personaCall.failure !== null}>{status}</span>
+                <span class="status" class:warn={personaCall.failure !== null} title={status}>{status}</span>
             {:else if minutesLeft !== null}
                 <span class="status">about {minutesLeft} min left</span>
             {/if}
@@ -179,22 +181,6 @@
     .captions li.persona .who {
         color: var(--accent);
     }
-    .captions li.note {
-        color: var(--text-muted);
-        font-size: 0.8rem;
-        font-style: italic;
-    }
-    .captions li.note .who {
-        font-weight: 500;
-    }
-    .note .kind {
-        font-style: normal;
-        font-size: 0.7rem;
-        border: 1px solid var(--border);
-        border-radius: 4px;
-        padding: 0 0.3rem;
-        margin-right: 0.3rem;
-    }
     .controls {
         display: flex;
         align-items: center;
@@ -203,32 +189,6 @@
     }
     .btn.hang {
         background: var(--error);
-    }
-    /* the microphone, on or off: an icon the size of the buttons beside it */
-    .mic {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 1.75rem;
-        height: 1.75rem;
-        padding: 0;
-        background: transparent;
-        border: 1px solid var(--border);
-        border-radius: 6px;
-        color: var(--text);
-        cursor: pointer;
-    }
-    .mic:hover:not(:disabled) {
-        background: var(--surface-hover);
-    }
-    .mic.off {
-        color: var(--error);
-        border-color: var(--error);
-        background: color-mix(in srgb, var(--error) 12%, transparent);
-    }
-    .mic:disabled {
-        opacity: 0.5;
-        cursor: default;
     }
     .status {
         font-size: 0.82rem;
@@ -248,14 +208,48 @@
         color: var(--success);
         font-size: 0.7rem;
     }
-    @media (max-width: 700px) {
+    /* a phone, or a window with little height to spare: a strip with a
+       small face, the latest couple of lines and the controls on one row */
+    @media (max-width: 700px), (max-height: 640px) {
         .call {
-            height: 9rem;
+            height: 5.25rem;
             gap: 0.6rem;
-            padding: 0.5rem 0.6rem;
+            padding: 0.4rem 0.6rem;
         }
         .face {
-            width: 7rem;
+            width: 4.45rem;
+            border-radius: 8px;
+        }
+        .veil {
+            padding: 0.2rem;
+            font-size: 0.66rem;
+        }
+        .side {
+            gap: 0.3rem;
+        }
+        .captions {
+            font-size: 0.82rem;
+            line-height: 1.35;
+        }
+        .captions li {
+            margin: 0;
+        }
+        .controls {
+            flex-wrap: nowrap;
+            gap: 0.4rem;
+            min-width: 0;
+        }
+        .controls .btn {
+            flex: none;
+            padding: 0.25rem 0.7rem;
+            font-size: 0.8rem;
+        }
+        .status {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 0.75rem;
         }
     }
 </style>
