@@ -233,6 +233,8 @@
     /** The call's chip in the app's bar, while the app is full screen:
      *  for a call here, or one on hold in another session. */
     const callInBar = $derived(fullscreen && (callHere || personaCall.active))
+    /** The call's chip in the header: a call away from the session shown. */
+    const callInHeader = $derived(personaCall.active && !showCall)
 </script>
 
 {#if playing && fetchingGist}
@@ -244,7 +246,7 @@
     </div>
 {:else}
 <div class="shell" class:fullscreen>
-    <header>
+    <header class:calling={callInHeader}>
         <button
             class="icon"
             class:on={narrow ? drawerOpen : railOpen}
@@ -275,7 +277,7 @@
         </a>
         {#if personaCall.active}
             <!-- the band has the call's controls where it shows -->
-            {#if !showCall}<CallChip />{/if}
+            {#if callInHeader}<CallChip />{/if}
         {:else if $settingsStore.personaCalls}
             <button
                 class="icon"
@@ -332,7 +334,7 @@
 {/if}
 
 {#snippet callChip()}
-    <CallChip />
+    <CallChip bar />
 {/snippet}
 
 {#if personaCall.active}
@@ -365,6 +367,14 @@
     .brand {
         font-family: var(--font-display);
         font-size: 1.2rem;
+        white-space: nowrap;
+    }
+    /* a phone's header with the call's chip has no room for the studio's
+       name too: the session's title keeps what's left */
+    @media (max-width: 700px) {
+        header.calling .brand {
+            display: none;
+        }
     }
     .title {
         flex: 1;

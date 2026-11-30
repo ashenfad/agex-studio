@@ -5,11 +5,16 @@
      *  whether it is on hold, with the band's controls: the microphone
      *  (not on hold, which mutes it), Hang up, and away from the call's
      *  session, Back to it or Move here. A call that ended while the app
-     *  was full screen says why here, with Call again and Close. */
+     *  was full screen says why here, with Call again and Close. On a
+     *  phone the app's bar has room for a few words ("On a call", "On
+     *  hold"); the header has room for the icons alone. */
     import { personaCall } from './persona-call.svelte.js'
     import CallMic from './CallMic.svelte'
     import PhoneIcon from './PhoneIcon.svelte'
     import { studio } from './studio.svelte.js'
+
+    /** In the app's bar, not the header. */
+    let { bar = false } = $props()
 
     const title = $derived(studio.sessions.find((s) => s.name === personaCall.session)?.title || 'New session')
     const here = $derived(studio.current?.name === personaCall.session)
@@ -18,6 +23,8 @@
         : personaCall.phase === 'ending' ? 'Hanging up…'
         : 'Calling…',
     )
+    /** The same, in the few words a phone has room for. */
+    const doingShort = $derived(personaCall.phase === 'live' ? 'On a call' : doing)
     /** Why the call is over, once it is. */
     const over = $derived(personaCall.failure ?? personaCall.ended ?? 'The call is over.')
 
@@ -30,7 +37,7 @@
     }
 </script>
 
-<div class="chip" class:held={personaCall.held} class:over={!personaCall.active} role="status">
+<div class="chip" class:bar class:held={personaCall.held} class:over={!personaCall.active} role="status">
     <span class="phone"><PhoneIcon size={14} /></span>
     {#if !personaCall.active}
         <span class="what" class:warn={personaCall.failure !== null} title={over}>{over}</span>
@@ -38,9 +45,9 @@
         <button class="close" onclick={() => personaCall.dismiss()} aria-label="Close" title="Close">✕</button>
     {:else}
         {#if here}
-            <span class="what">{doing}</span>
+            <span class="what"><span class="wide">{doing}</span><span class="narrow">{doingShort}</span></span>
         {:else}
-            <span class="what">{personaCall.held ? 'On hold' : 'Calling'} · <span class="title" title={title}>{title}</span></span>
+            <span class="what">{personaCall.held ? 'On hold' : 'Calling'}<span class="wide"> · <span class="title" title={title}>{title}</span></span></span>
             <button onclick={back} title="Back to the call's session">Back</button>
             <button class="move" onclick={moveHere} title="Move the call to this session: what you ask goes here from now on">Move here</button>
         {/if}
@@ -112,17 +119,17 @@
     .narrow {
         display: none;
     }
-    /* a phone has room for the phone, the controls and End: the muted
-       phone says it's on hold, and moving waits for a wider screen; an
-       ended call keeps a few words of why */
+    /* on a phone, moving waits for a wider screen. The app's bar has
+       room for a few words ("On a call", "On hold", or why a call
+       ended); the header, beside the studio's name and the session's,
+       for the phone, Back and End, the muted phone saying it's on hold */
     @media (max-width: 700px) {
-        .what,
         .move,
-        .wide {
+        .wide,
+        .chip:not(.bar) .what {
             display: none;
         }
         .over .what {
-            display: inline;
             max-width: 8rem;
         }
         .narrow {
