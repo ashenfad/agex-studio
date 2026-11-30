@@ -90,13 +90,22 @@ export function referenceThumbnail(image, { reencode = browserReencode } = {}) {
 /**
  * The `media` option for an agex session: its tools' images by
  * reference, thumbnailed by `referenceThumbnail`, while
- * `IMAGES_BY_REFERENCE`; else none, and they are kept whole.
+ * `IMAGES_BY_REFERENCE`; else none, and they are kept whole. `store` is
+ * where full images are put and read (the workspace's store's media
+ * store without it): a read-through one (`ReadThroughMedia`) has every
+ * method of world's `MediaStore`, which agex's type names.
  *
- * @param {boolean} [on]
+ * @param {{ on?: boolean, store?: Pick<import("@agex-ts/world").MediaStore, "put" | "get" | "has" | "delete" | "list" | "sweep"> }} [opts]
  * @returns {{ media?: import("agex-ts").MediaOptions }}
  */
-export function sessionMedia(on = IMAGES_BY_REFERENCE) {
-    return on ? { media: { thumbnail: (image) => referenceThumbnail(image) } } : {};
+export function sessionMedia({ on = IMAGES_BY_REFERENCE, store } = {}) {
+    if (!on) return {};
+    return {
+        media: {
+            thumbnail: (image) => referenceThumbnail(image),
+            ...(store !== undefined && { store: /** @type {import("@agex-ts/world").MediaStore} */ (/** @type {unknown} */ (store)) }),
+        },
+    };
 }
 
 /** What `make` gives for `image` when `image` is past `min` and that is

@@ -196,21 +196,24 @@ export async function applyBundle(kv, bytes, branch, { media } = {}) {
 /**
  * The full images a bundle of `ref` (`<session>` or `<session>@<commit>`)
  * carries: what its head still needs (agex's `mediaInUse`, with the
- * horizon `runs`), as the media store keeps them; one the store no
- * longer has stays a thumbnail. With the media store empty there are
- * none, and the session's runs (an old one's hold their images inline)
- * aren't read.
+ * horizon `runs`), as `media` (the store's media store by default) gives
+ * them; one it doesn't have stays a thumbnail. With the media store
+ * empty, and `media` reaching nowhere else (`reaches`: a read-through
+ * one reading the sync repo), there are none, and the session's runs
+ * (an old one's hold their images inline) aren't read.
  *
  * @param {import("@agex-ts/world").Store} store
  * @param {string} ref
- * @param {{ runs?: number }} [opts]
+ * @param {{ runs?: number, media?: Pick<import("@agex-ts/world").MediaStore, "get">, reaches?: boolean }} [opts]
  * @returns {Promise<BundleImage[]>}
  */
-export async function bundleMedia(store, ref, opts = {}) {
-    let any = false;
-    for await (const _ of store.media.list()) {
-        any = true;
-        break;
+export async function bundleMedia(store, ref, { media = store.media, reaches = false, ...opts } = {}) {
+    let any = reaches;
+    if (!any) {
+        for await (const _ of store.media.list()) {
+            any = true;
+            break;
+        }
     }
     if (!any) return [];
     const ws = await store.resolve(ref);
@@ -224,7 +227,7 @@ export async function bundleMedia(store, ref, opts = {}) {
     /** @type {BundleImage[]} */
     const out = [];
     for (const sha256 of [...inUse].sort()) {
-        const bytes = await store.media.get(sha256);
+        const bytes = await media.get(sha256);
         if (bytes !== null) out.push({ sha256, bytes });
     }
     return out;

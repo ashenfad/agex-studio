@@ -2,14 +2,14 @@
     /**
      * An image from the transcript, opened, as large as the screen
      * takes it. One kept by reference shows the record's smaller copy
-     * while its full image is read from the media store, then the full
-     * one; once the store no longer keeps it, the smaller copy stays,
-     * and says so.
+     * while its full image is read (from the media store, or the sync
+     * repo when not here), then the full one; once neither keeps it, the
+     * smaller copy stays, and says so.
      */
     import Dialog from './Dialog.svelte'
     import { formatBytes } from './bytes.js'
     import { readFullImage } from './full-image.js'
-    import { openStore } from './store.js'
+    import { fullImages } from './media-read.js'
 
     /** @type {{ image: import('./full-image.js').RecordImage, label: string, onClose: () => void }} */
     let { image, label, onClose } = $props()
@@ -30,7 +30,7 @@
         let url = null
         let gone = false
         void (async () => {
-            const blob = await readFullImage(shown, (await openStore()).media)
+            const blob = await readFullImage(shown, fullImages)
             if (gone) return
             if (blob === null) missing = true
             else fullUrl = url = URL.createObjectURL(blob)

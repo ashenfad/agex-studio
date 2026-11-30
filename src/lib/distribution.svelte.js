@@ -8,6 +8,7 @@ import { applyBundle, bundleFileName, bundleMedia, encodeBundle, putBundleMedia,
 import { fetchGistBundle, latestRevision, parseGistParam, publishGist } from "./gist.js";
 import { IMAGES_BY_REFERENCE } from "./image-compact.js";
 import { readLocal, writeLocal } from "./local.js";
+import { fullImages } from "./media-read.js";
 import { horizonOf } from "./media-sweep.js";
 import { getSettings } from "./settings.js";
 import { snapshotBranch } from "./snapshot.js";
@@ -97,18 +98,19 @@ class Distribution {
         await view.close();
         const head = await store.repo.branches.get(name);
         const kv = store.repo.store;
-        const runs = horizonOf(getSettings().mediaRuns);
+        // the images it carries read from the sync repo too, when not here
+        const carried = { runs: horizonOf(getSettings().mediaRuns), media: fullImages, reaches: fullImages.reaching };
         let bytes;
         if (shape === "current") {
             const snap = `${name}.snapshot-${Math.random().toString(36).slice(2, 8)}`;
             try {
                 const at = await snapshotBranch(store, head, snap, { session: name }, IMAGES_BY_REFERENCE ? { media: { store: store.media } } : {});
-                bytes = await encodeBundle(kv, at, { title, shape }, await bundleMedia(store, `${snap}@${at}`, { runs }));
+                bytes = await encodeBundle(kv, at, { title, shape }, await bundleMedia(store, `${snap}@${at}`, carried));
             } finally {
                 await store.repo.branches.delete(snap).catch(() => undefined);
             }
         } else {
-            bytes = await encodeBundle(kv, head, { title, shape }, await bundleMedia(store, `${name}@${head}`, { runs }));
+            bytes = await encodeBundle(kv, head, { title, shape }, await bundleMedia(store, `${name}@${head}`, carried));
         }
         return { bytes, fileName: bundleFileName(title), title };
     }

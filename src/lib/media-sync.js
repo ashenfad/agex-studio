@@ -26,10 +26,15 @@
  * its entry, before the push (`syncSession`). A session emptied from
  * the trash loses its entry (`dropSessionMedia`); one in the trash
  * keeps it, so a restore finds its images.
+ *
+ * Reading is on demand: a full image this device lacks is read from the
+ * branch when something asks for it (`ReadThroughMedia`), the model's
+ * requests, the transcript and a bundle's export alike.
  */
 
 import { isAncestor, pullBranch, pushBranch } from "@agex-ts/kvgit";
 import { GithubError } from "@agex-ts/kvgit/github";
+import { sha256Hex } from "@agex-ts/world";
 
 export const MEDIA_BRANCH = "media/store";
 const REF = `refs/heads/${MEDIA_BRANCH}`;
@@ -204,6 +209,12 @@ export class MediaBranchRemote {
         };
     }
 
+    /** A blob's bytes by its git SHA (an image's, from `read`'s
+     *  `media`); null when the repo doesn't have it. @param {string} sha */
+    readBlob(sha) {
+        return this.#client.getBlobRaw(sha);
+    }
+
     /** A blob's bytes as text. @param {string} sha */
     async #blobText(sha) {
         const bytes = await this.#client.getBlobRaw(sha);
@@ -321,6 +332,7 @@ export class MediaBranchRemote {
 /**
  * @typedef {{
  *   read(): Promise<MediaBranch>,
+ *   readBlob(sha: string): Promise<Uint8Array | null>,
  *   update(edit: (uses: Uses, branch: MediaBranch) => Uses | null | Promise<Uses | null>, opts: { images: (sha256: string) => Promise<Uint8Array | null>, message?: string }): Promise<{ status: UpdateStatus, branch: MediaBranch, unavailable: string[] }>,
  * }} MediaBranchLike a `MediaBranchRemote`, or one kept to sync's rate-limit hold
  */
@@ -482,4 +494,174 @@ export async function syncSession({ kv, remote, media, name, head: headNow, inUs
         if (!(await put(media, push.localHead))) return moving(push);
     }
     return { status: push.status === "up-to-date" ? pull.status : push.status, pull, push, media: status, unavailable: [...unavailable].sort() };
+}
+
+/** How long a read of the branch's images is kept, in ms. */
+export const LISTING_KEPT = 60_000;
+/** How long an image the branch lacks is remembered as missing, in ms. */
+export const MISS_KEPT = 5 * 60_000;
+/** How long an image the branch couldn't be asked for is left alone, in ms. */
+export const FAILURE_KEPT = 30_000;
+
+/**
+ * The full images of the store's media store, and of the sync repo's
+ * media branch for one not here: a `MediaStore` (world's) whose `get`
+ * reads an image this device lacks from the branch, checks it against
+ * its SHA-256, and puts it in the media store, so it is read once.
+ * Everything else is the media store's own: `has`, `list` and `sweep`
+ * are of what is here.
+ *
+ * The branch's images are listed in one query, kept a minute
+ * (`refresh` drops it sooner, when a pull brought heads from
+ * elsewhere). An image the branch lacks is remembered for a few
+ * minutes, and one it couldn't be asked for (offline, a server error)
+ * for a little while, since agex asks again with every request for each
+ * image a store lacks. A branch that can't be reached now (sync not
+ * connected, a rate limit holding it) isn't asked, and nothing is
+ * remembered. A `get` never throws for the branch: what it can't read
+ * is null, and the reader keeps the smaller copy.
+ */
+export class ReadThroughMedia {
+    #local;
+    #now;
+    /** @type {(() => Promise<MediaBranchLike | null>) | null} */
+    #source = null;
+    /** The last listing of the branch's images. @type {{ branch: MediaBranchLike, at: number, media: Promise<Map<string, string>> } | null} */
+    #listing = null;
+    /** When each image went missing, and for how long. @type {Map<string, { at: number, kept: number }>} */
+    #misses = new Map();
+    /** Images being read from the branch. @type {Map<string, Promise<Uint8Array | null>>} */
+    #reading = new Map();
+
+    /**
+     * @param {{ local: () => Promise<import("@agex-ts/world").MediaStore>, now?: () => number }} opts
+     *   `local`: the store's media store; `now`: the clock, in ms
+     */
+    constructor({ local, now = () => Date.now() }) {
+        this.#local = local;
+        this.#now = now;
+    }
+
+    /**
+     * Read the images the media store lacks from the branch `source`
+     * gives (null while there is none to read), or from nowhere.
+     *
+     * @param {(() => Promise<MediaBranchLike | null>) | null} source
+     */
+    reach(source) {
+        this.#source = source;
+        this.refresh();
+    }
+
+    /** Whether it reads from a branch. */
+    get reaching() {
+        return this.#source !== null;
+    }
+
+    /** Forget the branch's listing and what it lacked: heads from
+     *  elsewhere may name images it has now. */
+    refresh() {
+        this.#listing = null;
+        this.#misses.clear();
+    }
+
+    /** @param {Uint8Array} bytes */
+    async put(bytes) {
+        const put = await (await this.#local()).put(bytes);
+        this.#misses.delete(put.sha256);
+        return put;
+    }
+
+    /**
+     * The full image by its SHA-256: the media store's, else the
+     * branch's (then kept here); null when neither has it, or the branch
+     * can't be read now.
+     *
+     * @param {string} sha256
+     * @returns {Promise<Uint8Array | null>}
+     */
+    async get(sha256) {
+        const local = await this.#local();
+        const here = await local.get(sha256);
+        const source = this.#source;
+        if (here !== null || source === null) return here;
+        const missed = this.#misses.get(sha256);
+        if (missed !== undefined) {
+            if (this.#now() - missed.at < missed.kept) return null;
+            this.#misses.delete(sha256);
+        }
+        let reading = this.#reading.get(sha256);
+        if (reading === undefined) {
+            reading = this.#fetch(sha256, source, local).finally(() => this.#reading.delete(sha256));
+            this.#reading.set(sha256, reading);
+        }
+        return reading;
+    }
+
+    /** @param {string} sha256 */
+    async has(sha256) {
+        return (await this.#local()).has(sha256);
+    }
+
+    /** @param {Iterable<string>} sha256s */
+    async delete(sha256s) {
+        await (await this.#local()).delete(sha256s);
+    }
+
+    async *list() {
+        yield* (await this.#local()).list();
+    }
+
+    /** @param {ReadonlySet<string>} keep @param {{ minAge?: number }} [opts] */
+    async sweep(keep, opts) {
+        return (await this.#local()).sweep(keep, opts);
+    }
+
+    /**
+     * Image `sha256` from the branch `source` gives, checked and kept
+     * here; null when it can't be.
+     *
+     * @param {string} sha256
+     * @param {() => Promise<MediaBranchLike | null>} source
+     * @param {import("@agex-ts/world").MediaStore} local
+     */
+    async #fetch(sha256, source, local) {
+        /** @type {MediaBranchLike | null} */
+        let branch;
+        try {
+            branch = await source();
+        } catch {
+            // held, or not reachable now: asked again next time
+            return null;
+        }
+        if (branch === null) return null;
+        try {
+            const blob = (await this.#listed(branch)).get(sha256);
+            const bytes = blob === undefined ? null : await branch.readBlob(blob);
+            if (bytes === null || (await sha256Hex(bytes)) !== sha256) {
+                this.#misses.set(sha256, { at: this.#now(), kept: MISS_KEPT });
+                return null;
+            }
+            await local.put(bytes);
+            return bytes;
+        } catch {
+            this.#misses.set(sha256, { at: this.#now(), kept: FAILURE_KEPT });
+            return null;
+        }
+    }
+
+    /** The branch's images, by SHA-256, to their blobs: listed at most
+     *  once a minute. @param {MediaBranchLike} branch */
+    #listed(branch) {
+        const listing = this.#listing;
+        if (listing !== null && listing.branch === branch && this.#now() - listing.at < LISTING_KEPT) return listing.media;
+        const media = branch.read().then((read) => read.media);
+        const next = { branch, at: this.#now(), media };
+        this.#listing = next;
+        // one that failed is listed afresh next time
+        media.catch(() => {
+            if (this.#listing === next) this.#listing = null;
+        });
+        return media;
+    }
 }
