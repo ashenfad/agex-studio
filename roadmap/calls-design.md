@@ -242,7 +242,8 @@ A server is needed only where a service refuses pages:
    chip offers the move (Move here) rather than the call button, which
    shows only when no call runs. On a phone's header it fits only the
    phone, Back and End: the muted phone says it holds, and moving waits
-   for a wider screen.
+   for a wider screen. In the app's bar, full screen, it says only "On
+   a call" or "On hold".
 2. **Starting fast** (done): the greeting at
    once, the facts, the recap and its cache (`call-recap.js`). A recap
    in time is told with the greeting; a late one as a note and an
