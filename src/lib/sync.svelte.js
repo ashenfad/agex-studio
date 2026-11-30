@@ -58,6 +58,7 @@ import { Sweeper } from "./store-sweep.js";
 import { IMAGES_BY_REFERENCE } from "./image-compact.js";
 import { horizonOf } from "./media-sweep.js";
 import { MediaBranchRemote, dropSessionMedia, syncSession } from "./media-sync.js";
+import { fullImages } from "./media-read.js";
 
 /** How long after a change a session is pushed. */
 const PUSH_DELAY = 4000;
@@ -171,6 +172,15 @@ export class Sync {
             if (this.connected && !was && studio.sessions.length > 0) void this.sweep({ force: true });
             if (was && !this.connected) this.disconnect();
         });
+        // full images not here are read from the repo's media branch
+        if (IMAGES_BY_REFERENCE) fullImages.reach(() => this.#mediaBranchNow());
+    }
+
+    /** The media branch full images are read from: none while sync isn't
+     *  connected; refused while a rate limit holds sync. */
+    async #mediaBranchNow() {
+        if (!this.connected) return null;
+        return this.#mediaOf(await this.#remoteNow());
     }
 
     /** The remote for the settings now, made once for them; refused
@@ -563,6 +573,8 @@ export class Sync {
                     });
                     if (out.pull.status === "fast-forwarded" || out.pull.status === "created") {
                         moved = true;
+                        // its head may name images the media branch got since it was listed
+                        fullImages.refresh();
                         await session?.adoptPulled();
                     }
                     return out;
@@ -914,6 +926,7 @@ export class Sync {
         this.trash = [];
         this.problem = null;
         this.#remote = null;
+        fullImages.refresh();
         this.#recent = new RecentChanges();
         this.#recentRepo = "";
     }

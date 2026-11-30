@@ -2,10 +2,24 @@ import { createHash } from "node:crypto";
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { GithubClient, GithubError, PackRemote, gitBlobSha1 } from "@agex-ts/kvgit/github";
 import { FakeGithub } from "@agex-ts/kvgit/github/fake";
-import { Store } from "@agex-ts/world";
+import { MediaStore, Store } from "@agex-ts/world";
 import { Agent, ScriptedProvider, mediaInUse, toBase64 } from "agex-ts";
 import { beforeEach, describe, expect, it } from "vitest";
-import { MEDIA_BRANCH, MediaBranchRemote, UPDATE_TRIES, dropSessionMedia, noUses, parseUses, putSessionMedia, syncSession, usesText } from "./media-sync.js";
+import {
+    FAILURE_KEPT,
+    LISTING_KEPT,
+    MEDIA_BRANCH,
+    MISS_KEPT,
+    MediaBranchRemote,
+    ReadThroughMedia,
+    UPDATE_TRIES,
+    dropSessionMedia,
+    noUses,
+    parseUses,
+    putSessionMedia,
+    syncSession,
+    usesText,
+} from "./media-sync.js";
 
 /** The fake's repository id. */
 const REPO_ID = "R_1";
@@ -53,6 +67,9 @@ async function answerRead(gh, vars, truncate) {
     return json({ data: { repository: { id: REPO_ID, ref: { target } } }, ...(errors.length > 0 && { errors }) });
 }
 
+/** How many times the media branch was read, every client's. */
+let mediaReads = 0;
+
 /**
  * A client on `gh` that also answers the media branch's read.
  * `loseAnswers`: how many `updateRefs` answers are lost on the way back
@@ -71,6 +88,7 @@ function clientOn(gh, opts = {}) {
         if (request.method === "POST" && new URL(request.url).pathname.endsWith("/graphql")) {
             const { query, variables } = JSON.parse(await request.clone().text());
             if (query.includes("query MediaBranch")) {
+                mediaReads += 1;
                 if (readFailure !== undefined) {
                     const failure = readFailure();
                     readFailure = undefined;
@@ -93,6 +111,7 @@ function clientOn(gh, opts = {}) {
 let gh;
 beforeEach(() => {
     gh = new FakeGithub();
+    mediaReads = 0;
 });
 
 /** An edit setting session `name`'s entry. @param {string} name @param {string} head @param {number[]} media */
@@ -618,5 +637,156 @@ describe("images first", () => {
         expect(await dropSessionMedia(remote, new Map([["a", "h1"]]))).toBe("unchanged");
         expect(await entryOf("a")).toEqual({ head: "h2", media: [shaOf(1)] });
         expect(held()).toEqual([1]);
+    });
+});
+
+describe("reading on demand", () => {
+    /**
+     * A read-through store over a fresh media store, reading `source`'s
+     * branch (one on `gh` by default), on a clock it moves by hand.
+     * @param {{ source?: () => Promise<import("./media-sync.js").MediaBranchLike | null>, branch?: MediaBranchRemote }} [opts]
+     */
+    async function reader(opts = {}) {
+        const store = await Store.open(new Memory());
+        const branch = opts.branch ?? new MediaBranchRemote(clientOn(gh));
+        let t = 0;
+        const media = new ReadThroughMedia({ local: async () => store.media, now: () => t });
+        media.reach(opts.source ?? (async () => branch));
+        return { store, media, tick: (/** @type {number} */ ms) => (t += ms) };
+    }
+
+    /** Put images `ns` on the branch, for session "s", the reads that
+     *  took not counted. @param {number[]} ns */
+    const onBranch = async (/** @type {number[]} */ ns) => {
+        await new MediaBranchRemote(clientOn(gh)).update(set("s", "h1", ns), { images });
+        mediaReads = 0;
+    };
+
+    it("reads an image not here from the branch, once, and keeps it", async () => {
+        await onBranch([1]);
+        const { store, media } = await reader();
+        expect(await media.get(shaOf(1))).toEqual(nth(1));
+        expect(await store.media.has(shaOf(1))).toBe(true);
+        const raws = gh.count("raw");
+        const reads = mediaReads;
+        expect(await media.get(shaOf(1))).toEqual(nth(1));
+        expect([gh.count("raw"), mediaReads]).toEqual([raws, reads]);
+    });
+
+    it("asks the branch nothing for an image here", async () => {
+        const { store, media } = await reader();
+        await store.media.put(nth(2));
+        expect(await media.get(shaOf(2))).toEqual(nth(2));
+        expect([gh.count("raw"), mediaReads]).toEqual([0, 0]);
+    });
+
+    it("lists the branch's images once a minute, for every image asked", async () => {
+        await onBranch([1, 2, 3]);
+        const { media, tick } = await reader();
+        await media.get(shaOf(1));
+        await media.get(shaOf(2));
+        expect(mediaReads).toBe(1);
+        tick(LISTING_KEPT);
+        await media.get(shaOf(3));
+        expect(mediaReads).toBe(2);
+    });
+
+    it("remembers an image the branch lacks, until a while passes or a refresh", async () => {
+        await onBranch([1]);
+        const { media, tick } = await reader();
+        expect(await media.get(shaOf(7))).toBeNull();
+        expect(mediaReads).toBe(1);
+        tick(LISTING_KEPT);
+        expect(await media.get(shaOf(7))).toBeNull();
+        expect(mediaReads).toBe(1);
+        tick(MISS_KEPT);
+        expect(await media.get(shaOf(7))).toBeNull();
+        expect(mediaReads).toBe(2);
+        // another device puts it up; a pull from there refreshes
+        await new MediaBranchRemote(clientOn(gh)).update(set("t", "h2", [7]), { images });
+        expect(await media.get(shaOf(7))).toBeNull();
+        media.refresh();
+        expect(await media.get(shaOf(7))).toEqual(nth(7));
+    });
+
+    it("reads an image once however many ask at a time", async () => {
+        await onBranch([1]);
+        const { media } = await reader();
+        const got = await Promise.all([media.get(shaOf(1)), media.get(shaOf(1)), media.get(shaOf(1))]);
+        expect(got).toEqual([nth(1), nth(1), nth(1)]);
+        expect(gh.count("raw")).toBe(1);
+    });
+
+    it("refuses bytes that aren't the image they're named for", async () => {
+        await onBranch([1]);
+        gh.blobs.set(await gitBlobSha1(nth(1)), nth(2));
+        const { store, media } = await reader();
+        expect(await media.get(shaOf(1))).toBeNull();
+        expect(await store.media.has(shaOf(1))).toBe(false);
+    });
+
+    it("asks nothing of a branch it can't reach now, and remembers nothing", async () => {
+        await onBranch([1]);
+        const branch = new MediaBranchRemote(clientOn(gh));
+        /** @type {"held" | "off" | "on"} */
+        let state = "held";
+        const { media } = await reader({
+            source: async () => {
+                if (state === "held") throw new Error("a rate limit holds sync");
+                return state === "off" ? null : branch;
+            },
+        });
+        expect(await media.get(shaOf(1))).toBeNull();
+        state = "off";
+        expect(await media.get(shaOf(1))).toBeNull();
+        expect(mediaReads).toBe(0);
+        state = "on";
+        expect(await media.get(shaOf(1))).toEqual(nth(1));
+    });
+
+    it("leaves a branch that failed alone for a little while", async () => {
+        await onBranch([1]);
+        const branch = new MediaBranchRemote(clientOn(gh, { readFailure: () => new Response("", { status: 500 }) }));
+        const { media, tick } = await reader({ branch });
+        expect(await media.get(shaOf(1))).toBeNull();
+        expect(await media.get(shaOf(1))).toBeNull();
+        expect(mediaReads).toBe(1);
+        tick(FAILURE_KEPT);
+        expect(await media.get(shaOf(1))).toEqual(nth(1));
+    });
+
+    it("reads only what's here while it reaches nowhere", async () => {
+        await onBranch([1]);
+        const { media } = await reader();
+        media.reach(null);
+        expect(media.reaching).toBe(false);
+        expect(await media.get(shaOf(1))).toBeNull();
+        expect(mediaReads).toBe(0);
+    });
+
+    it("has every method of world's MediaStore", () => {
+        const methods = (/** @type {object} */ proto) => Object.getOwnPropertyNames(proto).filter((n) => n !== "constructor");
+        expect(methods(ReadThroughMedia.prototype)).toEqual(expect.arrayContaining(methods(MediaStore.prototype)));
+    });
+
+    it("sends another device's model the full image", async () => {
+        const a = await device();
+        await (await a.session("s", [shoots, says("one")], [1])).say("one");
+        await a.sync("s");
+        const b = await device();
+        await b.sync("s");
+        expect(await b.store.media.has(shaOf(1))).toBe(false);
+        let t = 0;
+        const media = new ReadThroughMedia({ local: async () => b.store.media, now: () => t });
+        media.reach(async () => b.media);
+        const model = new ScriptedProvider([says("seen")]);
+        const session = new Agent({ model }).session(await b.store.open("s"), {
+            toolOptions: { vision: true },
+            media: { thumbnail: async () => THUMB, store: /** @type {any} */ (media) },
+        });
+        await session.say("look again");
+        const sent = (model.seen[0] ?? []).flatMap((m) => m.parts).flatMap((p) => (p.kind === "tool_result" ? (p.images ?? []) : []));
+        expect(sent.map((i) => i.data)).toEqual([toBase64(nth(1))]);
+        expect(await b.store.media.has(shaOf(1))).toBe(true);
     });
 });

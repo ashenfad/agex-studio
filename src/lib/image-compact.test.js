@@ -107,8 +107,11 @@ describe("a session's media option", () => {
     });
 
     it("once on, thumbnails a session's images by reference", () => {
-        const option = sessionMedia(true);
+        const option = sessionMedia({ on: true });
         expect(typeof option.media?.thumbnail).toBe("function");
         expect(option.media?.store).toBeUndefined();
+        const store = /** @type {any} */ ({ get: async () => null });
+        expect(sessionMedia({ on: true, store }).media?.store).toBe(store);
+        expect(sessionMedia({ store })).toEqual({});
     });
 });

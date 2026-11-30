@@ -24,6 +24,7 @@ import { Inbox, Sessions, sessionsTool, untilSettled } from "@agex-ts/world";
 import { RunStream } from "agex-ts";
 import { dbRestores } from "./db-restore.svelte.js";
 import { sessionMedia } from "./image-compact.js";
+import { fullImages } from "./media-read.js";
 
 /** How deep delegation nests: a delegate's delegate, and no further. */
 const DEPTH_CAP = 2;
@@ -230,7 +231,7 @@ export class StudioRunner {
             // the parent's: view_image when the model takes images, and agex's guide
             toolOptions: this.host.toolOptions(),
             // its tools' images by reference, as its parent's are
-            ...sessionMedia(),
+            ...sessionMedia({ store: fullImages }),
         });
         const stop = () => {
             delegate.cancel("stopped");

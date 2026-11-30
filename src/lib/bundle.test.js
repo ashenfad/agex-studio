@@ -153,6 +153,17 @@ describe("what a bundle carries", () => {
         expect(await bundleMedia(store, "s", { runs: 20 })).toEqual([]);
     });
 
+    it("reads what the media store lacks through `media`, which may reach elsewhere", async () => {
+        const full = Uint8Array.from({ length: 3000 }, (_, i) => (i * 3) % 251);
+        const { store, ws } = await shot(full);
+        await store.media.delete([sha(full)]);
+        // a read-through store with the image on another device's branch
+        const elsewhere = { get: async (/** @type {string} */ sha256) => (sha256 === sha(full) ? full : null) };
+        expect(await bundleMedia(store, `s@${ws.head}`, { runs: 20, media: elsewhere, reaches: true })).toEqual([{ sha256: sha(full), bytes: full }]);
+        // reaching nowhere, an empty media store has none to carry
+        expect(await bundleMedia(store, `s@${ws.head}`, { runs: 20, media: elsewhere })).toEqual([]);
+    });
+
     it("reads no session while the media store is empty", async () => {
         const store = await Store.open(new Memory());
         await store.open("s");

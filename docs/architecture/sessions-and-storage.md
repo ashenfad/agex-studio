@@ -241,7 +241,20 @@ nothing to push. A session whose images can't go up waits: a rate limit holds it
 sync, and a branch that kept moving tries again in 15 seconds. A
 session in the trash keeps its entry, so a restore finds its images;
 emptying the trash drops the entries of the sessions it deleted
-(`dropSessionMedia`). Like the rest of images by reference, it is off
+(`dropSessionMedia`).
+
+Full images are read on demand. Sessions' requests (agex's
+`SessionOptions.media.store`), delegates', the transcript's open image
+and a bundle's export read through `fullImages` (`media-read.js`, a
+`ReadThroughMedia`): an image not in the media store is looked up on the
+branch, read by its blob, checked against its SHA-256 and put in the
+media store, so it's read once. The branch's images are listed in one
+query, kept a minute, and listed again after a pull that moved a
+session; an image the branch lacks is remembered for 5 minutes, and one
+it couldn't be asked for (offline, a server error) for 30 seconds, since
+agex asks again with each request for an image its store lacks. While
+sync isn't connected, or a rate limit holds it, only what's here is
+read. Like the rest of images by reference, the media branch is off
 until `IMAGES_BY_REFERENCE` is on.
 
 ## Gists and links
