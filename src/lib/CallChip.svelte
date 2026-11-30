@@ -1,14 +1,25 @@
 <script>
-    /** The call in progress, in the header, wherever the person looks:
-     *  whose session it is in, whether it is on hold, and its controls.
-     *  Away from the call's session it offers to go back, or to move the
-     *  call to the session being looked at. */
+    /** The call where its band isn't shown: in the header while the
+     *  person looks at another session, and in the app's bar while the
+     *  app is full screen. It says whose session the call is in and
+     *  whether it is on hold, with the band's controls: the microphone
+     *  (not on hold, which mutes it), Hang up, and away from the call's
+     *  session, Back to it or Move here. A call that ended while the app
+     *  was full screen says why here, with Call again and Close. */
     import { personaCall } from './persona-call.svelte.js'
+    import CallMic from './CallMic.svelte'
     import PhoneIcon from './PhoneIcon.svelte'
     import { studio } from './studio.svelte.js'
 
     const title = $derived(studio.sessions.find((s) => s.name === personaCall.session)?.title || 'New session')
     const here = $derived(studio.current?.name === personaCall.session)
+    const doing = $derived(
+        personaCall.phase === 'live' ? `On a call with ${personaCall.name}`
+        : personaCall.phase === 'ending' ? 'Hanging up…'
+        : 'Calling…',
+    )
+    /** Why the call is over, once it is. */
+    const over = $derived(personaCall.failure ?? personaCall.ended ?? 'The call is over.')
 
     function back() {
         if (personaCall.session !== null) void studio.switchTo(personaCall.session)
@@ -19,18 +30,25 @@
     }
 </script>
 
-<div class="chip" class:held={personaCall.held} role="status">
+<div class="chip" class:held={personaCall.held} class:over={!personaCall.active} role="status">
     <span class="phone"><PhoneIcon size={14} /></span>
-    {#if here}
-        <span class="what">{personaCall.phase === 'live' ? `On a call with ${personaCall.name}` : 'Calling…'}</span>
+    {#if !personaCall.active}
+        <span class="what" class:warn={personaCall.failure !== null} title={over}>{over}</span>
+        <button onclick={() => personaCall.session !== null && personaCall.start(personaCall.session)}>Call again</button>
+        <button class="close" onclick={() => personaCall.dismiss()} aria-label="Close" title="Close">✕</button>
     {:else}
-        <span class="what">{personaCall.held ? 'On hold' : 'Calling'} · <span class="title" title={title}>{title}</span></span>
-        <button onclick={back} title="Back to the call's session">Back</button>
-        <button class="move" onclick={moveHere} title="Move the call to this session: what you ask goes here from now on">Move here</button>
+        {#if here}
+            <span class="what">{doing}</span>
+        {:else}
+            <span class="what">{personaCall.held ? 'On hold' : 'Calling'} · <span class="title" title={title}>{title}</span></span>
+            <button onclick={back} title="Back to the call's session">Back</button>
+            <button class="move" onclick={moveHere} title="Move the call to this session: what you ask goes here from now on">Move here</button>
+        {/if}
+        {#if !personaCall.held}<CallMic small />{/if}
+        <button class="hang" onclick={() => personaCall.hangUp()} disabled={personaCall.phase === 'ending'} aria-label="Hang up" title="Hang up">
+            <span class="wide">Hang up</span><span class="narrow">End</span>
+        </button>
     {/if}
-    <button class="hang" onclick={() => personaCall.hangUp()} disabled={personaCall.phase === 'ending'} aria-label="Hang up" title="Hang up">
-        <span class="wide">Hang up</span><span class="narrow">End</span>
-    </button>
 </div>
 
 <style>
@@ -39,6 +57,7 @@
         flex: none;
         align-items: center;
         gap: 0.4rem;
+        min-width: 0;
         border: 1px solid var(--border);
         border-radius: 999px;
         padding: 0.15rem 0.2rem 0.15rem 0.6rem;
@@ -51,7 +70,8 @@
         color: var(--accent);
     }
     .held .phone,
-    .held .what {
+    .held .what,
+    .over .phone {
         color: var(--text-muted);
     }
     .what {
@@ -59,6 +79,9 @@
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+    }
+    .what.warn {
+        color: var(--error);
     }
     .title {
         font-weight: 600;
@@ -78,16 +101,29 @@
         border-color: var(--error);
         color: white;
     }
+    button.close {
+        border: none;
+        padding: 0.12rem 0.4rem;
+        color: var(--text-muted);
+    }
+    button.close:hover {
+        color: var(--text);
+    }
     .narrow {
         display: none;
     }
-    /* a phone's header has room for the phone, Back and End: the muted
-       phone says it's on hold, and moving waits for a wider screen */
+    /* a phone has room for the phone, the controls and End: the muted
+       phone says it's on hold, and moving waits for a wider screen; an
+       ended call keeps a few words of why */
     @media (max-width: 700px) {
         .what,
         .move,
         .wide {
             display: none;
+        }
+        .over .what {
+            display: inline;
+            max-width: 8rem;
         }
         .narrow {
             display: inline;

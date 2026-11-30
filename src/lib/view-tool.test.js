@@ -42,6 +42,15 @@ describe("the page's layout", () => {
         layout.show("chat");
         expect(layout.mobileView).toBe("chat");
     });
+
+    it("shows the app's pane for the app alone on a narrow screen", () => {
+        const layout = new Layout();
+        layout.narrow = true;
+        layout.show("app");
+        expect([layout.view, layout.fullscreen, layout.mobileView]).toEqual(["app", true, "app"]);
+        layout.show("chat");
+        expect([layout.view, layout.fullscreen, layout.mobileView]).toEqual(["chat", false, "chat"]);
+    });
 });
 
 describe("the view tool", () => {

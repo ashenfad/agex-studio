@@ -3,7 +3,9 @@
      * What sits beside the chat: the app the session builds, and its
      * files, as two tabs under one bar. The bar carries what the tab
      * shown can do: rebuilding the app, its agent meter, full screen; or
-     * adding files. The app stays loaded while the files are shown.
+     * adding files. The app stays loaded while the files are shown. A
+     * call's chip leads the bar's actions when the page gives one (with
+     * the app full screen, where the call's band steps aside).
      */
     import AgentMeter from './AgentMeter.svelte'
     import AppPreview from './AppPreview.svelte'
@@ -11,8 +13,8 @@
     import { isDriveImportAvailable } from './drive-import.js'
     import FilesPanel from './FilesPanel.svelte'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession, fullscreen?: boolean, onFullscreen?: (on: boolean) => void }} */
-    let { session, fullscreen = false, onFullscreen } = $props()
+    /** @type {{ session: import('./session.svelte.js').ChatSession, fullscreen?: boolean, onFullscreen?: (on: boolean) => void, call?: import('svelte').Snippet }} */
+    let { session, fullscreen = false, onFullscreen, call } = $props()
 
     /** @type {'app' | 'files'} */
     let tab = $state('app')
@@ -52,6 +54,7 @@
             </button>
         {/if}
         <span class="gap"></span>
+        {#if call}{@render call()}{/if}
         {#if tab === 'app' || fullscreen}
             {#if loading}<span class="muted">loading…</span>{/if}
             {#if meter || held}

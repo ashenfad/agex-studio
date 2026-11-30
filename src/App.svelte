@@ -218,15 +218,21 @@
         if (!personaCall.active || personaCall.phase === 'ending' || name === null || studio.opened(name) !== undefined) return
         untrack(() => void personaCall.hangUp("The call's session was deleted."))
     })
-    /** The call's band shows in the call's session: while it runs, and
-     *  after an end the person didn't choose, with its transcript, until
+    /** The call shows in the call's session: while it runs, and after
+     *  an end the person didn't choose, with its transcript, until
      *  closed. Hanging up closes it. */
-    const showCall = $derived(
+    const callHere = $derived(
         !personaCall.closed &&
             personaCall.session !== null &&
             studio.current?.name === personaCall.session &&
             (personaCall.active || personaCall.lines.length > 0 || personaCall.failure !== null || personaCall.ended !== null),
     )
+    /** As its band, above the session; with the app full screen, as its
+     *  chip in the app's bar. */
+    const showCall = $derived(callHere && !fullscreen)
+    /** The call's chip in the app's bar, while the app is full screen:
+     *  for a call here, or one on hold in another session. */
+    const callInBar = $derived(fullscreen && (callHere || personaCall.active))
 </script>
 
 {#if playing && fetchingGist}
@@ -268,7 +274,8 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
         </a>
         {#if personaCall.active}
-            <CallChip />
+            <!-- the band has the call's controls where it shows -->
+            {#if !showCall}<CallChip />{/if}
         {:else if $settingsStore.personaCalls}
             <button
                 class="icon"
@@ -313,7 +320,7 @@
                     >
                         <Chat {session} onSettings={openSettings} />
                         {#snippet side()}
-                            <Workbench {session} {fullscreen} onFullscreen={(on) => (layout.fullscreen = on)} />
+                            <Workbench {session} {fullscreen} onFullscreen={(on) => (layout.fullscreen = on)} call={callInBar ? callChip : undefined} />
                         {/snippet}
                     </SplitPane>
                 {/key}
@@ -323,6 +330,10 @@
 </div>
 
 {/if}
+
+{#snippet callChip()}
+    <CallChip />
+{/snippet}
 
 {#if personaCall.active}
     <!-- the call's voice, heard from any session -->
