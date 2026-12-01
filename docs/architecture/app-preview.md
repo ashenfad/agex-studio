@@ -305,11 +305,11 @@ any other rows.
 
 The database is the one the preview's session names
 (`appDbs.dbFor`, in `app-db-clients.js`), never one the message names.
-A fork names its parent's, unless the person gave it a copy of its own
-when forking (`appDbs.copyTo`: a kvsql logged copy, by the worker
-holding the parent's database, under a random id, its log a branch
-starting where the parent's stands). A delegate (`lead.scout`) uses
-the top-level session's. It is kvsql's: a file in the origin-private file
+User-created forks get their own database through `appDbs.copyTo`.
+The worker holding the parent's database makes a logged copy with a
+new id and a branch starting at the parent's log head. A delegate
+(`lead.scout`) uses the top-level session's database. It is a kvsql
+file in the origin-private file
 system, served by the tab's database worker (`db-worker.js`), its
 changes logged to a branch of the store. See the design,
 [roadmap/app-db.md](../../roadmap/app-db.md). Deleting a session
@@ -345,9 +345,9 @@ conflict with the two sides to pick from, which the session list shows
 too. On a device without sync, it says the database is on this device
 only, and offers to ask again for persistence when the browser hasn't
 granted it. It exports the database as a `.sqlite` file (kvsql's
-`export()`: the file without the log's own tables), and lists its
-checkpoints, newest first, to restore (after a second click), delete,
-or take another.
+`export()`: the file without the log's own tables). When checkpoints
+are available, **Restore app data…** lets the person select a recovery
+point and confirm the restore.
 
 A restore (`appDbs.restore`) moves the database forward to its state at
 the checkpoint, and the apps on it reload: `db-restore.svelte.js`

@@ -13,9 +13,9 @@ A GitHub token that can write gists, one of:
 - a fine-grained token with the account permission *Gists: read and
   write*.
 
-Paste it in **⚙ Settings → Publishing**. If you sync and leave this
-empty, the sync token is tried; a fine-grained sync token works if you
-also gave it the Gists permission.
+Paste it under **Publishing** in **⚙ Settings → Sync & sharing**.
+If you sync and leave this blank, the studio tries the sync token,
+which needs the Gists permission.
 
 > [!NOTE]
 > Secret gists aren't listed on your profile or in search, but anyone
@@ -24,11 +24,12 @@ also gave it the Gists permission.
 
 ## Publishing
 
-From a session's **⋯** dialog, choose **Publish…**:
+Choose **Publish…** in **Session details** and select what to include.
 
-- **As it is now** (the default): its files and conversation, without
-  the history, its screenshots made smaller. Much smaller.
-- **With its history**: every commit, so viewers can undo its turns.
+- **Current state** keeps the files and conversation in a smaller
+  copy. Earlier turns can no longer be undone.
+- **With history** includes files, conversation, and the history needed
+  to undo earlier turns.
 
 Tick that you understand anyone with the link can see all of it, then
 **Publish**. You get two links, each with **Copy**:
@@ -42,10 +43,10 @@ There's also a link to the gist on GitHub.
 
 ### Publishing again
 
-Publishing the same session again **updates the same gist**, so the
-links keep working, and people who opened it are offered the new
-version. To publish separately, tick **As a new gist**. If the old
-gist was deleted, a new one is made, and the dialog says so.
+**Update existing link** keeps the same gist and offers the new version
+to people who opened it. **Create new link** publishes a separate copy.
+If the old gist was deleted, the studio creates a new one and shows the
+new links.
 
 ## Opening a published session
 

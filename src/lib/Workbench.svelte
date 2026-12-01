@@ -4,8 +4,8 @@
      * files, as two tabs under one bar. The bar carries what the tab
      * shown can do: rebuilding the app, its agent meter, full screen; or
      * adding files. The app stays loaded while the files are shown. A
-     * call's chip leads the bar's actions when the page gives one (with
-     * the app's pane on its own, where the call's band steps aside). On
+     * compact call leads the bar's actions when the app pane is on its
+     * own. On
      * a narrow screen, where the studio's header steps aside for it, the
      * bar starts with the way back to the chat; on a phone, adding files
      * is two icons.
@@ -49,7 +49,7 @@
 </script>
 
 <div class="bench">
-    <div class="bar" role="tablist">
+    <div class="bar" class:calling={call !== undefined} role="tablist">
         {#if onChat}
             <!-- first, where a phone's way back sits, so a full bar can't push it off -->
             <button class="act" onclick={onChat} title="Back to the chat" aria-label="Show the chat">
@@ -227,6 +227,11 @@
         .bar {
             gap: 0.4rem;
             padding: 0 0.5rem;
+        }
+        .bar.calling {
+            flex-wrap: wrap;
+            row-gap: 0.25rem;
+            padding-block: 0.25rem;
         }
         .add {
             padding: 0.2rem 0.4rem;

@@ -16,7 +16,6 @@
     import { personaCall } from './persona-call.svelte.js'
     import PhoneIcon from './PhoneIcon.svelte'
     import { STATUS_TITLES, statusOf } from './status.js'
-    import PublishDialog from './PublishDialog.svelte'
     import SessionDialog from './SessionDialog.svelte'
     import { distribution } from './distribution.svelte.js'
     import { studio } from './studio.svelte.js'
@@ -36,20 +35,23 @@
     /** What is under way in the sync rows, by session name (or `trash`), for the person to see.
      *  @type {Record<string, string>} */
     let busy = $state({})
-    /** The session the publish dialog is for. @type {string | null} */
-    let publishing = $state(null)
 
     /** @type {HTMLInputElement | undefined} */
     let picker = $state()
+    /** @type {string | null} */
+    let importError = $state(null)
 
     async function importPicked() {
         const file = picker?.files?.[0]
         if (picker) picker.value = ''
         if (file === undefined) return
-        await act(async () => {
+        importError = null
+        try {
             await distribution.importBundle(new Uint8Array(await file.arrayBuffer()))
-        })
-        onPicked()
+            onPicked()
+        } catch (e) {
+            importError = errorText(e)
+        }
     }
 
     /** @type {{ onPicked?: () => void }} */
@@ -113,11 +115,7 @@
 </script>
 
 <nav class="sessions">
-    <div class="top">
-        <button class="new" onclick={() => act(() => studio.create()).then(onPicked)}>+ New session</button>
-        <button class="import" onclick={() => picker?.click()} title="Open a session bundle (.agex)">Import…</button>
-        <input bind:this={picker} type="file" accept=".agex" hidden onchange={importPicked} />
-    </div>
+    <button class="new" onclick={() => act(() => studio.create()).then(onPicked)}>+ New session</button>
     {#if failed}<p class="failed">{failed}</p>{/if}
     <ul>
         {#each studio.sessions as s (s.name)}
@@ -169,8 +167,8 @@
                             <button
                                 class="tool"
                                 aria-label="Fork it"
-                                title="Fork: a new session with this one's conversation and files, to try something else"
-                                onclick={() => act(async () => { await studio.switchTo(s.name); await studio.fork('full') }).then(onPicked)}
+                                title="Create a fork with history"
+                                onclick={() => act(async () => { await studio.switchTo(s.name); await studio.fork('full', { ownDb: true }) }).then(onPicked)}
                             >⑂</button>
                             <button class="tool" aria-label="More for this session" title="Rename, fork, export, publish, delete" onclick={() => (dialogFor = s.name)}>⋯</button>
                         </span>
@@ -217,69 +215,69 @@
     {#if sync.connected}
         {#if sync.problem}<p class="failed">Sync: {sync.problem}</p>{/if}
         {#if sync.cloud.length > 0}
-            <h3>In the sync repo</h3>
-            <ul>
-                {#each sync.cloud as c (c.name)}
-                    <li class="cloud">
-                        <span class="row static">
-                            <span class="title">☁ {c.title || 'Untitled'}</span>
-                            {#if c.updatedAt}<span class="when">{formatDate(new Date(c.updatedAt).toISOString())}</span>{/if}
-                        </span>
-                        {#if busy[c.name]}
-                            <span class="small under-way" role="status">{busy[c.name]}</span>
-                        {:else}
-                            <button class="small" onclick={() => busyWith(c.name, 'Downloading…', () => sync.download(c.name))}>Download</button>
-                        {/if}
-                    </li>
-                {/each}
-            </ul>
+            <details class="sync-section">
+                <summary>Cloud ({sync.cloud.length})</summary>
+                <ul>
+                    {#each sync.cloud as c (c.name)}
+                        <li>
+                            <div class="line">
+                                <span class="row static">
+                                    <span class="title">{c.title || 'Untitled'}</span>
+                                    {#if c.updatedAt}<span class="when">{formatDate(new Date(c.updatedAt).toISOString())}</span>{/if}
+                                </span>
+                                {#if busy[c.name]}
+                                    <span class="small under-way" role="status">{busy[c.name]}</span>
+                                {:else}
+                                    <span class="tray">
+                                        <button class="tool download" onclick={() => busyWith(c.name, 'Downloading…', () => sync.download(c.name))}>Download</button>
+                                    </span>
+                                {/if}
+                            </div>
+                        </li>
+                    {/each}
+                </ul>
+            </details>
         {/if}
         {#if sync.trash.length > 0}
-            <details class="trash">
+            <details class="sync-section">
                 <summary>Trash ({sync.trash.length})</summary>
                 <ul>
                     {#each sync.trash as t (t.name)}
                         <li>
-                            <span class="row static"><span class="title">{t.title || 'Untitled'}</span></span>
-                            {#if busy[t.name]}
-                                <span class="small under-way" role="status">{busy[t.name]}</span>
-                            {:else}
-                                <button class="small" disabled={busy.trash !== undefined} onclick={() => busyWith(t.name, 'Restoring…', () => sync.restore(t.name))}>Restore</button>
-                            {/if}
+                            <div class="line">
+                                <span class="row static"><span class="title">{t.title || 'Untitled'}</span></span>
+                                {#if busy[t.name]}
+                                    <span class="small under-way" role="status">{busy[t.name]}</span>
+                                {:else}
+                                    <button class="small" disabled={busy.trash !== undefined} onclick={() => busyWith(t.name, 'Restoring…', () => sync.restore(t.name))}>Restore</button>
+                                {/if}
+                            </div>
                         </li>
                     {/each}
                 </ul>
-                {#if busy.trash}
-                    <div class="menu"><span class="under-way" role="status">{busy.trash}</span></div>
-                {:else if emptying}
-                    <div class="menu">
+                <div class="menu">
+                    {#if busy.trash}
+                        <span class="under-way" role="status">{busy.trash}</span>
+                    {:else if emptying}
                         <span>Delete these for good, on every device?</span>
                         <button class="danger" onclick={() => busyWith('trash', 'Emptying the trash…', () => sync.emptyTrash()).then(() => (emptying = false))}>Empty the trash</button>
                         <button onclick={() => (emptying = false)}>Keep</button>
-                    </div>
-                {:else}
-                    <button class="small" onclick={() => (emptying = true)}>Empty the trash…</button>
-                {/if}
+                    {:else}
+                        <button onclick={() => (emptying = true)}>Empty the trash…</button>
+                    {/if}
+                </div>
             </details>
         {/if}
     {/if}
+    <div class="footer">
+        <button class="import" onclick={() => picker?.click()} title="Open a session bundle (.agex)">Import session…</button>
+        <input bind:this={picker} type="file" accept=".agex" hidden onchange={importPicked} />
+        {#if importError}<p class="failed" role="alert">{importError}</p>{/if}
+    </div>
 </nav>
 
 {#if dialogFor}
-    {@const name = dialogFor}
-    <SessionDialog
-        {name}
-        onClose={() => (dialogFor = null)}
-        onPublish={() => {
-            // `name` follows `dialogFor`, so it's read before that's cleared
-            publishing = name
-            dialogFor = null
-        }}
-        {onPicked}
-    />
-{/if}
-{#if publishing}
-    <PublishDialog name={publishing} onClose={() => (publishing = null)} />
+    <SessionDialog name={dialogFor} onClose={() => (dialogFor = null)} {onPicked} />
 {/if}
 
 <style>
@@ -291,21 +289,6 @@
         height: 100%;
         overflow-y: auto;
     }
-    .top {
-        display: flex;
-        gap: 0.4rem;
-    }
-    .top .new {
-        flex: 1;
-    }
-    .import {
-        background: var(--surface);
-        border: 1px solid var(--border);
-        color: var(--text);
-        border-radius: 6px;
-        padding: 0.45rem 0.6rem;
-        cursor: pointer;
-    }
     .new {
         background: var(--accent);
         color: white;
@@ -313,6 +296,26 @@
         border-radius: 6px;
         padding: 0.45rem;
         cursor: pointer;
+    }
+    .footer {
+        margin-top: auto;
+    }
+    .import {
+        background: none;
+        border: none;
+        border-radius: 4px;
+        color: var(--text-muted);
+        padding: 0.45rem 0.5rem;
+        font-size: 0.8rem;
+        cursor: pointer;
+    }
+    .import:hover,
+    .import:focus-visible {
+        color: var(--text);
+        text-decoration: underline;
+    }
+    .footer .failed {
+        padding: 0 0.5rem;
     }
     ul {
         list-style: none;
@@ -447,6 +450,9 @@
         color: var(--text);
         background: var(--surface);
     }
+    .tool.download {
+        font-size: 0.75rem;
+    }
     .menu {
         width: 100%;
         display: flex;
@@ -503,14 +509,6 @@
         color: var(--error);
         width: 100%;
     }
-    h3 {
-        font-size: 0.75rem;
-        color: var(--text-muted);
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        margin-top: 0.6rem;
-        padding: 0 0.5rem;
-    }
     .static {
         cursor: default;
     }
@@ -524,13 +522,15 @@
         cursor: pointer;
         margin-right: 0.4rem;
     }
-    .trash {
-        margin-top: 0.6rem;
+    .sync-section {
         font-size: 0.85rem;
         color: var(--text-muted);
     }
-    .trash summary {
+    .sync-section:first-of-type {
+        margin-top: 0.6rem;
+    }
+    .sync-section summary {
         cursor: pointer;
-        padding: 0 0.5rem;
+        padding: 0.25rem 0.5rem;
     }
 </style>

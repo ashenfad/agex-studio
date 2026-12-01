@@ -5,7 +5,7 @@
      *  `paired` says where it stands for the host: null until checked or
      *  while the helper isn't answering. */
     import { errorText } from './errors.js'
-    import { helperBase, helperPaired, pairHelper, unpairHelper } from './helper-client.js'
+    import { helperPaired, pairHelper, unpairHelper } from './helper-client.js'
 
     /** @type {{ url: string, paired?: boolean | null }} */
     let { url, paired = $bindable(null) } = $props()
@@ -31,6 +31,7 @@
     $effect(() => {
         void url
         stage = 'checking'
+        paired = null
         error = ''
         void check()
     })
@@ -57,17 +58,18 @@
     }
 </script>
 
-{#if stage === 'unreachable'}
+{#if stage === 'checking'}
     <div class="under">
-        <p class="hint warn-text">The local helper isn't answering at {helperBase(url)}. Start it in a studio checkout with <code>pnpm helper</code>, then <button class="link" onclick={check}>check again</button>.</p>
+        <p class="hint" role="status">Checking local helper…</p>
     </div>
-{:else if stage === 'outdated'}
+{:else if stage === 'unreachable' || stage === 'outdated'}
     <div class="under">
-        <p class="hint warn-text">The helper at {helperBase(url)} is from an older studio, before pairing: update your studio checkout (<code>git pull</code>, <code>pnpm install</code>) and restart it with <code>pnpm helper</code>, then <button class="link" onclick={check}>check again</button>.</p>
+        <p class="hint warn-text" role="status">{stage === 'unreachable' ? 'Local helper is unreachable.' : 'Local helper needs an update.'}</p>
+        <p class="hint"><button class="link" onclick={check}>Check again</button> · <a href="/docs/#openai" target="_blank" rel="noreferrer">Helper setup</a></p>
     </div>
 {:else if stage === 'unpaired'}
     <div class="row">
-        <span class="name">Pair</span>
+        <span class="name">Local helper</span>
         <form
             class="pair"
             onsubmit={(e) => {
@@ -75,17 +77,16 @@
                 void pair()
             }}
         >
-            <input class="input" bind:value={code} placeholder="the code the helper printed" autocomplete="off" spellcheck="false" aria-label="Pairing code" />
+            <input class="input" bind:value={code} placeholder="Code from the helper terminal" autocomplete="off" spellcheck="false" aria-label="Pairing code" />
             <button class="btn secondary" type="submit" disabled={busy || code.trim() === ''}>{busy ? 'Pairing…' : 'Pair'}</button>
         </form>
     </div>
     <div class="under">
-        {#if error !== ''}<p class="hint warn-text">{error}</p>{/if}
-        <p class="hint">The helper prints a pairing code in its terminal. Pairing lets this browser use it; code the agent runs can't.</p>
+        {#if error !== ''}<p class="hint warn-text" role="alert">{error}</p>{/if}
     </div>
 {:else if stage === 'paired'}
     <div class="under">
-        <p class="hint">Paired with the local helper at {helperBase(url)}. <button class="link" onclick={unpair} disabled={busy}>Unpair</button></p>
+        <p class="hint">Local helper paired · <button class="link" onclick={unpair} disabled={busy}>Unpair</button></p>
     </div>
 {/if}
 
@@ -133,6 +134,7 @@
         flex: 1;
         min-width: 0;
     }
+    a,
     .link {
         background: none;
         border: none;

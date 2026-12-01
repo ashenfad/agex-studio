@@ -3,9 +3,7 @@
      *  face (its video, or for a voice alone a mark that moves with the
      *  call's audio), what was said, and the call's controls. What the
      *  studio told the persona is kept in the session's record of the
-     *  call, not shown here. It shows in the call's session only, and not
-     *  while the app's pane is on its own, full screen or a phone's app
-     *  pane (the call's chip stands in for it there and elsewhere). On a
+     *  call. The panel opens in the call's own session only. On a
      *  phone or a short window it is a strip: a small face, the latest
      *  lines, the controls. Hanging up closes it;
      *  a call the studio or the service ended keeps its transcript here,
@@ -15,6 +13,9 @@
     import { FEW_SITES } from './call-asks.js'
     import CallMic from './CallMic.svelte'
     import VoiceMark from './VoiceMark.svelte'
+
+    /** @type {{ toggleView: import('svelte').Snippet, onRestart: () => void }} */
+    let { toggleView, onRestart } = $props()
 
     /** @type {HTMLVideoElement | undefined} */
     let video = $state()
@@ -86,11 +87,12 @@
             {/each}
         </ol>
         <div class="controls">
+            {@render toggleView()}
             {#if personaCall.active}
                 <CallMic />
                 <button class="btn hang" onclick={() => personaCall.hangUp()} disabled={personaCall.phase === 'ending'}>Hang up</button>
             {:else}
-                <button class="btn" onclick={() => personaCall.session !== null && personaCall.start(personaCall.session)}>Call again</button>
+                <button class="btn" onclick={onRestart}>Call again</button>
                 <button class="btn secondary" onclick={() => personaCall.dismiss()}>Close</button>
             {/if}
             {#if personaCall.allowed}

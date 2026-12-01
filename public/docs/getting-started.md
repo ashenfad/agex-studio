@@ -38,7 +38,7 @@ it.
 
 ## Settings
 
-Click the **⚙** at the top right. Settings has three tabs.
+Click the **⚙** at the top right to open Settings.
 
 **Model** holds what you need to start, with the rest under
 **Advanced**, whose header sums up what's set ("Auto provider · folds
@@ -100,8 +100,15 @@ permission. See [Sessions](#sessions).
 your own, to use them on another device (see [Sessions](#sessions));
 **Publishing** shares a session as a link (see [Sharing](#sharing)).
 
-Your keys are kept in your browser's storage on this device, each
-sent only to the service it's for.
+**Keys** manages keys for apps and session agents, plus model and
+browser access. Keys are stored in this browser and used only with
+their allowed origins.
+
+**Calls** enables voice calls and configures the call service. See [Voice
+calls](#calls).
+
+Use **Save changes** to apply preferences. Key and access changes,
+helper pairing, and GitHub sync connections apply immediately.
 
 > [!NOTE]
 > Another browser or device means entering your key again: there's no

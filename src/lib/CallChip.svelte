@@ -1,12 +1,11 @@
 <script>
-    /** The call where its band isn't shown: in the header while the
-     *  person looks at another session, and in the app's bar while the
-     *  app's pane is on its own (full screen, or a phone's app pane). It
+    /** The compact call controls in the header or app bar, when the
+     *  panel is minimized or the person looks at another session. It
      *  says whose session the call is in and whether it is on hold, with
      *  the band's controls: the microphone (not on hold, which mutes it),
      *  Hang up, and away from the call's session, Back to it or Move
-     *  here. A call that ended while the app's pane was on its own says
-     *  why here, with Call again and Close. On a phone the app's bar has
+     *  here. A call that ended says why here, with Call again and
+     *  Close. On a phone the app's bar has
      *  room for a few words ("On a call", "On hold"), which give way to
      *  the controls when the bar is full; the header has room for the
      *  icons alone. */
@@ -15,8 +14,8 @@
     import PhoneIcon from './PhoneIcon.svelte'
     import { studio } from './studio.svelte.js'
 
-    /** In the app's bar, not the header. */
-    let { bar = false } = $props()
+    /** @type {{ bar?: boolean, toggleView?: import('svelte').Snippet, onRestart: () => void }} */
+    let { bar = false, toggleView, onRestart } = $props()
 
     const title = $derived(studio.sessions.find((s) => s.name === personaCall.session)?.title || 'New session')
     const here = $derived(studio.current?.name === personaCall.session)
@@ -41,9 +40,10 @@
 
 <div class="chip" class:bar class:held={personaCall.held} class:over={!personaCall.active} role="status">
     <span class="phone"><PhoneIcon size={14} /></span>
+    {@render toggleView?.()}
     {#if !personaCall.active}
         <span class="what" class:warn={personaCall.failure !== null} title={over}>{over}</span>
-        <button onclick={() => personaCall.session !== null && personaCall.start(personaCall.session)}>Call again</button>
+        <button onclick={onRestart}>Call again</button>
         <button class="close" onclick={() => personaCall.dismiss()} aria-label="Close" title="Close">✕</button>
     {:else}
         {#if here}
@@ -54,6 +54,11 @@
             <button class="move" onclick={moveHere} title="Move the call to this session: what you ask goes here from now on">Move here</button>
         {/if}
         {#if !personaCall.held}<CallMic small />{/if}
+        {#if here && personaCall.allowed}
+            <button class="undo" onclick={() => personaCall.undoAllowed()} aria-label="Undo site access granted by voice" title="Undo site access granted by voice">
+                <span class="wide">Undo</span><span class="narrow" aria-hidden="true">↶</span>
+            </button>
+        {/if}
         <button class="hang" onclick={() => personaCall.hangUp()} disabled={personaCall.phase === 'ending'} aria-label="Hang up" title="Hang up">
             <span class="wide">Hang up</span><span class="narrow">End</span>
         </button>
@@ -79,7 +84,8 @@
         color: var(--accent);
     }
     /* in the app's bar, beside the tabs: its words give way before its controls */
-    .chip.bar {
+    .chip.bar,
+    .chip.over {
         flex: 0 1 auto;
     }
     .held .phone,
@@ -132,7 +138,7 @@
     @media (max-width: 700px) {
         .move,
         .wide,
-        .chip:not(.bar) .what {
+        .chip:not(.bar):not(.over) .what {
             display: none;
         }
         .over .what {
@@ -140,6 +146,14 @@
         }
         .narrow {
             display: inline;
+        }
+        .undo {
+            display: grid;
+            place-items: center;
+            width: 1.45rem;
+            height: 1.45rem;
+            padding: 0;
+            font-size: 0.95rem;
         }
     }
 </style>

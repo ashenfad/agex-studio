@@ -164,10 +164,12 @@ OpenAI's **GPT-Live** for them:
    [platform.openai.com/api-keys](https://platform.openai.com/api-keys).
    This is your OpenAI platform account, billed separately from a
    ChatGPT plan.
-2. Open **Settings → Calls**, turn on **Offer calls about a session**,
-   and choose **OpenAI GPT-Live**.
-3. Paste the key, and pick a model and a voice if you like. **Check**
-   asks OpenAI whether it takes the key, without starting a call.
+2. Open **Settings → Calls**, turn on **Enable calls**, and choose
+   **OpenAI GPT-Live** under **Call service**.
+3. Paste the key and pick a voice. **Test connection** checks the key
+   and model without starting a call. To use a different model, open
+   **Advanced** and enter a **Model override**.
+4. Choose **Save changes** to use GPT-Live for calls.
 
 The key stays in this browser. The page sends it in the one request
 that starts each call, and the call itself never carries it. OpenAI
