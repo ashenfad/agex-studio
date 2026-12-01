@@ -43,8 +43,8 @@ It isn't in the Chrome Web Store yet, so Chrome loads it from a folder:
 2. Open `chrome://extensions` and turn on **Developer mode** (top
    right).
 3. Click **Load unpacked** and choose the `agex-studio` folder.
-4. Reload agex.studio. **⚙ Settings → Keys** says the extension is
-   here, under *Sites your agents may open*.
+4. Reload agex.studio. Open **⚙ Settings → Keys → Browser access**
+   and look for **Extension connected**.
 
 Pin it from Chrome's puzzle-piece menu to have its toolbar button,
 for sharing a tab, at hand.
@@ -71,8 +71,8 @@ installs one from a signed package (a `.crx` file) as it downloads:
 2. When the download finishes, Bare offers to install it. It lists
    what the extension may do, the debugger permission among them;
    confirm.
-3. Reload agex.studio. **⚙ Settings → Keys** says the extension is
-   here.
+3. Reload agex.studio. Open **⚙ Settings → Keys → Browser access**
+   and look for **Extension connected**.
 
 The package names the studio's update manifest, so Bare should fetch
 a newer one on its own, as it starts and every few hours. To have one

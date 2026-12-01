@@ -6,6 +6,12 @@ chat stays on screen, and what's said goes into it. Turn calls on in
 **Settings → Calls**, choose a service, and a call button appears in
 the header.
 
+Use **Minimize call** to move the call controls into the header.
+**Expand call** brings back the voice or video panel and captions.
+When the app is full screen or open on its own on a phone, the app bar
+shows compact controls by default. You can expand the call there while
+keeping the app open.
+
 | Service | What it needs | Billed |
 |---|---|---|
 | **Phonic** | the local helper, holding your Phonic API key | by Phonic, by the minute; long silences cost far less |
@@ -36,11 +42,12 @@ It's the same helper that runs a ChatGPT plan (see
    environment, and start the helper (`pnpm helper`; how to get it is
    under [Run the helper](#openai)). It prints
    `PHONIC_API_KEY is set`.
-3. Open **Settings → Calls**, turn on **Offer calls about a session**,
-   choose **Phonic**, and pair this browser with the code the helper
+3. Open **Settings → Calls**, turn on **Enable calls**, choose
+   **Phonic** under **Call service**, and pair this browser with the code the helper
    printed, if you haven't already.
-4. Pick a voice. **Check** has the helper ask Phonic for a pass,
+4. Pick a voice. **Test connection** has the helper ask Phonic for a pass,
    without starting a call.
+5. Choose **Save changes** to use Phonic for calls.
 
 Phonic bills by the minute of the call. Silences longer than ten
 seconds, as while the agent works on something, are billed at a small

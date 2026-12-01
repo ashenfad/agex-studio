@@ -21,9 +21,9 @@ exchange and again every few turns, so the name follows the work. Name
 it yourself (double-click its name in the list, or in its **⋯**
 dialog) and that name stays.
 
-Hover a session in the list for its tools: **⑂** forks it (with its
-conversation), and **⋯** opens its dialog: its name, the other forks,
-export, publish and delete.
+Hover a session in the list to find its tools. **⑂** forks it with
+history. **⋯** opens **Session details**, where you can rename, fork,
+export, publish or delete the session.
 
 ## Working in several at once
 
@@ -62,18 +62,18 @@ haven't delivered are dropped.
 
 ## Forks
 
-**⑂** beside a session, or **Fork** in its **⋯** dialog:
+Choose **Fork…** in **Session details**, select what to include, then
+choose **Create fork**.
 
-- **With its conversation** (what **⑂** does): a copy with everything,
-  to try another direction without losing this one.
-- **Its files only**: the same files, a fresh conversation.
-- **As it is now**: the files and the conversation as they are,
-  without the history behind them. Much smaller, but its earlier
-  turns can't be undone. Its screenshots are made smaller too, and
-  those from turns the agent has already summarized become
-  thumbnails.
+- **With history** includes files, conversation, and the history needed
+  to undo earlier turns. The **⑂** shortcut uses this option.
+- **Current state** keeps the files and conversation in a smaller
+  copy. Earlier turns can no longer be undone. Screenshots are made
+  smaller, and those from summarized turns become thumbnails.
+- **Files only** starts a fresh conversation with the same files.
 
-A fork is a session like any other: rename it, delete it, publish it.
+A fork gets its own copy of the app's database if there is one.
+Changes made in the fork's database stay in the fork.
 
 ## Files
 
@@ -96,29 +96,32 @@ fold is.
 
 ## Bundles: export and import
 
-**Export** (in the session's **⋯** dialog) saves it as a `.agex` file:
+Choose **Export…** in **Session details**, select what to include, then
+choose **Download .agex**.
 
-- **As it is now**: its files and conversation, without the history.
-  Smaller.
-- **With its history**: every commit, so each turn can still be undone
-  after import.
+- **Current state** keeps the files and conversation in a smaller
+  copy. Earlier turns can no longer be undone.
+- **With history** includes files, conversation, and the history needed
+  to undo earlier turns after import.
 
-**Import…** (beside **+ New session**) opens a `.agex` file as a new
-session. Importing the same bundle again goes to the copy you already
-have.
+At the bottom of the session sidebar, choose **Import session…** to open
+a `.agex` file as a new session. Importing the same bundle again opens
+the copy you already have.
 
 A bundle holds the session's files and conversation. It doesn't hold
 your settings or keys, or the data its app saved.
 
 ## Deleting
 
-**Delete…** in the **⋯** dialog removes a session from this browser,
-for good. With sync on, a synced session asks:
+Choose **Delete…** in **Session details**. For a session in the sync
+repo, choose where to remove it.
 
-- **From this device**: it stays in your sync repo, and shows under
-  *In the sync repo* to download again.
-- **Everywhere**: it goes to your sync repo's trash, on every device,
-  and can be restored until the trash is emptied.
+- **This device only** removes the local copy. Download the synced copy
+  again from **Cloud**.
+- **All devices** moves the session to the sync repo's trash. You can
+  restore it until the trash is emptied.
+
+For a local session, **Delete permanently** removes it from this browser.
 
 ## Syncing across devices
 
@@ -128,13 +131,13 @@ no agex.studio server in between.
 
 ### Connecting
 
-In **⚙ Settings → Sync**:
+In **⚙ Settings → Sync & sharing**:
 
 1. **Make a private repo** on GitHub, and tick "Add a README" (the
    repo needs a first commit).
 2. **Make a fine-grained token** with access to only that repo, and
    the permission *Contents: read and write*.
-3. **Paste the token** and click **Connect**. If the token can reach
+3. **Paste the token** and click **Connect GitHub**. If the token can reach
    several repos, pick the one to sync through.
 
 **Disconnect** forgets the repo on this device only; the repo and its
@@ -168,8 +171,9 @@ before they synced, its row says so, with two choices:
 
 ### Sessions in the repo, and the trash
 
-- **In the sync repo** lists sessions there that aren't on this
-  device, each with **Download**.
+- Expand **Cloud** to see sessions available to download.
+  **Download** appears when you hover over a session or tab to its
+  button. On touch screens, the button is always visible.
 - **Trash** lists sessions deleted everywhere: **Restore** brings one
   back; **Empty the trash…** deletes them for good, on every device.
 - A session moved to the trash on another device leaves this one

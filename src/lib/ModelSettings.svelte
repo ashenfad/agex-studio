@@ -219,7 +219,7 @@
         <div class="under">
             <RouterKeyCheck key={s.routerKey} bind:status={keyStatus} />
             {#if keyStatus === 'empty' || keyStatus === 'rejected'}
-                <p class="hint">Make one at <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">openrouter.ai/keys</a>. It stays in this browser, and goes only to OpenRouter.</p>
+                <p class="hint"><a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">Create an OpenRouter key</a></p>
             {/if}
         </div>
         <div class="row">
@@ -262,16 +262,22 @@
                     <div><button class="connect" onclick={connectPlan}>Continue with ChatGPT</button></div>
                 </div>
                 <div class="under">
-                    {#if plan.signing_in}<p class="hint">Finish signing in in the tab it opened.</p>{/if}
-                    {#if plan.signed_in}<p class="hint warn-text">Signed in as {plan.email}, without plan usage: continue again and allow it.</p>{/if}
-                    {#if plan.last_error}<p class="hint warn-text">The last sign-in ended: {plan.last_error === 'account_mismatch' ? 'that was a different ChatGPT account from the one signed in before' : plan.last_error}.</p>{/if}
-                    {#if plan.signed_in || plan.registered}<p class="hint">To use another ChatGPT account, <button class="link" onclick={signOutPlan} disabled={signingOut}>{signingOut ? 'signing out…' : 'sign out'}</button> first.</p>{/if}
-                    <p class="hint">A ChatGPT Plus or Pro plan pays for the agent's model requests, with no API key. <a href="/docs/#openai" target="_blank" rel="noreferrer">How it works</a></p>
+                    {#if plan.signing_in}
+                        <p class="hint" role="status">Finish signing in in the ChatGPT tab.</p>
+                    {:else if plan.last_error}
+                        <p class="hint warn-text" role="status">{plan.last_error === 'account_mismatch' ? 'Sign in with the same ChatGPT account, or sign out to switch accounts.' : plan.last_error}</p>
+                    {:else if plan.signed_in}
+                        <p class="hint warn-text" role="status">Signed in as {plan.email}. Continue again to allow plan usage.</p>
+                    {/if}
+                    <p class="hint">
+                        <a href="/docs/#openai" target="_blank" rel="noreferrer">ChatGPT plan setup</a>
+                        {#if plan.signed_in || plan.registered} · <button class="link" onclick={signOutPlan} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button>{/if}
+                    </p>
                 </div>
             {:else}
                 <div class="row">
                     <span class="name">Account</span>
-                    <span class="hint inline">{plan.email} · Using ChatGPT plan · <a href={USAGE_URL} target="_blank" rel="noreferrer">Manage usage</a> · <button class="link" onclick={signOutPlan} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button></span>
+                    <span class="hint inline">{plan.email} · <a href={USAGE_URL} target="_blank" rel="noreferrer">Manage usage</a> · <button class="link" onclick={signOutPlan} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button></span>
                 </div>
                 {#if showNotice}
                     <div class="notice" role="status">

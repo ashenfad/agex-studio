@@ -53,18 +53,18 @@ too, so an undo past an import's first turn undoes its `source`.
 
 The session list's fork actions:
 
-- **Fork** (`full`): `ws.fork`, a branch at the head; the conversation
-  comes along, rebound to the child.
-- **Fork with files only** (`fresh`): the files, no conversation.
-- **Fork as it is now** (`compact`): a snapshot of the head without its
+- **With history** (`full`) uses `ws.fork` to branch at the head and
+  rebind the conversation to the child.
+- **Files only** (`fresh`) keeps the files and starts a fresh conversation.
+- **Current state** (`compact`) makes a snapshot of the head without its
   history (`snapshotBranch`), adopted as a new session. Much smaller;
   its earlier turns can't be undone.
 
-The app's data is copied to a fork (`copyAppStorage`). Its database
-(`agex.db`) is shared with the fork, or, if the person ticks "With its
-own copy of the app's database", copied as it is now into a database
-of the fork's own (`forkSharing` in `studio.svelte.js`; see
-[app-preview.md](app-preview.md)).
+The app's data is copied to a fork (`copyAppStorage`). User-created
+forks also take a separate copy of the app's database (`agex.db`).
+The internal fork used to keep a session's work during sync conflict
+resolution continues to share the database (`forkSharing` in
+`studio.svelte.js`). See [app-preview.md](app-preview.md).
 
 ### Snapshots
 
@@ -131,7 +131,7 @@ full images read from this device's media store, the smaller copies
 elsewhere.
 
 Sessions from before keep their images inline, and every reader takes
-them. One moves over by a compact fork ("Fork as it is now", above),
+them. One moves over by a compact fork (**Current state**, above),
 the old one deleted once the fork looks right: the fork holds its
 images by reference, and deleting the old one everywhere (then
 emptying the trash) is what frees its weight, here and in the sync
@@ -224,8 +224,8 @@ person picks:
   stays in the history.
 
 **Elsewhere.** The repo's other sessions show as cloud sessions to
-download. Delete asks "From this device" (it stays in the repo) or
-"Everywhere" (into the repo's trash, `archived/<session>`, restorable
+download. Delete asks **This device only** (it stays in the repo) or
+**All devices** (into the repo's trash, `archived/<session>`, restorable
 until emptied). A session archived on another device and unchanged
 here (its app data too) is removed here on the next sweep; changed
 here, it is marked `remote-gone`: sync it again, or delete it here.
@@ -318,7 +318,7 @@ an old session's weight only once that session is deleted for good.
 
 ## Gists and links
 
-Publishing (`PublishDialog.svelte`, `Distribution.publish`, `gist.js`) puts
+Publishing (`SessionDialog.svelte`, `Distribution.publish`, `gist.js`) puts
 a session's bundle (as it is now, or with its history) in a **secret
 gist** as one file, `<slug>.agex.b64`. Publishing again updates the
 same gist (`PATCH`, keeping the file), so its links stay; a gist gone

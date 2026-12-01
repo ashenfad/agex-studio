@@ -5,7 +5,7 @@
      * app and the files), split where the person drags it; the app full
      * screen; and the settings for the model.
      */
-    import { onMount, untrack } from 'svelte'
+    import { onMount, tick, untrack } from 'svelte'
     import { errorText } from './lib/errors.js'
     import { readLocal, writeLocal } from './lib/local.js'
     import { layout } from './lib/layout.svelte.js'
@@ -233,14 +233,36 @@
             studio.current?.name === personaCall.session &&
             (personaCall.active || personaCall.lines.length > 0 || personaCall.failure !== null || personaCall.ended !== null),
     )
-    /** As its band, above the session; with the app's pane on its own
-     *  (full screen, or a phone's app pane), as its chip in the app's bar. */
-    const showCall = $derived(callHere && !appAlone)
-    /** The call's chip in the app's bar, while the app's pane is on its
-     *  own: for a call here, or one on hold in another session. */
-    const callInBar = $derived(appAlone && (callHere || personaCall.active))
-    /** The call's chip in the header: a call away from the session shown. */
-    const callInHeader = $derived(personaCall.active && !showCall)
+    /** Each layout remembers its own display choice during this call. */
+    let expandedInStudio = $state(true)
+    let expandedInApp = $state(false)
+    const showCall = $derived(callHere && (appAlone ? expandedInApp : expandedInStudio))
+    const showChip = $derived(!showCall && (callHere || personaCall.active))
+    const callInHeader = $derived(!appAlone && showChip)
+    const callInBar = $derived(appAlone && showChip)
+
+    /** @param {string | null | undefined} name */
+    function startCall(name) {
+        if (name == null || personaCall.active) return
+        expandedInStudio = true
+        expandedInApp = false
+        void personaCall.start(name)
+    }
+
+    const restartCall = () => startCall(personaCall.session)
+
+    /** @type {HTMLButtonElement | undefined} */
+    let callToggle = $state()
+
+    async function toggleCallView() {
+        const focused = document.activeElement === callToggle
+        if (appAlone) expandedInApp = !expandedInApp
+        else expandedInStudio = !expandedInStudio
+        if (focused) {
+            await tick()
+            callToggle?.focus({ preventScroll: true })
+        }
+    }
 </script>
 
 {#if playing && fetchingGist}
@@ -279,13 +301,12 @@
         <a class="icon" href="/docs/" target="_blank" rel="noreferrer" aria-label="Help: the docs" title="Help: how the studio works (opens the docs)">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
         </a>
-        {#if personaCall.active}
-            <!-- the band has the call's controls where it shows -->
-            {#if callInHeader}<CallChip />{/if}
-        {:else if $settingsStore.personaCalls}
+        {#if callInHeader}
+            <CallChip toggleView={callHere ? callViewToggle : undefined} onRestart={restartCall} />
+        {:else if !personaCall.active && $settingsStore.personaCalls}
             <button
                 class="icon"
-                onclick={() => studio.current !== null && personaCall.start(studio.current.name)}
+                onclick={() => startCall(studio.current?.name)}
                 disabled={studio.current === null}
                 aria-label="Start a call about this session"
                 title="Talk instead of typing: a call with a live persona about this session"
@@ -306,7 +327,7 @@
         </aside>
         <main>
             {#if showCall}
-                <PersonaPane />
+                <PersonaPane toggleView={callViewToggle} onRestart={restartCall} />
             {/if}
             {#if failed}
                 <p class="note">The store couldn't open: {failed}</p>
@@ -343,7 +364,25 @@
 {/if}
 
 {#snippet callChip()}
-    <CallChip bar />
+    <CallChip bar toggleView={callHere ? callViewToggle : undefined} onRestart={restartCall} />
+{/snippet}
+
+{#snippet callViewToggle()}
+    {@const label = showCall ? 'Minimize call' : 'Expand call'}
+    <button
+        type="button"
+        class="call-toggle"
+        class:compact={!showCall}
+        bind:this={callToggle}
+        onclick={toggleCallView}
+        aria-label={label}
+        aria-expanded={showCall}
+        title={label}
+    >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d={showCall ? 'm6 9 6 6 6-6' : 'm6 15 6-6 6 6'} />
+        </svg>
+    </button>
 {/snippet}
 
 {#if personaCall.active}
@@ -413,6 +452,27 @@
     }
     .icon.on {
         color: var(--text);
+    }
+    .call-toggle {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 1.75rem;
+        height: 1.75rem;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text);
+        cursor: pointer;
+    }
+    .call-toggle.compact {
+        width: 1.45rem;
+        height: 1.45rem;
+        border-radius: 999px;
+    }
+    .call-toggle:hover {
+        background: var(--surface-hover);
     }
     .sync-mark {
         color: var(--warning);
