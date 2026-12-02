@@ -146,6 +146,10 @@ export class ChatSession {
      *  tool result. @type {{ id: string, text: string }[]} */
     queued = $state([]);
     busy = $state(false);
+    /** A turn has ended and its record is being read back: its run is
+     *  in `runs` already, so the live turn isn't drawn beside it while
+     *  the rest (folds, files, title) is read. */
+    settling = $state(false);
     /** The context the next request carries, in tokens, as the fold
      *  policy measures it; during a turn, the latest request's, as the
      *  provider reported it. Null until it's known. @type {number | null} */
@@ -436,10 +440,11 @@ export class ChatSession {
     async observed() {
         try {
             await this.ws?.refresh();
-            await this.#reloadAfter();
+            await this.#reloadAfter(() => (this.settling = true));
         } finally {
             this.live = [];
             this.busy = false;
+            this.settling = false;
         }
         void this.#measure();
     }
@@ -450,12 +455,16 @@ export class ChatSession {
         return this.runs.at(-1)?.status === "interrupted";
     }
 
-    /** Read the record, the folds, the files and the title again. */
-    async reload() {
+    /** Read the record, the folds, the files and the title again.
+     *  `landed`, if given, runs in the same tick the runs take their
+     *  place, before the rest is read.
+     *  @param {() => void} [landed] */
+    async reload(landed) {
         const ws = this.ws;
         if (ws === null) return;
         const reader = new Agent({ model: new ScriptedProvider([]) }).session(ws);
         this.runs = keepUnchanged(this.runs, await reader.runs());
+        landed?.();
         /** @type {Record<string, string>} */
         const starts = {};
         const plane = ws.plane(PLANE);
@@ -487,10 +496,11 @@ export class ChatSession {
 
     /** Read the record again once a turn or a fold has ended: a failure
      *  is told in `error` (beside any the turn left), not thrown, so
-     *  what ends the turn still runs. */
-    async #reloadAfter() {
+     *  what ends the turn still runs.
+     *  @param {() => void} [landed] as `reload` takes it */
+    async #reloadAfter(landed) {
         try {
-            await this.reload();
+            await this.reload(landed);
         } catch (e) {
             this.error ??= `couldn't read the session back: ${errorText(e)}`;
         }
@@ -782,9 +792,10 @@ export class ChatSession {
                 dbRestores.cancel(this.name);
                 // a woken turn that found nothing waiting opened on nothing
                 this.#awaitingOpening = false;
-                await this.#reloadAfter();
+                await this.#reloadAfter(() => (this.settling = true));
                 this.live = [];
                 this.busy = false;
+                this.settling = false;
                 letGo();
                 // told before a turn on what it missed can start
                 this.#tell({ type: "ended", status: this.#lastStatus, reply: lastWords(this.runs.at(-1)), error: this.error });

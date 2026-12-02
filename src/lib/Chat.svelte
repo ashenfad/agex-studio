@@ -270,7 +270,8 @@
             </div>
         {/if}
         {#if session.busy}
-            <LiveTurn {session} prompt={session.prompt} parts={session.live} />
+            <!-- once the turn's run is read back it's drawn above, in this one's place -->
+            {#if !session.settling}<LiveTurn {session} prompt={session.prompt} parts={session.live} />{/if}
             <!-- the one card the session's agent asks with now, by its kind -->
             {@const askedKey = keyRequests.open(session.name)}
             {@const askedSites = siteRequests.open(session.name)}
