@@ -89,3 +89,27 @@ describe("a delegate's view opened mid-turn", () => {
         await session.close();
     });
 });
+
+describe("a delegate's turn ending", () => {
+    it("draws the live turn no longer once its run is read back, while the rest is read", async () => {
+        const { ws, session } = await delegateView();
+        turnBegins();
+        await session.open(ws);
+        runnerSends(0, session);
+        expect(session.busy).toBe(true);
+        expect(session.settling).toBe(false);
+        // the files are read after the runs: by then the run has landed
+        /** @type {{ busy: boolean, settling: boolean } | null} */
+        let midway = null;
+        const refreshFiles = session.refreshFiles.bind(session);
+        session.refreshFiles = async () => {
+            midway = { busy: session.busy, settling: session.settling };
+            await refreshFiles();
+        };
+        await session.observed();
+        expect(midway).toEqual({ busy: true, settling: true });
+        expect(session.busy).toBe(false);
+        expect(session.settling).toBe(false);
+        await session.close();
+    });
+});
