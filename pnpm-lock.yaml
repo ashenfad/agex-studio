@@ -18,8 +18,8 @@ importers:
         specifier: ^0.4.0
         version: 0.4.0
       '@agex-ts/world':
-        specifier: ^0.3.0
-        version: 0.3.0
+        specifier: ^0.4.1
+        version: 0.4.1
       '@ai-sdk/anthropic':
         specifier: 4.0.79
         version: 4.0.79(zod@4.6.5)
@@ -36,8 +36,8 @@ importers:
         specifier: 3.1.0
         version: 3.1.0(ai@7.0.138(zod@4.6.5))(zod@4.6.5)
       agex-ts:
-        specifier: ^0.8.0
-        version: 0.8.0
+        specifier: ^0.9.0
+        version: 0.9.0
       dompurify:
         specifier: ^3.4.12
         version: 3.4.17
@@ -102,8 +102,8 @@ packages:
     resolution: {integrity: sha512-lR00a6S6KBDIUI7F00W+BK0v5pXOZ5J0KFTEBTBeFx/lhmXJzPuuiErHtAjN8vzEIrZabr9o8zngDM9qrZr46Q==}
     engines: {node: '>=22'}
 
-  '@agex-ts/world@0.3.0':
-    resolution: {integrity: sha512-MkLo1PtM9e1JNKFhxn5I3SrgNEWmQvE4U5jpC1cuex9wtZvNO8k/Ygadl1LT3vTGs7OZtmRPgGnjUSxAZ0b5/w==}
+  '@agex-ts/world@0.4.1':
+    resolution: {integrity: sha512-bb54+ugsxFq9Y/coIxL0AU/oLfLRSH6hU8FuCeod5u3KOXoiyOekCI/TwLlRvw++gdEUFI4mzVlCu8IwgSO4eQ==}
     engines: {node: '>=22'}
 
   '@ai-sdk/anthropic@4.0.79':
@@ -716,8 +716,8 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
-  agex-ts@0.8.0:
-    resolution: {integrity: sha512-XUfKM0mr8ThU8cSejZW72jXBqLrvAf2qEScuY/D/qqsvkp8h+mWTaEQF6CVUWRAuD3ZgCTo3cO7GUs+5SfAmSQ==}
+  agex-ts@0.9.0:
+    resolution: {integrity: sha512-6O68VGi23xWZ+D7MJCv6bFAz7abv2QbOvLYEHBI7a1fnkalcLgSnQoo5C1EmzpkTyR1iKlgQtqdF6UM4uLPwoA==}
     engines: {node: '>=22'}
 
   ai@7.0.138:
@@ -1287,7 +1287,7 @@ snapshots:
       fflate: 0.8.3
       superjson: 2.2.6
 
-  '@agex-ts/world@0.3.0':
+  '@agex-ts/world@0.4.1':
     dependencies:
       '@agex-ts/kvgit': 0.5.0
       '@agex-ts/termish': 0.4.0
@@ -1738,10 +1738,10 @@ snapshots:
 
   acorn@8.19.0: {}
 
-  agex-ts@0.8.0:
+  agex-ts@0.9.0:
     dependencies:
       '@agex-ts/kvgit': 0.5.0
-      '@agex-ts/world': 0.3.0
+      '@agex-ts/world': 0.4.1
       '@ai-sdk/provider': 4.0.27
       '@standard-schema/spec': 1.1.0
 

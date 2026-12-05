@@ -203,9 +203,9 @@ export class StudioRunner {
     /**
      * @param {string} session
      * @param {string} task
-     * @param {{ budget?: unknown, signal: AbortSignal }} opts
+     * @param {{ budget?: unknown, signal: AbortSignal, inbox?: Inbox }} opts
      */
-    async run(session, task, { budget, signal }) {
+    async run(session, task, { budget, signal, inbox = new Inbox() }) {
         const wakes = typeof budget === "number" ? budget : DELEGATE_WAKES;
         const child = await this.ws.store.open(session, this.ws.settings);
         const depth = depthOf(session);
@@ -213,13 +213,14 @@ export class StudioRunner {
         /** A woken turn is starting, its opening (its own delegates'
          *  answers) not yet delivered. */
         let awaiting = false;
-        const inbox = new Inbox({
-            onDelivered: (notes) => {
-                if (!awaiting) return;
-                awaiting = false;
-                openings[session] = inbox.render(notes);
-                this.host.observe(session)?.opened(openings[session]);
-            },
+        // the inbox its helper keeps for it, so what its parent asks while
+        // it works reaches it at its next tool result; this run listens
+        // for a woken turn's opening, and lets go when it ends
+        const unlisten = inbox.listen((notes) => {
+            if (!awaiting) return;
+            awaiting = false;
+            openings[session] = inbox.render(notes);
+            this.host.observe(session)?.opened(openings[session]);
         });
         // its own session's model: a full fork's history opens with the
         // parent's, so under the parent's name its requests would carry
@@ -283,6 +284,7 @@ export class StudioRunner {
             if (e instanceof Ended) return e.reply;
             throw e;
         } finally {
+            unlisten();
             letGo();
             delete doing[session];
             delete openings[session];
