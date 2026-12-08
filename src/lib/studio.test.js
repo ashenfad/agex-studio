@@ -127,6 +127,24 @@ describe("the studio's sessions and the vault", () => {
         expect([...infos.keys()].sort()).toEqual(["s-ownx", "s-ownx.helper"]);
     });
 
+    it("asks for a sweep of the store after a removal, rather than waiting for one", async () => {
+        infos.set("s-own", { name: "s-own", title: "", createdAt: 0, updatedAt: 0 });
+        const studio = new Studio();
+        await studio.refresh();
+        studio.current = /** @type {any} */ ({ name: "elsewhere" });
+        const request = vi.spyOn(studio.storeSweep, "request").mockImplementation(() => {});
+        await studio.remove("s-own");
+        expect(request).toHaveBeenCalledOnce();
+        expect(infos.has("s-own")).toBe(false);
+    });
+
+    it("sweeps the store only while nothing in the page runs", async () => {
+        const studio = new Studio();
+        expect(await studio.storeSweep.idle()).toBe(true);
+        vi.spyOn(studio, "working").mockReturnValue(true);
+        expect(await studio.storeSweep.idle()).toBe(false);
+    });
+
     it("look at another session when the one looked at is a delegate of a session removed", async () => {
         for (const name of ["s-own", "s-own.helper", "s-other"]) infos.set(name, { name, title: "", createdAt: 0, updatedAt: 0 });
         const studio = new Studio();

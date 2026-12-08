@@ -5,7 +5,7 @@ import { FakeLocks } from "./fake-locks.js";
 import { OPEN_LOCK, RetentionSweeper, SWEEP_LOCK, holdOpen, openAnywhere, sweepStore } from "./retention.js";
 
 const HOUR = 3_600_000;
-const IDLE = { idle: HOUR, minAge: 0 };
+const IDLE = { idle: HOUR };
 const LONG_AGO = 2 * HOUR;
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -266,6 +266,17 @@ describe("the sweeper", () => {
         const sweeper = new RetentionSweeper({ store: async () => store, open: () => [], hours: () => 1, locks });
         expect(await sweeper.run()).toEqual([]);
         expect(await store.sessions()).toContain("s.call-t1");
+    });
+
+    it("asks for a collection after a sweep that deleted something, and only then", async () => {
+        await session("s");
+        await forkedCall("s", "s.call-t1");
+        let asked = 0;
+        const sweeper = new RetentionSweeper({ store: async () => store, open: () => [], hours: () => 1, locks: fakeLocks().locks, swept: () => (asked += 1) });
+        expect(await sweeper.run()).toEqual(["s.call-t1"]);
+        expect(asked).toBe(1);
+        expect(await sweeper.run()).toEqual([]);
+        expect(asked).toBe(1);
     });
 
     it("sweeps what's idle past the setting, sparing what this page has open", async () => {

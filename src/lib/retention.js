@@ -29,9 +29,6 @@ export const OPEN_LOCK = "agex-studio:open:";
 export const SWEEP_LOCK = "agex-studio:sweep";
 /** How often an open studio sweeps, after once when it opens. */
 export const SWEEP_EVERY = 60 * 60 * 1000;
-/** Seconds a deleted session's commits are kept before collection, so
- *  a page still reading one finds it. */
-const GRACE = 3600;
 const HOUR = 60 * 60 * 1000;
 
 /** This browser's Web Locks, if it has them. @returns {LockManager | undefined} */
@@ -100,14 +97,14 @@ export async function openAnywhere(mine, locks = browserLocks()) {
 /**
  * Sweep `store` of what has sat idle `idle` milliseconds (see this
  * module's head), sparing every session in `open` and the sessions
- * above each; the names deleted, sorted. Deleted commits are collected
- * after `minAge` seconds.
+ * above each; the names deleted, sorted. Their commits stay until the
+ * store is next collected (`store.clean()`).
  *
  * @param {Store} store
- * @param {{ idle: number, open: Iterable<string>, minAge?: number, now?: () => number }} opts
+ * @param {{ idle: number, open: Iterable<string>, now?: () => number }} opts
  * @returns {Promise<string[]>}
  */
-export async function sweepStore(store, { idle, open, minAge = GRACE, now }) {
+export async function sweepStore(store, { idle, open, now }) {
     // sorted, so a session comes before the sessions below it
     const names = await store.sessions();
     const exists = new Set(names);
@@ -143,7 +140,7 @@ export async function sweepStore(store, { idle, open, minAge = GRACE, now }) {
             // swept with a session above it, below
             if ([...gone].some((g) => g === name || below(g, name))) continue;
             const table = /** @type {import("@agex-ts/world").CallTable} */ (tables.get(name));
-            for (const swept of await table.sweep({ idle, spare, minAge })) gone.add(swept);
+            for (const swept of await table.sweep({ idle, spare })) gone.add(swept);
         }
 
         // what's below a session swept, or whose parent is gone, goes too
@@ -160,7 +157,7 @@ export async function sweepStore(store, { idle, open, minAge = GRACE, now }) {
         }
         const left = [];
         for (const name of orphans) if (await store.exists(name)) left.push(name);
-        if (left.length > 0) await store.delete(left, { minAge });
+        if (left.length > 0) await store.delete(left);
         return [...gone].sort();
     } finally {
         for (const table of tables.values()) table.close();
@@ -170,7 +167,8 @@ export async function sweepStore(store, { idle, open, minAge = GRACE, now }) {
 /**
  * The studio's retention sweep: once soon after the page opens, then
  * every `SWEEP_EVERY`, in one page at a time, while the
- * `retentionHours` setting is above 0.
+ * `retentionHours` setting is above 0. A sweep that deleted anything
+ * calls `swept`, for a collection of the store to take what they kept.
  */
 export class RetentionSweeper {
     /** @type {ReturnType<typeof setInterval> | null} */
@@ -179,6 +177,7 @@ export class RetentionSweeper {
     #open;
     #hours;
     #locks;
+    #swept;
 
     /**
      * @param {{
@@ -186,14 +185,17 @@ export class RetentionSweeper {
      *   open: () => Iterable<string>,
      *   hours?: () => number,
      *   locks?: LockManager,
+     *   swept?: () => void,
      * }} options `open`: the sessions this page has open; `hours`: how
-     *   long a session sits idle before it goes, 0 never
+     *   long a session sits idle before it goes, 0 never; `swept`: told
+     *   after a sweep that deleted something
      */
-    constructor({ store, open, hours = () => getSettings().retentionHours, locks = browserLocks() }) {
+    constructor({ store, open, hours = () => getSettings().retentionHours, locks = browserLocks(), swept = () => {} }) {
         this.#store = store;
         this.#open = open;
         this.#hours = hours;
         this.#locks = locks;
+        this.#swept = swept;
     }
 
     /** Sweep now, then every `SWEEP_EVERY`; again does nothing. */
@@ -218,8 +220,10 @@ export class RetentionSweeper {
             const open = await openAnywhere(this.#open(), locks);
             return sweepStore(await this.#store(), { idle: hours * HOUR, open });
         };
-        if (locks === undefined) return sweep();
-        return locks.request(SWEEP_LOCK, { ifAvailable: true }, (lock) => (lock === null ? [] : sweep()));
+        /** @type {string[]} */
+        const gone = locks === undefined ? await sweep() : await locks.request(SWEEP_LOCK, { ifAvailable: true }, (lock) => (lock === null ? [] : sweep()));
+        if (gone.length > 0) this.#swept();
+        return gone;
     }
 
     async #runQuietly() {

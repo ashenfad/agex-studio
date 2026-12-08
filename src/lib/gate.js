@@ -92,6 +92,9 @@ export class SessionBusy extends Error {
     }
 }
 
+/** The name of a session's turn lock, after this prefix. */
+export const TURN_LOCK = "agex-studio:turn:";
+
 /**
  * Hold session `session`'s turn lock, which a page holds while a turn
  * or a fold runs there, so two pages never run one session's turns at
@@ -106,7 +109,7 @@ export function turnLock(session) {
     if (locks === undefined) return Promise.resolve(() => {});
     return new Promise((resolve, reject) => {
         locks
-            .request(`agex-studio:turn:${session}`, { ifAvailable: true }, (lock) => {
+            .request(`${TURN_LOCK}${session}`, { ifAvailable: true }, (lock) => {
                 if (lock === null) return resolve(null);
                 return new Promise((letGo) => resolve(() => letGo(undefined)));
             })
