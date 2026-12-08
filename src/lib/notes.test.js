@@ -100,6 +100,7 @@ describe("the end of a call that ran on in the background", () => {
             how: "finished",
             took: "42 s",
             body: "read #n → 2\nscreenshot 1: attached",
+            held: null,
         });
         expect(callEnd("Call t4 (test_app: live: read (#n)) ended with an error after 1.5 s. Its result:\nno #n")).toMatchObject({
             command: "live: read (#n)",
@@ -113,6 +114,14 @@ describe("the end of a call that ran on in the background", () => {
             body: "TypeError: no frame",
         });
         expect(callEnd("build #7 finished")).toBeNull();
+    });
+
+    it("names the session a call run on a fork keeps its change on, when it no longer applied", () => {
+        const text =
+            "Call t2 (terminal: npm run build) ended with an error after 14 s. Its result:\nbuilt\n" +
+            "[this call's changes were NOT applied to the workspace: /workspace/app/main.js changed in the workspace since the call began. They are held on session demo.call-3fa2c1.]";
+        expect(callEnd(text)).toMatchObject({ how: "error", held: "demo.call-3fa2c1" });
+        expect(callEnd("Call t3 (run_ts: build()) finished after 2.0 s. Its result:\nok")).toMatchObject({ held: null });
     });
 
     it("comes apart from what else woke the session, and what the person said beside it", async () => {

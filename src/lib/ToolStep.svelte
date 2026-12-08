@@ -5,9 +5,10 @@
      * steps"), opening to what it was asked and what came back: code
      * highlighted, a command as a prompt, an edit as the lines it took
      * out and put in, and the result with any images. A command that
-     * exited non-zero says so quietly; only what failed is red. An
-     * image opens larger, and one kept by reference opens to its full
-     * image (`ImageView`).
+     * exited non-zero says so quietly; only what failed is red. A call
+     * whose change no longer applied to the session says it is held, and
+     * where. An image opens larger, and one kept by reference opens to its
+     * full image (`ImageView`).
      */
     import { outcome, resultLines, stepLine } from './activity.js'
     import { highlightCode } from './highlight.js'
@@ -59,6 +60,8 @@
         {#if pictures}<span class="act-rest">{pictures}</span>{/if}
         {#if ended.kind === 'exit'}<span class="act-rest exited">· exit {ended.code}</span>{/if}
         {#if ended.kind === 'failed'}<span class="act-rest failed">· failed</span>{/if}
+        {#if ended.kind === 'held'}<span class="act-rest held" title={`Its change wasn't applied to the session: it is held on session ${ended.session}. Open the call to see why.`}>· held</span>{/if}
+        {#if ended.kind === 'stopped'}<span class="act-rest stopped">· stopped</span>{/if}
         {#if cutOff}<span class="act-rest">· no result</span>{/if}
         <span class="act-chev">⌄</span>
     </button>
@@ -123,11 +126,14 @@
     }
     /* how it ended stays whole; the subject is what shortens */
     .exited,
-    .failed {
+    .failed,
+    .held,
+    .stopped {
         flex-shrink: 0;
     }
     .warn,
-    .exited {
+    .exited,
+    .held {
         color: var(--caution);
     }
     .bad,

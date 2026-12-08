@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupPhrases, groupWork, outcome, resultLines, stepLine } from "./activity.js";
+import { groupPhrases, groupWork, heldOn, outcome, resultLines, stepLine } from "./activity.js";
 
 /** @param {string} name @param {Record<string, unknown>} args */
 const tool = (name, args) => /** @type {const} */ ({ kind: "tool", name, args, result: "", isError: false, images: [] });
@@ -92,6 +92,30 @@ describe("how a call ended", () => {
         ]);
         // a failure with no marks is wholly the failure
         expect(resultLines(ended("file_edit", "edit failed: no match", true))).toEqual([{ text: "edit failed: no match", tone: "bad" }]);
+    });
+
+    it("says where a call run on a fork keeps a change that no longer applied", () => {
+        const held =
+            "[this call's changes were NOT applied to the workspace: /workspace/a.txt changed in the workspace since the call began. They are held on session demo.call-3fa2c1.]";
+        const cwd = "[cwd isn't kept between calls: the next one starts at /workspace unless it passes `cwd`]";
+        expect(heldOn(`done\n${held}`)).toBe("demo.call-3fa2c1");
+        expect(heldOn("done")).toBeNull();
+        expect(outcome(ended("terminal", `built\n${cwd}\n${held}`, true))).toEqual({ kind: "held", session: "demo.call-3fa2c1" });
+        expect(outcome(ended("run_ts", `[returned]\n1\n${held}`, true))).toEqual({ kind: "held", session: "demo.call-3fa2c1" });
+        expect(resultLines(ended("terminal", `built\n${cwd}\n${held}`, true)).map((l) => l.tone)).toEqual(["plain", "mark", "warn"]);
+    });
+
+    it("tells a stopped call from one that failed", () => {
+        expect(outcome(ended("terminal", "half\n[exit code 130]\n[call t2 was stopped (ws-ps kill).]", true))).toEqual({ kind: "stopped" });
+        expect(
+            outcome(ended("run_ts", "[call t3 was stopped (ws-ps kill). Nothing it changed was applied to the workspace.]", true)),
+        ).toEqual({ kind: "stopped" });
+    });
+
+    it("reads a command's exit mark before the world's notes after it", () => {
+        const cwd = "[cwd isn't kept between calls: the next one starts at /workspace unless it passes `cwd`]";
+        expect(outcome(ended("terminal", `ls: no such file\n[exit code 2]\n${cwd}`, true))).toEqual({ kind: "exit", code: 2 });
+        expect(resultLines(ended("terminal", `out\n[exit code 2]\n${cwd}`, true)).map((l) => l.tone)).toEqual(["plain", "warn", "mark"]);
     });
 
     it("reads the world's exit mark, not one the command printed", () => {

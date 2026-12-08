@@ -92,7 +92,28 @@ export function stepLine(tool) {
 const MARK = /^\[(?:stderr|error|returned|output truncated|hint: .*|ui [a-z]+: .*)\]$/;
 const EXIT = /^\[exit code (\d+)\]$/;
 
-/** @typedef {{ text: string, part: "out" | "mark" | "exit" | "stderr" | "error" | "returned", code?: number }} Part */
+/** A line the world puts after a call's own result: that the next call
+ *  won't start where this one ended, that a call run on a fork of the
+ *  session had its change held there, that a call was stopped. */
+const TRAILER = /^\[(?:cwd isn't kept between calls: .*|this call's changes were NOT applied to the workspace: .*|call \S+ was stopped \(ws-ps kill\)\..*)\]$/;
+/** A forked call's change, held on its fork: the session's name. */
+const HELD = /^\[this call's changes were NOT applied to the workspace: .* They are held on session (\S+)\.\]$/m;
+const STOPPED = /^\[call \S+ was stopped \(ws-ps kill\)\./m;
+
+/**
+ * Where a call that ran on a fork of the session keeps a change that
+ * didn't apply when it ended (the session changed the same files
+ * meanwhile, say): the session its result names, or null for a call
+ * whose change landed or that ran in place.
+ *
+ * @param {string | null} result
+ * @returns {string | null}
+ */
+export function heldOn(result) {
+    return HELD.exec(result ?? "")?.[1] ?? null;
+}
+
+/** @typedef {{ text: string, part: "out" | "mark" | "exit" | "stderr" | "error" | "returned" | "held", code?: number }} Part */
 
 /**
  * A result's lines, each with the part it belongs to: `out` before any
@@ -105,19 +126,29 @@ const EXIT = /^\[exit code (\d+)\]$/;
  * last. Its exit mark is the last one followed by nothing or by
  * `[stderr]`; one the command printed is followed by more output.
  *
+ * After any result, the world's own notes on the call ({@link TRAILER})
+ * are marks, a held change's its own part.
+ *
  * @param {ToolItem} tool
  * @returns {Part[]}
  */
 function resultParts(tool) {
-    const lines = (tool.result ?? "").split("\n");
+    const all = (tool.result ?? "").split("\n");
+    let own = all.length;
+    while (own > 0 && TRAILER.test(/** @type {string} */ (all[own - 1]))) own--;
+    /** @type {Part[]} */
+    const trailers = all.slice(own).map((text) => ({ text, part: HELD.test(text) ? "held" : "mark" }));
+    const lines = all.slice(0, own);
     if (tool.name !== "terminal") {
         /** @type {"out" | "stderr" | "error" | "returned"} */
         let part = "out";
-        return lines.map((line) => {
+        /** @type {Part[]} */
+        const parts = lines.map((line) => {
             if (!MARK.test(line)) return { text: line, part };
             part = line === "[stderr]" ? "stderr" : line === "[error]" ? "error" : line === "[returned]" ? "returned" : part;
             return { text: line, part: "mark" };
         });
+        return [...parts, ...trailers];
     }
     let end = lines.length;
     const truncated = lines[end - 1] === "[output truncated]";
@@ -128,12 +159,14 @@ function resultParts(tool) {
     }
     const stderr = exit >= 0 ? (lines[exit + 1] === "[stderr]" ? exit + 1 : -1) : lines.lastIndexOf("[stderr]", end - 1);
     const outEnd = exit >= 0 ? exit : stderr >= 0 ? stderr : end;
-    return lines.map((text, i) => {
+    /** @type {Part[]} */
+    const parts = lines.map((text, i) => {
         if (i < outEnd) return { text, part: "out" };
         if (i === exit) return { text, part: "exit", code: Number(EXIT.exec(text)?.[1]) };
         if (i === stderr || i >= end) return { text, part: "mark" };
         return { text, part: stderr >= 0 && i > stderr ? "stderr" : "out" };
     });
+    return [...parts, ...trailers];
 }
 
 /**
@@ -141,13 +174,18 @@ function resultParts(tool) {
  * non-zero, as grep does finding nothing, or ls of a path not there
  * yet: news more often than a failure. `failed`: what didn't work: a
  * script that didn't parse or named no command, code that threw, a
- * call refused.
+ * call refused. `held`: a call run on a fork of the session whose
+ * change didn't apply, kept on `session` instead. `stopped`: a call
+ * killed while it ran (`ws-ps kill`).
  *
  * @param {ToolItem} tool
- * @returns {{ kind: "ok" } | { kind: "exit", code: number } | { kind: "failed" }}
+ * @returns {{ kind: "ok" } | { kind: "exit", code: number } | { kind: "failed" } | { kind: "held", session: string } | { kind: "stopped" }}
  */
 export function outcome(tool) {
     if (!tool.isError) return { kind: "ok" };
+    const held = heldOn(tool.result);
+    if (held !== null) return { kind: "held", session: held };
+    if (STOPPED.test(tool.result ?? "")) return { kind: "stopped" };
     if (tool.name === "terminal" && tool.result !== null) {
         const parts = resultParts(tool);
         const exit = parts.find((p) => p.part === "exit");
@@ -182,6 +220,8 @@ export function resultLines(tool) {
                 return { text, tone: trouble };
             case "error":
                 return { text, tone: "bad" };
+            case "held":
+                return { text, tone: "warn" };
             default:
                 return { text, tone: unmarked ? "bad" : "plain" };
         }

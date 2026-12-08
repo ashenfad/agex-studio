@@ -65,10 +65,15 @@ function providerNow(s) {
  */
 const agex = agentTasks(new Agent({ model: currentModel, settings: { maxTokens: 16000 } }), { scratch: true });
 
-/** What a turn's tools are told, beside the world's own: whether the
- *  model takes images, and how to use `agex`. */
+/**
+ * What a turn's tools are told, beside the world's own: whether the
+ * model takes images, how to use `agex`, and that each `terminal` and
+ * `run_ts` call runs on a fork of the session, landed when it ends, so
+ * the session is held only to start and to land one. A change that no
+ * longer applies by then is held on the fork, and the call says where.
+ */
 export function toolOptionsNow() {
-    return { vision: visionOf(getSettings()), codePrimer: AGEX_GUIDE };
+    return { vision: visionOf(getSettings()), codePrimer: AGEX_GUIDE, calls: /** @type {const} */ ("fork") };
 }
 
 /**
