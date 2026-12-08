@@ -2,6 +2,7 @@ import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store } from "@agex-ts/world";
 import { ScriptedProvider } from "agex-ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeLocks, installLocks } from "./fake-locks.js";
 import { withAttachments } from "./notes.js";
 import { ChatSession } from "./session.svelte.js";
 
@@ -32,8 +33,12 @@ function later() {
 
 /** @type {ChatSession[]} */
 let open = [];
+/** The Web Locks every tab of the origin shares, the same on any Node.
+ *  @type {() => void} */
+let uninstall = () => {};
 
 beforeEach(() => {
+    uninstall = installLocks(new FakeLocks());
     const items = new Map();
     vi.stubGlobal("localStorage", {
         getItem: (/** @type {string} */ k) => items.get(k) ?? null,
@@ -46,6 +51,7 @@ afterEach(async () => {
     for (const session of open) await session.close();
     open = [];
     respond = () => step({ text: "(unscripted)" });
+    uninstall();
 });
 
 /** Session s1 on `store`, opened. @param {Store} store */
@@ -126,7 +132,7 @@ describe("a message a closed page left queued", () => {
         expect(await inbox.pending()).toEqual([]);
     });
 
-    it.skipIf(globalThis.navigator?.locks === undefined)("is left alone while the page that queued it is open", async () => {
+    it("is left alone while the page that queued it is open", async () => {
         const store = await Store.open(new Memory());
         const inbox = store.inbox("s1");
         const held = later();
@@ -170,7 +176,7 @@ async function until(check, ms = 5000) {
     }
 }
 
-describe.skipIf(globalThis.navigator?.locks === undefined)("while another tab's turn runs on the session", () => {
+describe("while another tab's turn runs on the session", () => {
     it("a message sent here is queued for that turn, and none starts here", async () => {
         const store = await Store.open(new Memory());
         const session = await openOn(store);

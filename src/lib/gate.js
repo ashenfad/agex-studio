@@ -85,3 +85,45 @@ export class SessionBusy extends Error {
         this.name = "SessionBusy";
     }
 }
+
+/**
+ * Hold session `session`'s turn lock, which a page holds while a turn
+ * or a fold runs there, so two pages never run one session's turns at
+ * once: the function that lets it go, or null while another page holds
+ * it. Without Web Locks, always held.
+ *
+ * @param {string} session
+ * @returns {Promise<(() => void) | null>}
+ */
+export function turnLock(session) {
+    const locks = globalThis.navigator?.locks;
+    if (locks === undefined) return Promise.resolve(() => {});
+    return new Promise((resolve, reject) => {
+        locks
+            .request(`agex-studio:turn:${session}`, { ifAvailable: true }, (lock) => {
+                if (lock === null) return resolve(null);
+                return new Promise((letGo) => resolve(() => letGo(undefined)));
+            })
+            .catch(reject);
+    });
+}
+
+/**
+ * Run `fn` (a sync of session `session`, say) while no page runs a turn
+ * or a fold on the session, none starting until it ends. Refused
+ * (`SessionBusy`) while a page has one running.
+ *
+ * @template T
+ * @param {string} session
+ * @param {() => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+export async function withoutTurns(session, fn) {
+    const release = await turnLock(session);
+    if (release === null) throw new SessionBusy();
+    try {
+        return await fn();
+    } finally {
+        release();
+    }
+}

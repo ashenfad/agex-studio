@@ -1,6 +1,7 @@
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { NOT_A_RUN, Sessions, Store, latestRun } from "@agex-ts/world";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FakeLocks } from "./fake-locks.js";
 import { OPEN_LOCK, RetentionSweeper, SWEEP_LOCK, holdOpen, openAnywhere, sweepStore } from "./retention.js";
 
 const HOUR = 3_600_000;
@@ -187,42 +188,16 @@ describe("the retention sweep", () => {
     });
 });
 
-/** A stand-in for the browser's Web Locks, shared and exclusive, a
- *  request waiting while what it needs is held (or, with `ifAvailable`,
- *  given null). */
+/** Web Locks for one origin, and what's held there. */
 function fakeLocks() {
-    /** @type {{ name: string, mode: string }[]} */
-    const held = [];
-    /** @type {(() => void)[]} */
-    let waiting = [];
-    const conflicts = (/** @type {string} */ name, /** @type {string} */ mode) =>
-        held.some((l) => l.name === name && (l.mode === "exclusive" || mode === "exclusive"));
-    return {
-        held,
-        /** @type {LockManager} */
-        locks: /** @type {any} */ ({
-            async request(/** @type {string} */ name, /** @type {any} */ options, /** @type {any} */ fn) {
-                const callback = fn ?? options;
-                const mode = options?.mode ?? "exclusive";
-                if (conflicts(name, mode) && options?.ifAvailable) return callback(null);
-                while (conflicts(name, mode)) await new Promise((resolve) => waiting.push(() => resolve(undefined)));
-                const lock = { name, mode };
-                held.push(lock);
-                try {
-                    return await callback(lock);
-                } finally {
-                    held.splice(held.indexOf(lock), 1);
-                    const woken = waiting;
-                    waiting = [];
-                    for (const wake of woken) wake();
-                }
-            },
-            async query() {
-                return { held: [...held], pending: [] };
-            },
-        }),
-    };
+    const fake = new FakeLocks();
+    /** @param {{ name: string, mode: "shared" | "exclusive" }} lock let go of only by `drop` */
+    const hold = (lock) => void fake.request(lock.name, { mode: lock.mode }, () => new Promise(() => {}));
+    return { locks: /** @type {LockManager} */ (/** @type {any} */ (fake)), fake, hold };
 }
+
+/** The locks `fake` holds now. @param {FakeLocks} fake */
+const heldBy = async (fake) => (await fake.query()).held.map(({ name, mode }) => ({ name, mode }));
 
 describe("the locks the sweep reads", () => {
     it("see the sessions held open in any page, until let go", async () => {
@@ -236,18 +211,18 @@ describe("the locks the sweep reads", () => {
     });
 
     it("hold a session the person made without the sweep lock", async () => {
-        const { locks, held } = fakeLocks();
+        const { locks, fake } = fakeLocks();
         let sweeping = () => {};
         void locks.request(SWEEP_LOCK, () => new Promise((resolve) => (sweeping = () => resolve(undefined))));
         const hold = holdOpen("s", locks);
         await hold.ready;
-        expect(held).toContainEqual({ name: `${OPEN_LOCK}s`, mode: "shared" });
+        expect(await heldBy(fake)).toContainEqual({ name: `${OPEN_LOCK}s`, mode: "shared" });
         hold.release();
         sweeping();
     });
 
     it("open a delegate only once a sweep running has ended", async () => {
-        const { locks, held } = fakeLocks();
+        const { locks, fake } = fakeLocks();
         let sweeping = () => {};
         void locks.request(SWEEP_LOCK, () => new Promise((resolve) => (sweeping = () => resolve(undefined))));
         let ready = false;
@@ -255,11 +230,11 @@ describe("the locks the sweep reads", () => {
         void hold.ready.then(() => (ready = true));
         await tick();
         expect(ready).toBe(false);
-        expect(held.some((l) => l.name === `${OPEN_LOCK}s.helper`)).toBe(false);
+        expect((await heldBy(fake)).some((l) => l.name === `${OPEN_LOCK}s.helper`)).toBe(false);
 
         sweeping();
         await hold.ready;
-        expect(held).toEqual([{ name: `${OPEN_LOCK}s.helper`, mode: "shared" }]);
+        expect(await heldBy(fake)).toEqual([{ name: `${OPEN_LOCK}s.helper`, mode: "shared" }]);
         hold.release();
     });
 });
@@ -276,8 +251,8 @@ describe("the sweeper", () => {
     it("sweeps nothing while a page opens a delegate", async () => {
         await session("s");
         await forkedCall("s", "s.call-t1");
-        const { locks, held } = fakeLocks();
-        held.push({ name: SWEEP_LOCK, mode: "shared" });
+        const { locks, hold } = fakeLocks();
+        hold({ name: SWEEP_LOCK, mode: "shared" });
         const sweeper = new RetentionSweeper({ store: async () => store, open: () => [], hours: () => 1, locks });
         expect(await sweeper.run()).toEqual([]);
         expect(await store.sessions()).toContain("s.call-t1");
@@ -286,8 +261,8 @@ describe("the sweeper", () => {
     it("sweeps nothing while another page sweeps", async () => {
         await session("s");
         await forkedCall("s", "s.call-t1");
-        const { locks, held } = fakeLocks();
-        held.push({ name: SWEEP_LOCK, mode: "exclusive" });
+        const { locks, hold } = fakeLocks();
+        hold({ name: SWEEP_LOCK, mode: "exclusive" });
         const sweeper = new RetentionSweeper({ store: async () => store, open: () => [], hours: () => 1, locks });
         expect(await sweeper.run()).toEqual([]);
         expect(await store.sessions()).toContain("s.call-t1");
