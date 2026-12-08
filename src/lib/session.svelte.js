@@ -323,6 +323,8 @@ export class ChatSession {
     notice = $state(null);
     /** @type {ReturnType<typeof setInterval> | null} */
     #poll = null;
+    /** How often `#poll` copies the jobs, in milliseconds. @type {number | null} */
+    #pollEvery = null;
     /** Each run's starting head, by run id (its undo point): where the
      *  run before it ended. @type {Record<string, string>} */
     starts = $state({});
@@ -450,14 +452,15 @@ export class ChatSession {
                 if (this.helper === helper && !helper.closed) console.warn(`${this.name}: couldn't read its delegates:`, e);
             }
         } while (this.#syncAgain);
-        // while a turn runs (an ask may start any time), a delegate does, or a
-        // message waits for a turn, here or in another tab, to read it
+        // every second while a turn runs (an ask may start any time), a delegate
+        // does, or a message waits for a turn, here or in another tab, to read
+        // it; else every few seconds, for what another tab starts
         const running = this.busy || this.jobs.some((j) => j.status === "running") || this.queued.length > 0;
-        if (running && this.#poll === null && this.helper !== null) this.#poll = setInterval(() => void this.syncJobs(), 1000);
-        if (!running && this.#poll !== null) {
-            clearInterval(this.#poll);
-            this.#poll = null;
-        }
+        const every = this.helper === null ? null : running ? 1000 : 5000;
+        if (every === this.#pollEvery) return;
+        if (this.#poll !== null) clearInterval(this.#poll);
+        this.#poll = every === null ? null : setInterval(() => void this.syncJobs(), every);
+        this.#pollEvery = every;
     }
 
     /** Notes reached the model: a woken turn's first are its opening.
@@ -1119,6 +1122,8 @@ export class ChatSession {
                 try {
                     await this.inbox?.wait(undefined, { signal: stop.signal, poll: 1000 });
                     if (stop.signal.aborted) return;
+                    // what landed shows at once: an answer, a message another tab queued
+                    void this.syncJobs();
                     if (await this.#maybeWake()) continue;
                 } catch (e) {
                     if (stop.signal.aborted) return;
@@ -1465,6 +1470,7 @@ export class ChatSession {
         }
         if (this.#poll !== null) clearInterval(this.#poll);
         this.#poll = null;
+        this.#pollEvery = null;
         for (const view of this.#views.values()) void view.then((v) => v.close(), () => undefined);
         this.#views.clear();
         // the inbox closes with its workspace

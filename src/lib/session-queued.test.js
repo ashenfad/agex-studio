@@ -101,6 +101,18 @@ describe("a message sent while a turn runs", () => {
     });
 });
 
+describe("a session open and idle in this tab", () => {
+    it("shows a message another tab queued as it lands", async () => {
+        const store = await Store.open(new Memory());
+        const session = await openOn(store);
+        await store.inbox("s1").put("from the other tab", { id: `q.${"0".repeat(12)}.1` });
+        const deadline = Date.now() + 3000;
+        while (session.queued.length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+        expect(session.queued.map((q) => q.text)).toEqual(["from the other tab"]);
+        expect(session.runs).toEqual([]);
+    });
+});
+
 describe("a message a closed page left queued", () => {
     it("comes back to the composer as the session opens, words, files and all", async () => {
         const store = await Store.open(new Memory());

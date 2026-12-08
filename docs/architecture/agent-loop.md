@@ -304,7 +304,9 @@ A delegate's runner gives its child the same: the child's own inbox,
 where its parent's follow-ups land, and a table its helper keeps.
 The helper's jobs are copied into `jobs`, and those running or whose
 answers wait unread in the inbox into `unread`, for the strip and the
-session list, polled every second while a turn or a delegate runs. The strip's elapsed time ticks
+session list, read again every second while a turn or a delegate
+runs or a message waits, every few seconds otherwise (for what another
+tab starts), and at once when something lands in the inbox. The strip's elapsed time ticks
 on its own clock, which only whether any delegate runs starts and
 stops: the poll copies the jobs afresh each time.
 
