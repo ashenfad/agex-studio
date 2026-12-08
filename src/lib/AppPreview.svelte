@@ -20,7 +20,7 @@
      */
     import { onDestroy, tick, untrack } from 'svelte'
     import { errorText } from './errors.js'
-    import { callStarted, callsLost, setLiveIframe, setLiveSettled } from './app-control.js'
+    import { callStarted, callsLost, cancelTasks, setLiveIframe, setLiveSettled, startTask } from './app-control.js'
     import { appDbs } from './app-db-clients.js'
     import { dbRestores } from './db-restore.svelte.js'
     import { afterDbChange, busyCount, setLiveBusy } from './app-busy.js'
@@ -104,11 +104,12 @@
     }
 
     /** The preview shows a note in the page's place: the page goes, and
-     *  its model calls and requests with it, which would answer no one. */
+     *  its model calls, tasks and requests with it, which would answer no one. */
     function dropPage() {
         if (iframe === null) return
         pageGone(iframe, 'studio')
         cancelModels(iframe)
+        cancelTasks(iframe)
         cancelFetches(iframe)
     }
 
@@ -297,6 +298,14 @@
             // itself, unless the studio's rebuild already said it replaced
             // the page; actions wait for the page's bridge
             pageGone(iframe, 'app')
+            // the calls the page before it made would answer no one. Stopped
+            // now, before the next page runs: an app's classic scripts run as
+            // its document parses, so its first calls come before its bridge
+            // says it is ready
+            callsLost(iframe)
+            cancelModels(iframe)
+            cancelTasks(iframe)
+            cancelFetches(iframe)
         }
         if (data.type === 'agex-host-ready' && current !== null) {
             // seeded with what the app saved so far: on its first load
@@ -314,12 +323,8 @@
             return
         }
         if (data.type === 'agex-bridge-ready') {
-            // the app's page is up, and test_app can act on it again; the
-            // calls a page before it made will reach no one
+            // the app's page is up, and test_app can act on it again
             pageUp(iframe)
-            callsLost(iframe)
-            cancelModels(iframe)
-            cancelFetches(iframe)
             return
         }
         if (data.type === 'agex-page-loaded') {
@@ -354,13 +359,16 @@
         if (data.type === 'agex-task') {
             const frame = iframe
             const done = callStarted(frame)
+            // stopped with the page: a task left running would spend the viewer's model for no one
+            const task = startTask(frame)
             // an app opened from elsewhere asks before spending the viewer's key
             try {
-                const value = await appAgent.call(session.name, { spec: data.spec, inputs: data.inputs }, asker(session.name))
+                const value = await appAgent.call(session.name, { spec: data.spec, inputs: data.inputs }, { ...asker(session.name), signal: task.signal })
                 replyToApp(frame, { type: 'agex-task-result', id: data.id, value: value === undefined ? null : value, error: null })
             } catch (e) {
                 replyToApp(frame, { type: 'agex-task-result', id: data.id, value: null, error: errorText(e) })
             } finally {
+                task.done()
                 done()
             }
             return
@@ -441,6 +449,7 @@
         flushStorage()
         if (iframe !== null) {
             cancelModels(iframe)
+            cancelTasks(iframe)
             cancelFetches(iframe)
         }
     })
