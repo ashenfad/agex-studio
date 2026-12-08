@@ -75,6 +75,43 @@ export function watchHidden(doc = globalThis.document) {
     };
 }
 
+/** The words of a test_app action, in the order the summary of an
+ *  action holding more than one names them. */
+const ACTION_VERBS = ["goto", "click", "type", "select", "press", "read", "eval", "assert", "screenshot", "waitFor", "waitUntil", "wait", "viewport", "reload"];
+
+/** The most of an action's argument the summary of a test shows. */
+const ACTION_ARG = 24;
+
+/**
+ * A test as one line for its call-table row: each action's verb and
+ * the start of its argument (`click #add, screenshot`).
+ *
+ * @param {Readonly<Record<string, unknown>>} args
+ * @returns {string}
+ */
+export function actionsSummary(args) {
+    const actions = Array.isArray(args.actions) ? args.actions : [];
+    const parts = [];
+    for (const action of actions) {
+        if (action === null || typeof action !== "object" || Array.isArray(action)) {
+            parts.push("?");
+            continue;
+        }
+        const verb = ACTION_VERBS.find((v) => v in action) ?? Object.keys(action)[0] ?? "?";
+        let arg = action[verb];
+        if (Array.isArray(arg) && arg.length > 0) arg = arg[0];
+        if (arg === true || arg === null || arg === undefined || typeof arg === "object") {
+            parts.push(verb);
+            continue;
+        }
+        let text = String(arg).split(/\s+/).filter(Boolean).join(" ");
+        if (text.length > ACTION_ARG) text = `${text.slice(0, ACTION_ARG - 1).trimEnd()}…`;
+        parts.push(`${verb} ${text}`);
+    }
+    const line = parts.join(", ") || "(no actions)";
+    return args.live === true ? `live: ${line}` : line;
+}
+
 /**
  * The tool, over `session`: a chat session, or a delegate's workspace
  * (`ws`, and `name` the session whose app storage seeds the test). A
@@ -103,10 +140,15 @@ export function testAppTool(session) {
                 standIns: { type: "array", items: { type: "object" } },
             },
         },
-        async call(args) {
+        // a row in the call table, and (holding no workspace: it reads the
+        // app's files and keeps none of what it writes) one that can run on
+        // in the background once the person speaks
+        summary: actionsSummary,
+        detachable: true,
+        async call(args, opts = {}) {
             // a page hidden at any point makes the test's timing suspect: said with the result
             const wasHidden = watchHidden();
-            const out = await runTest(session, args);
+            const out = await runTest(session, args, opts.signal ?? null);
             return wasHidden() ? { ...out, text: `${out.text}\n${HIDDEN_NOTE}` } : out;
         },
     };
@@ -117,10 +159,14 @@ export function testAppTool(session) {
  * say what came of them.
  *
  * @param {{ ws: import("@agex-ts/world").Workspace | null, name: string, delegate?: boolean }} session
+ * A `signal` that aborts stops the test, its page going at once, and
+ * the call throws the signal's reason.
+ *
  * @param {Record<string, unknown>} args
+ * @param {AbortSignal | null} [signal]
  * @returns {Promise<import("@agex-ts/world").ToolOutput>}
  */
-async function runTest(session, args) {
+async function runTest(session, args, signal = null) {
     const ws = session.ws;
     if (ws === null) return { text: "the session isn't open", images: [], isError: true };
     const actions = Array.isArray(args.actions) ? args.actions : [];
@@ -142,7 +188,7 @@ async function runTest(session, args) {
             if (iframe === null) {
                 return { text: "the preview isn't open: the person has to show it for live: true; test without live instead", images: [], isError: true };
             }
-            results = await runLiveApp({ iframe, actions });
+            results = await runLiveApp({ iframe, actions, signal });
         } else {
             const app = await readApp(ws);
             if (!hasApp(app)) {
@@ -185,6 +231,7 @@ async function runTest(session, args) {
                     standIns,
                     dbHandler: () => (testDb ??= appDbs.testDb(session.name, { empty: args.fresh === true })),
                     viewport: /** @type {any} */ (args.viewport) ?? null,
+                    signal,
                 });
             } finally {
                 // gone with the test: deleting removes its file
@@ -192,6 +239,8 @@ async function runTest(session, args) {
             }
         }
     } catch (e) {
+        // a stopped test ends as stopped, not as a failed one
+        if (signal?.aborted) throw e;
         // a failed action ends the call, with what came before it
         const message = errorText(e);
         const before = /** @type {any} */ (e)?.results;

@@ -5,7 +5,7 @@
  */
 
 import workerUrl from "@agex-ts/world/worker?worker&url";
-import { commandFactory, curlCommand, httpHost, wsGit } from "@agex-ts/world";
+import { commandFactory, curlCommand, httpHost, wsGit, wsPs } from "@agex-ts/world";
 import { AGEX_GUIDE, Agent, AiSdkProvider, agentTasks } from "agex-ts";
 import { runEsbuildCommand } from "./esbuild-terminal.js";
 import { buildModel, thinkingOf, visionOf } from "./model.js";
@@ -86,7 +86,8 @@ const agentFetch = (input, init) => fetch(input, { ...init, credentials: "omit" 
  * puts in `ui` is written under /workspace/ui to show in the reply; the
  * studio's host objects (`web`, `media`, `pdf`, `db` for the session's
  * app database, `http` for requests, `browser` for the session's tabs,
- * and `agex` for tasks the agent's code defines); `esbuild` and `curl` in the terminal; and the studio's
+ * and `agex` for tasks the agent's code defines); `esbuild`, `curl`,
+ * `ws-git` and `ws-ps` in the terminal; and the studio's
  * skills (`skills/`: a directory each), mounted read-only under
  * /workspace/skills. A session's secrets are its own (`profileFor`).
  */
@@ -99,8 +100,9 @@ export const PROFILE = {
         ui: true,
     },
     hostObjects: { web: webHost(), media: mediaHost(), pdf: pdfHost(), db: dbHost(), http: httpHost({ fetch: agentFetch }), browser: browserHost(), agex },
-    // ws-git: the agent's own git, which brings a delegate's work back
-    commands: { esbuild, curl: curlCommand({ fetch: agentFetch }), "ws-git": wsGit },
+    // ws-git: the agent's own git, which brings a delegate's work back;
+    // ws-ps: its calls still running (a test, a delegate), to list and kill
+    commands: { esbuild, curl: curlCommand({ fetch: agentFetch }), "ws-git": wsGit, "ws-ps": wsPs },
     skills: SKILLS,
 };
 
