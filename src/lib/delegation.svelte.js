@@ -123,6 +123,26 @@ export function retentionNote(hours) {
 }
 
 /**
+ * The world's `Sessions`, telling `onCollect` of each answer it
+ * collects: takes back from the inbox, for the caller to hand on
+ * itself. A `sessions result` collects, and so does an ask that waited.
+ * A turn stopped as such a call returned drops the call's result, and
+ * with it the only copy of the answer, so the host hears of each one
+ * and gives back what no turn read.
+ */
+export class CollectingSessions extends Sessions {
+    /** @type {((answer: import("@agex-ts/world").Answer) => void) | null} */
+    onCollect = null;
+
+    /** @param {string} name */
+    async collect(name) {
+        const answer = await super.collect(name);
+        this.onCollect?.(answer);
+        return answer;
+    }
+}
+
+/**
  * The `sessions` tool for a session `depth` deep: the world's, refusing
  * an ask at the depth cap, listing what the person published, and
  * saying how long an idle delegate is kept.
