@@ -168,23 +168,29 @@ export function notesOf(text) {
     return framed(lines);
 }
 
+/** An inbox block as the inbox renders one: its mark and its trailer
+ *  each a line of their own, the framed notes between them. */
+const BLOCK = /(^|\n)---- inbox ----\n([\s\S]*?)\n---- \/inbox:\d+ ----(?:\n|$)/;
+
 /**
  * The notes a turn's opening delivered (a woken turn's: what waited in
  * the inbox, as one block), and what the person said beside them; null
- * for an opening that carries no block.
+ * for an opening that carries no block. Text that only quotes the mark
+ * (a pasted log, a question about the format) carries none: a block
+ * has its trailer and opens with a frame.
  *
  * @param {string} text
  * @returns {{ said: string, notes: DeliveredNote[] } | null}
  */
 export function openingNotes(text) {
-    const at = text.indexOf("---- inbox ----");
-    if (at < 0) return null;
-    const end = text.indexOf("---- /inbox", at);
-    const block = text.slice(at, end < 0 ? undefined : end);
-    // past the block's mark: the framed notes, a blank line apart
-    const notes = framed(block.split("\n").slice(1)) ?? [];
-    const eol = end < 0 ? -1 : text.indexOf("\n", end);
-    const after = eol < 0 ? "" : text.slice(eol + 1);
+    const m = BLOCK.exec(text);
+    if (m === null) return null;
+    const lines = /** @type {string} */ (m[2]).split("\n");
+    if (framed([lines[0] ?? ""]) === null) return null;
+    // the framed notes, a blank line apart
+    const notes = framed(lines) ?? [];
+    const at = m.index + /** @type {string} */ (m[1]).length;
+    const after = text.slice(m.index + m[0].length);
     return { said: `${text.slice(0, at)}${after}`.trim(), notes };
 }
 

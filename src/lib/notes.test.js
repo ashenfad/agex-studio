@@ -139,4 +139,10 @@ describe("the end of a call that ran on in the background", () => {
         });
         expect(openingNotes("Chart the sales")).toBeNull();
     });
+
+    it("leaves a message that only quotes the inbox's mark as the person's", () => {
+        expect(openingNotes("---- inbox ----\nPlease explain this log format.")).toBeNull();
+        expect(openingNotes("What is this?\n---- inbox ----\nsome log line\n---- /inbox:40 ----")).toBeNull();
+        expect(openingNotes("see `---- inbox ----` in the docs")).toBeNull();
+    });
 });
