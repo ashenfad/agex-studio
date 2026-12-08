@@ -19,6 +19,10 @@ export class Gate {
     #free = Promise.resolve();
     /** Called each time the gate is let go. */
     onFree = () => {};
+    /** Called with what holds the gate each time that changes: a kind
+     *  as it is taken, null as it is let go.
+     *  @type {(holder: Holder | null) => void} */
+    onChange = () => {};
 
     /** What holds the session now, if anything. */
     get holder() {
@@ -35,6 +39,7 @@ export class Gate {
     tryTake(kind) {
         if (this.#holder !== null) return null;
         this.#holder = kind;
+        this.onChange(kind);
         /** @type {() => void} */
         let open = () => {};
         this.#free = new Promise((resolve) => (open = resolve));
@@ -44,6 +49,7 @@ export class Gate {
             done = true;
             this.#holder = null;
             open();
+            this.onChange(null);
             this.onFree();
         };
     }

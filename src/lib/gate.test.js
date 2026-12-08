@@ -132,4 +132,16 @@ describe("a session's gate", () => {
         gate.tryTake("fold")?.();
         expect(onFree).toHaveBeenCalledOnce();
     });
+
+    it("says what holds it each time that changes", async () => {
+        const gate = new Gate();
+        /** @type {(string | null)[]} */
+        const seen = [];
+        gate.onChange = (holder) => seen.push(holder);
+        const sync = gate.tryTake("sync");
+        const turn = gate.take("turn", ["turn"]);
+        sync?.();
+        (await turn)?.();
+        expect(seen).toEqual(["sync", null, "turn", null]);
+    });
 });

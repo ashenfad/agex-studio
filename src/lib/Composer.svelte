@@ -18,6 +18,7 @@
     import ContextMeter from './ContextMeter.svelte'
     import { isDriveImportAvailable, pickFromDrive } from './drive-import.js'
     import { withAttachments, withShares } from './notes.js'
+    import { NotSent } from './session.svelte.js'
     import { studio } from './studio.svelte.js'
     import { isConfigured, settingsStore } from './settings.js'
 
@@ -99,7 +100,14 @@
         session.sharedTabs = []
         studio.shares.told(session.name, shares)
         problem = ''
-        void session.say(message)
+        session.say(message).catch((e) => {
+            // the turn's own failures show in the chat; a message that went
+            // nowhere comes back to the box, to send again
+            if (!(e instanceof NotSent)) return
+            studio.shares.untell(session.name, shares)
+            session.unsend(message)
+            problem = e.message
+        })
     }
 
     /** @param {KeyboardEvent} e */
