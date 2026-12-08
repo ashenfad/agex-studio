@@ -20,7 +20,7 @@
  * chat session's (see `ChatSession`), as are stopping and undoing.
  */
 
-import { Inbox, Sessions, sessionsTool, untilSettled } from "@agex-ts/world";
+import { Sessions, sessionsTool, untilSettled } from "@agex-ts/world";
 import { RunStream } from "agex-ts";
 import { dbRestores } from "./db-restore.svelte.js";
 import { sessionMedia } from "./image-compact.js";
@@ -165,11 +165,11 @@ class Ended extends Error {
 
 /** Stop every running delegate of `helper`: one that fails to stop
  *  doesn't keep the rest running. @param {Sessions} helper */
-export function cancelRunning(helper) {
-    for (const job of helper.list()) {
+export async function cancelRunning(helper) {
+    for (const job of await helper.list()) {
         if (job.status !== "running") continue;
         try {
-            helper.cancel(job.name);
+            await helper.cancel(job.name);
         } catch {
             // the rest still stop
         }
@@ -203,19 +203,22 @@ export class StudioRunner {
     /**
      * @param {string} session
      * @param {string} task
-     * @param {{ budget?: unknown, signal: AbortSignal, inbox?: Inbox }} opts
+     * @param {import("@agex-ts/world").RunOptions} opts
      */
-    async run(session, task, { budget, signal, inbox = new Inbox() }) {
+    async run(session, task, { budget, signal }) {
         const wakes = typeof budget === "number" ? budget : DELEGATE_WAKES;
         const child = await this.ws.store.open(session, this.ws.settings);
         const depth = depthOf(session);
-        const helper = new Sessions(child, new StudioRunner(child, this.host));
+        // the child's own inbox: its delegates' answers land there, and what
+        // its parent asks while it works reaches it at its next tool result
+        const inbox = child.inbox();
+        // its helper keeps a call table of its own, attached to the child
+        // while it's open, so a stopped turn stops what that turn asked
+        const helper = new Sessions(child, new StudioRunner(child, this.host), { inbox });
         /** A woken turn is starting, its opening (its own delegates'
          *  answers) not yet delivered. */
         let awaiting = false;
-        // the inbox its helper keeps for it, so what its parent asks while
-        // it works reaches it at its next tool result; this run listens
-        // for a woken turn's opening, and lets go when it ends
+        // this run listens for a woken turn's opening, and lets go when it ends
         const unlisten = inbox.listen((notes) => {
             if (!awaiting) return;
             awaiting = false;
@@ -234,10 +237,11 @@ export class StudioRunner {
             // its tools' images by reference, as its parent's are
             ...sessionMedia({ store: fullImages }),
         });
+        // stopped: its turn stops, and its own delegates with it, rather than
+        // be waited for by a run nobody is waiting for
         const stop = () => {
             delegate.cancel("stopped");
-            cancelRunning(helper);
-            void helper.close();
+            void cancelRunning(helper).then(() => helper.close());
         };
         signal.addEventListener("abort", stop, { once: true });
         const letGo = this.host.hold?.() ?? (() => {});

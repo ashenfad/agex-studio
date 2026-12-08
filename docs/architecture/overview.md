@@ -69,7 +69,7 @@ record agex-ts stored in the workspace (`reader.runs()`). Every tool
 call commits; the history is the session's branch.
 
 What the studio keeps of its own (a title, undo points, where an
-import came from, delegate records) is on the session's `studio` plane
+import came from) is on the session's `studio` plane
 (`ws.plane("studio")`), so it rewinds with a checkout, comes along on
 a fork, and syncs with the session. See
 [sessions-and-storage.md](sessions-and-storage.md).

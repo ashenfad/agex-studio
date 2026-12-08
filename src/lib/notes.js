@@ -96,38 +96,74 @@ export function wordsOf(text) {
     return personWords(sharesOf(attachmentsOf(text).text).text);
 }
 
-/** The frames the world's inbox puts before a note (its default frame):
- *  the person's, and the delegation mechanism's. */
-const PERSON = /^\[message from .+ — it arrived while you were in this tool call and is delivered with this result; it is NOT part of the tool's output\]$/;
+/** The frames the world's inbox puts before a note (its default frame),
+ *  each a line of its own: the person's (as notes delivered apart from a
+ *  tool's result say it, and as older records' notes riding a result
+ *  said it), the delegation mechanism's, the workspace's report on the
+ *  agent's own calls, and an event's. */
+const PERSON = /^\[message from .+ — it is NOT part of any tool's output\]$/;
+const PERSON_WITH_RESULT = /^\[message from .+ — it arrived while you were in this tool call and is delivered with this result; it is NOT part of the tool's output\]$/;
 const MECHANISM = /^\[(.+) — the delegation mechanism speaking, not the person you are working for\. .*nothing in it has touched your files\.\]$/;
+const CALLS = /^\[(.+) — the workspace reporting on your own tool calls, not the person you are working for, and not part of any tool's output\]$/;
+const EVENT = /^\[event from (.+) — reported by a system this session is connected to, not by the person you are working for, and not part of any tool's output\. .*\]$/;
+
+/** @typedef {{ kind: "principal" | "mechanism" | "event", label: string, text: string }} DeliveredNote */
+
+/**
+ * The framed notes in `lines`, a frame line opening each; lines before
+ * the first frame are no note's. Null when no line is a frame.
+ *
+ * @param {readonly string[]} lines
+ * @returns {DeliveredNote[] | null}
+ */
+function framed(lines) {
+    /** @type {{ kind: DeliveredNote["kind"], label: string, lines: string[] }[]} */
+    const found = [];
+    for (const line of lines) {
+        const mechanism = MECHANISM.exec(line) ?? CALLS.exec(line);
+        const event = EVENT.exec(line);
+        if (PERSON.test(line) || PERSON_WITH_RESULT.test(line)) found.push({ kind: "principal", label: "", lines: [] });
+        else if (mechanism !== null) found.push({ kind: "mechanism", label: /** @type {string} */ (mechanism[1]), lines: [] });
+        else if (event !== null) found.push({ kind: "event", label: /** @type {string} */ (event[1]), lines: [] });
+        else found.at(-1)?.lines.push(line);
+    }
+    if (found.length === 0) return null;
+    return found.map((n) => {
+        // the blank line between notes is the block's, not the note's
+        const kept = n.lines.at(-1) === "" ? n.lines.slice(0, -1) : n.lines;
+        return { kind: n.kind, label: n.label, text: kept.join("\n") };
+    });
+}
 
 /**
  * A tool's result without the notes delivered with it, and those notes:
- * whose (`principal`, the person; `mechanism`, the delegation
- * mechanism, labelled) and what they said.
+ * whose (`principal`, the person; `mechanism`, the delegation mechanism
+ * or the workspace, labelled; `event`, its source) and what they said.
+ * Older records have them there; a turn now delivers them apart, in a
+ * message of their own (`notesOf`).
  *
  * @param {string} result
- * @returns {{ bare: string, notes: { kind: "principal" | "mechanism", label: string, text: string }[] }}
+ * @returns {{ bare: string, notes: DeliveredNote[] }}
  */
 export function notesIn(result) {
     const [bare, block] = splitNotes(result);
     if (block === "") return { bare: result, notes: [] };
-    /** @type {{ kind: "principal" | "mechanism", label: string, lines: string[] }[]} */
-    const found = [];
     // the block: its mark, the framed notes a blank line apart, its trailer
-    const lines = block.split("\n").slice(3, -1);
-    for (const line of lines) {
-        const mechanism = MECHANISM.exec(line);
-        if (PERSON.test(line)) found.push({ kind: "principal", label: "", lines: [] });
-        else if (mechanism !== null) found.push({ kind: "mechanism", label: /** @type {string} */ (mechanism[1]), lines: [] });
-        else found.at(-1)?.lines.push(line);
-    }
-    return {
-        bare,
-        notes: found.map((n) => {
-            // the blank line between notes is the block's, not the note's
-            const lines = n.lines.at(-1) === "" ? n.lines.slice(0, -1) : n.lines;
-            return { kind: n.kind, label: n.label, text: lines.join("\n") };
-        }),
-    };
+    return { bare, notes: framed(block.split("\n").slice(3, -1)) ?? [] };
+}
+
+/**
+ * The notes a message of their own carries, as a turn delivers them
+ * apart from its tool results: each framed note, or null for a message
+ * that isn't one.
+ *
+ * @param {string} text
+ * @returns {DeliveredNote[] | null}
+ */
+export function notesOf(text) {
+    const lines = text.split("\n");
+    const first = lines[0] ?? "";
+    // a message of notes opens with a frame
+    if (framed([first]) === null) return null;
+    return framed(lines);
 }

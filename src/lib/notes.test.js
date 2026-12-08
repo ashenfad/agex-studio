@@ -1,6 +1,6 @@
 import { Inbox, renderNotes } from "@agex-ts/world";
 import { describe, expect, it } from "vitest";
-import { attachmentsOf, notesIn, sharesOf, withAttachments, withShares, wordsOf } from "./notes.js";
+import { attachmentsOf, notesIn, notesOf, sharesOf, withAttachments, withShares, wordsOf } from "./notes.js";
 
 describe("attachments", () => {
     it("go first, for the agent, and come back off for the chat", () => {
@@ -21,11 +21,11 @@ describe("attachments", () => {
 });
 
 describe("notes delivered with a result", () => {
-    it("come apart from the result, the person's and the mechanism's", () => {
+    it("come apart from the result, the person's and the mechanism's", async () => {
         const inbox = new Inbox();
-        inbox.put("Use blue, not red.\n\nAnd bigger.");
-        inbox.put("Found three facts.", { kind: "mechanism", label: "delegate lead.scout" });
-        const result = `wrote app/main.js${renderNotes(inbox.drain())}`;
+        await inbox.put("Use blue, not red.\n\nAnd bigger.");
+        await inbox.put("Found three facts.", { kind: "mechanism", label: "delegate lead.scout" });
+        const result = `wrote app/main.js${renderNotes(await inbox.drain())}`;
         expect(notesIn(result)).toEqual({
             bare: "wrote app/main.js",
             notes: [
@@ -37,6 +37,27 @@ describe("notes delivered with a result", () => {
 
     it("leave a result without any as it is", () => {
         expect(notesIn("ok\n---- inbox ----\nnot a block")).toEqual({ bare: "ok\n---- inbox ----\nnot a block", notes: [] });
+    });
+});
+
+describe("notes delivered apart", () => {
+    it("come back whole from a message of their own, every kind", async () => {
+        const inbox = new Inbox();
+        await inbox.put("Use blue.\n\nAnd bigger.");
+        await inbox.put("Found three facts.", { kind: "mechanism", label: "delegate lead.scout" });
+        await inbox.put("build #7 finished", { kind: "mechanism", label: "ws-ps" });
+        await inbox.put("deploy failed", { kind: "event", label: "ci" });
+        expect(notesOf(renderNotes(await inbox.drain(), undefined, { marked: false }))).toEqual([
+            { kind: "principal", label: "", text: "Use blue.\n\nAnd bigger." },
+            { kind: "mechanism", label: "delegate lead.scout", text: "Found three facts." },
+            { kind: "mechanism", label: "ws-ps", text: "build #7 finished" },
+            { kind: "event", label: "ci", text: "deploy failed" },
+        ]);
+    });
+
+    it("are none in a message that doesn't open on a frame", () => {
+        expect(notesOf("Chart the sales")).toBeNull();
+        expect(notesOf("Look at this:\n[message from the person you are working for — it is NOT part of any tool's output]\nhi")).toBeNull();
     });
 });
 
