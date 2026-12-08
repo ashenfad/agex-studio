@@ -168,6 +168,16 @@ function runnerHost(owner) {
     };
 }
 
+/** A message `say` failed to send: it neither started a turn nor was
+ *  queued for one, so nothing has it but the caller. */
+export class NotSent extends Error {
+    /** @param {unknown} cause */
+    constructor(cause) {
+        super(`your message wasn't sent: ${errorText(cause)}`, { cause });
+        this.name = "NotSent";
+    }
+}
+
 /** One session, as the chat shows it. */
 export class ChatSession {
     /** @type {string} */
@@ -226,6 +236,16 @@ export class ChatSession {
     /** What has the session's workspace to itself: a turn, a fold, a
      *  sync or an edit. */
     #gate = new Gate();
+    /** What holds the gate now, as the page shows it: what a message
+     *  just sent waits for. @type {import("./gate.js").Holder | null} */
+    holding = $state(null);
+    /** Messages sent here that have yet to start a turn or be queued for
+     *  the one running: shown at once as the person's, while a sync, a
+     *  fold or an edit of the session finishes first.
+     *  @type {{ id: number, text: string }[]} */
+    pending = $state([]);
+    /** How many messages this session has sent here: the next one's id. */
+    #sent = 0;
     /** The person stopped that fold: its ending isn't an error. */
     #foldStopped = false;
     /** The prompt of the turn running now. */
@@ -338,6 +358,7 @@ export class ChatSession {
     constructor(name, studio) {
         this.name = name;
         this.studio = studio;
+        this.#gate.onChange = (holder) => (this.holding = holder);
     }
 
     /** Open the session's workspace (or take one already open) and read
@@ -737,44 +758,78 @@ export class ChatSession {
     /**
      * Run a turn on `prompt`; resolves when it has ended and the record
      * is read back. A turn already running gets `prompt` as a note.
+     * Until one or the other, `prompt` is in `pending`.
      *
      * @param {string} prompt
+     * @throws {NotSent} when it fails before starting a turn or being
+     *   queued: the message went nowhere.
      */
     async say(prompt) {
-        if (this.ws === null) throw new Error("the session isn't open");
+        if (this.ws === null) throw new NotSent(new Error("the session isn't open"));
         // the person spoke (a note mid-turn too): answers may wake the session again
         this.#wake.heard();
         this.#nudge();
         this.notice = null;
-        // a fold, a sync or an edit of this session goes first: the turn
-        // starts from it; a turn running (or one another call started
-        // meanwhile: a message sent beside this one, answers waking the
-        // session) takes this one as a note
-        const release = await this.#gate.take("turn", ["turn"], () => this.ws !== null);
-        const ws = this.ws;
-        if (ws === null) {
-            release?.();
-            throw new Error("the session isn't open");
-        }
-        if (release === null) return this.#queue(prompt);
-        const turnHeld = await turnLock(this.name);
-        if (turnHeld === null) {
-            release();
-            // another tab's turn runs on this session: the message rides it
-            await this.#queue(prompt);
-            void this.syncJobs();
-            return;
-        }
-        const held = both(turnHeld, release);
-        await this.#followHolding(held);
-        const session = this.#session(ws);
-        const startedAt = ws.head;
-        await this.#runTurn(session, async (apply) => {
-            for await (const event of session.stream(prompt)) {
-                if (event.kind === "RunStarted") this.#started(event.runId, startedAt, prompt);
-                apply(event);
+        this.#sent += 1;
+        const id = this.#sent;
+        this.pending = [...this.pending, { id, text: prompt }];
+        try {
+            // a fold, a sync or an edit of this session goes first: the turn
+            // starts from it; a turn running (or one another call started
+            // meanwhile: a message sent beside this one, answers waking the
+            // session) takes this one as a note
+            const release = await this.#gate.take("turn", ["turn"], () => this.ws !== null);
+            const ws = this.ws;
+            if (ws === null) {
+                release?.();
+                throw new Error("the session isn't open");
             }
-        }, prompt, held);
+            if (release === null) return await this.#queue(prompt, id);
+            const turnHeld = await turnLock(this.name);
+            if (turnHeld === null) {
+                release();
+                // another tab's turn runs on this session: the message rides it
+                await this.#queue(prompt, id);
+                void this.syncJobs();
+                return;
+            }
+            const held = both(turnHeld, release);
+            await this.#followHolding(held);
+            /** @type {import("agex-ts").Session} */
+            let session;
+            try {
+                session = this.#session(ws);
+            } catch (e) {
+                held();
+                throw e;
+            }
+            const startedAt = ws.head;
+            // the live turn shows it from here, in the same step
+            this.#unpend(id);
+            await this.#runTurn(session, async (apply) => {
+                for await (const event of session.stream(prompt)) {
+                    if (event.kind === "RunStarted") this.#started(event.runId, startedAt, prompt);
+                    apply(event);
+                }
+            }, prompt, held);
+        } catch (e) {
+            if (this.#unpend(id)) throw new NotSent(e);
+            throw e;
+        }
+    }
+
+    /** Take message `id` out of `pending`; whether it was there.
+     *  @param {number} id */
+    #unpend(id) {
+        if (!this.pending.some((p) => p.id === id)) return false;
+        this.pending = this.pending.filter((p) => p.id !== id);
+        return true;
+    }
+
+    /** A message `say` didn't send, back in the composer with the files
+     *  and tabs it named. @param {string} prompt */
+    unsend(prompt) {
+        this.#backToComposer([prompt]);
     }
 
     /**
@@ -802,14 +857,17 @@ export class ChatSession {
         }
     }
 
-    /** Queue `prompt` for the turn running, to ride its next tool result.
-     *  @param {string} prompt */
-    async #queue(prompt) {
+    /** Queue `prompt` for the turn running, to ride its next tool result;
+     *  shown queued in the step that takes message `pendingId`, if any,
+     *  out of `pending`.
+     *  @param {string} prompt @param {number} [pendingId] */
+    async #queue(prompt, pendingId) {
         if (this.inbox === null) throw new Error("a delegate's session takes no messages here");
         queuedHere += 1;
         const note = await this.inbox.put(prompt, { id: `q.${PAGE}.${queuedHere}` });
         this.#queuedChanged += 1;
         this.queued = [...this.queued, { id: note.id, text: prompt }];
+        if (pendingId !== undefined) this.#unpend(pendingId);
     }
 
     /** Take back a message still waiting for the turn running; whether

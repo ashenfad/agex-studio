@@ -62,6 +62,15 @@
         void studio.shares.remind(session)
     }
 
+    /** What a message just sent waits for, by what holds the session.
+     *  @param {import('./gate.js').Holder | null} holder */
+    function waitingFor(holder) {
+        if (holder === 'sync') return 'Waiting for the sync to finish…'
+        if (holder === 'fold') return 'Waiting for the conversation to fold…'
+        if (holder === 'edit') return 'Waiting for a change to the session to finish…'
+        return 'Sending…'
+    }
+
     /** @type {HTMLElement | undefined} */
     let list = $state()
     /** @type {Composer | undefined} */
@@ -260,7 +269,7 @@
                 onEdit={editable ? () => edit(run) : undefined}
             />
         {/each}
-        {#if session.runs.length === 0 && !session.busy && session.queued.length === 0 && !session.readonly}
+        {#if session.runs.length === 0 && !session.busy && session.queued.length === 0 && session.pending.length === 0 && !session.readonly}
             <EmptyState {session} {onSettings} />
         {/if}
         {#if session.interrupted && !session.busy}
@@ -299,6 +308,11 @@
         {#each session.queued as q (q.id)}
             <div class="mine">
                 <UserBubble {session} text={q.text} label="Queued · reaches the agent with its next step" faded onWithdraw={() => void withdraw(q)} />
+            </div>
+        {/each}
+        {#each session.pending as p (p.id)}
+            <div class="mine">
+                <UserBubble {session} text={p.text} label={waitingFor(session.holding)} faded />
             </div>
         {/each}
         {#if session.error}
