@@ -40,8 +40,11 @@ const { usage, FakeAgent, gate, script } = vi.hoisted(() => {
             this.model = opts.model;
         }
         task() {
-            return async (/** @type {any} */ inputs) => {
-                if (inputs.hold) await gate.wait;
+            return async (/** @type {any} */ inputs, /** @type {{ signal?: AbortSignal }} */ opts = {}) => {
+                if (inputs.hold) {
+                    const stopped = new Promise((_, reject) => opts.signal?.addEventListener("abort", () => reject(new Error("the task was cancelled"))));
+                    await Promise.race([gate.wait, stopped]);
+                }
                 for await (const _ of this.model.stream([], [], {})) void _;
                 if (inputs.fail) throw new Error("the task failed: boom");
                 return "done";
@@ -81,7 +84,7 @@ describe("an app's agent calls", () => {
     afterEach(() => vi.restoreAllMocks());
 
     const spec = { name: "summarize", instructions: "Summarize it." };
-    /** @param {string} session @param {object} [inputs] @param {{ ask?: boolean, prompt?: boolean }} [opts] */
+    /** @param {string} session @param {object} [inputs] @param {{ ask?: boolean, prompt?: boolean, signal?: AbortSignal }} [opts] */
     const call = (session, inputs = {}, opts = {}) => appAgent.call(session, { spec, inputs }, { ask: false, appKey: appKey(session, opts.ask), ...opts });
     /** Calls `n` times, a second apart. @param {string} session @param {number} n */
     async function calls(session, n) {
@@ -177,6 +180,20 @@ describe("an app's agent calls", () => {
         await expect(first).resolves.toBe("done");
         expect(vault.modelAllowed("bundle:a3")).toBe(true);
         await expect(call("a3", {}, { ask: true, prompt: false })).resolves.toBe("done");
+    });
+
+    it("stop when the test that asked is stopped, and aren't run once it has been", async () => {
+        gate.wait = new Promise(() => {});
+        const stop = new AbortController();
+        const running = call("c1", { hold: true }, { signal: stop.signal });
+        await settle();
+        stop.abort();
+        await expect(running).rejects.toThrow("the task was cancelled");
+        expect(appAgent.meterOf("c1")?.recent.map((c) => [c.ok, c.error ?? null])).toEqual([[false, "the task was cancelled"]]);
+
+        await expect(call("c2", {}, { signal: AbortSignal.abort() })).rejects.toThrow("aborted");
+        expect(appAgent.meterOf("c2")?.calls ?? 0).toBe(0);
+        gate.wait = Promise.resolve();
     });
 
     it("waiting on the person are refused when the session is deleted", async () => {

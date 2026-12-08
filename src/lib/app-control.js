@@ -459,6 +459,20 @@ export function _enforceTotalCap(entries, max) {
     ];
 }
 
+/** The `agex.task` calls each test page has running, by frame.
+ *  @type {WeakMap<HTMLIFrameElement, Set<AbortController>>} */
+const _tasks = new WeakMap();
+
+/** Stop every `agex.task` call of the test page in `frame`: the page
+ *  was replaced, or its test ended or was stopped, so its answers
+ *  would reach no one. @param {HTMLIFrameElement} frame */
+export function cancelTasks(frame) {
+    const tasks = _tasks.get(frame);
+    if (tasks === undefined) return;
+    for (const stop of tasks) stop.abort();
+    tasks.clear();
+}
+
 /** Wire iframe→parent message bridges to the caller-provided
  *  handlers. Returns the listener function so `runTestApp` can
  *  remove it on teardown.
@@ -507,8 +521,9 @@ export function _attachBridges(iframe, cacheHandler, pendingHandlers, initPage =
             const page = nextPage();
             if (page === null) {
                 pageGone(iframe, "app");
-                // the old page's model calls and requests would answer no one
+                // the old page's model calls, tasks and requests would answer no one
                 cancelModels(iframe);
+                cancelTasks(iframe);
                 cancelFetches(iframe);
                 return;
             }
@@ -537,14 +552,19 @@ export function _attachBridges(iframe, cacheHandler, pendingHandlers, initPage =
         if (data.type === "agex-task") {
             const { id } = data;
             const done = callStarted(iframe);
+            const stop = new AbortController();
+            const tasks = _tasks.get(iframe) ?? new Set();
+            _tasks.set(iframe, tasks);
+            tasks.add(stop);
             const p = (async () => {
                 try {
                     if (!taskHandler) throw new Error("agex.task isn't available here");
-                    const value = await taskHandler({ spec: data.spec, inputs: data.inputs });
+                    const value = await taskHandler({ spec: data.spec, inputs: data.inputs }, { signal: stop.signal });
                     replyToApp(iframe, { type: "agex-task-result", id, value: value === undefined ? null : value, error: null });
                 } catch (err) {
                     replyToApp(iframe, { type: "agex-task-result", id, value: null, error: err?.message || String(err) });
                 }
+                tasks.delete(stop);
                 done();
             })();
             pendingHandlers.push(p);
@@ -833,7 +853,7 @@ function unlessStopped(work, signal) {
  *   buildAppPage: (files: Record<string, string>, opts?: any) => Promise<import("./app-html.js").AppPage>,
  *   reseedAppPage?: ((page: import("./app-html.js").AppPage, storage: any) => import("./app-html.js").AppPage) | null,
  *   cacheHandler?: ((key: string) => Promise<unknown>) | null,
- *   taskHandler?: ((call: { spec: unknown, inputs: unknown }) => Promise<unknown>) | null,
+ *   taskHandler?: ((call: { spec: unknown, inputs: unknown }, opts: { signal: AbortSignal }) => Promise<unknown>) | null,
  *   modelHandler?: import("./app-model.js").ModelRunner | null,
  *   grantFor?: import("./app-fetch.js").FetchContext["grantFor"] | null,
  *   standIns?: import("./stand-ins.js").StandIn[],
@@ -974,6 +994,7 @@ export async function runTestApp(opts) {
                 pageGone(frame, "studio");
                 callsLost(frame);
                 cancelModels(frame);
+                cancelTasks(frame);
                 cancelFetches(frame);
                 due = next;
                 await _bootFrame(frame);
@@ -1040,6 +1061,7 @@ export async function runTestApp(opts) {
         if (messageHandler) window.removeEventListener("message", messageHandler);
         if (iframe) {
             cancelModels(iframe);
+            cancelTasks(iframe);
             cancelFetches(iframe);
             iframe.remove();
         }
