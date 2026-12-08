@@ -250,9 +250,15 @@ export class StudioRunner {
         // the child's own inbox: its delegates' answers land there, and what
         // its parent asks while it works reaches it at its next tool result
         const inbox = child.inbox();
-        // its helper keeps a call table of its own, attached to the child
-        // while it's open, so a stopped turn stops what that turn asked
-        const helper = new Sessions(child, new StudioRunner(child, this.host), { inbox });
+        // its delegates and calls are kept in its session's table in the
+        // store, as a session the person made keeps them: a later run of it
+        // (a resume) finds its delegates and their answers, its pins hold in
+        // the retention sweep, and another tab sees them. Attached to the
+        // child while this run has it open, so a stopped turn stops what
+        // that turn asked
+        const calls = child.store.calls(session);
+        child.attachCalls(calls);
+        const helper = new Sessions(child, new StudioRunner(child, this.host), { inbox, calls });
         /** A woken turn is starting, its opening (its own delegates'
          *  answers) not yet delivered. */
         let awaiting = false;
@@ -333,6 +339,8 @@ export class StudioRunner {
             delete turnSoFar[session];
             signal.removeEventListener("abort", stop);
             await helper.close();
+            if (child.calls === calls) child.attachCalls(null);
+            calls.close();
             await child.close();
         }
     }
