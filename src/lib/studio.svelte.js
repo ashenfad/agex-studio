@@ -22,6 +22,7 @@ import { browser } from "./browser.js";
 import { SharedTabs } from "./shared-tabs.svelte.js";
 import { MediaSweeper, horizonOf } from "./media-sweep.js";
 import { RetentionSweeper, holdOpen } from "./retention.js";
+import { Sweeper, noTurnsRunning } from "./store-sweep.js";
 import { IMAGES_BY_REFERENCE } from "./image-compact.js";
 import { getSettings } from "./settings.js";
 
@@ -99,9 +100,17 @@ export class Studio {
         runs: () => horizonOf(getSettings().mediaRuns),
         extra: () => [...this.#open.values()].flatMap((s) => (s.redoHead !== null ? [`${s.name}@${s.redoHead}`] : [])),
     });
+    /** Sweeps of the store (`store.clean()`), which take the commits
+     *  nothing keeps once something went: a session deleted, what the
+     *  retention sweep deleted, a database's older epochs. One starts
+     *  only while nothing in this page runs and no page holds a turn
+     *  lock, since every commit to the store waits for it. */
+    storeSweep = new Sweeper(async () => (await openStore()).clean(), {
+        idle: async () => !this.working() && (await noTurnsRunning()),
+    });
     /** The retention sweep: delegates left idle, and changes calls held
      *  that never landed, deleted after the `retentionHours` setting. */
-    #retention = new RetentionSweeper({ store: openStore, open: () => this.#open.keys() });
+    #retention = new RetentionSweeper({ store: openStore, open: () => this.#open.keys(), swept: () => this.storeSweep.request() });
 
     /** Open the store, list the sessions, and open the one last looked
      *  at; with none, a new one, unless `empty` (a published session is
@@ -447,6 +456,8 @@ export class Studio {
         // its app data's branch (see app-data.js) goes with it
         const appData = `appdata/${name}`;
         if (await store.repo.branches.has(appData)) await store.repo.branches.delete(appData);
+        // what only they kept goes at a sweep later, while nothing runs
+        this.storeSweep.request();
         // its app database's entry goes, unless the session lives on
         // elsewhere; the database stays while another session names it,
         // and for a sweep after

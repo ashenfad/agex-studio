@@ -32,7 +32,7 @@ import { IndexedDB } from "@agex-ts/kvgit/backends/idb";
 import { OpfsDirectory, serve } from "@agex-ts/kvsql";
 import { KV_PROCEDURES } from "./app-kv.js";
 import { STORE_DB } from "./store-name.js";
-import { Sweeper } from "./store-sweep.js";
+import { Sweeper, noTurnsRunning } from "./store-sweep.js";
 import { TEST_DB_ROOT } from "./test-dbs.js";
 
 /** The OPFS directory every database's directory is made in. */
@@ -56,8 +56,9 @@ function repo() {
     return opening;
 }
 
-/** Sweeps of the store, after kvsql deleted a log's epochs. */
-const sweeper = new Sweeper(async () => (await repo()).gc());
+/** Sweeps of the store, after kvsql deleted a log's epochs, while no
+ *  page runs a turn: every commit to the store waits for a sweep. */
+const sweeper = new Sweeper(async () => (await repo()).gc(), { idle: () => noTurnsRunning() });
 
 /** @typedef {import("@agex-ts/kvsql").DatabaseConfig} DbConfig */
 
