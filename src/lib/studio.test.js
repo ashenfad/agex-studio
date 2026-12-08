@@ -14,7 +14,9 @@ vi.mock("./store.js", () => {
         sessions: async () => [...infos.keys()],
         resolve: async (/** @type {string} */ name) => ({ ...ws(name), info: infos.get(name) }),
         open: async (/** @type {string} */ name) => ws(name),
-        delete: async (/** @type {string} */ name) => void infos.delete(name),
+        delete: async (/** @type {string | string[]} */ names) => {
+            for (const name of [names].flat()) infos.delete(name);
+        },
         repo: { branches: { has: async () => false } },
     };
     return {
@@ -112,5 +114,16 @@ describe("the studio's sessions and the vault", () => {
         expect(vault.agentsUsing(key)).toEqual([{ session: "s-own", name: "STRIPE_KEY" }]);
         await studio.remove("s-own");
         expect(vault.agentsUsing(key)).toEqual([]);
+    });
+
+    it("remove a session's delegates and calls' forks with it, and no other's", async () => {
+        for (const name of ["s-own", "s-own.helper", "s-own.helper.scout", "s-own.call-t1", "s-ownx", "s-ownx.helper"]) {
+            infos.set(name, { name, title: "", createdAt: 0, updatedAt: 0 });
+        }
+        const studio = new Studio();
+        await studio.refresh();
+        studio.current = /** @type {any} */ ({ name: "elsewhere" });
+        await studio.remove("s-own");
+        expect([...infos.keys()].sort()).toEqual(["s-ownx", "s-ownx.helper"]);
     });
 });

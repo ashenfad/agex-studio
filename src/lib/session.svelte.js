@@ -181,7 +181,7 @@ function runnerHost(owner) {
             setVariablesTool({ name: ws.session, delegate: true }),
             // a delegate drives a site step by step in its top session's tabs
             ...(browserExtension.status === "found" ? [requestSitesTool({ name: ws.session, delegate: true }), browserTool({ name: ws.session, delegate: true })] : []),
-            studioSessionsTool(helper, depth, publishedNow),
+            studioSessionsTool(helper, depth, publishedNow, getSettings().retentionHours),
         ],
         observe: (name) => owner.studio.opened(name),
         toolOptions: toolOptionsNow,
@@ -722,7 +722,7 @@ export class ChatSession {
                 setVariablesTool(this),
                 // the browser's tools only with the extension here to reach tabs through
                 ...(browserExtension.status === "found" ? [requestSitesTool(this), browserTool(this)] : []),
-                ...(helper !== null ? [studioSessionsTool(helper, depthOf(this.name), publishedNow)] : []),
+                ...(helper !== null ? [studioSessionsTool(helper, depthOf(this.name), publishedNow, getSettings().retentionHours)] : []),
                 // what the person should hear and see, while they're on a call about this session
                 ...(this.#onCall() ? [sayTool(this, liveCall.name || "the voice"), viewTool(this)] : []),
             ],

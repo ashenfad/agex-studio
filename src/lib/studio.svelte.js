@@ -21,6 +21,7 @@ import { watchSites } from "./site-sync.js";
 import { browser } from "./browser.js";
 import { SharedTabs } from "./shared-tabs.svelte.js";
 import { MediaSweeper, horizonOf } from "./media-sweep.js";
+import { RetentionSweeper, holdOpen } from "./retention.js";
 import { IMAGES_BY_REFERENCE } from "./image-compact.js";
 import { getSettings } from "./settings.js";
 
@@ -66,6 +67,10 @@ export class Studio {
      *  what reads every open session's status follows new ones. */
     /** @type {SvelteMap<string, ChatSession>} */
     #open = new SvelteMap();
+    /** For each session open here, what lets go of the lock that keeps
+     *  the retention sweep from it in every page (`retention.js`).
+     *  @type {Map<string, () => void>} */
+    #held = new Map();
     /** The agents' sites, kept given to the browser extension.
      *  @type {ReturnType<typeof watchSites> | null} */
     #sites = null;
@@ -94,6 +99,9 @@ export class Studio {
         runs: () => horizonOf(getSettings().mediaRuns),
         extra: () => [...this.#open.values()].flatMap((s) => (s.redoHead !== null ? [`${s.name}@${s.redoHead}`] : [])),
     });
+    /** The retention sweep: delegates left idle, and changes calls held
+     *  that never landed, deleted after the `retentionHours` setting. */
+    #retention = new RetentionSweeper({ store: openStore, open: () => this.#open.keys() });
 
     /** Open the store, list the sessions, and open the one last looked
      *  at; with none, a new one, unless `empty` (a published session is
@@ -110,6 +118,8 @@ export class Studio {
         else if (!empty) await this.create();
         // what turns in earlier visits left to let go
         this.#mediaSweep.soon();
+        // and the delegates and held changes left idle long enough
+        this.#retention.start();
     }
 
     /** The sessions the person made, newest first: a delegate's or a
@@ -170,7 +180,18 @@ export class Studio {
             this.#mediaSweep.soon();
         };
         this.#open.set(session.name, session);
+        if (!this.#held.has(session.name)) this.#held.set(session.name, holdOpen(session.name));
         return session;
+    }
+
+    /** Close session `name` if it's open here, and stop holding it open.
+     *  @param {string} name */
+    async #closeHere(name) {
+        const session = this.#open.get(name);
+        await session?.close();
+        this.#open.delete(name);
+        this.#held.get(name)?.();
+        this.#held.delete(name);
     }
 
     /** Whether work would be lost by leaving the page: a turn running,
@@ -270,6 +291,9 @@ export class Studio {
     async switchTo(name) {
         let session = this.#open.get(name);
         if (session === undefined) {
+            // opening a name makes the session: a delegate's or a call's
+            // that is gone (swept, or deleted with its parent) stays gone
+            if (name.includes(".") && !(await (await openStore()).exists(name))) throw new Error(`${name} was deleted, so there's nothing to open`);
             session = this.#watch(new ChatSession(name, this));
             await session.open();
             if (!session.readonly) void this.shares.remind(session);
@@ -386,11 +410,14 @@ export class Studio {
     async remove(name, { keepDb = false } = {}) {
         const session = this.#open.get(name);
         if (session?.busy || session?.folding) throw new Error("a turn is running in that session; stop it first");
-        await session?.close();
-        this.#open.delete(name);
+        // closing it stops its delegates; its delegates' and its calls'
+        // sessions (dotted below it) go with it
+        await this.#closeHere(name);
         const appKey = this.appKey(name);
         const store = await openStore();
-        await store.delete(name);
+        const below = (await store.sessions()).filter((other) => other.startsWith(`${name}.`));
+        for (const other of below) await this.#closeHere(other);
+        await store.delete([name, ...below]);
         removeAppStorage(name);
         appAgent.forget(name);
         // its app data's branch (see app-data.js) goes with it

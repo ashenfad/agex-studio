@@ -110,18 +110,33 @@ const PUBLISHED_NOTE =
     '\n\naction="published" lists the apps the person published, newest first, each with a store tag naming the session as it was published. Start from one with ws-git checkout <tag> -- app/ (its files), ws-git diff <tag>, or sessions ask fork_from="<tag>" (the session that built it, inherit="full" with its conversation).';
 
 /**
+ * What the agent is told of the studio's retention sweep: how long a
+ * delegate's branch sits idle here before it is swept, or that the
+ * person turned the sweep off.
+ *
+ * @param {number} hours the `retentionHours` setting
+ */
+export function retentionNote(hours) {
+    if (hours <= 0) return "\n\nHere the person turned the sweep off: a delegate's branch stays until they delete the session that asked for it.";
+    const idle = hours % 24 === 0 ? `${hours / 24} day${hours === 24 ? "" : "s"}` : `${hours} hour${hours === 1 ? "" : "s"}`;
+    return `\n\nHere a delegate is swept after ${idle} idle. Pin one (action="pin") whose branch you mean to merge or check out later.`;
+}
+
+/**
  * The `sessions` tool for a session `depth` deep: the world's, refusing
- * an ask at the depth cap, and listing what the person published.
+ * an ask at the depth cap, listing what the person published, and
+ * saying how long an idle delegate is kept.
  *
  * @param {Sessions} helper
  * @param {number} depth
  * @param {() => Promise<string>} published the published apps, rendered
+ * @param {number} retentionHours the `retentionHours` setting
  */
-export function studioSessionsTool(helper, depth, published) {
+export function studioSessionsTool(helper, depth, published, retentionHours) {
     const base = sessionsTool(helper);
     return {
         ...base,
-        description: base.description + PUBLISHED_NOTE,
+        description: base.description + retentionNote(retentionHours) + PUBLISHED_NOTE,
         /** @param {any} args @param {any} [call] */
         async call(args, call) {
             if (args?.action === "published") return { text: await published(), images: [], isError: false };

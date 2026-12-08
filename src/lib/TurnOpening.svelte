@@ -2,7 +2,8 @@
     /**
      * How a turn opened, as the chat shows it, stored or live alike: the
      * task a delegate was given ("Task from lead: …"), the delegates'
-     * answers that woke the session (a card each, opening the delegate)
+     * answers that woke the session (a card each, opening the delegate
+     * unless the retention sweep deleted it)
      * and the ends of calls that ran on in the background (a card each,
      * opening to the result), or the person's message. Only what the person said offers undo
      * (and, for an ordinary message, edit): a turn the answers started
@@ -70,8 +71,9 @@
 {/if}
 {#if delivered !== null}
     {#each delivered.answers as answer (answer.name)}
-        <button class="answer" title="Open {answer.name}" onclick={() => studio.switchTo(answer.name)}>
-            ⑂ <b>{answer.name.split('.').at(-1)}</b> answered{answer.preview ? `: ${answer.preview}` : ''} <span class="open">open →</span>
+        {@const swept = session.jobs.some((j) => j.name === answer.name && j.status === 'expired')}
+        <button class="answer" disabled={swept} title={swept ? `${answer.name} was deleted after sitting idle, so there's nothing to open` : `Open ${answer.name}`} onclick={() => studio.switchTo(answer.name)}>
+            ⑂ <b>{answer.name.split('.').at(-1)}</b> answered{answer.preview ? `: ${answer.preview}` : ''} <span class="open">{swept ? 'deleted' : 'open →'}</span>
         </button>
     {/each}
 {/if}
@@ -110,6 +112,10 @@
     .from {
         opacity: 0.7;
         font-size: 0.85em;
+    }
+    .answer:disabled {
+        cursor: default;
+        opacity: 0.7;
     }
     .answer .open {
         color: var(--text-muted);
