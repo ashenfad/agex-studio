@@ -116,6 +116,37 @@ async function livePages() {
     return live;
 }
 
+/** What a turn here is refused with while another page's runs on the session. */
+const TURN_ELSEWHERE = "a turn is running on this session in another tab; try again once it ends";
+
+/**
+ * Hold session `session`'s turn lock, which a page holds while a turn
+ * or a fold runs there, so two pages never run one session's turns at
+ * once: the function that lets it go, or null while another page holds
+ * it. Without Web Locks, always held.
+ *
+ * @param {string} session
+ * @returns {Promise<(() => void) | null>}
+ */
+function turnLock(session) {
+    const locks = globalThis.navigator?.locks;
+    if (locks === undefined) return Promise.resolve(() => {});
+    return new Promise((resolve, reject) => {
+        locks
+            .request(`agex-studio:turn:${session}`, { ifAvailable: true }, (lock) => {
+                if (lock === null) return resolve(null);
+                return new Promise((letGo) => resolve(() => letGo(undefined)));
+            })
+            .catch(reject);
+    });
+}
+
+/** Both of what `a` and `b` let go, as one. @param {() => void} a @param {() => void} b */
+const both = (a, b) => () => {
+    a();
+    b();
+};
+
 /** The page that queued a message, from its id; null for one no page queued.
  *  @param {string} id */
 function queuedBy(id) {
@@ -275,6 +306,8 @@ export class ChatSession {
     #wake = new Wake(WAKES);
     /** Stops the loop that watches the inbox. @type {AbortController | null} */
     #watching = null;
+    /** The last look found another tab's turn running on the session. */
+    #turnElsewhere = false;
     /** What wakes that loop early, when what it waits on may have
      *  changed: a turn ended, the person spoke.
      *  @type {Set<() => void>} */
@@ -417,8 +450,9 @@ export class ChatSession {
                 if (this.helper === helper && !helper.closed) console.warn(`${this.name}: couldn't read its delegates:`, e);
             }
         } while (this.#syncAgain);
-        // while a turn runs (an ask may start any time) or a delegate does
-        const running = this.busy || this.jobs.some((j) => j.status === "running");
+        // while a turn runs (an ask may start any time), a delegate does, or a
+        // message waits for a turn, here or in another tab, to read it
+        const running = this.busy || this.jobs.some((j) => j.status === "running") || this.queued.length > 0;
         if (running && this.#poll === null && this.helper !== null) this.#poll = setInterval(() => void this.syncJobs(), 1000);
         if (!running && this.#poll !== null) {
             clearInterval(this.#poll);
@@ -562,9 +596,16 @@ export class ChatSession {
      * message sent meanwhile waits for it.
      */
     async foldNow() {
-        const release = await this.#gate.take("fold", ["turn", "fold"], () => this.ws !== null && !this.interrupted && this.foldable);
+        const taken = await this.#gate.take("fold", ["turn", "fold"], () => this.ws !== null && !this.interrupted && this.foldable);
         const ws = this.ws;
-        if (release === null || ws === null) return release?.();
+        if (taken === null || ws === null) return taken?.();
+        const turnHeld = await turnLock(this.name);
+        if (turnHeld === null) {
+            taken();
+            this.error = TURN_ELSEWHERE;
+            return;
+        }
+        const release = both(turnHeld, taken);
         const session = this.#session(ws);
         this.folding = true;
         this.#foldStopped = false;
@@ -703,6 +744,14 @@ export class ChatSession {
             throw new Error("the session isn't open");
         }
         if (release === null) return this.#queue(prompt);
+        const turnHeld = await turnLock(this.name);
+        if (turnHeld === null) {
+            release();
+            // another tab's turn runs on this session: the message rides it
+            await this.#queue(prompt);
+            void this.syncJobs();
+            return;
+        }
         const session = this.#session(ws);
         const startedAt = ws.head;
         await this.#runTurn(session, async (apply) => {
@@ -710,7 +759,7 @@ export class ChatSession {
                 if (event.kind === "RunStarted") this.#started(event.runId, startedAt, prompt);
                 apply(event);
             }
-        }, prompt, release);
+        }, prompt, both(turnHeld, release));
     }
 
     /**
@@ -762,8 +811,15 @@ export class ChatSession {
 
     /** Continue the last turn, which an interruption cut short. */
     async resume() {
-        const release = await this.#gate.take("turn", ["turn", "fold"], () => this.ws !== null && this.interrupted);
-        if (release === null || this.ws === null) return release?.();
+        const taken = await this.#gate.take("turn", ["turn", "fold"], () => this.ws !== null && this.interrupted);
+        if (taken === null || this.ws === null) return taken?.();
+        const turnHeld = await turnLock(this.name);
+        if (turnHeld === null) {
+            taken();
+            this.error = TURN_ELSEWHERE;
+            return;
+        }
+        const release = both(turnHeld, taken);
         const session = this.#session(this.ws);
         await this.#runTurn(session, async () => {
             const out = await session.resume();
@@ -1068,7 +1124,8 @@ export class ChatSession {
                     if (stop.signal.aborted) return;
                     console.warn(`${this.name}: watching its inbox failed:`, e);
                 }
-                await this.#changed(5000, stop.signal);
+                // another tab's turn ends with no word here: look again soon
+                await this.#changed(this.#turnElsewhere ? 1000 : 5000, stop.signal);
             }
         })();
     }
@@ -1104,13 +1161,21 @@ export class ChatSession {
     async #maybeWake() {
         // a sync or an edit of this session finishes first; a turn or a
         // fold nudges the watcher when it ends
-        const release = await this.#gate.take("turn", ["turn", "fold"], () => this.ws !== null && this.helper !== null && this.#wake.on && isConfigured(getSettings()));
+        const taken = await this.#gate.take("turn", ["turn", "fold"], () => this.ws !== null && this.helper !== null && this.#wake.on && isConfigured(getSettings()));
         const ws = this.ws;
         const inbox = this.inbox;
-        if (release === null || ws === null || inbox === null) {
-            release?.();
+        if (taken === null || ws === null || inbox === null) {
+            taken?.();
             return false;
         }
+        // another tab's turn on this session reads what waits, or wakes for it after
+        const turnHeld = await turnLock(this.name);
+        this.#turnElsewhere = turnHeld === null;
+        if (turnHeld === null) {
+            taken();
+            return false;
+        }
+        const release = both(turnHeld, taken);
         /** @type {import("@agex-ts/world").WakeDecision} */
         let decision;
         try {
@@ -1128,6 +1193,35 @@ export class ChatSession {
         }
         const session = this.#session(ws);
         const startedAt = ws.head;
+        if (decision.kind === "message") {
+            // the person's words (from another tab, whose turn ended first) open
+            // the turn as its message, after the answers waiting with them
+            /** @type {string} */
+            let text;
+            try {
+                [text] = await this.#wake.take(inbox, decision, { vision: toolOptionsNow().vision });
+            } catch (e) {
+                release();
+                throw e;
+            }
+            if (text === "") {
+                release();
+                return false;
+            }
+            void this.syncJobs();
+            await this.#runTurn(
+                session,
+                async (apply) => {
+                    for await (const event of session.stream(text)) {
+                        if (event.kind === "RunStarted") this.#started(event.runId, startedAt, text);
+                        apply(event);
+                    }
+                },
+                text,
+                release,
+            );
+            return true;
+        }
         this.#awaitingOpening = true;
         await this.#runTurn(
             session,

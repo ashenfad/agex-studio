@@ -135,3 +135,91 @@ describe("a message a closed page left queued", () => {
         }
     });
 });
+
+/** Hold Web Lock `name`, as another tab would, until the function
+ *  returned lets it go. @param {string} name */
+async function holdLock(name) {
+    const held = later();
+    const letGo = later();
+    void navigator.locks.request(name, async () => {
+        held.settle();
+        await letGo.promise;
+    });
+    await held.promise;
+    return () => letGo.settle();
+}
+
+/** Wait until `check` says so. @param {() => Promise<boolean> | boolean} check */
+async function until(check, ms = 5000) {
+    const deadline = Date.now() + ms;
+    while (!(await check())) {
+        if (Date.now() > deadline) throw new Error("timed out waiting");
+        await new Promise((r) => setTimeout(r, 20));
+    }
+}
+
+describe.skipIf(globalThis.navigator?.locks === undefined)("while another tab's turn runs on the session", () => {
+    it("a message sent here is queued for that turn, and none starts here", async () => {
+        const store = await Store.open(new Memory());
+        const session = await openOn(store);
+        let asked = 0;
+        respond = () => {
+            asked += 1;
+            return step({ text: "Done." });
+        };
+        const letGo = await holdLock("agex-studio:turn:s1");
+        try {
+            await session.say("make it blue");
+            expect(session.busy).toBe(false);
+            expect(session.queued.map((q) => q.text)).toEqual(["make it blue"]);
+            // the other tab's turn reads it: it's no longer queued here
+            const inbox = store.inbox("s1");
+            const [attempt, notes] = await inbox.claim();
+            expect(notes.map((n) => n.text)).toEqual(["make it blue"]);
+            await inbox.settle({ attempt });
+            await until(() => session.queued.length === 0);
+        } finally {
+            letGo();
+        }
+        await new Promise((r) => setTimeout(r, 1500));
+        expect(asked).toBe(0);
+        expect(session.runs).toEqual([]);
+    });
+
+    it("a message that turn never read opens a turn here once it ends, as the turn's message", async () => {
+        const store = await Store.open(new Memory());
+        const session = await openOn(store);
+        let asked = 0;
+        respond = () => {
+            asked += 1;
+            return step({ text: "Blue it is." });
+        };
+        const letGo = await holdLock("agex-studio:turn:s1");
+        try {
+            await session.say("make it blue");
+            await new Promise((r) => setTimeout(r, 300));
+            expect(asked).toBe(0);
+        } finally {
+            letGo();
+        }
+        await until(() => session.runs.length === 1 && !session.busy);
+        expect(session.runs[0]?.messages[0]?.parts.map((p) => (p.kind === "text" ? p.text : p.kind))).toEqual(["make it blue"]);
+        expect(session.queued).toEqual([]);
+        expect(await store.inbox("s1").pending()).toEqual([]);
+    });
+
+    it("a fold here is refused, saying why", async () => {
+        const store = await Store.open(new Memory());
+        const session = await openOn(store);
+        respond = () => step({ text: "Done." });
+        await session.say("go");
+        const letGo = await holdLock("agex-studio:turn:s1");
+        try {
+            await session.foldNow();
+            expect(session.error).toMatch(/another tab/);
+            expect(session.folding).toBe(false);
+        } finally {
+            letGo();
+        }
+    });
+});
