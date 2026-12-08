@@ -55,8 +55,8 @@
     /** A queued message taken back before the agent read it: the tabs it
      *  named wait in the composer again, as they stand now.
      *  @param {{ id: string, text: string }} q */
-    function withdraw(q) {
-        if (!session.withdraw(q.id)) return
+    async function withdraw(q) {
+        if (!(await session.withdraw(q.id))) return
         studio.shares.untell(session.name, sharesOf(attachmentsOf(q.text).text).shares)
         void studio.shares.remind(session)
     }
@@ -297,7 +297,7 @@
         {/if}
         {#each session.queued as q (q.id)}
             <div class="mine">
-                <UserBubble {session} text={q.text} label="Queued · reaches the agent with its next step" faded onWithdraw={() => withdraw(q)} />
+                <UserBubble {session} text={q.text} label="Queued · reaches the agent with its next step" faded onWithdraw={() => void withdraw(q)} />
             </div>
         {/each}
         {#if session.error}

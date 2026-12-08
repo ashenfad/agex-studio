@@ -190,16 +190,27 @@ delegate's read-only view.
 
 ## Notes mid-turn
 
-A message sent while a turn runs goes into the session's `Inbox`
-(`inbox.put`) and is delivered with the turn's next tool result. Until
-then it shows as *Queued* (`ChatSession.queued`), and `withdraw` takes it
-back; once delivered (the `Delivered` event), it shows as the person's
-bubble where it landed, and a stored run shows it the same way, read
-back out of the tool result (`notesIn`, after the world's `splitNotes`).
-The inbox belongs to the `ChatSession`, not the turn's agent, so it
-outlives each turn: a note still waiting when a turn completes starts
-the next turn, and after a stop or a failure it goes back into the
-draft.
+A message sent while a turn runs goes into the session's inbox
+(`ws.inbox()`, kept in the store and shared by every tab open on the
+session) and reaches the agent once the round it arrived in ends, in a
+message of its own after that round's tool results. Until then it
+shows as *Queued*, a dashed bubble (`ChatSession.queued`, read from the
+inbox's pending messages, so one another tab queued shows too), and
+`withdraw` takes it back; once delivered (the `Delivered` event), it
+shows as the person's bubble where it landed, and a stored run shows it
+the same way, read back out of that message (`notesOf`; older records
+carry it at the end of a tool result, `notesIn`). The inbox outlives
+each turn: a message still waiting when a turn completes starts the
+next turn, and after a stop or a failure it goes back into the
+composer.
+
+Each message queued names the page that queued it in its id
+(`q.<page>.<n>`), and the page holds a Web Lock named by its token while
+it lives. A message whose page closed or reloaded mid-turn would
+otherwise wait for a turn that is gone, so a session opening takes it
+back into the composer, its words, files and tabs, for the person to
+send or not; one queued by a page still open, for a turn running
+there, is left to it.
 
 Files attach before sending (`ChatSession.attached`, added under
 `uploads/` at once); the message names them on a first line,
