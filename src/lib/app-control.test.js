@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
     cancelTasks,
+    startTask,
     _attachBridges,
     _enforceTotalCap,
     bootFailure,
@@ -514,6 +515,21 @@ describe("a test's app that reloads itself", () => {
         await Promise.all(pending.splice(0));
         expect(posted.at(-1)).toEqual({ type: "agex-task-result", id: "t2", value: null, error: "stopped" });
         expect(task).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe("an app page's task calls", () => {
+    it("stop with their page, all but those already ended, and no other page's", () => {
+        const page = /** @type {any} */ ({});
+        const other = /** @type {any} */ ({});
+        const running = startTask(page);
+        const ended = startTask(page);
+        const elsewhere = startTask(other);
+        ended.done();
+        cancelTasks(page);
+        expect(running.signal.aborted).toBe(true);
+        expect(ended.signal.aborted).toBe(false);
+        expect(elsewhere.signal.aborted).toBe(false);
     });
 });
 

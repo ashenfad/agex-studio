@@ -459,12 +459,27 @@ export function _enforceTotalCap(entries, max) {
     ];
 }
 
-/** The `agex.task` calls each test page has running, by frame.
+/** The `agex.task` calls each app page has running, by frame.
  *  @type {WeakMap<HTMLIFrameElement, Set<AbortController>>} */
 const _tasks = new WeakMap();
 
-/** Stop every `agex.task` call of the test page in `frame`: the page
- *  was replaced, or its test ended or was stopped, so its answers
+/**
+ * Start an `agex.task` call of the page in `frame`: its `signal`, which
+ * `cancelTasks(frame)` aborts, and `done`, which forgets it once the
+ * call has ended.
+ *
+ * @param {HTMLIFrameElement} frame
+ */
+export function startTask(frame) {
+    const stop = new AbortController();
+    const tasks = _tasks.get(frame) ?? new Set();
+    _tasks.set(frame, tasks);
+    tasks.add(stop);
+    return { signal: stop.signal, done: () => void tasks.delete(stop) };
+}
+
+/** Stop every `agex.task` call of the page in `frame`: the page was
+ *  replaced or closed, or its test ended or was stopped, so its answers
  *  would reach no one. @param {HTMLIFrameElement} frame */
 export function cancelTasks(frame) {
     const tasks = _tasks.get(frame);
@@ -552,19 +567,16 @@ export function _attachBridges(iframe, cacheHandler, pendingHandlers, initPage =
         if (data.type === "agex-task") {
             const { id } = data;
             const done = callStarted(iframe);
-            const stop = new AbortController();
-            const tasks = _tasks.get(iframe) ?? new Set();
-            _tasks.set(iframe, tasks);
-            tasks.add(stop);
+            const task = startTask(iframe);
             const p = (async () => {
                 try {
                     if (!taskHandler) throw new Error("agex.task isn't available here");
-                    const value = await taskHandler({ spec: data.spec, inputs: data.inputs }, { signal: stop.signal });
+                    const value = await taskHandler({ spec: data.spec, inputs: data.inputs }, { signal: task.signal });
                     replyToApp(iframe, { type: "agex-task-result", id, value: value === undefined ? null : value, error: null });
                 } catch (err) {
                     replyToApp(iframe, { type: "agex-task-result", id, value: null, error: err?.message || String(err) });
                 }
-                tasks.delete(stop);
+                task.done();
                 done();
             })();
             pendingHandlers.push(p);
