@@ -45,7 +45,7 @@ import { openStore } from "./store.js";
 import { studio } from "./studio.svelte.js";
 import { RateHold, describe, heldRemote } from "./sync-connect.js";
 import { RecentChanges } from "./sync-recent.js";
-import { SessionBusy } from "./gate.js";
+import { SessionBusy, withoutTurns } from "./gate.js";
 import { APP_DATA, appBranch, commitAppData, moveAppData, readAppData } from "./app-data.js";
 import { read as readAppStorage, write as writeAppStorage } from "./app-storage.js";
 import { adoptRepo, localNote, nextState } from "./sync-state.js";
@@ -581,7 +581,7 @@ export class Sync {
                 };
                 let out;
                 try {
-                    out = session === undefined ? await run() : await session.hold(run);
+                    out = session === undefined ? await withoutTurns(name, run) : await session.hold(run);
                 } catch (e) {
                     if (!(e instanceof SessionBusy)) throw e;
                     // a turn started while the remote was reached
@@ -729,7 +729,7 @@ export class Sync {
         // held, it's refused (SessionBusy) before the fork while a turn
         // runs, so a refusal leaves no copy behind, and no turn starts
         // until it has moved
-        await (session === undefined ? settle() : session.hold(settle));
+        await (session === undefined ? withoutTurns(name, settle) : session.hold(settle));
         await this.syncNow(name);
     }
 
@@ -767,7 +767,7 @@ export class Sync {
             await session?.reload();
         };
         // held, so no turn runs beside the merge and the checkout
-        await (session === undefined ? settle() : session.hold(settle));
+        await (session === undefined ? withoutTurns(name, settle) : session.hold(settle));
         await this.syncNow(name);
     }
 

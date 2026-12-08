@@ -178,13 +178,16 @@ class Ended extends Error {
     }
 }
 
-/** Stop every running delegate of `helper`: one that fails to stop
- *  doesn't keep the rest running. @param {Sessions} helper */
+/** Stop every delegate `helper` runs in this page: one that fails to
+ *  stop doesn't keep the rest running. A delegate another tab runs, on
+ *  the same session's shared table, is that tab's to stop.
+ *  @param {Sessions} helper */
 export async function cancelRunning(helper) {
-    for (const job of await helper.list()) {
-        if (job.status !== "running") continue;
+    const here = helper.calls.owner;
+    const names = (await helper.calls.calls()).filter((row) => row.child !== null && row.state === "running" && row.owner === here).map((row) => /** @type {string} */ (row.child));
+    for (const name of new Set(names)) {
         try {
-            await helper.cancel(job.name);
+            await helper.cancel(name);
         } catch {
             // the rest still stop
         }

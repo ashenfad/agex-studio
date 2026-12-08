@@ -28,7 +28,7 @@ import { keepUnchanged } from "./runs.js";
 import { scriptedNow } from "./scripted.js";
 import { getSettings, isConfigured } from "./settings.js";
 import { looking } from "./status.js";
-import { Gate, SessionBusy } from "./gate.js";
+import { Gate, SessionBusy, turnLock, withoutTurns } from "./gate.js";
 import { PLANE, metaOf, openStore } from "./store.js";
 import { testAppTool } from "./test-app.js";
 import { generateTitle, personTurns, titleDue, transcriptText } from "./titles.js";
@@ -118,28 +118,6 @@ async function livePages() {
 
 /** What a turn here is refused with while another page's runs on the session. */
 const TURN_ELSEWHERE = "a turn is running on this session in another tab; try again once it ends";
-
-/**
- * Hold session `session`'s turn lock, which a page holds while a turn
- * or a fold runs there, so two pages never run one session's turns at
- * once: the function that lets it go, or null while another page holds
- * it. Without Web Locks, always held.
- *
- * @param {string} session
- * @returns {Promise<(() => void) | null>}
- */
-function turnLock(session) {
-    const locks = globalThis.navigator?.locks;
-    if (locks === undefined) return Promise.resolve(() => {});
-    return new Promise((resolve, reject) => {
-        locks
-            .request(`agex-studio:turn:${session}`, { ifAvailable: true }, (lock) => {
-                if (lock === null) return resolve(null);
-                return new Promise((letGo) => resolve(() => letGo(undefined)));
-            })
-            .catch(reject);
-    });
-}
 
 /** Both of what `a` and `b` let go, as one. @param {() => void} a @param {() => void} b */
 const both = (a, b) => () => {
@@ -442,6 +420,9 @@ export class ChatSession {
             }
             try {
                 const changed = this.#queuedChanged;
+                // a run another tab holds is lost once that tab has gone:
+                // reconciled, its row says so (and the agent is told)
+                if ((await calls.calls()).some((row) => row.state === "running" && row.owner !== calls.owner)) await calls.reconcile();
                 const [jobs, pending, rows] = await Promise.all([helper.list(), inbox.pending(), calls.calls()]);
                 // what was queued or taken back here meanwhile is newer: it stands
                 if (changed === this.#queuedChanged) {
@@ -451,6 +432,17 @@ export class ChatSession {
                 const child = new Map(rows.map((row) => [row.id, row.child]));
                 const waiting = new Set(pending.map((note) => (note.call === null ? null : child.get(note.call))));
                 this.jobs = jobs.map((j) => ({ ...j }));
+                // idle here, another tab's turn shows as it lands
+                if (!this.busy && !this.folding) {
+                    const release = await this.#gate.take("sync", ["turn", "fold", "sync", "edit"]);
+                    if (release !== null) {
+                        try {
+                            await this.#followBranch();
+                        } finally {
+                            release();
+                        }
+                    }
+                }
                 this.unread = jobs.filter((j) => j.status === "running" || waiting.has(j.name)).map((j) => j.name);
                 this.background = rows
                     .filter((row) => row.detached && row.state === "running" && row.child === null)
@@ -617,6 +609,7 @@ export class ChatSession {
             return;
         }
         const release = both(turnHeld, taken);
+        await this.#followBranch();
         const session = this.#session(ws);
         this.folding = true;
         this.#foldStopped = false;
@@ -766,6 +759,7 @@ export class ChatSession {
             void this.syncJobs();
             return;
         }
+        await this.#followBranch();
         const session = this.#session(ws);
         const startedAt = ws.head;
         await this.#runTurn(session, async (apply) => {
@@ -834,7 +828,8 @@ export class ChatSession {
             return;
         }
         const release = both(turnHeld, taken);
-        const session = this.#session(this.ws);
+        await this.#followBranch();
+        const session = this.#session(/** @type {Workspace} */ (this.ws));
         await this.#runTurn(session, async () => {
             const out = await session.resume();
             // how it ended decides waking, as RunEnded does for a streamed turn
@@ -1058,10 +1053,28 @@ export class ChatSession {
     }
 
     /**
+     * Follow the session's branch when another tab moved it (a turn
+     * there, an undo): the workspace moves to its head, what it had
+     * pending committed onto it, and the record is read again. A turn
+     * here then goes on from what that tab left, and an idle tab shows
+     * it. Called holding the gate, or with the turn lock as well before
+     * a turn.
+     */
+    async #followBranch() {
+        const ws = this.ws;
+        if (ws === null || this.readonly) return;
+        if ((await ws.store.repo.branches.get(this.name)) === ws.head) return;
+        if (ws.uncommitted) await ws.commit({ tool: "studio.follow" });
+        else await ws.refresh();
+        this.redoHead = null;
+        await this.reload();
+    }
+
+    /**
      * Run `fn` (a sync of this session) with the session to itself: it
      * waits for an edit, and nothing else starts until it ends. Refused
-     * (`SessionBusy`) while a turn or a fold has it; their ends schedule
-     * the sync again.
+     * (`SessionBusy`) while a turn or a fold has it, here or in another
+     * tab; their ends schedule the sync again.
      *
      * @template T
      * @param {() => Promise<T>} fn
@@ -1070,7 +1083,7 @@ export class ChatSession {
         const release = await this.#gate.take("sync", ["turn", "fold"]);
         if (release === null) throw new SessionBusy();
         try {
-            return await fn();
+            return await withoutTurns(this.name, fn);
         } finally {
             release();
         }
@@ -1216,6 +1229,12 @@ export class ChatSession {
         if (decision.kind !== "woken" && decision.kind !== "message") {
             release();
             return false;
+        }
+        try {
+            await this.#followBranch();
+        } catch (e) {
+            release();
+            throw e;
         }
         const session = this.#session(ws);
         const startedAt = ws.head;
