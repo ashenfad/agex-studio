@@ -318,8 +318,9 @@ before the checkout: a quiet cancel of their runs stops what they
 asked, which the agent is then never told of and `sessions list` no
 longer shows. The answers those turns had read (a delegate's note in
 the turn, or a `sessions result`) go back in the inbox, unread, for
-the turn that replaces them, unless their own ask was unsaid too.
-After an undo nothing wakes the session until the person writes.
+the turn that replaces them, unless their own ask was unsaid too; a
+redo, bringing those turns back, takes them out again while they still
+wait. After an undo nothing wakes the session until the person writes.
 Closing a session cancels its delegates.
 
 **Lost delegates.** Delegates run in the page that asked them, so

@@ -226,6 +226,10 @@ export class ChatSession {
     /** The head an undo left behind, which redo checks out again. */
     /** @type {string | null} */
     redoHead = $state(null);
+    /** The answers the last undo gave back to the inbox, by note id:
+     *  redo, bringing back the turns that read them, takes them back.
+     *  @type {string[]} */
+    #givenBack = [];
     /** @type {string[]} */
     files = $state([]);
     /** Bumped whenever the app under app/ may have changed (a tool call
@@ -1158,7 +1162,7 @@ export class ChatSession {
             const at = this.runs.findIndex((run) => run.runId === runId);
             // the turns undone are unsaid before the checkout, so nothing they
             // started lands a change on the files it puts back
-            await this.#unsay(at < 0 ? [] : this.runs.slice(at));
+            this.#givenBack = await this.#unsay(at < 0 ? [] : this.runs.slice(at));
             const head = ws.head;
             await ws.checkout(turn.before);
             this.redoHead = head;
@@ -1176,16 +1180,31 @@ export class ChatSession {
     /**
      * Unsay `cut`, the runs an undo takes away: the calls and delegates
      * they started stop, and the agent is never told of them; the answers
-     * they read are queued again for the turns that replace them. Redo
-     * doesn't say them again.
+     * they read are queued again for the turns that replace them, the
+     * ids of those notes returned. Redo doesn't say the calls again.
      *
      * @param {Run[]} cut
+     * @returns {Promise<string[]>}
      */
     async #unsay(cut) {
         const calls = this.#calls;
-        if (calls === null || cut.length === 0) return;
+        if (calls === null || cut.length === 0) return [];
         await calls.cancel({ runs: cut.map((run) => run.runId), quiet: true });
-        await this.#redeliver(answersRead(cut, this.name));
+        return this.#redeliver(answersRead(cut, this.name));
+    }
+
+    /** Take back the answers the last undo gave back that still wait:
+     *  one a turn has read since stays read. */
+    async #takeBackGiven() {
+        const given = this.#givenBack;
+        this.#givenBack = [];
+        for (const id of given) {
+            try {
+                await this.inbox?.withdraw(id);
+            } catch (e) {
+                console.warn(`${this.name}: couldn't take back an answer an undo gave back:`, e);
+            }
+        }
     }
 
     /**
@@ -1193,14 +1212,17 @@ export class ChatSession {
      * just unsaid had read: the conversation as it stands never read
      * them. Each delegate's latest run stands for it. One whose ask was
      * unsaid too is left alone, and so is one running or still waiting
-     * to be read.
+     * to be read. The ids of the notes queued.
      *
      * @param {Set<string>} names
+     * @returns {Promise<string[]>}
      */
     async #redeliver(names) {
         const calls = this.#calls;
         const inbox = this.inbox;
-        if (calls === null || inbox === null || names.size === 0) return;
+        /** @type {string[]} */
+        const queued = [];
+        if (calls === null || inbox === null || names.size === 0) return queued;
         const [rows, children, pending] = await Promise.all([calls.calls(), calls.children(), inbox.pending()]);
         const waiting = new Set(pending.map((note) => note.call));
         for (const name of names) {
@@ -1209,12 +1231,13 @@ export class ChatSession {
             if (row === undefined || row.state === "running" || row.quiet || waiting.has(row.id)) continue;
             try {
                 const { text, label, answer } = noteParts(row, row.state === "done" ? await calls.output(row.id) : null);
-                await inbox.put(text, { kind: "mechanism", label, call: row.id, answer });
+                queued.push((await inbox.put(text, { kind: "mechanism", label, call: row.id, answer })).id);
             } catch (e) {
                 // the others still go back
                 console.warn(`${this.name}: couldn't queue ${name}'s answer again:`, e);
             }
         }
+        return queued;
     }
 
     /** Bring back what the last undo took away. */
@@ -1225,6 +1248,8 @@ export class ChatSession {
             if (this.ws === null || this.redoHead === null) return;
             await this.ws.checkout(this.redoHead);
             this.redoHead = null;
+            // the turns brought back read the answers their undo gave back
+            await this.#takeBackGiven();
             await this.reload();
         } finally {
             release();

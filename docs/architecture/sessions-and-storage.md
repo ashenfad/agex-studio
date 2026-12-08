@@ -46,8 +46,8 @@ fork is neither the import nor what was published).
 grows: the turns undone stay in the history, and `redo()` checks out
 the head the undo left. Undoing also unsays the turns it takes away,
 the delegates they asked included, and gives back the answers they
-had read (see [agent-loop.md](agent-loop.md)); redo doesn't say them
-again. A checkout restores the plane
+had read (see [agent-loop.md](agent-loop.md)); redo takes those
+answers back but doesn't say the delegates again. A checkout restores the plane
 too, so an undo past an import's first turn undoes its `source`.
 
 ## Forks
