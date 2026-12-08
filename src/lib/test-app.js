@@ -214,9 +214,9 @@ async function runTest(session, args, signal = null) {
                     reseedAppPage,
                     cacheHandler: (/** @type {string} */ key) => ws.cache.get(key),
                     // the app's agent tasks run for real, on its session's meter
-                    taskHandler: async (/** @type {{ spec: unknown, inputs: unknown }} */ call) => {
+                    taskHandler: async (/** @type {{ spec: unknown, inputs: unknown }} */ call, /** @type {{ signal: AbortSignal }} */ opts) => {
                         // an app from elsewhere runs here only once the person allowed it in the preview
-                        return appAgent.call(session.name, call, { ...(await asker()), prompt: false });
+                        return appAgent.call(session.name, call, { ...(await asker()), prompt: false, ...opts });
                     },
                     // and its own agent's model calls, likewise
                     modelHandler: async (call, opts) => {

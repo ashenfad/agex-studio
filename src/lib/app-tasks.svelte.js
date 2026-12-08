@@ -324,10 +324,11 @@ class AppAgent {
      *
      * @param {string} session
      * @param {{ spec: unknown, inputs: unknown }} call
-     * @param {AppCallOpts} opts
+     * @param {AppCallOpts & { signal?: AbortSignal }} opts `signal`
+     *   aborted stops the call: a wait on the person, or the task itself
      */
     async call(session, { spec, inputs }, opts) {
-        const prompt = opts.prompt ?? true;
+        const { prompt = true, signal } = opts;
         const task = checkSpec(spec);
         if (inputs === null || typeof inputs !== "object" || Array.isArray(inputs)) {
             throw new Error(`agex.task ${task.name}: call it with an object of its inputs`);
@@ -336,8 +337,10 @@ class AppAgent {
         if (!isConfigured(s)) throw new Error(NO_MODEL);
         if (s.accessMode === "chatgpt") throw new Error(ON_PLAN);
         const generation = this.#generations.get(session) ?? 0;
-        await this.#allow(session, opts, generation);
-        await this.#limit(session, prompt, generation);
+        signal?.throwIfAborted();
+        await this.#allow(session, opts, generation, signal);
+        await this.#limit(session, prompt, generation, false, signal);
+        signal?.throwIfAborted();
         /** A change to the meter, unless the session is gone.
          *  @param {(m: import("./app-meter.js").Meter) => import("./app-meter.js").Meter} change */
         const count = (change) => {
@@ -368,7 +371,7 @@ class AppAgent {
         const done = (error) =>
             count((m) => addCall(m, { task: task.name, at, ms: Date.now() - at, ok: error === undefined, ...used, ...(error !== undefined && { error }) }));
         try {
-            const value = await run(/** @type {Record<string, unknown>} */ (inputs));
+            const value = await run(/** @type {Record<string, unknown>} */ (inputs), signal === undefined ? {} : { signal });
             done();
             return value;
         } catch (e) {

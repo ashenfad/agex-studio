@@ -12,6 +12,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+    cancelTasks,
     _attachBridges,
     _enforceTotalCap,
     bootFailure,
@@ -491,6 +492,28 @@ describe("a test's app that reloads itself", () => {
         message({ type: "agex-host-ready", assets: 1 });
         await Promise.all(pending);
         expect(posted.at(-1)).toMatchObject({ type: "agex-model-end", id: "m", error: { message: "stopped" } });
+    });
+
+    it("stops the gone page's task calls, and a test's when it ends", async () => {
+        const posted = [];
+        const win = { postMessage: (/** @type {any} */ msg) => posted.push(msg) };
+        const iframe = /** @type {any} */ ({ contentWindow: win });
+        const pending = [];
+        const task = vi.fn((_call, /** @type {{ signal: AbortSignal }} */ { signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("stopped")))));
+        const handler = _attachBridges(iframe, null, pending, { html: "<p>app</p>", assets: [] }, task);
+        const message = (/** @type {any} */ data) => handler(/** @type {any} */ ({ source: win, origin: APPS_ORIGIN, data }));
+
+        message({ type: "agex-host-ready", assets: 1 });
+        message({ type: "agex-task", id: "t1", spec: {}, inputs: {} });
+        message({ type: "agex-host-ready", assets: 1 });
+        await Promise.all(pending.splice(0));
+        expect(posted.at(-1)).toEqual({ type: "agex-task-result", id: "t1", value: null, error: "stopped" });
+
+        message({ type: "agex-task", id: "t2", spec: {}, inputs: {} });
+        cancelTasks(iframe);
+        await Promise.all(pending.splice(0));
+        expect(posted.at(-1)).toEqual({ type: "agex-task-result", id: "t2", value: null, error: "stopped" });
+        expect(task).toHaveBeenCalledTimes(2);
     });
 });
 
