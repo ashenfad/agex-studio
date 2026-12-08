@@ -212,6 +212,16 @@ back into the composer, its words, files and tabs, for the person to
 send or not; one queued by a page still open, for a turn running
 there, is left to it.
 
+**One page's turns at a time.** A page holds the session's turn lock
+(a Web Lock, `agex-studio:turn:<session>`) while a turn or a fold runs
+there, so two tabs open on one session never run its turns at once. A
+message sent from a tab while another tab's turn runs is queued for
+that turn, and shows as queued in both; one that turn never reads
+starts the next turn in the tab it was sent from once the lock is
+free, the person's words as the turn's message (`Wake.take`). Nothing
+wakes in a tab while another holds the lock, and a fold or a resume
+there is refused, saying why.
+
 Files attach before sending (`ChatSession.attached`, added under
 `uploads/` at once); the message names them on a first line,
 `[attached: ["/workspace/uploads/a.csv", …]]` (`withAttachments`; a JSON
