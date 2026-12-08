@@ -328,7 +328,7 @@ async function device({ runs = 20, media = true } = {}) {
          * here (another tab's turn may commit as it's read); `owed`, a
          * head pushed ahead of its images.
          * @param {string} name
-         * @param {{ media?: import("./media-sync.js").MediaBranchLike, head?: () => Promise<string | null>, owed?: boolean }} [over]
+         * @param {{ media?: import("./media-sync.js").MediaBranchLike, head?: () => Promise<string | null>, owed?: boolean, hold?: (pull: () => Promise<import("@agex-ts/kvgit").SyncResult>) => Promise<import("@agex-ts/kvgit").SyncResult> }} [over]
          */
         sync: (name, over = {}) =>
             syncSession({
@@ -340,6 +340,7 @@ async function device({ runs = 20, media = true } = {}) {
                 inUse: (head) => inUse(name, head),
                 images: (sha256) => store.media.get(sha256),
                 ...(over.owed !== undefined && { owed: over.owed }),
+                ...(over.hold !== undefined && { hold: over.hold }),
             }),
         inUse,
         /** Session `name`'s head here. @param {string} name */
@@ -608,6 +609,72 @@ describe("images first", () => {
         expect(failure.kind).toBe("rate-limit");
         expect(failure.retryAfterMs).toBe(120_000);
         expect(gh.refs.has("refs/heads/s")).toBe(false);
+    });
+
+    it("holds the session for the pull alone, the images and the push going after", async () => {
+        const a = await device();
+        await (await a.session("s", [shoots, says("one")], [1])).say("one");
+        let holding = false;
+        /** @type {string[]} */
+        const seen = [];
+        const push = a.remote.push.bind(a.remote);
+        a.remote.push = async (...args) => {
+            seen.push(holding ? "push held" : "push");
+            return push(...args);
+        };
+        const update = a.media.update.bind(a.media);
+        a.media.update = async (...args) => {
+            seen.push(holding ? "images held" : "images");
+            return update(...args);
+        };
+        const out = await a.sync("s", {
+            hold: async (pull) => {
+                holding = true;
+                try {
+                    const result = await pull();
+                    seen.push(`pulled ${result.status}`);
+                    return result;
+                } finally {
+                    holding = false;
+                }
+            },
+        });
+        expect(out.status).toBe("created");
+        expect(seen).toEqual(["pulled up-to-date", "images", "push"]);
+    });
+
+    it("pushes, with its images, what a turn commits once the hold lets go", async () => {
+        const a = await device();
+        await (await a.session("s", [shoots, says("one")], [1])).say("one");
+        /** @type {Promise<unknown> | null} */
+        let turn = null;
+        const out = await a.sync("s", {
+            hold: async (pull) => {
+                const result = await pull();
+                // a message sent during the sync starts its turn as the pull ends
+                turn = (async () => (await a.session("s", [shoots, says("two")], [2])).say("two"))();
+                return result;
+            },
+            // the head read once the first images are up, the turn committed by then
+            head: async () => {
+                await turn;
+                return a.head("s");
+            },
+        });
+        expect(out.status).toBe("created");
+        expect(gh.refs.get("refs/heads/s")).toBeDefined();
+        expect(out.push?.localHead).toBe(await a.head("s"));
+        expect(await entryOf("s")).toEqual({ head: await a.head("s"), media: [shaOf(1), shaOf(2)].sort() });
+    });
+
+    it("passes on what the hold throws, pushing nothing", async () => {
+        const a = await device();
+        await (await a.session("s", [shoots, says("one")], [1])).say("one");
+        const busy = new Error("a turn is running in that session; stop it first");
+        const failure = await a.sync("s", { hold: async () => Promise.reject(busy) }).catch((e) => e);
+        expect(failure).toBe(busy);
+        expect(gh.refs.has("refs/heads/s")).toBe(false);
+        expect(gh.refs.has(REF)).toBe(false);
     });
 
     it("syncs as kvgit's syncBranch without a media branch", async () => {

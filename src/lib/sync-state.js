@@ -32,6 +32,29 @@ export function nextState(prev, state, detail = "", at = Date.now()) {
 }
 
 /**
+ * A session's sync state once a sync of it ended `status`. Diverged and
+ * gone say so. Otherwise the repo holds the session, and it reads
+ * synced, unless what changed while the sync pushed is still to go: it
+ * is pending while a sync asked for since waits (`scheduled`), or while
+ * a turn or a fold that started meanwhile runs here (`busy`), whose end
+ * asks for one.
+ *
+ * @param {SyncState | undefined} prev
+ * @param {import("@agex-ts/kvgit").SyncStatus} status
+ * @param {{ scheduled: boolean, busy: boolean }} now
+ * @param {number} [at]
+ * @returns {SyncState}
+ */
+export function endState(prev, status, { scheduled, busy }, at = Date.now()) {
+    if (status === "diverged") return nextState(prev, "diverged", "It changed on another device too.", at);
+    if (status === "remote-gone") return nextState(prev, "remote-gone", "It was removed from the sync repo elsewhere.", at);
+    const synced = nextState(prev, "synced", "", at);
+    if (scheduled) return nextState(synced, "pending", "", at);
+    if (busy) return nextState(synced, "pending", "after the turn", at);
+    return synced;
+}
+
+/**
  * Make repo `name` the one noted. A sync head says what a branch last
  * shared with a repo, and each is kept under the repo it's with, so
  * another repo never reads it, and a repo connected again picks up

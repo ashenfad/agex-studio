@@ -435,10 +435,16 @@ const HEAD_TRIES = 3;
  * (a rate limit's included), and a branch that kept moving answers
  * `media: "moving"` without pushing, for a later sync.
  *
- * kvgit's push reads the head it sends itself, and a turn in another tab
- * can commit beside this page's sync. So the head is read again after
- * its images went up, and a head that moved has its images put up too;
- * a head that moved after that, which the push then sends, has its
+ * Only the pull needs the session to itself: it ends by moving the
+ * branch here, and the caller takes in what it brought. `hold` runs it
+ * so, with whatever the caller does with the pulled branch, and passes
+ * on what it throws (a session busy with a turn, say). The images and
+ * the push run after `hold` lets go, while turns may start and commit.
+ *
+ * kvgit's push reads the head it sends itself, so a turn can commit
+ * beside the images and the push. The head is read again after its
+ * images went up, and a head that moved has its images put up too; a
+ * head that moved after that, which the push then sends, has its
  * images put up right after the push. When those can't go up (the
  * branch kept moving), the answer is `media: "moving"` with the push
  * done: the session owes its images, and a sync with `owed` puts up its
@@ -453,11 +459,13 @@ const HEAD_TRIES = 3;
  *   inUse: (head: string) => Promise<ReadonlySet<string>>,
  *   images: (sha256: string) => Promise<Uint8Array | null>,
  *   owed?: boolean,
- * }} opts `head`: the session's head here now
+ *   hold?: (pull: () => Promise<import("@agex-ts/kvgit").SyncResult>) => Promise<import("@agex-ts/kvgit").SyncResult>,
+ * }} opts `head`: the session's head here now; `hold`: runs the pull
+ *   with the session to itself (by default, just runs it)
  * @returns {Promise<SessionOutcome>}
  */
-export async function syncSession({ kv, remote, media, name, head: headNow, inUse, images, owed = false }) {
-    const pull = await pullBranch(kv, remote, name);
+export async function syncSession({ kv, remote, media, name, head: headNow, inUse, images, owed = false, hold = (pull) => pull() }) {
+    const pull = await hold(() => pullBranch(kv, remote, name));
     if (pull.status === "diverged" || pull.status === "remote-gone") return { status: pull.status, pull, push: null, media: null, unavailable: [] };
     /** @type {UpdateStatus | null} */
     let status = null;
