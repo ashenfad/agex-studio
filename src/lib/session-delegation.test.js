@@ -3,6 +3,7 @@ import { Store, renderAnswer } from "@agex-ts/world";
 import { ScriptedProvider } from "agex-ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSession, answerShown, answersRead } from "./session.svelte.js";
+import { sweepStore } from "./retention.js";
 
 /** @typedef {readonly (readonly [string, string])[]} Sent */
 
@@ -275,6 +276,74 @@ describe("a session's delegates", () => {
         await session.say("show me that again");
         expect(session.runs[1]?.status).toBe("cancelled");
         expect(await session.inbox?.pending()).toEqual([]);
+    });
+
+    it("whose own delegates are kept in the store, so a later run of theirs still has them", async () => {
+        const { store, session } = await openSession();
+        const of = (/** @type {Sent} */ sent, /** @type {string} */ parent) => sent.some(([, text]) => text.includes(`you are a delegate of \`${parent}\``));
+        let asked = false;
+        let scout = 0;
+        let listing = false;
+        let listed = "";
+        respond = (sent) => {
+            const last = sent.at(-1)?.[1] ?? "";
+            if (of(sent, "s1.scout")) return step({ text: "Dug three holes." });
+            if (of(sent, "s1")) {
+                scout += 1;
+                if (scout === 1) return step({ tool_calls: [{ name: "sessions", args: { action: "ask", task: "dig", name: "digger" } }] });
+                if (listing) {
+                    listing = false;
+                    listed = last;
+                    return step({ text: "Listed them." });
+                }
+                if (last.includes("list your delegates")) {
+                    listing = true;
+                    return step({ tool_calls: [{ name: "sessions", args: { action: "list" } }] });
+                }
+                return step({ text: "Noted." });
+            }
+            if (asked) return step({ text: "Noted." });
+            asked = true;
+            return ASK;
+        };
+        await session.say("go");
+        await until(async () => (await jobs(session))[0]?.[1] === "answered");
+        const table = store.calls("s1.scout", { liveness: null });
+        try {
+            expect([...(await table.children()).keys()]).toEqual(["s1.scout.digger"]);
+        } finally {
+            table.close();
+        }
+
+        const helper = /** @type {import("@agex-ts/world").Sessions} */ (session.helper);
+        await helper.ask("list your delegates", { resume: "s1.scout", wait: true });
+        expect(listed).toContain("s1.scout.digger");
+    });
+
+    it("whose pin on a delegate of their own holds in the retention sweep, sparing them too", async () => {
+        const { store, session } = await openSession();
+        const of = (/** @type {Sent} */ sent, /** @type {string} */ parent) => sent.some(([, text]) => text.includes(`you are a delegate of \`${parent}\``));
+        let asked = false;
+        let scout = 0;
+        respond = (sent) => {
+            if (of(sent, "s1.scout")) return step({ text: "Dug three holes." });
+            if (of(sent, "s1")) {
+                scout += 1;
+                if (scout === 1) return step({ tool_calls: [{ name: "sessions", args: { action: "ask", task: "dig", name: "digger" } }] });
+                if (scout === 2) return step({ tool_calls: [{ name: "sessions", args: { action: "pin", name: "digger" } }] });
+                return step({ text: "Noted." });
+            }
+            if (asked) return step({ text: "Noted." });
+            asked = true;
+            return ASK;
+        };
+        await session.say("go");
+        await until(async () => (await jobs(session))[0]?.[1] === "answered");
+        // its answer read, so only the pin keeps it from the sweep
+        await until(async () => !session.busy && (await session.inbox?.pending())?.length === 0);
+
+        expect(await sweepStore(store, { idle: 0, minAge: 0, open: [] })).toEqual([]);
+        expect(await store.sessions()).toEqual(["s1", "s1.scout", "s1.scout.digger"]);
     });
 
     it("an undone turn asked stop, unsaid: never told of, and no longer listed", async () => {
