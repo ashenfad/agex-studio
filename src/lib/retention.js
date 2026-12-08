@@ -9,11 +9,14 @@
  *   whose call was lost.
  * - A delegate's or a fork's session whose parent session is gone.
  *
- * Never a session the person made, one pinned, one with a run going or
- * an answer not yet read, or one open in a page of this browser, nor a
- * session above any of those. Each page holds a shared lock for each
- * session it has open (`holdOpen`), so the page that sweeps sees what
- * every page has open, and one page sweeps at a time (`SWEEP_LOCK`).
+ * Never a session the person made, one pinned, one with a run going,
+ * one whose answer waits unread or is being read, or one open in a
+ * page of this browser, nor a session above any of those. Each page
+ * holds a shared lock for each session it has open (`holdOpen`), so the
+ * page that sweeps sees what every page has open, and one page sweeps
+ * at a time (`SWEEP_LOCK`). A page opens a delegate's or a call's
+ * session only between sweeps, so none is opened after a sweep looked
+ * and deleted after.
  */
 
 import { getSettings } from "./settings.js";
@@ -34,24 +37,46 @@ const HOUR = 60 * 60 * 1000;
 /** This browser's Web Locks, if it has them. @returns {LockManager | undefined} */
 const browserLocks = () => globalThis.navigator?.locks;
 
+/** A session held open: `ready` settles once every page can see it,
+ *  and `release` lets go.
+ *  @typedef {{ ready: Promise<void>, release: () => void }} Hold */
+
 /**
- * Hold session `name` open, in every page's sight, until the function
- * returned is called. Without Web Locks, nothing is held.
+ * Hold session `name` open, in every page's sight, until released. A
+ * delegate's or a call's session (a dotted name, which a sweep may
+ * delete) is taken under the sweep lock, shared: `ready` waits for a
+ * sweep running to end, and no sweep starts until it is held. Without
+ * Web Locks, nothing is held.
  *
  * @param {string} name
  * @param {LockManager | undefined} [locks]
- * @returns {() => void}
+ * @returns {Hold}
  */
 export function holdOpen(name, locks = browserLocks()) {
-    if (locks === undefined) return () => {};
+    if (locks === undefined) return { ready: Promise.resolve(), release: () => {} };
     /** @type {() => void} */
     let release = () => {};
     /** @type {Promise<void>} */
-    const held = new Promise((resolve) => {
+    const done = new Promise((resolve) => {
         release = () => resolve();
     });
-    locks.request(OPEN_LOCK + name, { mode: "shared" }, () => held).catch(() => {});
-    return release;
+    /** @returns {Promise<void>} once the open lock is held */
+    const take = () =>
+        new Promise((resolve) => {
+            locks
+                .request(OPEN_LOCK + name, { mode: "shared" }, () => {
+                    resolve();
+                    return done;
+                })
+                .catch(() => resolve());
+        });
+    const ready = name.includes(".")
+        ? locks.request(SWEEP_LOCK, { mode: "shared" }, take).then(
+              () => {},
+              () => {},
+          )
+        : take();
+    return { ready, release };
 }
 
 /**
@@ -94,8 +119,19 @@ export async function sweepStore(store, { idle, open, minAge = GRACE, now }) {
     try {
         for (const name of parents) tables.set(name, store.calls(name, now === undefined ? {} : { now }));
         const kept = new Set(open);
-        for (const table of tables.values()) {
+        for (const [parent, table] of tables) {
             for (const [name, child] of await table.children()) if (child.pinned && !child.expired) kept.add(name);
+            // a delegate whose answer waits unread: its work is still to be looked at
+            const child = new Map((await table.calls()).map((row) => [row.id, row.child]));
+            const inbox = store.inbox(parent);
+            try {
+                for (const note of await inbox.pending()) {
+                    const name = note.call === null ? null : child.get(note.call);
+                    if (name) kept.add(name);
+                }
+            } finally {
+                inbox.close();
+            }
         }
         // a session kept keeps every session above it: deleting one takes those below
         const spared = (/** @type {string} */ name) => kept.has(name) || [...kept].some((k) => below(name, k));

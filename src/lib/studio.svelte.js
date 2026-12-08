@@ -67,9 +67,9 @@ export class Studio {
      *  what reads every open session's status follows new ones. */
     /** @type {SvelteMap<string, ChatSession>} */
     #open = new SvelteMap();
-    /** For each session open here, what lets go of the lock that keeps
-     *  the retention sweep from it in every page (`retention.js`).
-     *  @type {Map<string, () => void>} */
+    /** For each session open here, or opening, the lock that keeps the
+     *  retention sweep from it in every page (`retention.js`).
+     *  @type {Map<string, import("./retention.js").Hold>} */
     #held = new Map();
     /** The agents' sites, kept given to the browser extension.
      *  @type {ReturnType<typeof watchSites> | null} */
@@ -180,8 +180,25 @@ export class Studio {
             this.#mediaSweep.soon();
         };
         this.#open.set(session.name, session);
-        if (!this.#held.has(session.name)) this.#held.set(session.name, holdOpen(session.name));
+        this.#hold(session.name);
         return session;
+    }
+
+    /** Hold session `name` open from the sweep, once; the hold.
+     *  @param {string} name */
+    #hold(name) {
+        let hold = this.#held.get(name);
+        if (hold === undefined) {
+            hold = holdOpen(name);
+            this.#held.set(name, hold);
+        }
+        return hold;
+    }
+
+    /** Stop holding session `name` open. @param {string} name */
+    #letGo(name) {
+        this.#held.get(name)?.release();
+        this.#held.delete(name);
     }
 
     /** Close session `name` if it's open here, and stop holding it open.
@@ -190,8 +207,7 @@ export class Studio {
         const session = this.#open.get(name);
         await session?.close();
         this.#open.delete(name);
-        this.#held.get(name)?.();
-        this.#held.delete(name);
+        this.#letGo(name);
     }
 
     /** Whether work would be lost by leaving the page: a turn running,
@@ -291,9 +307,17 @@ export class Studio {
     async switchTo(name) {
         let session = this.#open.get(name);
         if (session === undefined) {
+            // held first, so a sweep can't take it between the look and the open
+            await this.#hold(name).ready;
             // opening a name makes the session: a delegate's or a call's
             // that is gone (swept, or deleted with its parent) stays gone
-            if (name.includes(".") && !(await (await openStore()).exists(name))) throw new Error(`${name} was deleted, so there's nothing to open`);
+            if (name.includes(".") && !(await (await openStore()).exists(name))) {
+                if (!this.#open.has(name)) this.#letGo(name);
+                throw new Error(`${name} was deleted, so there's nothing to open`);
+            }
+            session = this.#open.get(name);
+        }
+        if (session === undefined) {
             session = this.#watch(new ChatSession(name, this));
             await session.open();
             if (!session.readonly) void this.shares.remind(session);
@@ -434,7 +458,9 @@ export class Studio {
         if (!this.sessions.some((s) => appKeyOf(s) === appKey)) vault.forgetApp(appKey);
         vault.forgetAgent(name);
         forgetLiveVariables(name);
-        if (this.current?.name === name) {
+        // the session looked at goes, or a delegate's below it
+        const looked = this.current?.name;
+        if (looked === name || below.includes(looked ?? "")) {
             this.current = null;
             const next = this.sessions[0];
             if (next) await this.switchTo(next.name);

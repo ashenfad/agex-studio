@@ -7,6 +7,8 @@ const HOUR = 3_600_000;
 const IDLE = { idle: HOUR, minAge: 0 };
 const LONG_AGO = 2 * HOUR;
 
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 /** @type {Store} */
 let store;
 /** @type {Sessions[]} */
@@ -121,6 +123,32 @@ describe("the retention sweep", () => {
         expect(jobs?.find((j) => j.name === helper)?.status).toBe("expired");
     });
 
+    it("spares a delegate whose answer waits unread, until it is read", async () => {
+        await session("s");
+        const ws = await store.open("s");
+        const calls = store.calls("s", { liveness: null });
+        tables.push(calls);
+        const inbox = ws.inbox();
+        const helper = new Sessions(ws, { run: async () => "found it" }, { inbox, calls });
+        helpers.push(helper);
+        const name = (await helper.ask("look around", { name: "scout" })).name;
+        for (let i = 0; i < 100 && (await helper.list()).some((j) => j.status === "running"); i++) await tick();
+        const then = Date.now() - LONG_AGO;
+        await calls.records.change((rows) => {
+            const record = rows.children.get(name);
+            if (record !== undefined) rows.children.set(name, { ...record, touched: then });
+            const row = latestRun(rows, name);
+            if (row !== null && row.finished !== null) rows.calls.set(row.id, { ...row, finished: then });
+            return { result: undefined };
+        });
+        const [note] = await inbox.pending();
+        expect(note?.call).not.toBeNull();
+
+        expect(await sweepStore(store, { ...IDLE, open: [] })).toEqual([]);
+        await inbox.withdraw(/** @type {any} */ (note).id);
+        expect(await sweepStore(store, { ...IDLE, open: [] })).toEqual([name]);
+    });
+
     it("never deletes a session the person made, however long idle", async () => {
         await session("s");
         await session("t");
@@ -159,25 +187,34 @@ describe("the retention sweep", () => {
     });
 });
 
-/** A stand-in for the browser's Web Locks: what's held, and what a
- *  request for a lock held exclusively gets with `ifAvailable`. */
+/** A stand-in for the browser's Web Locks, shared and exclusive, a
+ *  request waiting while what it needs is held (or, with `ifAvailable`,
+ *  given null). */
 function fakeLocks() {
     /** @type {{ name: string, mode: string }[]} */
     const held = [];
+    /** @type {(() => void)[]} */
+    let waiting = [];
+    const conflicts = (/** @type {string} */ name, /** @type {string} */ mode) =>
+        held.some((l) => l.name === name && (l.mode === "exclusive" || mode === "exclusive"));
     return {
         held,
         /** @type {LockManager} */
         locks: /** @type {any} */ ({
             async request(/** @type {string} */ name, /** @type {any} */ options, /** @type {any} */ fn) {
                 const callback = fn ?? options;
-                const taken = held.some((l) => l.name === name && (l.mode === "exclusive" || options?.mode !== "shared"));
-                if (taken && options?.ifAvailable) return callback(null);
-                const lock = { name, mode: options?.mode ?? "exclusive" };
+                const mode = options?.mode ?? "exclusive";
+                if (conflicts(name, mode) && options?.ifAvailable) return callback(null);
+                while (conflicts(name, mode)) await new Promise((resolve) => waiting.push(() => resolve(undefined)));
+                const lock = { name, mode };
                 held.push(lock);
                 try {
                     return await callback(lock);
                 } finally {
                     held.splice(held.indexOf(lock), 1);
+                    const woken = waiting;
+                    waiting = [];
+                    for (const wake of woken) wake();
                 }
             },
             async query() {
@@ -190,20 +227,40 @@ function fakeLocks() {
 describe("the locks the sweep reads", () => {
     it("see the sessions held open in any page, until let go", async () => {
         const { locks } = fakeLocks();
-        const release = holdOpen("s.helper", locks);
-        await Promise.resolve();
+        const hold = holdOpen("s.helper", locks);
+        await hold.ready;
         expect([...(await openAnywhere(["mine"], locks))].sort()).toEqual(["mine", "s.helper"]);
-        release();
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        hold.release();
+        await tick();
         expect([...(await openAnywhere([], locks))]).toEqual([]);
     });
 
-    it("hold each open session under its own name", async () => {
+    it("hold a session the person made without the sweep lock", async () => {
         const { locks, held } = fakeLocks();
-        const release = holdOpen("s", locks);
-        await Promise.resolve();
-        expect(held).toEqual([{ name: `${OPEN_LOCK}s`, mode: "shared" }]);
-        release();
+        let sweeping = () => {};
+        void locks.request(SWEEP_LOCK, () => new Promise((resolve) => (sweeping = () => resolve(undefined))));
+        const hold = holdOpen("s", locks);
+        await hold.ready;
+        expect(held).toContainEqual({ name: `${OPEN_LOCK}s`, mode: "shared" });
+        hold.release();
+        sweeping();
+    });
+
+    it("open a delegate only once a sweep running has ended", async () => {
+        const { locks, held } = fakeLocks();
+        let sweeping = () => {};
+        void locks.request(SWEEP_LOCK, () => new Promise((resolve) => (sweeping = () => resolve(undefined))));
+        let ready = false;
+        const hold = holdOpen("s.helper", locks);
+        void hold.ready.then(() => (ready = true));
+        await tick();
+        expect(ready).toBe(false);
+        expect(held.some((l) => l.name === `${OPEN_LOCK}s.helper`)).toBe(false);
+
+        sweeping();
+        await hold.ready;
+        expect(held).toEqual([{ name: `${OPEN_LOCK}s.helper`, mode: "shared" }]);
+        hold.release();
     });
 });
 
@@ -212,6 +269,16 @@ describe("the sweeper", () => {
         await session("s");
         await forkedCall("s", "s.call-t1");
         const sweeper = new RetentionSweeper({ store: async () => store, open: () => [], hours: () => 0, locks: fakeLocks().locks });
+        expect(await sweeper.run()).toEqual([]);
+        expect(await store.sessions()).toContain("s.call-t1");
+    });
+
+    it("sweeps nothing while a page opens a delegate", async () => {
+        await session("s");
+        await forkedCall("s", "s.call-t1");
+        const { locks, held } = fakeLocks();
+        held.push({ name: SWEEP_LOCK, mode: "shared" });
+        const sweeper = new RetentionSweeper({ store: async () => store, open: () => [], hours: () => 1, locks });
         expect(await sweeper.run()).toEqual([]);
         expect(await store.sessions()).toContain("s.call-t1");
     });
