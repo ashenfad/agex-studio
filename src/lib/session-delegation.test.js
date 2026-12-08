@@ -224,6 +224,40 @@ describe("a session's delegates", () => {
         await until(async () => seen.includes("Found three facts.") && !session.busy && (await inbox.pending()).length === 0);
     });
 
+    it("whose answer a stopped call is still collecting: the turn ends once it has, and gives it back", async () => {
+        const { session } = await openSession();
+        let calls = 0;
+        respond = (request) => {
+            if (isDelegate(request)) return step({ text: "Found three facts." });
+            calls += 1;
+            return calls === 1 ? WAITED : step({ text: "Read them." });
+        };
+        const inbox = /** @type {import("@agex-ts/world").Inbox} */ (session.inbox);
+        const withdraw = inbox.withdraw.bind(inbox);
+        const held = later();
+        let withdrawn = false;
+        inbox.withdraw = async (id) => {
+            inbox.withdraw = withdraw;
+            const out = await withdraw(id);
+            session.cancel();
+            withdrawn = true;
+            // the collect goes on well past the stop
+            await held.promise;
+            return out;
+        };
+        let ended = false;
+        const turn = session.say("go").then(() => (ended = true));
+        await until(() => withdrawn);
+        await new Promise((r) => setTimeout(r, 200));
+        expect(ended).toBe(false);
+
+        held.settle();
+        await turn;
+        expect(session.runs[0]?.status).toBe("cancelled");
+        const back = await inbox.pending();
+        expect(back.map((n) => n.label)).toEqual(["delegate s1.scout"]);
+    });
+
     it("whose answer a stopped turn collected again, already read, stays read", async () => {
         const { session } = await openSession();
         let calls = 0;
