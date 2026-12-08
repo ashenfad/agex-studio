@@ -164,6 +164,10 @@ describe("a session's delegates", () => {
         await new Promise((r) => setTimeout(r, 100));
         expect(session.runs).toHaveLength(1);
         expect(session.busy).toBe(false);
+        // redo brings back the turn that read it: read, not given back twice
+        await session.redo();
+        expect(session.runs).toHaveLength(2);
+        expect(await inbox.pending()).toEqual([]);
     });
 
     it("an undone turn asked stop, unsaid: never told of, and no longer listed", async () => {
