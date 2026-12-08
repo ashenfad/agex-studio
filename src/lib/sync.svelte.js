@@ -48,7 +48,7 @@ import { RecentChanges } from "./sync-recent.js";
 import { SessionBusy, withoutTurns } from "./gate.js";
 import { APP_DATA, appBranch, commitAppData, moveAppData, readAppData } from "./app-data.js";
 import { read as readAppStorage, write as writeAppStorage } from "./app-storage.js";
-import { adoptRepo, localNote, nextState } from "./sync-state.js";
+import { adoptRepo, endState, localNote, nextState } from "./sync-state.js";
 import { dbOf, unlinkDb } from "./app-db.js";
 import { appDbs, dbOwner } from "./app-db-clients.js";
 import { dbRestores } from "./db-restore.svelte.js";
@@ -536,8 +536,11 @@ export class Sync {
     /**
      * Pull session `name`, then push it, the full images its head uses
      * going up first (`syncSession`). A session with a turn running
-     * waits for the turn to end; one open here takes in what was pulled;
-     * one whose images can't go up yet (the media branch kept moving)
+     * waits for the turn to end; one open here takes in what was pulled.
+     * Only the pull holds the session: a message sent while the images
+     * and the push go starts its turn at once, and what that turn
+     * commits is pushed by the sync its end asks for. One whose images
+     * can't go up yet (the media branch kept moving)
      * tries again a little later. Its app's data and database sync after
      * it (the database unless `dbs` is false: a sweep syncs every
      * database at its end).
@@ -560,8 +563,25 @@ export class Sync {
                 const remote = await this.#remoteNow();
                 const store = await openStore();
                 const kv = store.repo.store;
-                const run = async () => {
-                    const out = await syncSession({
+                /** The pull, and taking in what it brought, with the session to
+                 *  itself; the images and the push go after, a turn free to
+                 *  start meanwhile. @param {() => Promise<import("@agex-ts/kvgit").SyncResult>} pullStep */
+                const hold = (pullStep) => {
+                    const run = async () => {
+                        const pull = await pullStep();
+                        if (pull.status === "fast-forwarded" || pull.status === "created") {
+                            moved = true;
+                            // its head may name images the media branch got since it was listed
+                            fullImages.refresh();
+                            await session?.adoptPulled();
+                        }
+                        return pull;
+                    };
+                    return session === undefined ? withoutTurns(name, run) : session.hold(run);
+                };
+                let out;
+                try {
+                    out = await syncSession({
                         kv,
                         remote,
                         media: IMAGES_BY_REFERENCE ? this.#mediaOf(remote) : null,
@@ -570,18 +590,8 @@ export class Sync {
                         inUse: (head) => this.#mediaInUseAt(name, head),
                         images: (sha256) => store.media.get(sha256),
                         owed: this.#mediaOwed.has(name),
+                        hold,
                     });
-                    if (out.pull.status === "fast-forwarded" || out.pull.status === "created") {
-                        moved = true;
-                        // its head may name images the media branch got since it was listed
-                        fullImages.refresh();
-                        await session?.adoptPulled();
-                    }
-                    return out;
-                };
-                let out;
-                try {
-                    out = session === undefined ? await withoutTurns(name, run) : await session.hold(run);
                 } catch (e) {
                     if (!(e instanceof SessionBusy)) throw e;
                     // a turn started while the remote was reached
@@ -603,9 +613,11 @@ export class Sync {
                 // its app's data and database beside it (a failure there isn't the session's)
                 await this.#syncApp(name).catch((e) => this.#noteHold(e));
                 if (dbs) await this.#syncDbsOf([name]).catch((e) => this.#noteHold(e));
-                if (out.status === "diverged") this.#mark(name, "diverged", "It changed on another device too.");
-                else if (out.status === "remote-gone") this.#mark(name, "remote-gone", "It was removed from the sync repo elsewhere.");
-                else this.#mark(name, "synced");
+                // a turn may have started while the images and the push went
+                this.status[name] = endState(this.status[name], out.status, {
+                    scheduled: this.#timers.has(name),
+                    busy: session?.busy === true || session?.folding === true,
+                });
                 this.problem = null;
             } catch (e) {
                 this.#mark(name, "error", this.#failure(e));

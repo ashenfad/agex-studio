@@ -2,7 +2,29 @@ import { MemoryRemote, getSyncHead, setSyncHead, syncBranch } from "@agex-ts/kvg
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store } from "@agex-ts/world";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { adoptRepo, localNote, nextState } from "./sync-state.js";
+import { adoptRepo, endState, localNote, nextState } from "./sync-state.js";
+
+describe("a sync that ended", () => {
+    const idle = { scheduled: false, busy: false };
+
+    it("reads synced, and says the repo holds the session", () => {
+        for (const status of /** @type {const} */ (["pushed", "created", "up-to-date", "fast-forwarded"])) {
+            expect(endState(nextState(undefined, "syncing"), status, idle)).toMatchObject({ state: "synced", detail: "", held: true });
+        }
+    });
+
+    it("reads pending while what changed as it pushed is still to go, the repo holding it all the same", () => {
+        const first = nextState(undefined, "syncing");
+        expect(endState(first, "created", { scheduled: false, busy: true })).toMatchObject({ state: "pending", detail: "after the turn", held: true });
+        expect(endState(first, "pushed", { scheduled: true, busy: true })).toMatchObject({ state: "pending", detail: "", held: true });
+    });
+
+    it("says diverged or gone whatever else is running", () => {
+        const busy = { scheduled: true, busy: true };
+        expect(endState(undefined, "diverged", busy)).toMatchObject({ state: "diverged", held: true });
+        expect(endState(nextState(undefined, "synced"), "remote-gone", busy)).toMatchObject({ state: "remote-gone", held: false });
+    });
+});
 
 describe("whether the repo holds a session", () => {
     it("is known once a sync ends, and carries over while one waits, runs or fails", () => {
