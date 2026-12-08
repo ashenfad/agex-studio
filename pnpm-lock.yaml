@@ -18,8 +18,8 @@ importers:
         specifier: ^0.4.0
         version: 0.4.0
       '@agex-ts/world':
-        specifier: ^0.4.1
-        version: 0.4.1
+        specifier: ^0.5.0
+        version: 0.5.0
       '@ai-sdk/anthropic':
         specifier: 4.0.79
         version: 4.0.79(zod@4.6.5)
@@ -36,8 +36,8 @@ importers:
         specifier: 3.1.0
         version: 3.1.0(ai@7.0.138(zod@4.6.5))(zod@4.6.5)
       agex-ts:
-        specifier: ^0.9.0
-        version: 0.9.0
+        specifier: ^0.10.0
+        version: 0.10.0
       dompurify:
         specifier: ^3.4.12
         version: 3.4.17
@@ -102,8 +102,8 @@ packages:
     resolution: {integrity: sha512-lR00a6S6KBDIUI7F00W+BK0v5pXOZ5J0KFTEBTBeFx/lhmXJzPuuiErHtAjN8vzEIrZabr9o8zngDM9qrZr46Q==}
     engines: {node: '>=22'}
 
-  '@agex-ts/world@0.4.1':
-    resolution: {integrity: sha512-bb54+ugsxFq9Y/coIxL0AU/oLfLRSH6hU8FuCeod5u3KOXoiyOekCI/TwLlRvw++gdEUFI4mzVlCu8IwgSO4eQ==}
+  '@agex-ts/world@0.5.0':
+    resolution: {integrity: sha512-DbZKDLIapBIr3x2MALjOeqQJLXZts6ldDdGW9e9rb60tWCuge/t/ZNziYMUeud720LZiYZSG/yXXHNH4r3mLSw==}
     engines: {node: '>=22'}
 
   '@ai-sdk/anthropic@4.0.79':
@@ -716,8 +716,8 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
-  agex-ts@0.9.0:
-    resolution: {integrity: sha512-6O68VGi23xWZ+D7MJCv6bFAz7abv2QbOvLYEHBI7a1fnkalcLgSnQoo5C1EmzpkTyR1iKlgQtqdF6UM4uLPwoA==}
+  agex-ts@0.10.0:
+    resolution: {integrity: sha512-UkPnUyFUIOhDnvQY44ZgVkGYDUB7ie0i7OGAr+WXyGSbKSpBamne4YyxS6XBR8+/FX5laNmcweDyNSPPmbQt9w==}
     engines: {node: '>=22'}
 
   ai@7.0.138:
@@ -1287,7 +1287,7 @@ snapshots:
       fflate: 0.8.3
       superjson: 2.2.6
 
-  '@agex-ts/world@0.4.1':
+  '@agex-ts/world@0.5.0':
     dependencies:
       '@agex-ts/kvgit': 0.5.0
       '@agex-ts/termish': 0.4.0
@@ -1738,10 +1738,10 @@ snapshots:
 
   acorn@8.19.0: {}
 
-  agex-ts@0.9.0:
+  agex-ts@0.10.0:
     dependencies:
       '@agex-ts/kvgit': 0.5.0
-      '@agex-ts/world': 0.4.1
+      '@agex-ts/world': 0.5.0
       '@ai-sdk/provider': 4.0.27
       '@standard-schema/spec': 1.1.0
 
