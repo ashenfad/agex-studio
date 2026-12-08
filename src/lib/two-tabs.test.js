@@ -224,6 +224,27 @@ describe("a turn another tab ran", () => {
         expect(c.ws?.uncommitted).toBe(false);
     });
 
+    it("that a turn here fails to catch up with leaves the session free, in both tabs", async () => {
+        const kv = new Memory();
+        const a = await (await tab(kv)).open("s1");
+        const b = await (await tab(kv)).open("s1");
+        respond = () => step({ text: "Done." });
+        await a.say("make it blue");
+        const ws = /** @type {import("@agex-ts/world").Workspace} */ (b.ws);
+        const refresh = ws.refresh;
+        ws.refresh = async () => {
+            throw new Error("the store went away");
+        };
+
+        await expect(b.say("now make it green")).rejects.toThrow("the store went away");
+        expect(b.error).toContain("the store went away");
+        ws.refresh = refresh;
+        await a.say("and red");
+        await b.say("now make it green");
+        const c = await (await tab(kv)).open("s1");
+        expect(openedWith(c)).toEqual(["make it blue", "and red", "now make it green"]);
+    });
+
     it("shows in a tab idle on the session", async () => {
         const kv = new Memory();
         const a = await (await tab(kv)).open("s1");

@@ -609,7 +609,7 @@ export class ChatSession {
             return;
         }
         const release = both(turnHeld, taken);
-        await this.#followBranch();
+        await this.#followHolding(release);
         const session = this.#session(ws);
         this.folding = true;
         this.#foldStopped = false;
@@ -759,7 +759,8 @@ export class ChatSession {
             void this.syncJobs();
             return;
         }
-        await this.#followBranch();
+        const held = both(turnHeld, release);
+        await this.#followHolding(held);
         const session = this.#session(ws);
         const startedAt = ws.head;
         await this.#runTurn(session, async (apply) => {
@@ -767,7 +768,7 @@ export class ChatSession {
                 if (event.kind === "RunStarted") this.#started(event.runId, startedAt, prompt);
                 apply(event);
             }
-        }, prompt, both(turnHeld, release));
+        }, prompt, held);
     }
 
     /**
@@ -828,7 +829,7 @@ export class ChatSession {
             return;
         }
         const release = both(turnHeld, taken);
-        await this.#followBranch();
+        await this.#followHolding(release);
         const session = this.#session(/** @type {Workspace} */ (this.ws));
         await this.#runTurn(session, async () => {
             const out = await session.resume();
@@ -1071,6 +1072,24 @@ export class ChatSession {
     }
 
     /**
+     * Follow the session's branch before a turn or a fold that holds
+     * `release` (the gate and the turn lock): if following fails, both
+     * are let go and the failure shown before it is thrown, so neither
+     * stays held and the person sees why nothing ran.
+     *
+     * @param {() => void} release
+     */
+    async #followHolding(release) {
+        try {
+            await this.#followBranch();
+        } catch (e) {
+            release();
+            this.error = `couldn't catch up with the session: ${errorText(e)}`;
+            throw e;
+        }
+    }
+
+    /**
      * Run `fn` (a sync of this session) with the session to itself: it
      * waits for an edit, and nothing else starts until it ends. Refused
      * (`SessionBusy`) while a turn or a fold has it, here or in another
@@ -1230,12 +1249,7 @@ export class ChatSession {
             release();
             return false;
         }
-        try {
-            await this.#followBranch();
-        } catch (e) {
-            release();
-            throw e;
-        }
+        await this.#followHolding(release);
         const session = this.#session(ws);
         const startedAt = ws.head;
         if (decision.kind === "message") {

@@ -26,15 +26,23 @@ export class FakeLocks {
         const opts = callback === undefined ? {} : (options ?? {});
         /** @type {"shared" | "exclusive"} */
         const mode = opts.mode === "shared" ? "shared" : "exclusive";
-        if (!this.#free(name, mode, null)) {
-            if (opts.ifAvailable) return fn(null);
-            await new Promise((resolve) => {
-                this.#waiting.push({ name, mode, grant: () => resolve(undefined) });
-            });
-        }
         /** @type {Held} */
         const lock = { name, mode, release: () => this.#release(lock) };
-        this.#held.push(lock);
+        if (this.#free(name, mode, null)) this.#held.push(lock);
+        else {
+            if (opts.ifAvailable) return fn(null);
+            // held the moment it's granted, so the next waiter checked sees it
+            await new Promise((resolve) => {
+                this.#waiting.push({
+                    name,
+                    mode,
+                    grant: () => {
+                        this.#held.push(lock);
+                        resolve(undefined);
+                    },
+                });
+            });
+        }
         try {
             return await fn({ name, mode });
         } finally {
