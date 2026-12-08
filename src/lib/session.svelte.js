@@ -12,7 +12,7 @@ import { Agent, RunStream, ScriptedProvider } from "agex-ts";
 import { dbRestores } from "./db-restore.svelte.js";
 import { DELEGATE_TOOL_CALLS, StudioRunner, WAKES, cancelRunning, depthOf, openings, renderPublished, studioSessionsTool, turnSoFar } from "./delegation.svelte.js";
 import { buildModel, foldBudgetOf, thinkingOf } from "./model.js";
-import { notesIn, notesOf, wordsOf } from "./notes.js";
+import { attachmentsOf, notesIn, notesOf, sharesOf, wordsOf } from "./notes.js";
 import { lastReply, lastWords, notifyTurnEnded } from "./notify.js";
 import { heardByVoice, liveCall } from "./persona-bridge.js";
 import { sayTool } from "./persona-say.js";
@@ -72,6 +72,55 @@ import { fullImages } from "./media-read.js";
  *   | { type: "ended", status: string, reply: string, error: string | null }
  * )} TurnHappening
  */
+
+/** This page's token. Each message it queues names it in its id, and
+ *  the page holds a Web Lock named by it while it lives, so a page
+ *  opening a session can tell a message queued for a turn still running
+ *  in another page from one that a page closed or reloaded mid-turn
+ *  left behind. */
+const PAGE = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
+const PAGE_LOCK = "agex-studio:page:";
+/** How many messages this page has queued: the rest of each one's id. */
+let queuedHere = 0;
+/** Settles once this page holds its lock, or knows it can't. @type {Promise<void> | null} */
+let pageHeld = null;
+
+/** Hold this page's lock for as long as it lives. */
+function holdPage() {
+    pageHeld ??= new Promise((resolve) => {
+        const locks = globalThis.navigator?.locks;
+        if (locks === undefined) return resolve();
+        locks
+            .request(`${PAGE_LOCK}${PAGE}`, () => {
+                resolve();
+                return new Promise(() => {});
+            })
+            .catch(() => resolve());
+    });
+    return pageHeld;
+}
+
+/** The tokens of the pages open now: this one, and every page holding
+ *  its lock. Without Web Locks, this one alone. */
+async function livePages() {
+    const live = new Set([PAGE]);
+    const locks = globalThis.navigator?.locks;
+    if (locks === undefined) return live;
+    try {
+        for (const lock of (await locks.query()).held ?? []) {
+            if (lock.name?.startsWith(PAGE_LOCK)) live.add(lock.name.slice(PAGE_LOCK.length));
+        }
+    } catch {
+        // unreadable: this page alone
+    }
+    return live;
+}
+
+/** The page that queued a message, from its id; null for one no page queued.
+ *  @param {string} id */
+function queuedBy(id) {
+    return /^q\.([0-9a-f]+)\./.exec(id)?.[1] ?? null;
+}
 
 /** The published apps, for `sessions published`. */
 async function publishedNow() {
@@ -142,9 +191,13 @@ export class ChatSession {
     /** Tabs the person shared since their last message, named to the
      *  agent with the next one. @type {import("./notes.js").SharedTab[]} */
     sharedTabs = $state([]);
-    /** Messages written while a turn runs, waiting for the agent's next
-     *  tool result. @type {{ id: string, text: string }[]} */
+    /** The person's messages waiting in the inbox for the agent's next
+     *  tool result: queued here while a turn runs, or in another tab.
+     *  @type {{ id: string, text: string }[]} */
     queued = $state([]);
+    /** Counts the changes made to `queued` here: a read of the inbox
+     *  that began before one is older than it. */
+    #queuedChanged = 0;
     busy = $state(false);
     /** A turn has ended and its record is being read back: its run is
      *  in `runs` already, so the live turn isn't drawn beside it while
@@ -278,6 +331,8 @@ export class ChatSession {
             // a page just opened starts nothing on its own: what waits (answers
             // that landed with no page open, delegates found lost) waits for the person
             this.#wake.ended("cancelled");
+            await holdPage();
+            await this.#takeLeftovers();
         }
         await this.reload();
         if (!this.readonly) {
@@ -342,7 +397,12 @@ export class ChatSession {
                 break;
             }
             try {
+                const changed = this.#queuedChanged;
                 const [jobs, pending, rows] = await Promise.all([helper.list(), inbox.pending(), calls.calls()]);
+                // what was queued or taken back here meanwhile is newer: it stands
+                if (changed === this.#queuedChanged) {
+                    this.queued = pending.filter((note) => note.kind === "principal").map((note) => ({ id: note.id, text: note.text }));
+                }
                 // an answer waits as a note naming its run's row, which names the delegate
                 const child = new Map(rows.map((row) => [row.id, row.child]));
                 const waiting = new Set(pending.map((note) => (note.call === null ? null : child.get(note.call))));
@@ -678,7 +738,9 @@ export class ChatSession {
      *  @param {string} prompt */
     async #queue(prompt) {
         if (this.inbox === null) throw new Error("a delegate's session takes no messages here");
-        const note = await this.inbox.put(prompt);
+        queuedHere += 1;
+        const note = await this.inbox.put(prompt, { id: `q.${PAGE}.${queuedHere}` });
+        this.#queuedChanged += 1;
         this.queued = [...this.queued, { id: note.id, text: prompt }];
     }
 
@@ -687,7 +749,10 @@ export class ChatSession {
      *  @param {string} id */
     async withdraw(id) {
         const taken = (await this.inbox?.withdraw(id)) ?? false;
-        if (taken) this.queued = this.queued.filter((q) => q.id !== id);
+        if (taken) {
+            this.#queuedChanged += 1;
+            this.queued = this.queued.filter((q) => q.id !== id);
+        }
         return taken;
     }
 
@@ -778,7 +843,7 @@ export class ChatSession {
                 // the next turn, or after a stop, theirs to edit
                 if (missed !== "" && this.#lastStatus === "completed") void this.say(missed);
                 else {
-                    if (missed !== "") this.draft = this.draft === "" ? missed : `${missed}\n\n${this.draft}`;
+                    if (missed !== "") this.#backToComposer([missed]);
                     // answers that landed after its last tool call
                     this.#nudge();
                 }
@@ -807,17 +872,63 @@ export class ChatSession {
 
     /** The person's messages still waiting, taken back, as one. */
     async #takeQueued() {
+        return (await this.#takeBack()).join("\n\n");
+    }
+
+    /**
+     * Messages a page closed or reloaded mid-turn left in the inbox,
+     * taken back into the composer as a session opens: the turn they were
+     * queued for is gone, and the person decides whether to send them.
+     */
+    async #takeLeftovers() {
+        const texts = await this.#takeBack();
+        if (texts.length > 0) this.#backToComposer(texts);
+    }
+
+    /**
+     * Take back the person's messages waiting in the inbox, but those
+     * another page open now queued, for a turn running there; their texts.
+     */
+    async #takeBack() {
         const inbox = this.inbox;
+        /** @type {string[]} */
         const texts = [];
+        /** @type {Set<string>} */
+        const taken = new Set();
+        if (inbox === null) return texts;
         try {
-            for (const note of (await inbox?.pending()) ?? []) {
-                if (note.kind === "principal" && (await inbox?.withdraw(note.id))) texts.push(note.text);
+            const live = await livePages();
+            for (const note of await inbox.pending()) {
+                if (note.kind !== "principal") continue;
+                const page = queuedBy(note.id);
+                if (page !== null && page !== PAGE && live.has(page)) continue;
+                if (!(await inbox.withdraw(note.id))) continue;
+                texts.push(note.text);
+                taken.add(note.id);
             }
         } catch (e) {
             console.warn(`${this.name}: couldn't take back the messages still waiting:`, e);
         }
-        this.queued = [];
-        return texts.join("\n\n");
+        this.#queuedChanged += 1;
+        this.queued = this.queued.filter((q) => !taken.has(q.id));
+        return texts;
+    }
+
+    /** Put messages that never reached the agent back in the composer,
+     *  before what's written there: their words, the files they attached
+     *  and the tabs they shared. @param {readonly string[]} texts */
+    #backToComposer(texts) {
+        /** @type {string[]} */
+        const words = [];
+        for (const text of texts) {
+            const { paths, text: rest } = attachmentsOf(text);
+            const { shares, text: said } = sharesOf(rest);
+            if (said.trim() !== "") words.push(said);
+            this.attached = [...new Set([...this.attached, ...paths])];
+            this.sharedTabs = [...this.sharedTabs, ...shares.filter((s) => !this.sharedTabs.some((t) => t.tab === s.tab))];
+        }
+        if (this.draft.trim() !== "") words.push(this.draft);
+        this.draft = words.join("\n\n");
     }
 
     /** A turn has started: note where it started from (what undoing it
@@ -1271,6 +1382,7 @@ export class ChatSession {
             case "Delivered": {
                 this.live.push({ kind: "notes", notes: event.notes.map((n) => ({ kind: n.kind, label: n.label, text: n.text })) });
                 const gone = new Set(event.notes.map((n) => n.id));
+                this.#queuedChanged += 1;
                 this.queued = this.queued.filter((q) => !gone.has(q.id));
                 break;
             }
