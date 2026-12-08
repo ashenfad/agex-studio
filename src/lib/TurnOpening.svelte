@@ -2,12 +2,16 @@
     /**
      * How a turn opened, as the chat shows it, stored or live alike: the
      * task a delegate was given ("Task from lead: …"), the delegates'
-     * answers that woke the session (a card each, opening the delegate),
-     * or the person's message. Only what the person said offers undo
+     * answers that woke the session (a card each, opening the delegate)
+     * and the ends of calls that ran on in the background (a card each,
+     * opening to the result), or the person's message. Only what the person said offers undo
      * (and, for an ordinary message, edit): a turn the answers started
      * goes when the turn before it is undone.
      */
+    import { CALLS_LABEL } from '@agex-ts/world'
+    import CallEndCard from './CallEndCard.svelte'
     import { delegateTask, deliveredAnswers } from './delegation.svelte.js'
+    import { callEnd, openingNotes } from './notes.js'
     import { studio } from './studio.svelte.js'
     import UserBubble from './UserBubble.svelte'
 
@@ -16,10 +20,23 @@
 
     /** Delegates' answers the opening delivered: shown as cards. */
     const delivered = $derived(deliveredAnswers(text))
+    /** What the opening delivered from the inbox, and the person's words beside it. */
+    const opened = $derived(openingNotes(text))
+    /** Calls that ran on in the background, ended: shown as cards. */
+    const ends = $derived(
+        (opened?.notes ?? [])
+            .filter((n) => n.label === CALLS_LABEL)
+            .map((n) => callEnd(n.text))
+            .filter((end) => end !== null),
+    )
+    /** The rest of what it delivered (an event, say): a quiet line each. */
+    const others = $derived(
+        (opened?.notes ?? []).filter((n) => !(n.label === CALLS_LABEL && callEnd(n.text) !== null) && !(delivered !== null && n.label.startsWith('delegate '))),
+    )
     /** A delegate's first turn: the task it was given, not its brief. */
     const asked = $derived(delegateTask(text))
-    /** Whether the person spoke here: a message, or words beside the answers. */
-    const spoke = $derived(asked === null && (delivered === null || delivered.said !== ''))
+    /** Whether the person spoke here: a message, or words beside what woke the session. */
+    const spoke = $derived(asked === null && (opened === null || opened.said !== ''))
     /** Who gave a delegate its task: the session's name in the list,
      *  else its own last part. */
     const from = $derived.by(() => {
@@ -31,7 +48,7 @@
 {#if spoke || asked !== null}
 <div class="user-row">
     <span class="tools">
-        {#if onEdit && asked === null && delivered === null}
+        {#if onEdit && asked === null && opened === null}
             <button class="tool" title="Edit: undo this turn and everything after it, and put the message back to change and send again" aria-label="Edit this message" onclick={onEdit}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
             </button>
@@ -44,10 +61,10 @@
     </span>
     {#if asked !== null}
         <div class="user"><span class="from">Task from {from}:</span> {asked.task}</div>
-    {:else if delivered === null}
+    {:else if opened === null}
         <UserBubble {session} {text} />
-    {:else if delivered.said !== ''}
-        <UserBubble {session} text={delivered.said} />
+    {:else if opened.said !== ''}
+        <UserBubble {session} text={opened.said} />
     {/if}
 </div>
 {/if}
@@ -58,8 +75,20 @@
         </button>
     {/each}
 {/if}
+{#each ends as end (end.id)}
+    <CallEndCard {end} />
+{/each}
+{#each others as note, i (i)}
+    <div class="note">{note.label ? `${note.label}: ` : ''}{note.text.split('\n')[0]}</div>
+{/each}
 
 <style>
+    .note {
+        color: var(--text-muted);
+        font-size: 0.85rem;
+        font-style: italic;
+        margin: 0.3rem 0;
+    }
     .answer {
         display: block;
         flex-shrink: 0;

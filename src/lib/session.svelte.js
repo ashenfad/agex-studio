@@ -300,6 +300,10 @@ export class ChatSession {
     /** The delegates still running, or whose answers wait in the inbox
      *  unread. @type {string[]} */
     unread = $state([]);
+    /** Its calls running on in the background (a test the person spoke
+     *  over, say), as the strip shows them, copied with the jobs.
+     *  @type {{ id: string, tool: string, summary: string, started: number }[]} */
+    background = $state([]);
     /** Whether what waits in the inbox starts a turn: up to `WAKES` of
      *  them before the person writes again, none after a turn that
      *  didn't complete until they do. */
@@ -433,6 +437,7 @@ export class ChatSession {
             if (helper === null || inbox === null || calls === null || helper.closed) {
                 this.jobs = [];
                 this.unread = [];
+                this.background = [];
                 break;
             }
             try {
@@ -447,6 +452,9 @@ export class ChatSession {
                 const waiting = new Set(pending.map((note) => (note.call === null ? null : child.get(note.call))));
                 this.jobs = jobs.map((j) => ({ ...j }));
                 this.unread = jobs.filter((j) => j.status === "running" || waiting.has(j.name)).map((j) => j.name);
+                this.background = rows
+                    .filter((row) => row.detached && row.state === "running" && row.child === null)
+                    .map((row) => ({ id: row.id, tool: row.tool, summary: row.summary, started: row.started }));
             } catch (e) {
                 // closing as it read, say: the next copy reads again
                 if (this.helper === helper && !helper.closed) console.warn(`${this.name}: couldn't read its delegates:`, e);
@@ -455,7 +463,7 @@ export class ChatSession {
         // every second while a turn runs (an ask may start any time), a delegate
         // does, or a message waits for a turn, here or in another tab, to read
         // it; else every few seconds, for what another tab starts
-        const running = this.busy || this.jobs.some((j) => j.status === "running") || this.queued.length > 0;
+        const running = this.busy || this.jobs.some((j) => j.status === "running") || this.background.length > 0 || this.queued.length > 0;
         const every = this.helper === null ? null : running ? 1000 : 5000;
         if (every === this.#pollEvery) return;
         if (this.#poll !== null) clearInterval(this.#poll);
@@ -1099,6 +1107,16 @@ export class ChatSession {
         else await ws.refresh();
         this.redoHead = null;
         await this.reload();
+    }
+
+    /** Stop call `id`, running on in the background: the agent hears in
+     *  a note that it was stopped. @param {string} id */
+    async stopCall(id) {
+        try {
+            await this.#calls?.kill(id);
+        } finally {
+            void this.syncJobs();
+        }
     }
 
     /** Stop the turn running now, and the delegates it asked that are
