@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { delegateTask, deliveredAnswers, depthOf, keepEvent } from "./delegation.svelte.js";
+import { delegateTask, deliveredAnswers, depthOf, keepEvent, retentionNote } from "./delegation.svelte.js";
 
 const block = (/** @type {string} */ body) => {
     const b = `\n\n---- inbox ----\n${body}`;
@@ -57,5 +57,19 @@ describe("a delegate's turn so far", () => {
         ]);
         // the event itself, not a copy, when nothing is run into it
         expect(events[2]).toBe(tool);
+    });
+});
+
+describe("what the agent is told of the retention sweep", () => {
+    it("says how long an idle delegate is kept, and that a pin keeps one", () => {
+        expect(retentionNote(24)).toContain("swept after 1 day idle");
+        expect(retentionNote(72)).toContain("after 3 days idle");
+        expect(retentionNote(1)).toContain("after 1 hour idle");
+        expect(retentionNote(8)).toContain('after 8 hours idle. Pin one (action="pin")');
+    });
+
+    it("says nothing is swept with the sweep off", () => {
+        expect(retentionNote(0)).toContain("turned the sweep off");
+        expect(retentionNote(0)).not.toContain("swept after");
     });
 });

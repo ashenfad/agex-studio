@@ -15,6 +15,15 @@
     import { browserExtension } from './browser-extension.svelte.js'
     import { EXTENSION_CRX, EXTENSION_DOWNLOAD } from '../../extension/src/protocol.js'
 
+    /** Hours a delegate sits idle before the sweep deletes it; 0 never. */
+    const RETENTION_PRESETS = [1, 8, 24, 72, 168, 0]
+    /** @param {number} hours */
+    const retentionLabel = (hours) => {
+        if (hours === 0) return 'Never'
+        if (hours % 24 === 0) return `After ${hours / 24} day${hours === 24 ? '' : 's'} idle`
+        return `After ${hours} hour${hours === 1 ? '' : 's'} idle`
+    }
+
     const tabs = /** @type {const} */ ([
         ['model', 'Model'],
         ['notify', 'Notifications'],
@@ -471,10 +480,10 @@
                 </label>
                 <p class="hint under"><a href={GIST_TOKEN_URL} target="_blank" rel="noreferrer">Use a token with gist write access.</a>{s.syncRepo ? ' Leave blank to try the sync token.' : ''}</p>
             </section>
-            {#if IMAGES_BY_REFERENCE}
-                <details>
-                    <summary>Advanced</summary>
-                    <div class="disclosure group">
+            <details>
+                <summary>Advanced</summary>
+                <div class="disclosure group">
+                    {#if IMAGES_BY_REFERENCE}
                         <label class="row">
                             <span>Keep full images</span>
                             <span class="inline">
@@ -483,9 +492,17 @@
                             </span>
                         </label>
                         <p class="hint">Older images switch to smaller versions after the agent summarizes those turns.</p>
-                    </div>
-                </details>
-            {/if}
+                    {/if}
+                    <label class="row">
+                        <span>Clean up</span>
+                        <select class="input" bind:value={s.retentionHours}>
+                            {#each RETENTION_PRESETS as n (n)}<option value={n}>{retentionLabel(n)}</option>{/each}
+                            {#if !RETENTION_PRESETS.includes(s.retentionHours)}<option value={s.retentionHours}>{retentionLabel(s.retentionHours)}</option>{/if}
+                        </select>
+                    </label>
+                    <p class="hint">Deletes a delegate's session once it has sat idle this long, and a change a call couldn't apply to its session. Pinned delegates and sessions open in a tab are kept.</p>
+                </div>
+            </details>
         {/if}
     </div>
 

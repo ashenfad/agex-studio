@@ -2,7 +2,8 @@
     /**
      * The delegates a session is waiting on, above its composer: those
      * running, and those whose answers it hasn't read yet. Each shows
-     * what it is doing, and opens its transcript.
+     * what it is doing, and opens its transcript, unless the retention
+     * sweep deleted it.
      */
     import { doing } from './delegation.svelte.js'
     import { studio } from './studio.svelte.js'
@@ -36,7 +37,7 @@
         failed: 'failed',
         killed: 'stopped',
         lost: 'lost: its page closed',
-        expired: 'gone',
+        expired: 'deleted after sitting idle',
     })
 
     const summary = $derived.by(() => {
@@ -51,7 +52,8 @@
         <div class="head">⑂ delegates: {summary}</div>
         <div class="cards">
             {#each shown as job (job.name)}
-                <button class="card" title={`${job.name}: ${job.task}`} onclick={() => studio.switchTo(job.name)}>
+                {@const swept = job.status === 'expired'}
+                <button class="card" disabled={swept} title={swept ? `${job.name} was deleted after sitting idle, so there's nothing to open: ${job.task}` : `${job.name}: ${job.task}`} onclick={() => studio.switchTo(job.name)}>
                     <span class="dot {job.status}"></span>
                     <span class="name">{job.name.split('.').at(-1)}</span>
                     {#if job.status === 'running'}<span class="time">{elapsed(now - job.started)}</span>{/if}
@@ -92,6 +94,10 @@
         padding: 0.35rem 0.5rem;
         cursor: pointer;
         font-size: 0.8rem;
+    }
+    .card:disabled {
+        cursor: default;
+        opacity: 0.7;
     }
     .name {
         font-weight: 600;
