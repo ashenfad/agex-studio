@@ -167,3 +167,61 @@ export function notesOf(text) {
     if (framed([first]) === null) return null;
     return framed(lines);
 }
+
+/**
+ * The notes a turn's opening delivered (a woken turn's: what waited in
+ * the inbox, as one block), and what the person said beside them; null
+ * for an opening that carries no block.
+ *
+ * @param {string} text
+ * @returns {{ said: string, notes: DeliveredNote[] } | null}
+ */
+export function openingNotes(text) {
+    const at = text.indexOf("---- inbox ----");
+    if (at < 0) return null;
+    const end = text.indexOf("---- /inbox", at);
+    const block = text.slice(at, end < 0 ? undefined : end);
+    // past the block's mark: the framed notes, a blank line apart
+    const notes = framed(block.split("\n").slice(1)) ?? [];
+    const eol = end < 0 ? -1 : text.indexOf("\n", end);
+    const after = eol < 0 ? "" : text.slice(eol + 1);
+    return { said: `${text.slice(0, at)}${after}`.trim(), notes };
+}
+
+/** How a call that ran on in the background ended, as the note telling
+ *  of it says. */
+const CALL_END = /^Call (\S+) \(([^:]+): (.*)\) (finished|ended with an error|was stopped|failed) after (\d+(?:\.\d+)? s)(?:\. Its result:| and returned no result: )/;
+
+/** @type {Record<string, CallEnd["how"]>} */
+const HOW = { finished: "finished", "ended with an error": "error", "was stopped": "stopped", failed: "failed" };
+
+/**
+ * A call that ran on in the background, ended: its row's id, its tool
+ * and what it ran, how it ended and after how long, and what it
+ * returned (or, for one that failed, why it returned nothing).
+ *
+ * @typedef {{ id: string, tool: string, command: string, how: "finished" | "error" | "stopped" | "failed", took: string, body: string }} CallEnd
+ */
+
+/**
+ * The end of a call, read off the note the workspace sent of it (one
+ * labelled `ws-ps`); null for any other text.
+ *
+ * @param {string} text
+ * @returns {CallEnd | null}
+ */
+export function callEnd(text) {
+    const m = CALL_END.exec(text);
+    if (m === null) return null;
+    const how = /** @type {CallEnd["how"]} */ (HOW[/** @type {string} */ (m[4])]);
+    const rest = text.slice(m[0].length);
+    return {
+        id: /** @type {string} */ (m[1]),
+        tool: /** @type {string} */ (m[2]),
+        command: /** @type {string} */ (m[3]),
+        how,
+        took: /** @type {string} */ (m[5]),
+        // a result starts on the line after its head; a failure's cause on the head itself
+        body: how === "failed" ? rest : rest.replace(/^\n/, ""),
+    };
+}

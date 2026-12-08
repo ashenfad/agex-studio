@@ -215,3 +215,24 @@ describe("the answers turns read", () => {
         expect([...answersRead(runs, "s1")].sort()).toEqual(["s1.b", "s1.c"]);
     });
 });
+
+describe("calls running on in the background", () => {
+    it("are listed for the strip once detached, and stopped from it", async () => {
+        const { session } = await openSession();
+        const table = /** @type {import("@agex-ts/world").CallTable} */ (session.ws?.calls);
+        const live = await table.start("test_app", "click #go");
+        await session.syncJobs();
+        // still in its own step: not in the background yet
+        expect(session.background).toEqual([]);
+
+        await live.markDetached();
+        await session.syncJobs();
+        expect(session.background).toEqual([{ id: live.id, tool: "test_app", summary: "click #go", started: expect.any(Number) }]);
+
+        await session.stopCall(live.id);
+        expect(live.signal.aborted).toBe(true);
+        await live.finish("killed", { detached: true });
+        await session.syncJobs();
+        expect(session.background).toEqual([]);
+    });
+});

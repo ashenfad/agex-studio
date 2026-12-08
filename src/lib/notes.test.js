@@ -1,6 +1,6 @@
-import { Inbox, renderNotes } from "@agex-ts/world";
+import { CALLS_LABEL, Inbox, Wake, renderNotes } from "@agex-ts/world";
 import { describe, expect, it } from "vitest";
-import { attachmentsOf, notesIn, notesOf, sharesOf, withAttachments, withShares, wordsOf } from "./notes.js";
+import { attachmentsOf, callEnd, notesIn, notesOf, openingNotes, sharesOf, withAttachments, withShares, wordsOf } from "./notes.js";
 
 describe("attachments", () => {
     it("go first, for the agent, and come back off for the chat", () => {
@@ -88,5 +88,55 @@ describe("tabs a message shares", () => {
     it("leave a message that names none as it is", () => {
         expect(withShares("hi", [])).toBe("hi");
         expect(sharesOf("[shared tab x: nope]\nhi")).toEqual({ shares: [], text: "[shared tab x: nope]\nhi" });
+    });
+});
+
+describe("the end of a call that ran on in the background", () => {
+    it("is read off its note: the call, how it ended, after how long, and what it returned", () => {
+        expect(callEnd("Call t3 (test_app: click #go, screenshot) finished after 42 s. Its result:\nread #n → 2\nscreenshot 1: attached")).toEqual({
+            id: "t3",
+            tool: "test_app",
+            command: "click #go, screenshot",
+            how: "finished",
+            took: "42 s",
+            body: "read #n → 2\nscreenshot 1: attached",
+        });
+        expect(callEnd("Call t4 (test_app: live: read (#n)) ended with an error after 1.5 s. Its result:\nno #n")).toMatchObject({
+            command: "live: read (#n)",
+            how: "error",
+            took: "1.5 s",
+            body: "no #n",
+        });
+        expect(callEnd("Call t5 (test_app: wait 60000) was stopped after 12 s. Its result:\n")).toMatchObject({ how: "stopped", body: "" });
+        expect(callEnd("Call t6 (test_app: click #go) failed after 3.0 s and returned no result: TypeError: no frame")).toMatchObject({
+            how: "failed",
+            body: "TypeError: no frame",
+        });
+        expect(callEnd("build #7 finished")).toBeNull();
+    });
+
+    it("comes apart from what else woke the session, and what the person said beside it", async () => {
+        const inbox = new Inbox();
+        await inbox.put("Call t3 (test_app: click #go) finished after 42 s. Its result:\nok", { kind: "mechanism", label: CALLS_LABEL, call: "t3" });
+        await inbox.put("deploy failed", { kind: "event", label: "ci" });
+        const wake = new Wake(3);
+        wake.heard();
+        const [woken] = await wake.take(inbox, await wake.next(inbox));
+        expect(openingNotes(woken)).toEqual({
+            said: "",
+            notes: [
+                { kind: "mechanism", label: CALLS_LABEL, text: "Call t3 (test_app: click #go) finished after 42 s. Its result:\nok" },
+                { kind: "event", label: "ci", text: "deploy failed" },
+            ],
+        });
+
+        await inbox.put("Call t4 (test_app: read #n) finished after 2.0 s. Its result:\n2", { kind: "mechanism", label: CALLS_LABEL, call: "t4" });
+        await inbox.put("And make it blue.");
+        const [spoke] = await wake.take(inbox, await wake.next(inbox));
+        expect(openingNotes(spoke)).toEqual({
+            said: "And make it blue.",
+            notes: [{ kind: "mechanism", label: CALLS_LABEL, text: "Call t4 (test_app: read #n) finished after 2.0 s. Its result:\n2" }],
+        });
+        expect(openingNotes("Chart the sales")).toBeNull();
     });
 });

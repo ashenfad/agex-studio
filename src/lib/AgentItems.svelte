@@ -3,10 +3,14 @@
      * An agent's turn, stored or streaming, as the transcript lays it
      * out: prose as markdown, with the artifacts it embeds in place;
      * each run of work as one line that opens to its steps; and the
-     * mechanism's own notes, quietly; what the person sent mid-turn as
+     * mechanism's own notes, quietly, but for the end of a call that ran
+     * on in the background, a card; what the person sent mid-turn as
      * their own bubble, where it reached the agent.
      */
+    import { CALLS_LABEL } from '@agex-ts/world'
     import { groupWork } from './activity.js'
+    import CallEndCard from './CallEndCard.svelte'
+    import { callEnd } from './notes.js'
     import { renderMarkdown } from './markdown.js'
     import ReplyText from './ReplyText.svelte'
     import ThinkingBlock from './ThinkingBlock.svelte'
@@ -35,6 +39,8 @@
         <ReplyText {session} {at} text={g.text} live={streaming && i === groups.length - 1} />
     {:else if g.kind === 'note' && g.from === 'principal'}
         <div class="mine"><UserBubble {session} text={g.text} label="Sent mid-turn" /></div>
+    {:else if g.kind === 'note' && g.label === CALLS_LABEL && callEnd(g.text) !== null}
+        <CallEndCard end={/** @type {import('./notes.js').CallEnd} */ (callEnd(g.text))} />
     {:else if g.kind === 'note'}
         <div class="note">{g.label ? `${g.label}: ` : ''}{g.text.split('\n')[0]}</div>
     {:else if g.kind === 'closing'}

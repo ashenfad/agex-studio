@@ -11,6 +11,7 @@
      */
     import { errorText, linkedParts } from './errors.js'
     import Composer from './Composer.svelte'
+    import BackgroundCalls from './BackgroundCalls.svelte'
     import DelegateStrip from './DelegateStrip.svelte'
     import EmptyState from './EmptyState.svelte'
     import { Nearby, provideNearby } from './lazy.js'
@@ -317,6 +318,7 @@
             {/if}
         </div>
     {/if}
+    <BackgroundCalls {session} />
     <DelegateStrip {session} />
     {#if session.readonly}
     <div class="delegate-bar">
