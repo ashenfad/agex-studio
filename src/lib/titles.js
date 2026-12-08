@@ -11,7 +11,7 @@
 
 import { messageText, thinkingOptions } from "agex-ts";
 import { deliveredAnswers } from "./delegation.svelte.js";
-import { attachmentsOf, notesIn, sharesOf } from "./notes.js";
+import { attachmentsOf, notesIn, notesOf, sharesOf } from "./notes.js";
 
 /** The person's turns between one name and the next. */
 const TITLE_TURNS = 5;
@@ -53,6 +53,12 @@ export function transcriptText(runs, limit = TRANSCRIPT_LIMIT) {
         for (const [i, message] of run.messages.entries()) {
             if (message.role === "user") {
                 const text = messageText(message);
+                // notes delivered mid-turn, in a message of their own: what the person said in them
+                const notes = i === 0 ? null : notesOf(text);
+                if (notes !== null) {
+                    for (const note of notes) if (note.kind === "principal" && said(note.text)) lines.push(`user: ${said(note.text)}`);
+                    continue;
+                }
                 // a woken turn opens on the mechanism's delivery: what the person said in it, if anything
                 const words = i === 0 ? (deliveredAnswers(text)?.said ?? text) : text;
                 if (said(words)) lines.push(`user: ${said(words)}`);

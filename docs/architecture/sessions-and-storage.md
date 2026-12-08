@@ -35,7 +35,6 @@ with a checkout, come along on a fork and sync:
 | `turns/<runId>` | `{before, at}`: the head a turn started from (its undo point, and where the run before it ended) and when |
 | `source` | where an imported session came from: `{head}` of its bundle, and `gist` when opened from a link |
 | `published` | the gist it was last published to: `{owner, id, slug, revision, shape, session, at}` |
-| `delegates/<name>` | `{asked, done}`: a delegate it asked, and whether its answer was read |
 
 A fork drops `source` and `published` (`settleFork` in `store.js`: a
 fork is neither the import nor what was published).
@@ -45,8 +44,10 @@ fork is neither the import nor what was published).
 `undo(runId)` checks out the turn's `before`. A world checkout is a
 **forward** commit restoring that commit's keys, so history only
 grows: the turns undone stay in the history, and `redo()` checks out
-the head the undo left. Undoing also unsays the delegates asked since
-(see [agent-loop.md](agent-loop.md)). A checkout restores the plane
+the head the undo left. Undoing also unsays the turns it takes away,
+the delegates they asked included, and gives back the answers they
+had read (see [agent-loop.md](agent-loop.md)); redo doesn't say them
+again. A checkout restores the plane
 too, so an undo past an import's first turn undoes its `source`.
 
 ## Forks

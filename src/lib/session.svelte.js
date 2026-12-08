@@ -7,12 +7,12 @@
  * read again and the live view dropped.
  */
 
-import { Inbox, Policy, Sessions } from "@agex-ts/world";
+import { Policy, Sessions, Wake, noteParts } from "@agex-ts/world";
 import { Agent, RunStream, ScriptedProvider } from "agex-ts";
 import { dbRestores } from "./db-restore.svelte.js";
 import { DELEGATE_TOOL_CALLS, StudioRunner, WAKES, cancelRunning, depthOf, openings, renderPublished, studioSessionsTool, turnSoFar } from "./delegation.svelte.js";
 import { buildModel, foldBudgetOf, thinkingOf } from "./model.js";
-import { wordsOf } from "./notes.js";
+import { notesIn, notesOf, wordsOf } from "./notes.js";
 import { lastReply, lastWords, notifyTurnEnded } from "./notify.js";
 import { heardByVoice, liveCall } from "./persona-bridge.js";
 import { sayTool } from "./persona-say.js";
@@ -55,7 +55,7 @@ import { fullImages } from "./media-read.js";
  *   | { kind: "thinking", text: string }
  *   | { kind: "tool", callId: string, name: string, args: Record<string, unknown>,
  *       result: string | null, isError: boolean }
- *   | { kind: "notes", notes: { kind: "principal" | "mechanism", label: string, text: string }[] }
+ *   | { kind: "notes", notes: { kind: "principal" | "mechanism" | "event", label: string, text: string }[] }
  *   | { kind: "folded", summary: string }
  * )} LivePart
  */
@@ -184,11 +184,21 @@ export class ChatSession {
     /** Bumped whenever the record is read again (a turn's end, an
      *  undo), so the artifacts a reply shows are read again too. */
     filesStamp = $state(0);
-    /** The inbox outlives each turn's agent: a note queued mid-turn
-     *  rides the next tool result. What opens a woken turn (the answers
-     *  that woke it) is told here as it is delivered, and shown as the
-     *  live turn's opening. */
-    inbox = new Inbox({ onDelivered: (notes) => this.#delivered(notes) });
+    /** The session's inbox (`ws.inbox()`), which every tab open on it
+     *  shares and which outlives each turn's agent: a note queued
+     *  mid-turn rides the next tool result, and a delegate's answer waits
+     *  there to be read. What opens a woken turn (the notes that woke it)
+     *  is told here as it is delivered, and shown as the live turn's
+     *  opening. A delegate's own session, opened to read, has none here:
+     *  its runner holds it. @type {import("@agex-ts/world").Inbox | null} */
+    inbox = null;
+    /** The session's call table (`store.calls`), shared as the inbox is,
+     *  where its delegates' runs are kept; attached to the workspace, so
+     *  a turn that ends stopped stops the delegates it asked.
+     *  @type {import("@agex-ts/world").CallTable | null} */
+    #calls = null;
+    /** Stops listening for deliveries to the inbox. */
+    #unlisten = () => {};
     /** A woken turn is starting, its opening not yet delivered. */
     #awaitingOpening = false;
     /** The helper this session delegates through, made when it opens,
@@ -196,20 +206,26 @@ export class ChatSession {
      *  session (one with a dot in its name) has none here: its runner
      *  holds it. @type {Sessions | null} */
     helper = null;
-    /** Its delegates, as the strip shows them: the helper's job table,
-     *  copied when it changes. @type {import("@agex-ts/world").Job[]} */
+    /** Its delegates, as the strip shows them: the helper's jobs, copied
+     *  when they change. @type {import("@agex-ts/world").Job[]} */
     jobs = $state([]);
-    /** The delegates whose answers this session hasn't read yet (or
-     *  still running). @type {string[]} */
+    /** The delegates still running, or whose answers wait in the inbox
+     *  unread. @type {string[]} */
     unread = $state([]);
-    /** Turns that answers may still start before the person writes
-     *  again; a stopped or failed turn stops them until then. */
-    wakesLeft = WAKES;
-    #wakeOk = true;
-    #wakeNoted = false;
-    /** When the turn running now started: the delegates it asked are
-     *  the ones its stop stops. */
-    #turnAt = 0;
+    /** Whether what waits in the inbox starts a turn: up to `WAKES` of
+     *  them before the person writes again, none after a turn that
+     *  didn't complete until they do. */
+    #wake = new Wake(WAKES);
+    /** Stops the loop that watches the inbox. @type {AbortController | null} */
+    #watching = null;
+    /** What wakes that loop early, when what it waits on may have
+     *  changed: a turn ended, the person spoke.
+     *  @type {Set<() => void>} */
+    #nudges = new Set();
+    /** A copy of the jobs being read, and whether another was asked for
+     *  meanwhile. @type {Promise<void> | null} */
+    #syncing = null;
+    #syncAgain = false;
     /** How the last turn ended. */
     #lastStatus = "completed";
     /** Something the studio says about the session (answers waiting,
@@ -223,13 +239,6 @@ export class ChatSession {
     /** Frozen views of this session at a commit, for replies' artifacts.
      *  @type {Map<string, Promise<Workspace>>} */
     #views = new Map();
-    /** Delegates the page lost: it closed while they ran, so they never
-     *  answered. Shown in the strip until the next turn, which is told.
-     *  @type {string[]} */
-    lostDelegates = $state([]);
-    /** What the plane last recorded of each delegate (answered and read,
-     *  or not). @type {Map<string, boolean>} */
-    #recorded = new Map();
     /** @type {Workspace | null} */
     ws = null;
     /** @type {import("agex-ts").Session | null} */
@@ -251,8 +260,6 @@ export class ChatSession {
     constructor(name, studio) {
         this.name = name;
         this.studio = studio;
-        // what a fold, a sync or an edit kept from committing goes now
-        this.#gate.onFree = () => this.#saveRecords();
     }
 
     /** Open the session's workspace (or take one already open) and read
@@ -261,15 +268,22 @@ export class ChatSession {
     async open(ws) {
         this.ws = ws ?? (await (await openStore()).open(this.name, { profile: profileFor(this.name) }));
         if (!this.readonly) {
-            const helper = new Sessions(this.ws, new StudioRunner(this.ws, runnerHost(this)));
-            helper.onAnswer = () => {
-                this.syncJobs();
-                void this.#maybeWake();
-            };
-            this.helper = helper;
+            const inbox = this.ws.inbox();
+            const calls = this.ws.store.calls(this.name);
+            this.ws.attachCalls(calls);
+            this.inbox = inbox;
+            this.#calls = calls;
+            this.#unlisten = inbox.listen((notes) => this.#delivered(notes));
+            this.helper = new Sessions(this.ws, new StudioRunner(this.ws, runnerHost(this)), { inbox, calls });
+            // a page just opened starts nothing on its own: what waits (answers
+            // that landed with no page open, delegates found lost) waits for the person
+            this.#wake.ended("cancelled");
         }
         await this.reload();
-        if (!this.readonly) await this.#findInterrupted();
+        if (!this.readonly) {
+            await this.syncJobs();
+            this.#watch();
+        }
         // a delegate opened while it runs: its turn from its start, then live
         // (unless its runner's events, arriving while this opened, caught it up)
         else if (openings[this.name] !== undefined && !this.busy) this.#catchUp();
@@ -297,59 +311,6 @@ export class ChatSession {
         return view;
     }
 
-    /**
-     * Delegates this session asked that never answered: the page they
-     * ran in closed. Each is told to the next turn (its work is on its
-     * branch, to merge or ask again) and shown in the strip; the record
-     * says so, so it is told once. Nothing starts a turn: that waits for
-     * the person.
-     */
-    async #findInterrupted() {
-        const ws = this.ws;
-        if (ws === null) return;
-        const plane = ws.plane(PLANE);
-        const lost = [];
-        for (const key of await plane.keys()) {
-            if (!key.startsWith("delegates/")) continue;
-            const record = /** @type {{ asked?: number, done?: boolean } | null} */ (await plane.get(key));
-            if (record === null || record.done) continue;
-            const name = key.slice("delegates/".length);
-            // a full fork carries its parent's records: only this session's own count
-            if (!name.startsWith(`${this.name}.`)) continue;
-            lost.push(name);
-            this.inbox.put(
-                `[the studio's delegation mechanism speaking, not the person at the keyboard: delegate \`${name}\` was interrupted, since the page it ran in closed, and never answered. Its work so far is on its branch: ws-git diff ${name} --stat shows what it did; merge or check out what is useful, or ask afresh.]`,
-                { kind: "mechanism", label: `delegate ${name}` },
-            );
-            plane.set(key, { ...record, done: true, interrupted: true });
-            this.#recorded.set(name, true);
-        }
-        if (lost.length === 0) return;
-        this.lostDelegates = lost;
-        await ws.autoCommit({ tool: "studio.delegates" });
-    }
-
-    /** Record on the plane each delegate asked, and whether its answer
-     *  was read: what a later page reads to find those it lost. Whether
-     *  anything was written. */
-    #recordDelegates() {
-        const plane = this.ws?.plane(PLANE);
-        if (plane === undefined) return false;
-        let wrote = false;
-        for (const job of this.jobs) {
-            const done = job.status !== "running" && !this.unread.includes(job.name);
-            if (this.#recorded.get(job.name) === done) continue;
-            this.#recorded.set(job.name, done);
-            plane.set(`delegates/${job.name}`, { asked: job.started, done });
-            wrote = true;
-        }
-        return wrote;
-    }
-
-    /** The commit of delegate records written while no turn ran, in
-     *  flight. @type {Promise<unknown> | null} */
-    #saving = null;
-
     /** A delegate's session, opened to read: its runner works it. */
     get readonly() {
         return this.name.includes(".");
@@ -360,46 +321,51 @@ export class ChatSession {
         return this.readonly ? this.name.slice(0, this.name.lastIndexOf(".")) : null;
     }
 
-    /** Copy the helper's job table for the strip; poll it while a
-     *  delegate runs, as their state changes away from any turn. */
+    /** Copy the helper's jobs for the strip, and which of them wait to
+     *  be read; poll them while a turn or a delegate runs, as they change
+     *  away from any turn. A copy asked for while one is read follows it. */
     syncJobs() {
-        this.jobs = this.helper?.list().map((j) => ({ ...j })) ?? [];
-        this.unread = this.helper?.outstanding() ?? [];
-        // a turn's own commits carry what changes during it; outside one,
-        // commit it now (or once a fold, sync or edit lets the session
-        // go), so what syncs never says an answer read is unread
-        if (this.#recordDelegates()) this.#recordsDirty = true;
-        this.#saveRecords();
+        this.#syncAgain = this.#syncing !== null;
+        this.#syncing ??= this.#sync().finally(() => (this.#syncing = null));
+        return this.#syncing;
+    }
+
+    async #sync() {
+        do {
+            this.#syncAgain = false;
+            const helper = this.helper;
+            const inbox = this.inbox;
+            const calls = this.#calls;
+            if (helper === null || inbox === null || calls === null || helper.closed) {
+                this.jobs = [];
+                this.unread = [];
+                break;
+            }
+            try {
+                const [jobs, pending, rows] = await Promise.all([helper.list(), inbox.pending(), calls.calls()]);
+                // an answer waits as a note naming its run's row, which names the delegate
+                const child = new Map(rows.map((row) => [row.id, row.child]));
+                const waiting = new Set(pending.map((note) => (note.call === null ? null : child.get(note.call))));
+                this.jobs = jobs.map((j) => ({ ...j }));
+                this.unread = jobs.filter((j) => j.status === "running" || waiting.has(j.name)).map((j) => j.name);
+            } catch (e) {
+                // closing as it read, say: the next copy reads again
+                if (this.helper === helper && !helper.closed) console.warn(`${this.name}: couldn't read its delegates:`, e);
+            }
+        } while (this.#syncAgain);
         // while a turn runs (an ask may start any time) or a delegate does
         const running = this.busy || this.jobs.some((j) => j.status === "running");
-        if (running && this.#poll === null && this.helper !== null) this.#poll = setInterval(() => this.syncJobs(), 1000);
+        if (running && this.#poll === null && this.helper !== null) this.#poll = setInterval(() => void this.syncJobs(), 1000);
         if (!running && this.#poll !== null) {
             clearInterval(this.#poll);
             this.#poll = null;
         }
     }
 
-    /** Delegate records written since the last commit: one waits for the
-     *  session to be free. */
-    #recordsDirty = false;
-
-    /** Commit the delegate records written, as an edit of its own, if
-     *  nothing holds the session (a turn's own commits carry them, and
-     *  what else holds it commits them as it lets go): what waits for the
-     *  session starts once they're committed. */
-    #saveRecords() {
-        const ws = this.ws;
-        if (!this.#recordsDirty || ws === null || this.busy) return;
-        const release = this.#gate.tryTake("edit");
-        if (release === null) return;
-        this.#recordsDirty = false;
-        this.#saving = ws.commit({ tool: "studio.delegates" }).catch(() => undefined).finally(release);
-    }
-
     /** Notes reached the model: a woken turn's first are its opening.
      *  @param {readonly import("@agex-ts/world").Note[]} notes */
     #delivered(notes) {
-        if (!this.#awaitingOpening) return;
+        if (!this.#awaitingOpening || this.inbox === null) return;
         this.#awaitingOpening = false;
         this.opened(this.inbox.render(notes));
     }
@@ -553,10 +519,9 @@ export class ChatSession {
                 release();
                 // the next request's size, now it starts from the fold
                 void this.#measure();
-                await this.#saving;
                 this.onMeta();
                 // answers that landed while it folded
-                void this.#maybeWake();
+                this.#nudge();
             }
         })();
         await run;
@@ -633,7 +598,7 @@ export class ChatSession {
     #session(ws) {
         const helper = this.helper;
         return this.#agent().session(ws, {
-            inbox: this.inbox,
+            ...(this.inbox !== null && { inbox: this.inbox }),
             ...(helper !== null && { sessions: helper }),
             tools: [
                 testAppTool(this),
@@ -660,9 +625,8 @@ export class ChatSession {
     async say(prompt) {
         if (this.ws === null) throw new Error("the session isn't open");
         // the person spoke (a note mid-turn too): answers may wake the session again
-        this.wakesLeft = WAKES;
-        this.#wakeOk = true;
-        this.#wakeNoted = false;
+        this.#wake.heard();
+        this.#nudge();
         this.notice = null;
         // a fold, a sync or an edit of this session goes first: the turn
         // starts from it; a turn running (or one another call started
@@ -712,16 +676,17 @@ export class ChatSession {
 
     /** Queue `prompt` for the turn running, to ride its next tool result.
      *  @param {string} prompt */
-    #queue(prompt) {
-        const note = this.inbox.put(prompt);
+    async #queue(prompt) {
+        if (this.inbox === null) throw new Error("a delegate's session takes no messages here");
+        const note = await this.inbox.put(prompt);
         this.queued = [...this.queued, { id: note.id, text: prompt }];
     }
 
     /** Take back a message still waiting for the turn running; whether
      *  it was still waiting (one on its way to the model can't be).
      *  @param {string} id */
-    withdraw(id) {
-        const taken = this.inbox.withdraw(id);
+    async withdraw(id) {
+        const taken = (await this.inbox?.withdraw(id)) ?? false;
         if (taken) this.queued = this.queued.filter((q) => q.id !== id);
         return taken;
     }
@@ -768,11 +733,8 @@ export class ChatSession {
         this.prompt = prompt;
         this.redoHead = null;
         this.#turn = session;
-        this.#turnAt = Date.now();
         this.#lastStatus = "completed";
-        // the lost delegates are told to this turn
-        this.lostDelegates = [];
-        this.syncJobs();
+        void this.syncJobs();
         // the browser extension's port kept up, and the studio's tab kept, while it runs
         const letGo = browserExtension.hold();
         this.#tell({ type: "started", prompt });
@@ -802,16 +764,14 @@ export class ChatSession {
                 // what the person wrote after the agent's last tool call never
                 // reached it: taken back before the session is let go, so a
                 // turn starting next doesn't take it as its own note
-                const missed = this.#takeQueued();
+                const missed = await this.#takeQueued();
+                // a turn stopped or failed: no waking until the person writes
+                this.#wake.ended(/** @type {import("@agex-ts/world").RunStatus} */ (this.#lastStatus));
                 release();
                 this.#ended();
                 // the next request's size, now the turn's reply is in it
                 void this.#measure();
-                // a turn stopped or failed: no waking until the person writes
-                if (this.#lastStatus !== "completed") this.#wakeOk = false;
-                this.syncJobs();
-                // the records it changed are committed before sync hears of the change
-                await this.#saving;
+                void this.syncJobs();
                 this.onMeta();
                 // the model names the session, when it's due, beside what follows
                 void this.#retitle();
@@ -820,7 +780,7 @@ export class ChatSession {
                 else {
                     if (missed !== "") this.draft = this.draft === "" ? missed : `${missed}\n\n${this.draft}`;
                     // answers that landed after its last tool call
-                    void this.#maybeWake();
+                    this.#nudge();
                 }
             }
         })();
@@ -846,10 +806,15 @@ export class ChatSession {
     }
 
     /** The person's messages still waiting, taken back, as one. */
-    #takeQueued() {
+    async #takeQueued() {
+        const inbox = this.inbox;
         const texts = [];
-        for (const note of this.inbox.pending()) {
-            if (note.kind === "principal" && this.inbox.withdraw(note.id)) texts.push(note.text);
+        try {
+            for (const note of (await inbox?.pending()) ?? []) {
+                if (note.kind === "principal" && (await inbox?.withdraw(note.id))) texts.push(note.text);
+            }
+        } catch (e) {
+            console.warn(`${this.name}: couldn't take back the messages still waiting:`, e);
         }
         this.queued = [];
         return texts.join("\n\n");
@@ -961,51 +926,91 @@ export class ChatSession {
     }
 
     /** Stop the turn running now, and the delegates it asked that are
-     *  still running (those of earlier turns go on). */
+     *  still running (those of earlier turns go on): a turn that ends
+     *  stopped stops them on the call table attached to the workspace. */
     cancel() {
         this.#turn?.cancel("stopped by the person");
         // a fold stopped stops alone: the delegates are the last turn's
-        if (this.folding) {
-            this.#foldStopped = true;
-            return;
-        }
-        this.#cancelDelegates(this.#turnAt, { running: true });
+        if (this.folding) this.#foldStopped = true;
     }
 
     /**
-     * Cancel the delegates asked since `since`: running ones stop; with
-     * `answered`, an answer not yet read is discarded too.
-     *
-     * @param {number} since @param {{ running?: boolean, answered?: boolean }} which
+     * Watch the inbox while the session is open: what waits there may
+     * start a turn (`#maybeWake`). A check that starts none waits for
+     * something that may change that (a turn's end, the person speaking)
+     * or a few seconds, rather than read the inbox again at once.
      */
-    #cancelDelegates(since, which) {
-        const helper = this.helper;
-        if (helper === null) return;
-        const waiting = new Set(helper.outstanding());
-        for (const job of helper.list()) {
-            if (job.started < since) continue;
-            try {
-                if (which.running && job.status === "running") helper.cancel(job.name);
-                else if (which.answered && job.status !== "running" && waiting.has(job.name)) helper.result(job.name);
-            } catch {
-                // the rest still go
+    #watch() {
+        const stop = new AbortController();
+        this.#watching = stop;
+        void (async () => {
+            while (!stop.signal.aborted) {
+                try {
+                    await this.inbox?.wait(undefined, { signal: stop.signal, poll: 1000 });
+                    if (stop.signal.aborted) return;
+                    if (await this.#maybeWake()) continue;
+                } catch (e) {
+                    if (stop.signal.aborted) return;
+                    console.warn(`${this.name}: watching its inbox failed:`, e);
+                }
+                await this.#changed(5000, stop.signal);
             }
-        }
-        this.syncJobs();
+        })();
+    }
+
+    /** Settles after `ms`, on a `#nudge`, or as `signal` aborts.
+     *  @param {number} ms @param {AbortSignal} signal */
+    #changed(ms, signal) {
+        return new Promise((resolve) => {
+            const done = () => {
+                clearTimeout(timer);
+                signal.removeEventListener("abort", done);
+                this.#nudges.delete(done);
+                resolve(undefined);
+            };
+            const timer = setTimeout(done, ms);
+            signal.addEventListener("abort", done, { once: true });
+            this.#nudges.add(done);
+        });
+    }
+
+    /** Something the inbox's watcher waits on may have changed. */
+    #nudge() {
+        for (const done of [...this.#nudges]) done();
     }
 
     /**
-     * A turn woken by delegates' answers that landed while the session
-     * was idle: up to `WAKES` of them before the person writes again,
-     * none after a turn was stopped or failed, and none without a model.
+     * A turn woken by what waits in the inbox (delegates' answers, a
+     * message another tab queued) while the session is idle, as the wake
+     * policy says: up to `WAKES` before the person writes again, none
+     * after a turn that didn't complete, and none without a model.
+     * Whether it ran one.
      */
     async #maybeWake() {
         // a sync or an edit of this session finishes first; a turn or a
-        // fold looks again when it ends
-        const release = await this.#gate.take("turn", ["turn", "fold"], () => this.#wakeDue());
+        // fold nudges the watcher when it ends
+        const release = await this.#gate.take("turn", ["turn", "fold"], () => this.ws !== null && this.helper !== null && this.#wake.on && isConfigured(getSettings()));
         const ws = this.ws;
-        if (release === null || ws === null) return release?.();
-        this.wakesLeft -= 1;
+        const inbox = this.inbox;
+        if (release === null || ws === null || inbox === null) {
+            release?.();
+            return false;
+        }
+        /** @type {import("@agex-ts/world").WakeDecision} */
+        let decision;
+        try {
+            decision = await this.#wake.next(inbox);
+        } catch (e) {
+            release();
+            throw e;
+        }
+        if (decision.kind === "spent" && decision.say) {
+            this.notice = "Delegates have answered, but their answers have already started as many turns as they may since your last message. The agent will read them when you next write.";
+        }
+        if (decision.kind !== "woken" && decision.kind !== "message") {
+            release();
+            return false;
+        }
         const session = this.#session(ws);
         const startedAt = ws.head;
         this.#awaitingOpening = true;
@@ -1017,26 +1022,11 @@ export class ChatSession {
                     apply(event);
                 }
             },
-            // its opening is the answers, told as they're delivered
+            // its opening is what woke it, told as it's delivered
             "",
             release,
         );
-    }
-
-    /** Whether answers are waiting that a woken turn may read now; out
-     *  of wakes, the person is told so, once. */
-    #wakeDue() {
-        const helper = this.helper;
-        if (helper === null || this.ws === null || !this.#wakeOk) return false;
-        const running = new Set(helper.list().filter((j) => j.status === "running").map((j) => j.name));
-        if (!helper.outstanding().some((name) => !running.has(name))) return false;
-        if (!isConfigured(getSettings())) return false;
-        if (this.wakesLeft > 0) return true;
-        if (!this.#wakeNoted) {
-            this.#wakeNoted = true;
-            this.notice = "Delegates have answered, but their answers have already started as many turns as they may since your last message. The agent will read them when you next write.";
-        }
-        return false;
+        return true;
     }
 
     /**
@@ -1052,18 +1042,68 @@ export class ChatSession {
         try {
             const ws = this.ws;
             if (ws === null) return;
-            const turn = /** @type {{ before?: string, at?: number } | null} */ (await ws.plane(PLANE).get(`turns/${runId}`));
+            const turn = /** @type {{ before?: string } | null} */ (await ws.plane(PLANE).get(`turns/${runId}`));
             if (!turn?.before) throw new Error("this turn's starting point isn't recorded, so it can't be undone");
-            // the delegates asked since are unsaid: stopped, their answers dropped
-            if (typeof turn.at === "number") this.#cancelDelegates(turn.at, { running: true, answered: true });
+            const at = this.runs.findIndex((run) => run.runId === runId);
+            // the turns undone are unsaid before the checkout, so nothing they
+            // started lands a change on the files it puts back
+            await this.#unsay(at < 0 ? [] : this.runs.slice(at));
             const head = ws.head;
             await ws.checkout(turn.before);
             this.redoHead = head;
             await this.reload();
+            // what follows is the person's: they're editing the conversation,
+            // and the answers given back wait for their next message
+            this.#wake.ended("cancelled");
         } finally {
             release();
         }
+        void this.syncJobs();
         this.onMeta();
+    }
+
+    /**
+     * Unsay `cut`, the runs an undo takes away: the calls and delegates
+     * they started stop, and the agent is never told of them; the answers
+     * they read are queued again for the turns that replace them. Redo
+     * doesn't say them again.
+     *
+     * @param {Run[]} cut
+     */
+    async #unsay(cut) {
+        const calls = this.#calls;
+        if (calls === null || cut.length === 0) return;
+        await calls.cancel({ runs: cut.map((run) => run.runId), quiet: true });
+        await this.#redeliver(answersRead(cut, this.name));
+    }
+
+    /**
+     * Queue again the answers of `names`, delegates whose answers turns
+     * just unsaid had read: the conversation as it stands never read
+     * them. Each delegate's latest run stands for it. One whose ask was
+     * unsaid too is left alone, and so is one running or still waiting
+     * to be read.
+     *
+     * @param {Set<string>} names
+     */
+    async #redeliver(names) {
+        const calls = this.#calls;
+        const inbox = this.inbox;
+        if (calls === null || inbox === null || names.size === 0) return;
+        const [rows, children, pending] = await Promise.all([calls.calls(), calls.children(), inbox.pending()]);
+        const waiting = new Set(pending.map((note) => note.call));
+        for (const name of names) {
+            if (children.get(name)?.unsaid !== false) continue;
+            const row = rows.filter((call) => call.child === name).at(-1);
+            if (row === undefined || row.state === "running" || row.quiet || waiting.has(row.id)) continue;
+            try {
+                const { text, label, answer } = noteParts(row, row.state === "done" ? await calls.output(row.id) : null);
+                await inbox.put(text, { kind: "mechanism", label, call: row.id, answer });
+            } catch (e) {
+                // the others still go back
+                console.warn(`${this.name}: couldn't queue ${name}'s answer again:`, e);
+            }
+        }
     }
 
     /** Bring back what the last undo took away. */
@@ -1179,18 +1219,28 @@ export class ChatSession {
     }
 
     async close() {
+        this.#watching?.abort();
+        this.#watching = null;
+        this.#unlisten();
         // its delegates stop with it: closing waits for running ones
         if (this.helper !== null) {
-            cancelRunning(this.helper);
+            await cancelRunning(this.helper);
             await this.helper.close();
             this.helper = null;
+        }
+        if (this.#calls !== null) {
+            if (this.ws?.calls === this.#calls) this.ws.attachCalls(null);
+            this.#calls.close();
+            this.#calls = null;
         }
         if (this.#poll !== null) clearInterval(this.#poll);
         this.#poll = null;
         for (const view of this.#views.values()) void view.then((v) => v.close(), () => undefined);
         this.#views.clear();
+        // the inbox closes with its workspace
         await this.ws?.close();
         this.ws = null;
+        this.inbox = null;
     }
 
     /** @param {TurnEvent} event */
@@ -1210,7 +1260,7 @@ export class ChatSession {
             case "ToolEnded": {
                 // a call may have written the app; the preview looks again
                 this.appStamp += 1;
-                if (event.name === "sessions") this.syncJobs();
+                if (event.name === "sessions") void this.syncJobs();
                 const part = this.live.find((p) => p.kind === "tool" && p.callId === event.callId);
                 if (part?.kind === "tool") {
                     part.result = event.result;
@@ -1242,6 +1292,45 @@ export class ChatSession {
                 break;
         }
     }
+}
+
+/**
+ * The delegates whose answers `runs` read, by their full names: the
+ * notes delivered to them (in a message of their own, opening a woken
+ * turn, or, in older records, with a tool's result) and the answers a
+ * `sessions result` returned.
+ *
+ * @param {readonly Run[]} runs
+ * @param {string} session the session the runs are of, whose delegates' names a model may give short
+ */
+export function answersRead(runs, session) {
+    /** @type {Set<string>} */
+    const names = new Set();
+    /** @param {readonly { kind: string, label: string }[] | null} notes */
+    const take = (notes) => {
+        for (const note of notes ?? []) {
+            const m = /^delegate (\S+)$/.exec(note.label);
+            if (note.kind === "mechanism" && m !== null) names.add(/** @type {string} */ (m[1]));
+        }
+    };
+    for (const run of runs) {
+        for (const message of run.messages) {
+            for (const part of message.parts) {
+                if (part.kind === "text" && message.role === "user") {
+                    take(notesOf(part.text));
+                    take(notesIn(part.text).notes);
+                } else if (part.kind === "tool_result") {
+                    take(notesIn(typeof part.content === "string" ? part.content : "").notes);
+                } else if (part.kind === "tool_call" && part.name === "sessions") {
+                    const args = /** @type {Record<string, unknown>} */ (part.args ?? {});
+                    if (args.action === "result" && typeof args.name === "string" && args.name !== "") {
+                        names.add(args.name.startsWith(`${session}.`) ? args.name : `${session}.${args.name}`);
+                    }
+                }
+            }
+        }
+    }
+    return names;
 }
 
 /** A title from a session's first prompt: its first line, cut short.

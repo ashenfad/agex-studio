@@ -1,5 +1,5 @@
 import { Memory } from "@agex-ts/kvgit/backends/memory";
-import { Inbox, Store } from "@agex-ts/world";
+import { Store } from "@agex-ts/world";
 import { Agent, ScriptedProvider } from "agex-ts";
 import { describe, expect, it } from "vitest";
 import { StudioRunner, openings, turnSoFar } from "./delegation.svelte.js";
@@ -69,20 +69,20 @@ describe("a delegate's turn as it runs", () => {
 });
 
 describe("a delegate's inbox", () => {
-    it("is the one its helper hands the run, so a follow-up reaches its next tool result", async () => {
+    it("is its own session's, so a follow-up sent there reaches its next tool result", async () => {
         const store = await Store.open(new Memory());
         const ws = await store.open("main");
         const step = (/** @type {Record<string, unknown>} */ o) => ({ kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0, ...o });
         /** What each model request ended with. @type {string[]} */
         const last = [];
-        const inbox = new Inbox();
+        const inbox = store.inbox("main.scout");
         const runner = new StudioRunner(ws, {
             agent: () =>
                 new Agent({
-                    model: new ScriptedProvider((sent) => {
-                        last.push(sent.at(-1) ?? "");
+                    model: new ScriptedProvider(async (sent) => {
+                        last.push(sent.at(-1)?.[1] ?? "");
                         if (last.length === 1) {
-                            inbox.put("and add a footnote");
+                            await inbox.put("and add a footnote");
                             return /** @type {any} */ (step({ tool_calls: [{ name: "terminal", args: { command: "echo hi" } }] }));
                         }
                         return /** @type {any} */ (step({ text: "done, with the footnote" }));
@@ -92,9 +92,9 @@ describe("a delegate's inbox", () => {
             observe: () => undefined,
             toolOptions: () => ({ vision: false, codePrimer: "" }),
         });
-        expect(await runner.run("main.scout", "look around", { signal: new AbortController().signal, inbox })).toBe("done, with the footnote");
+        expect(await runner.run("main.scout", "look around", { budget: undefined, forkedAt: null, signal: new AbortController().signal })).toBe("done, with the footnote");
         expect(last[1]).toContain("and add a footnote");
-        expect(inbox.pending()).toEqual([]);
+        expect(await inbox.pending()).toEqual([]);
         await ws.close();
     });
 });

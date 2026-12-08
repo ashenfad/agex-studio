@@ -54,6 +54,7 @@ function flatten(run) {
                 if (p.kind === "tool_result") {
                     return { kind: p.kind, name: p.name, content: p.content, isError: p.isError ?? false };
                 }
+                if (p.kind === "image") return { kind: p.kind, mediaType: p.mediaType };
                 return { kind: p.kind, text: p.text };
             }),
         })),
@@ -284,9 +285,9 @@ export function installDevHook(studio, sync) {
             return { ...distribution.updates };
         },
         /** The current session's delegates: name, status, unread. */
-        jobs() {
+        async jobs() {
             const s = session();
-            s.syncJobs();
+            await s.syncJobs();
             return s.jobs.map((j) => ({ name: j.name, status: j.status, unread: s.unread.includes(j.name) }));
         },
         /** Act on the preview the person sees, as test_app's live does.

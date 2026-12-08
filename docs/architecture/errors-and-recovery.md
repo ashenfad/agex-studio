@@ -93,9 +93,10 @@ failure leaves nothing half-deleted.
   the delegate to do the work itself.
 - **Lost delegates**: delegates run in the page, so closing or
   reloading it stops them. While a turn or a delegate runs, leaving
-  asks first. A session reopened with a delegate that never answered
-  tells its next turn (the work is on its branch), shows it as
-  interrupted in the strip, and starts nothing on its own.
+  asks first. The session's call table finds a run whose page is gone
+  and puts a note in the inbox saying so (the work is on its branch);
+  the strip shows it as lost, the next turn reads it, and a page just
+  opened starts nothing on its own.
 - **Waking** stops after 10 woken turns since the person last wrote,
   or after a stopped or failed turn; the session then says the answers
   will be read when they next write.

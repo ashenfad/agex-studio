@@ -7,7 +7,7 @@
      * and the rest after it.
      */
     import { CLOSING_NOTE } from 'agex-ts'
-    import { notesIn } from './notes.js'
+    import { notesIn, notesOf } from './notes.js'
     import AgentItems from './AgentItems.svelte'
     import Artifact from './Artifact.svelte'
     import { artifactsOf, unembedded } from './artifacts.js'
@@ -68,7 +68,10 @@
                     }
                 }
             } else if (message.role === 'user') {
-                out.push({ kind: 'note', from: 'mechanism', label: '', text: textOf(message) })
+                // what reached the agent mid-turn, in a message of its own after a round's results
+                const notes = notesOf(textOf(message))
+                if (notes === null) out.push({ kind: 'note', from: 'mechanism', label: '', text: textOf(message) })
+                else for (const n of notes) out.push({ kind: 'note', from: n.kind, label: n.label, text: n.text })
             }
             for (const fold of foldsAfter(message.id)) out.push({ kind: 'folded', summary: fold.summary })
         }

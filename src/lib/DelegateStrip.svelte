@@ -29,26 +29,27 @@
         return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
     }
 
-    const LABEL = /** @type {Record<string, string>} */ ({ answered: 'answered', declined: 'declined', capped: 'ran out of turns', failed: 'failed', cancelled: 'cancelled', expired: 'gone' })
+    const LABEL = /** @type {Record<string, string>} */ ({
+        answered: 'answered',
+        declined: 'declined',
+        capped: 'ran out of turns',
+        failed: 'failed',
+        killed: 'stopped',
+        lost: 'lost: its page closed',
+        expired: 'gone',
+    })
 
     const summary = $derived.by(() => {
         const running = shown.filter((j) => j.status === 'running').length
         const done = shown.length - running
-        return [running && `${running} working`, done && `${done} answered`].filter(Boolean).join(' · ')
+        return [running && `${running} working`, done && `${done} done`].filter(Boolean).join(' · ')
     })
 </script>
 
-{#if shown.length > 0 || session.lostDelegates.length > 0}
+{#if shown.length > 0}
     <div class="strip">
-        <div class="head">⑂ delegates: {[summary, session.lostDelegates.length && `${session.lostDelegates.length} interrupted (the page closed): the next turn is told`].filter(Boolean).join(' · ')}</div>
+        <div class="head">⑂ delegates: {summary}</div>
         <div class="cards">
-            {#each session.lostDelegates as name (name)}
-                <button class="card" title={`${name}: interrupted when the page closed; its work is on its branch`} onclick={() => studio.switchTo(name)}>
-                    <span class="dot interrupted"></span>
-                    <span class="name">{name.split('.').at(-1)}</span>
-                    <span class="doing">interrupted</span>
-                </button>
-            {/each}
             {#each shown as job (job.name)}
                 <button class="card" title={`${job.name}: ${job.task}`} onclick={() => studio.switchTo(job.name)}>
                     <span class="dot {job.status}"></span>
@@ -124,10 +125,11 @@
         background: #4caf50;
     }
     .dot.failed,
-    .dot.cancelled {
+    .dot.killed {
         background: var(--error);
     }
-    .dot.interrupted {
+    .dot.lost,
+    .dot.expired {
         background: var(--text-muted);
         opacity: 0.6;
     }

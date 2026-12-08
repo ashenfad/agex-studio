@@ -274,35 +274,48 @@ agex-ts's; `delegation.svelte.js` adds:
   `published/<slug>/<n>` tags (`renderPublished`).
 
 Each `ChatSession` owns one `Sessions` helper for its workspace, so
-its delegates outlive each turn's agent. Its job table is copied into
-`jobs` and `unread` for the strip and the session list, polled every
-second while a turn or a delegate runs. The strip's elapsed time ticks
+its delegates outlive each turn's agent. The helper keeps their runs
+in the session's call table (`store.calls(name)`) and puts each answer
+in the session's inbox (`ws.inbox()`); both live in the store's KV,
+outside the session's branch, and every tab open on the session
+shares them. The table is attached to the workspace (`ws.attachCalls`).
+A delegate's runner gives its child the same: the child's own inbox,
+where its parent's follow-ups land, and a table its helper keeps.
+The helper's jobs are copied into `jobs`, and those running or whose
+answers wait unread in the inbox into `unread`, for the strip and the
+session list, polled every second while a turn or a delegate runs. The strip's elapsed time ticks
 on its own clock, which only whether any delegate runs starts and
 stops: the poll copies the jobs afresh each time.
 
-**Waking.** When a delegate answers while the session is idle
-(`helper.onAnswer`), `#maybeWake` runs a turn with no prompt
-(`RunStream` with `wake: true`), which opens with the answers. It
-waits for a sync of the session in flight, and doesn't run without a
-model, after a stopped or failed turn, or once `WAKES` (10) woken turns
-have run since the person last wrote; then the session shows a notice
-that the answers will be read when they next write. Any message from
-the person, a note mid-turn included, refills the wakes.
+**Waking.** While a session is open, a loop watches its inbox. When
+something waits there and the session is idle (a delegate's answer, a
+message another tab queued), the world's wake policy (`Wake`) decides
+whether it starts a turn; one it starts runs with no prompt
+(`RunStream` with `wake: true`) and opens with what woke it. The loop
+waits for a sync of the session in flight, and starts nothing without
+a model, after a turn that didn't complete, or once `WAKES` (10) woken
+turns have run since the person last wrote; then the session shows a
+notice that the answers will be read when they next write. Any message
+from the person, a note mid-turn included, refills the wakes. A check
+that starts nothing waits for a turn's end or the person's next
+message, or a few seconds, before it looks again.
 
-**Stopping and undoing.** Stopping a turn cancels the delegates it
-asked (those started since the turn began); those of earlier turns go
-on. Undoing a turn unsays the delegates asked since it started:
-running ones are cancelled and unread answers dropped. Closing a
-session cancels its delegates.
+**Stopping and undoing.** A turn that ends stopped stops the
+delegates it asked, on the call table attached to the workspace; those
+of earlier turns go on. Undoing a turn unsays the turns it takes away
+before the checkout: a quiet cancel of their runs stops what they
+asked, which the agent is then never told of and `sessions list` no
+longer shows. The answers those turns had read (a delegate's note in
+the turn, or a `sessions result`) go back in the inbox, unread, for
+the turn that replaces them, unless their own ask was unsaid too.
+After an undo nothing wakes the session until the person writes.
+Closing a session cancels its delegates.
 
-**Lost delegates.** Delegates run in the page, so closing or
-reloading it stops them. The session records each delegate it asked
-on its plane (`delegates/<name>`: when asked, and whether its answer
-was read), committed as it changes. When a session opens, a record for
-one of its own delegates (`<session>.…`) that never got its answer
-means the page lost it: the next turn gets a mechanism note in the
-inbox (its work is on its branch: diff it, merge what's useful, or ask
-afresh), the strip shows it as interrupted, and the record is marked
-so it is told once. Nothing starts a turn on its own. While a turn or
-a delegate runs, leaving the page asks first (`Studio.working()`, a
-`beforeunload` handler in `App.svelte`).
+**Lost delegates.** Delegates run in the page that asked them, so
+closing or reloading it stops them. The call table notices a run
+whose page is gone (its Web Lock is released) and puts a note saying
+so in the inbox, which the strip shows as lost and the next turn
+reads. A page just opened starts nothing on its own: what waits
+there waits for the person. While a turn or a delegate runs, leaving
+the page asks first (`Studio.working()`, a `beforeunload` handler in
+`App.svelte`).

@@ -11,19 +11,37 @@ const text = (/** @type {string} */ t) => ({ kind: "text", text: t });
 const run = (messages) => /** @type {any} */ ({ format: 1, runId: `r${ids++}`, status: "completed", messages });
 
 describe("the transcript a name is read from", () => {
-    it("says what the person asked, what the agent said, and each tool call", () => {
+    it("says what the person asked, what the agent said, and each tool call", async () => {
         const inbox = new Inbox();
-        inbox.put("Make it blue.");
+        await inbox.put("Make it blue.");
         const runs = [
             run([
                 msg("user", [text(withAttachments("Chart the sales", ["/workspace/uploads/sales.csv"]))]),
                 msg("assistant", [text("Looking."), { kind: "tool_call", callId: "c1", name: "run_ts", args: { code: "load()" } }]),
-                msg("tool", [{ kind: "tool_result", callId: "c1", content: `ok${renderNotes(inbox.drain())}`, isError: false, images: [] }]),
+                msg("tool", [{ kind: "tool_result", callId: "c1", content: `ok${renderNotes(await inbox.drain())}`, isError: false, images: [] }]),
                 msg("assistant", [text("Done.")]),
             ]),
         ];
         expect(transcriptText(runs)).toBe(
             ['user: Chart the sales (attached: sales.csv)', "assistant: Looking.", '[tool] run_ts {"code":"load()"}', "user: Make it blue.", "assistant: Done."].join("\n"),
+        );
+    });
+
+    it("reads what the person said mid-turn from notes delivered apart, and nothing the mechanism said", async () => {
+        const inbox = new Inbox();
+        await inbox.put("Found it.", { kind: "mechanism", label: "delegate lead.a" });
+        await inbox.put("Make it blue.");
+        const runs = [
+            run([
+                msg("user", [text("Chart the sales")]),
+                msg("assistant", [{ kind: "tool_call", callId: "c1", name: "run_ts", args: { code: "load()" } }]),
+                msg("tool", [{ kind: "tool_result", callId: "c1", content: "ok", isError: false, images: [] }]),
+                msg("user", [text(renderNotes(await inbox.drain(), undefined, { marked: false }))]),
+                msg("assistant", [text("Done.")]),
+            ]),
+        ];
+        expect(transcriptText(runs)).toBe(
+            ["user: Chart the sales", '[tool] run_ts {"code":"load()"}', "user: Make it blue.", "assistant: Done."].join("\n"),
         );
     });
 
