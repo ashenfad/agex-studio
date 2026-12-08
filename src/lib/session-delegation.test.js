@@ -1,8 +1,8 @@
 import { Memory } from "@agex-ts/kvgit/backends/memory";
-import { Store } from "@agex-ts/world";
+import { Store, renderAnswer } from "@agex-ts/world";
 import { ScriptedProvider } from "agex-ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatSession, answersRead } from "./session.svelte.js";
+import { ChatSession, answerShown, answersRead } from "./session.svelte.js";
 
 /** @typedef {readonly (readonly [string, string])[]} Sent */
 
@@ -83,6 +83,26 @@ async function jobs(session) {
 }
 
 const ASK = step({ tool_calls: [{ name: "sessions", args: { action: "ask", task: "look around", name: "scout" } }] });
+const WAITED = step({ tool_calls: [{ name: "sessions", args: { action: "ask", task: "look around", name: "scout", wait: true } }] });
+
+/**
+ * The person stops `session`'s turn the moment a `sessions` call takes a
+ * delegate's answer back from the inbox to return it (the next time, only):
+ * the turn ends at once, cutting the call's result off.
+ *
+ * @param {ChatSession} session
+ */
+function stopAsCollected(session) {
+    const inbox = /** @type {import("@agex-ts/world").Inbox} */ (session.inbox);
+    const withdraw = inbox.withdraw.bind(inbox);
+    inbox.withdraw = async (id) => {
+        inbox.withdraw = withdraw;
+        const out = await withdraw(id);
+        session.cancel();
+        await new Promise((r) => setTimeout(r, 0));
+        return out;
+    };
+}
 
 describe("a session's delegates", () => {
     it("stop when the person stops the turn that asked them", async () => {
@@ -170,6 +190,59 @@ describe("a session's delegates", () => {
         expect(await inbox.pending()).toEqual([]);
     });
 
+    it("whose answer a call collected as the person stopped the turn are given back, unread, for the next turn", async () => {
+        const { session } = await openSession();
+        let calls = 0;
+        /** What the model was sent, every request of the session's. */
+        let seen = "";
+        respond = (request) => {
+            if (isDelegate(request)) return step({ text: "Found three facts." });
+            calls += 1;
+            seen += request.map(([, text]) => text).join("\n");
+            if (calls === 1) return WAITED;
+            return step({ text: "Read them." });
+        };
+        stopAsCollected(session);
+        await session.say("go");
+
+        // the call was cut off: its result never reached the model
+        expect(session.runs[0]?.status).toBe("cancelled");
+        expect(JSON.stringify(session.runs[0]?.messages)).not.toContain("Found three facts.");
+        const inbox = /** @type {import("@agex-ts/world").Inbox} */ (session.inbox);
+        const back = await inbox.pending();
+        expect(back.map((n) => [n.kind, n.label])).toEqual([["mechanism", "delegate s1.scout"]]);
+        expect(back[0]?.text).toContain("Found three facts.");
+        await session.syncJobs();
+        expect(session.unread).toEqual(["s1.scout"]);
+        // the person's to go on from: nothing wakes the session meanwhile
+        await new Promise((r) => setTimeout(r, 100));
+        expect(session.runs).toHaveLength(1);
+
+        // the person's next message lets it wake the session, which reads it
+        expect(seen).not.toContain("Found three facts.");
+        await session.say("what did it find?");
+        await until(async () => seen.includes("Found three facts.") && !session.busy && (await inbox.pending()).length === 0);
+    });
+
+    it("whose answer a stopped turn collected again, already read, stays read", async () => {
+        const { session } = await openSession();
+        let calls = 0;
+        respond = (request) => {
+            if (isDelegate(request)) return step({ text: "Found three facts." });
+            calls += 1;
+            if (calls === 1) return WAITED;
+            if (calls === 3) return step({ tool_calls: [{ name: "sessions", args: { action: "result", name: "scout" } }] });
+            return step({ text: "Read them." });
+        };
+        await session.say("go");
+        expect(JSON.stringify(session.runs[0]?.messages)).toContain("Found three facts.");
+
+        stopAsCollected(session);
+        await session.say("show me that again");
+        expect(session.runs[1]?.status).toBe("cancelled");
+        expect(await session.inbox?.pending()).toEqual([]);
+    });
+
     it("an undone turn asked stop, unsaid: never told of, and no longer listed", async () => {
         const { session } = await openSession();
         const asked = later();
@@ -213,6 +286,27 @@ describe("the answers turns read", () => {
             },
         ]);
         expect([...answersRead(runs, "s1")].sort()).toEqual(["s1.b", "s1.c"]);
+    });
+
+    it("show an answer the agent was given in a result or its delegate's note, not one a stop cut off", () => {
+        /** @type {import("@agex-ts/world").Answer} */
+        const answer = {
+            text: "Found three facts.",
+            status: "answered",
+            ref: "s1.scout@abc123",
+            branch: "s1.scout",
+            changed: { seed: [], elsewhere: [] },
+            artifacts: [],
+            provenance: {},
+            uncommitted: false,
+        };
+        const rendered = renderAnswer(answer);
+        const result = (/** @type {string} */ content) => /** @type {any[]} */ ([{ runId: "r1", messages: [msg("tool", [{ kind: "tool_result", callId: "c1", content, isError: false }])] }]);
+        const note = (/** @type {string} */ who) => /** @type {any[]} */ ([{ runId: "r1", messages: [msg("user", [text(`${frame(who)}\n${rendered}`)])] }]);
+        expect(answerShown(result(rendered), answer)).toBe(true);
+        expect(answerShown(result("(cut off: the turn was stopped by the person)"), answer)).toBe(false);
+        expect(answerShown(note("delegate s1.scout"), answer)).toBe(true);
+        expect(answerShown(note("delegate s1.other"), answer)).toBe(false);
     });
 });
 

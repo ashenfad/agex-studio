@@ -7,10 +7,10 @@
  * read again and the live view dropped.
  */
 
-import { Policy, Sessions, Wake, noteParts } from "@agex-ts/world";
+import { Policy, Sessions, Wake, noteParts, renderAnswer } from "@agex-ts/world";
 import { Agent, RunStream, ScriptedProvider } from "agex-ts";
 import { dbRestores } from "./db-restore.svelte.js";
-import { DELEGATE_TOOL_CALLS, StudioRunner, WAKES, cancelRunning, depthOf, openings, renderPublished, studioSessionsTool, turnSoFar } from "./delegation.svelte.js";
+import { CollectingSessions, DELEGATE_TOOL_CALLS, StudioRunner, WAKES, cancelRunning, depthOf, openings, renderPublished, studioSessionsTool, turnSoFar } from "./delegation.svelte.js";
 import { buildModel, foldBudgetOf, thinkingOf } from "./model.js";
 import { attachmentsOf, notesIn, notesOf, sharesOf, wordsOf } from "./notes.js";
 import { lastReply, lastWords, notifyTurnEnded } from "./notify.js";
@@ -300,6 +300,10 @@ export class ChatSession {
     #syncAgain = false;
     /** How the last turn ended. */
     #lastStatus = "completed";
+    /** The answers the turn running has collected through `sessions`
+     *  (taken back from the inbox, to be read in the call's result).
+     *  @type {import("@agex-ts/world").Answer[]} */
+    #collected = [];
     /** Something the studio says about the session (answers waiting,
      *  say). @type {string | null} */
     notice = $state(null);
@@ -348,7 +352,9 @@ export class ChatSession {
             this.inbox = inbox;
             this.#calls = calls;
             this.#unlisten = inbox.listen((notes) => this.#delivered(notes));
-            this.helper = new Sessions(this.ws, new StudioRunner(this.ws, runnerHost(this)), { inbox, calls });
+            const helper = new CollectingSessions(this.ws, new StudioRunner(this.ws, runnerHost(this)), { inbox, calls });
+            helper.onCollect = (answer) => this.#collected.push(answer);
+            this.helper = helper;
             // a page just opened starts nothing on its own: what waits (answers
             // that landed with no page open, delegates found lost) waits for the person
             this.#wake.ended("cancelled");
@@ -869,6 +875,7 @@ export class ChatSession {
         this.redoHead = null;
         this.#turn = session;
         this.#lastStatus = "completed";
+        this.#collected = [];
         void this.syncJobs();
         // the browser extension's port kept up, and the studio's tab kept, while it runs
         const letGo = browserExtension.hold();
@@ -890,6 +897,9 @@ export class ChatSession {
                 // a woken turn that found nothing waiting opened on nothing
                 this.#awaitingOpening = false;
                 await this.#reloadAfter(() => (this.settling = true));
+                // answers a call took from the inbox, its result cut off by a
+                // stop: back for the next turn, before one can start
+                await this.#handBackCollected();
                 this.live = [];
                 this.busy = false;
                 this.settling = false;
@@ -1343,7 +1353,34 @@ export class ChatSession {
         const calls = this.#calls;
         if (calls === null || cut.length === 0) return [];
         await calls.cancel({ runs: cut.map((run) => run.runId), quiet: true });
-        return this.#redeliver(answersRead(cut, this.name));
+        return this.#redeliver([...answersRead(cut, this.name)].map((name) => ({ name, started: null })));
+    }
+
+    /**
+     * Give back the answers the turn just ended collected through
+     * `sessions` that the conversation doesn't show. A `sessions result`,
+     * or an ask that waited, takes the answer's note back from the inbox
+     * and hands the model the answer in its result; a stop that came as
+     * the call returned cut that result off, so no turn has read the
+     * answer. One the conversation shows, from this turn or an earlier
+     * one, stays read. Only a turn stopped or failed cuts a call off.
+     */
+    async #handBackCollected() {
+        const collected = this.#collected;
+        this.#collected = [];
+        if (this.#lastStatus === "completed") return;
+        const owed = collected.filter((answer) => answer.branch !== null && !answerShown(this.runs, answer));
+        if (owed.length === 0) return;
+        try {
+            await this.#redeliver(
+                owed.map((answer) => {
+                    const started = answer.provenance.started;
+                    return { name: /** @type {string} */ (answer.branch), started: typeof started === "number" ? started : null };
+                }),
+            );
+        } catch (e) {
+            console.warn(`${this.name}: couldn't give back the answers a stopped turn collected:`, e);
+        }
     }
 
     /** Take back the answers the last undo gave back that still wait:
@@ -1361,33 +1398,40 @@ export class ChatSession {
     }
 
     /**
-     * Queue again the answers of `names`, delegates whose answers turns
-     * just unsaid had read: the conversation as it stands never read
-     * them. Each delegate's latest run stands for it. One whose ask was
-     * unsaid too is left alone, and so is one running or still waiting
-     * to be read. The ids of the notes queued.
+     * Queue again the answers `owed` names, which the conversation as it
+     * stands never read: each a delegate's full name and when the run
+     * that answered started (an answer's `provenance.started`), or null
+     * for the delegate's latest run. One whose ask was unsaid too is left
+     * alone, and so is one running or still waiting to be read. The ids
+     * of the notes queued.
      *
-     * @param {Set<string>} names
+     * @param {readonly { name: string, started: number | null }[]} owed
      * @returns {Promise<string[]>}
      */
-    async #redeliver(names) {
+    async #redeliver(owed) {
         const calls = this.#calls;
         const inbox = this.inbox;
         /** @type {string[]} */
         const queued = [];
-        if (calls === null || inbox === null || names.size === 0) return queued;
+        if (calls === null || inbox === null || owed.length === 0) return queued;
         const [rows, children, pending] = await Promise.all([calls.calls(), calls.children(), inbox.pending()]);
         const waiting = new Set(pending.map((note) => note.call));
-        for (const name of names) {
+        /** @type {Map<string, import("@agex-ts/world").Call>} */
+        const runs = new Map();
+        for (const { name, started } of owed) {
             if (children.get(name)?.unsaid !== false) continue;
-            const row = rows.filter((call) => call.child === name).at(-1);
+            const mine = rows.filter((call) => call.child === name);
+            const row = started === null ? mine.at(-1) : mine.find((call) => call.started === started);
             if (row === undefined || row.state === "running" || row.quiet || waiting.has(row.id)) continue;
+            runs.set(row.id, row);
+        }
+        for (const row of [...runs.values()].sort((a, b) => a.started - b.started)) {
             try {
                 const { text, label, answer } = noteParts(row, row.state === "done" ? await calls.output(row.id) : null);
                 queued.push((await inbox.put(text, { kind: "mechanism", label, call: row.id, answer })).id);
             } catch (e) {
                 // the others still go back
-                console.warn(`${this.name}: couldn't queue ${name}'s answer again:`, e);
+                console.warn(`${this.name}: couldn't queue ${row.child}'s answer again:`, e);
             }
         }
         return queued;
@@ -1622,6 +1666,34 @@ export function answersRead(runs, session) {
         }
     }
     return names;
+}
+
+/**
+ * Whether `runs` show `answer`: a tool's result (a `sessions result`, an
+ * ask that waited) or a note delivered to them that holds it, as the
+ * agent was given it.
+ *
+ * @param {readonly Run[]} runs
+ * @param {import("@agex-ts/world").Answer} answer
+ */
+export function answerShown(runs, answer) {
+    const rendered = renderAnswer(answer).trim();
+    const label = `delegate ${answer.branch}`;
+    /** @param {readonly { label: string, text: string }[] | null} notes */
+    const holds = (notes) => (notes ?? []).some((note) => note.label === label && note.text.includes(rendered));
+    for (const run of runs) {
+        for (const message of run.messages) {
+            for (const part of message.parts) {
+                if (part.kind === "tool_result") {
+                    const content = typeof part.content === "string" ? part.content : "";
+                    if (content.includes(rendered) || holds(notesIn(content).notes)) return true;
+                } else if (part.kind === "text" && message.role === "user") {
+                    if (holds(notesOf(part.text)) || holds(notesIn(part.text).notes)) return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 
 /** A title from a session's first prompt: its first line, cut short.
