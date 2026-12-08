@@ -185,7 +185,7 @@ export async function cancelRunning(helper) {
  * its tools at a depth, the chat session open on a delegate, and what a
  * run holds while it goes (`hold`, its letting go returned).
  *
- * @typedef {{ agent: (opts: { delegate: boolean, session: string }) => Agent, tools: (helper: Sessions, depth: number, ws: import("@agex-ts/world").Workspace) => Tool[], observe: (name: string) => Observer | undefined, toolOptions: () => { vision: boolean, codePrimer: string }, hold?: () => () => void }} RunnerHost
+ * @typedef {{ agent: (opts: { delegate: boolean, session: string }) => Agent, tools: (helper: Sessions, depth: number, ws: import("@agex-ts/world").Workspace) => Tool[], observe: (name: string) => Observer | undefined, toolOptions: () => { vision: boolean, codePrimer: string, calls: "fork" }, hold?: () => () => void }} RunnerHost
  */
 
 /**

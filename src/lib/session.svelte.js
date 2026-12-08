@@ -726,8 +726,9 @@ export class ChatSession {
                 // what the person should hear and see, while they're on a call about this session
                 ...(this.#onCall() ? [sayTool(this, liveCall.name || "the voice"), viewTool(this)] : []),
             ],
-            // a test runs on in the background once the person speaks, and
-            // its end, a note, wakes the session as a delegate's answer does
+            // a test, a command or code (each run on a fork of the session)
+            // runs on in the background once the person speaks, and its
+            // end, a note, wakes the session as a delegate's answer does
             toolOptions: { ...toolOptionsNow(), ...(this.inbox !== null && { detach: true, wakes: true }) },
             // its tools' images by reference, once that's on, read from the sync repo when not here
             ...sessionMedia({ store: fullImages }),

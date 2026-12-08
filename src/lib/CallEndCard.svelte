@@ -1,7 +1,9 @@
 <script>
     /**
      * A call that ran on in the background, ended: how and after how
-     * long, on one line that opens to what it returned.
+     * long, on one line that opens to what it returned. A call whose
+     * change no longer applied to the session says it is held, and its
+     * result says where.
      */
     /** @type {{ end: import('./notes.js').CallEnd }} */
     let { end } = $props()
@@ -9,11 +11,15 @@
     const HOW = { finished: 'finished', error: 'ended with an error', stopped: 'was stopped', failed: 'failed' }
 </script>
 
-<details class="end {end.how}">
+<details class="end {end.how}" class:held={end.held !== null}>
     <summary>
         <span class="tool">{end.tool}</span>
         <span class="command">{end.command}</span>
-        <span class="how">{HOW[end.how]} after {end.took}</span>
+        {#if end.held !== null}
+            <span class="how kept" title={`Its change wasn't applied to the session: it is held on session ${end.held}. Open the call to see why.`}>held after {end.took}</span>
+        {:else}
+            <span class="how">{HOW[end.how]} after {end.took}</span>
+        {/if}
     </summary>
     {#if end.body.trim() !== ''}
         <pre>{end.body}</pre>
@@ -35,6 +41,9 @@
     }
     .end.stopped {
         border-left-color: var(--text-muted);
+    }
+    .end.held {
+        border-left-color: var(--caution);
     }
     summary {
         display: flex;
@@ -61,6 +70,9 @@
         color: var(--text-muted);
         font-size: 0.78rem;
         flex-shrink: 0;
+    }
+    .kept {
+        color: var(--caution);
     }
     pre {
         margin: 0;

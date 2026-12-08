@@ -7,6 +7,7 @@
  */
 
 import { splitNotes } from "@agex-ts/world";
+import { heldOn } from "./activity.js";
 import { personWords } from "./persona-bridge.js";
 
 /** The first line naming the files: their paths as a JSON list, so a
@@ -204,9 +205,11 @@ const HOW = { finished: "finished", "ended with an error": "error", "was stopped
 /**
  * A call that ran on in the background, ended: its row's id, its tool
  * and what it ran, how it ended and after how long, and what it
- * returned (or, for one that failed, why it returned nothing).
+ * returned (or, for one that failed, why it returned nothing). `held`
+ * names the session a call run on a fork keeps its change on, when the
+ * change no longer applied.
  *
- * @typedef {{ id: string, tool: string, command: string, how: "finished" | "error" | "stopped" | "failed", took: string, body: string }} CallEnd
+ * @typedef {{ id: string, tool: string, command: string, how: "finished" | "error" | "stopped" | "failed", took: string, body: string, held: string | null }} CallEnd
  */
 
 /**
@@ -221,6 +224,7 @@ export function callEnd(text) {
     if (m === null) return null;
     const how = /** @type {CallEnd["how"]} */ (HOW[/** @type {string} */ (m[4])]);
     const rest = text.slice(m[0].length);
+    const body = how === "failed" ? rest : rest.replace(/^\n/, "");
     return {
         id: /** @type {string} */ (m[1]),
         tool: /** @type {string} */ (m[2]),
@@ -228,6 +232,7 @@ export function callEnd(text) {
         how,
         took: /** @type {string} */ (m[5]),
         // a result starts on the line after its head; a failure's cause on the head itself
-        body: how === "failed" ? rest : rest.replace(/^\n/, ""),
+        body,
+        held: heldOn(body),
     };
 }
