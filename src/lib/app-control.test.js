@@ -21,6 +21,7 @@ import {
     executeActions,
     resolveViewport,
     runLiveApp,
+    runTestApp,
     setLiveSettled,
     settleFirstLoad,
     waitForIdle,
@@ -735,6 +736,79 @@ describe("a live test after a write", () => {
         } finally {
             vi.useRealTimers();
             setLiveSettled(null);
+        }
+    });
+});
+
+describe("a stopped test", () => {
+    it("stops before its next action, and in a wait at once, with the signal's reason", async () => {
+        const stop = new AbortController();
+        const sent = [];
+        vi.mocked(sendControl).mockImplementation(async (_iframe, action) => {
+            sent.push(action);
+            stop.abort(new Error("killed"));
+            return null;
+        });
+        const run = executeActions(/** @type {any} */ ({}), [{ read: "#a" }, { read: "#b" }], { signal: stop.signal });
+        await expect(run).rejects.toThrow("killed");
+        expect(sent).toEqual([{ read: "#a" }]);
+
+        vi.useFakeTimers();
+        try {
+            const waiting = new AbortController();
+            const caught = executeActions(/** @type {any} */ ({}), [{ wait: 60_000 }, { read: "#c" }], { signal: waiting.signal }).catch((e) => e);
+            await vi.advanceTimersByTimeAsync(100);
+            waiting.abort(new Error("killed"));
+            expect((await caught).message).toBe("killed");
+            expect(vi.getTimerCount()).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("ends a live test as stopped, not as a failed one, while the page still answers an action", async () => {
+        const stop = new AbortController();
+        vi.mocked(sendControl).mockImplementation(() => new Promise(() => {}));
+        const caught = runLiveApp({ iframe: /** @type {any} */ ({ contentWindow: {} }), actions: [{ eval: "slow()" }], signal: stop.signal }).catch((e) => e);
+        await new Promise((r) => setTimeout(r, 0));
+        stop.abort(new Error("killed"));
+        expect((await caught).message).toBe("killed");
+    });
+
+    it("takes a hidden test's page down at once, and makes none once stopped while it was built", async () => {
+        const frame = /** @type {any} */ ({ style: {}, isConnected: false, contentWindow: {}, remove: vi.fn() });
+        const appended = [];
+        const createElement = vi.fn(() => frame);
+        vi.stubGlobal("document", { createElement, body: { appendChild: (/** @type {any} */ el) => appended.push(el) } });
+        vi.stubGlobal("window", new EventTarget());
+        vi.useFakeTimers();
+        try {
+            const page = { html: "", assets: [], needs: [] };
+            const stop = new AbortController();
+            // the bootloader never answers: the test waits on its page
+            const caught = runTestApp({ appFiles: { "app/index.html": "" }, buildAppPage: async () => /** @type {any} */ (page), signal: stop.signal }).catch((e) => e);
+            await vi.advanceTimersByTimeAsync(0);
+            expect(appended).toEqual([frame]);
+            stop.abort(new Error("killed"));
+            expect((await caught).message).toBe("killed");
+            expect(frame.remove).toHaveBeenCalledOnce();
+
+            createElement.mockClear();
+            /** @type {(page: any) => void} */
+            let built = () => {};
+            const late = new AbortController();
+            const lateCaught = runTestApp({ appFiles: { "app/index.html": "" }, buildAppPage: () => new Promise((r) => (built = r)), signal: late.signal }).catch((e) => e);
+            await vi.advanceTimersByTimeAsync(0);
+            late.abort(new Error("killed"));
+            expect((await lateCaught).message).toBe("killed");
+            built(page);
+            await vi.advanceTimersByTimeAsync(0);
+            expect(createElement).not.toHaveBeenCalled();
+            // the first test's boot gives up on its page, unheard
+            await vi.runAllTimersAsync();
+        } finally {
+            vi.useRealTimers();
+            vi.unstubAllGlobals();
         }
     });
 });

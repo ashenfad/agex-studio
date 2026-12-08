@@ -292,16 +292,20 @@ function _endsTheRun(e) {
  *  A screenshot action with a `grid` name (and a `label`) comes back
  *  with them on its result, for the frames to be tiled together.
  *
+ *  A `signal` that aborts stops the run before its next action (and a
+ *  `wait` at once), throwing the signal's reason.
+ *
  *  @param {HTMLIFrameElement} iframe
  *  @param {Array<object>} actions
- *  @param {{ allowViewport?: boolean, reload?: (() => Promise<object[]>) | null }} [opts]
+ *  @param {{ allowViewport?: boolean, reload?: (() => Promise<object[]>) | null, signal?: AbortSignal | null }} [opts]
  */
 export async function executeActions(iframe, actions, opts = {}) {
-    const { allowViewport = false, reload = null } = opts;
+    const { allowViewport = false, reload = null, signal = null } = opts;
     const results = [];
     for (const action of actions) {
+        signal?.throwIfAborted();
         if (action.wait !== undefined) {
-            await new Promise((r) => setTimeout(r, action.wait));
+            await napUnlessStopped(action.wait, signal);
             continue;
         }
         if (action.reload !== undefined) {
@@ -749,6 +753,53 @@ const _keys = (bag, store) => {
     return `${n} ${store} key${n === 1 ? "" : "s"}`;
 };
 
+/** Sleep `ms`, or until `signal` aborts: then throw its reason.
+ *  @param {number} ms @param {AbortSignal | null} signal @returns {Promise<void>} */
+function napUnlessStopped(ms, signal) {
+    if (signal === null) return new Promise((r) => setTimeout(r, ms));
+    signal.throwIfAborted();
+    return new Promise((resolve, reject) => {
+        const stop = () => {
+            clearTimeout(timer);
+            reject(signal.reason);
+        };
+        const timer = setTimeout(() => {
+            signal.removeEventListener("abort", stop);
+            resolve();
+        }, ms);
+        signal.addEventListener("abort", stop, { once: true });
+    });
+}
+
+/**
+ * `work`, unless `signal` aborts first: then the signal's reason. The
+ * work is left to end on its own, and how it ends goes unheard.
+ *
+ * @template T
+ * @param {Promise<T>} work
+ * @param {AbortSignal | null} signal
+ * @returns {Promise<T>}
+ */
+function unlessStopped(work, signal) {
+    if (signal === null) return work;
+    work.catch(() => {});
+    if (signal.aborted) return Promise.reject(signal.reason);
+    return new Promise((resolve, reject) => {
+        const stop = () => reject(signal.reason);
+        signal.addEventListener("abort", stop, { once: true });
+        work.then(
+            (value) => {
+                signal.removeEventListener("abort", stop);
+                resolve(value);
+            },
+            (e) => {
+                signal.removeEventListener("abort", stop);
+                reject(e);
+            },
+        );
+    });
+}
+
 /**
  * Run a headless app test in a hidden iframe.
  *
@@ -788,6 +839,7 @@ const _keys = (bag, store) => {
  *   standIns?: import("./stand-ins.js").StandIn[],
  *   dbHandler?: (() => Promise<import("@agex-ts/kvsql/client").DatabaseClient>) | null,
  *   viewport?: string | { width?: number, height?: number },
+ *   signal?: AbortSignal | null,
  * }} opts
  * @returns {Promise<Array<object>>}
  */
@@ -806,10 +858,14 @@ export async function runTestApp(opts) {
         standIns = [],
         dbHandler = null,
         viewport = null,
+        signal = null,
     } = opts;
     const { width: vpWidth, height: vpHeight } = resolveViewport(viewport);
 
+    // set by the run below, and read by the teardown after it
+    /** @type {HTMLIFrameElement | null} */
     let iframe = null;
+    /** @type {((event: MessageEvent) => void) | null} */
     let messageHandler = null;
     const pendingHandlers = [];
     /** What comes before the page's console output in the result: a
@@ -818,145 +874,156 @@ export async function runTestApp(opts) {
     const leading = [];
 
     try {
-        if (!appFiles || Object.keys(appFiles).length === 0) {
-            return [
-                {
-                    type: "log",
-                    level: "error",
-                    message: "No app files found in app/ directory",
-                },
-            ];
-        }
-
-        // Read-only: test_app shouldn't write speculative state back
-        // to the user's session — keeps tests isolated and
-        // deterministic. The page reports its storage to the test
-        // alone, for a reload.
-        const page = await buildAppPage(appFiles, {
-            appBinaries,
-            appStorage: { seed: appStorageSeed, writeable: false, report: true },
-            standIns,
-        });
-        /** What the test's pages hold in storage, as last reported. */
-        let storage = { local: { ...appStorageSeed }, session: {} };
-        /** The page the bootloader is sent when it next asks; null when
-         *  none is due. */
-        let due = page;
-
-        iframe = document.createElement("iframe");
-        // a test's page runs at the tests' origin, in a process of its own where that's another site
-        setFrameOrigin(iframe, TEST_APPS_ORIGIN);
-        // In-viewport but visually hidden: in-viewport so the browser
-        // doesn't throttle CSS @keyframes animations on the assumption
-        // that nothing's visible (the classic "iframe at left:-9999px"
-        // trick triggers Chromium's animation-throttle optimization,
-        // leaving keyframe animations stuck at the initial frame even
-        // though transitions / rAF still run). opacity:0 +
-        // pointer-events:none + z-index:-1 keeps the user from seeing
-        // or interacting with it.
-        // Size to the resolved viewport so the app lays out (media
-        // queries, window.innerWidth) exactly as it would on a device of
-        // that shape — and screenshots capture at that shape.
-        iframe.style.cssText =
-            `position:fixed;top:0;left:0;width:${vpWidth}px;height:${vpHeight}px;` +
-            "opacity:0;pointer-events:none;z-index:-1;";
-        // No sandbox attribute — the cross-origin separation between
-        // agex.studio and the apps origin provides the isolation
-        // that `sandbox="allow-scripts"` used to. The `allow` list
-        // matches the live AppPreview iframe so test_app behavior
-        // mirrors what the user sees.
-        iframe.allow =
-            "autoplay; microphone; camera; geolocation; gyroscope; " +
-            "accelerometer; magnetometer; midi; fullscreen; " +
-            "screen-wake-lock; web-share; clipboard-write";
-
-        // The bridge listener doubles as the bootloader handshake
-        // responder: it posts `agex-host-init` with the page due in
-        // response to the bootloader's `agex-host-ready` signal.
-        messageHandler = _attachBridges(
-            iframe,
-            cacheHandler,
-            pendingHandlers,
-            () => {
-                const next = due;
-                due = null;
-                return next;
-            },
-            taskHandler,
-            (bags) => {
-                storage = bags;
-            },
-            dbHandler,
-            modelHandler,
-            standIns.length > 0
-                ? (data, signal) => answerFromStandIns(standIns, data, (ctx) => answerFetch(data, { needs: page.needs, signal, ...ctx }))
-                : grantFor === null ? null : (data, signal) => answerFetch(data, { needs: page.needs, grantFor, signal }),
-        );
-        window.addEventListener("message", messageHandler);
-
-        await _bootFrame(iframe);
-        const frame = iframe;
-        const loadNote = await settleFirstLoad(frame);
-        if (loadNote) leading.push(loadNote);
-
-        /** Rebuild the page from the same files, with the storage the
-         *  test's pages wrote, and wait for its first load. */
-        const reload = reseedAppPage === null ? null : async () => {
-            // the old page's console output, and a round trip after which
-            // every storage report it posted has arrived
-            const before = await _pageLogs(frame);
-            if (before.length > 0) {
-                leading.push(...before, { type: "log", level: "info", message: "(test_app reloaded the page: the console output after this is the new page's)" });
+        const work = (async () => {
+            if (!appFiles || Object.keys(appFiles).length === 0) {
+                return [
+                    {
+                        type: "log",
+                        level: "error",
+                        message: "No app files found in app/ directory",
+                    },
+                ];
             }
-            const kept = storage;
-            const next = reseedAppPage(page, { seed: kept.local, writeable: false, report: true, sessionSeed: kept.session });
-            pageGone(frame, "studio");
-            callsLost(frame);
-            cancelModels(frame);
-            cancelFetches(frame);
-            due = next;
-            await _bootFrame(frame);
-            const note = await settleFirstLoad(frame);
-            return [
-                {
-                    type: "reload",
-                    message: `reloaded: the page rebuilt from the same files, with the test's storage kept (${_keys(kept.local, "localStorage")}, ${_keys(kept.session, "sessionStorage")}${dbHandler ? ", and its agex.db" : ""})`,
+
+            // Read-only: test_app shouldn't write speculative state back
+            // to the user's session — keeps tests isolated and
+            // deterministic. The page reports its storage to the test
+            // alone, for a reload.
+            const page = await buildAppPage(appFiles, {
+                appBinaries,
+                appStorage: { seed: appStorageSeed, writeable: false, report: true },
+                standIns,
+            });
+            // a test stopped by now makes no page: its teardown has run
+            signal?.throwIfAborted();
+            /** What the test's pages hold in storage, as last reported. */
+            let storage = { local: { ...appStorageSeed }, session: {} };
+            /** The page the bootloader is sent when it next asks; null when
+             *  none is due. */
+            let due = page;
+
+            iframe = document.createElement("iframe");
+            // a test's page runs at the tests' origin, in a process of its own where that's another site
+            setFrameOrigin(iframe, TEST_APPS_ORIGIN);
+            // In-viewport but visually hidden: in-viewport so the browser
+            // doesn't throttle CSS @keyframes animations on the assumption
+            // that nothing's visible (the classic "iframe at left:-9999px"
+            // trick triggers Chromium's animation-throttle optimization,
+            // leaving keyframe animations stuck at the initial frame even
+            // though transitions / rAF still run). opacity:0 +
+            // pointer-events:none + z-index:-1 keeps the user from seeing
+            // or interacting with it.
+            // Size to the resolved viewport so the app lays out (media
+            // queries, window.innerWidth) exactly as it would on a device of
+            // that shape — and screenshots capture at that shape.
+            iframe.style.cssText =
+                `position:fixed;top:0;left:0;width:${vpWidth}px;height:${vpHeight}px;` +
+                "opacity:0;pointer-events:none;z-index:-1;";
+            // No sandbox attribute — the cross-origin separation between
+            // agex.studio and the apps origin provides the isolation
+            // that `sandbox="allow-scripts"` used to. The `allow` list
+            // matches the live AppPreview iframe so test_app behavior
+            // mirrors what the user sees.
+            iframe.allow =
+                "autoplay; microphone; camera; geolocation; gyroscope; " +
+                "accelerometer; magnetometer; midi; fullscreen; " +
+                "screen-wake-lock; web-share; clipboard-write";
+
+            // The bridge listener doubles as the bootloader handshake
+            // responder: it posts `agex-host-init` with the page due in
+            // response to the bootloader's `agex-host-ready` signal.
+            messageHandler = _attachBridges(
+                iframe,
+                cacheHandler,
+                pendingHandlers,
+                () => {
+                    const next = due;
+                    due = null;
+                    return next;
                 },
-                ...(note ? [note] : []),
-            ];
-        };
+                taskHandler,
+                (bags) => {
+                    storage = bags;
+                },
+                dbHandler,
+                modelHandler,
+                standIns.length > 0
+                    ? (data, signal) => answerFromStandIns(standIns, data, (ctx) => answerFetch(data, { needs: page.needs, signal, ...ctx }))
+                    : grantFor === null ? null : (data, signal) => answerFetch(data, { needs: page.needs, grantFor, signal }),
+            );
+            window.addEventListener("message", messageHandler);
 
-        // testApp owns a hidden iframe, so mid-run `{ viewport }` resizes
-        // are safe — they let one boot capture several breakpoints.
-        const actionResults = await executeActions(frame, actions, {
-            allowViewport: true,
-            reload,
-        });
+            await _bootFrame(iframe);
+            const frame = iframe;
+            const loadNote = await settleFirstLoad(frame);
+            if (loadNote) leading.push(loadNote);
 
-        // Drain any handler promises spawned by actions but not yet
-        // resolved (e.g. a long-running chunk generation kicked off
-        // by the final click). Handlers added while we're awaiting
-        // get picked up by the next iteration.
-        // One queue, drained in place: the bridge pushes to the array it
-        // was given. A call a result sets off (one task's value starting
-        // the next) arrives a moment after that result goes back, so
-        // once drained, wait a beat for it before calling the app idle.
-        for (;;) {
-            while (pendingHandlers.length > 0) {
-                await Promise.allSettled(pendingHandlers.splice(0));
+            /** Rebuild the page from the same files, with the storage the
+             *  test's pages wrote, and wait for its first load. */
+            const reload = reseedAppPage === null ? null : async () => {
+                // the old page's console output, and a round trip after which
+                // every storage report it posted has arrived
+                const before = await _pageLogs(frame);
+                if (before.length > 0) {
+                    leading.push(...before, { type: "log", level: "info", message: "(test_app reloaded the page: the console output after this is the new page's)" });
+                }
+                // a test stopped by now boots no new page into its removed frame
+                signal?.throwIfAborted();
+                const kept = storage;
+                const next = reseedAppPage(page, { seed: kept.local, writeable: false, report: true, sessionSeed: kept.session });
+                pageGone(frame, "studio");
+                callsLost(frame);
+                cancelModels(frame);
+                cancelFetches(frame);
+                due = next;
+                await _bootFrame(frame);
+                const note = await settleFirstLoad(frame);
+                return [
+                    {
+                        type: "reload",
+                        message: `reloaded: the page rebuilt from the same files, with the test's storage kept (${_keys(kept.local, "localStorage")}, ${_keys(kept.session, "sessionStorage")}${dbHandler ? ", and its agex.db" : ""})`,
+                    },
+                    ...(note ? [note] : []),
+                ];
+            };
+
+            // testApp owns a hidden iframe, so mid-run `{ viewport }` resizes
+            // are safe — they let one boot capture several breakpoints.
+            const actionResults = await executeActions(frame, actions, {
+                allowViewport: true,
+                reload,
+                signal,
+            });
+
+            // Drain any handler promises spawned by actions but not yet
+            // resolved (e.g. a long-running chunk generation kicked off
+            // by the final click). Handlers added while we're awaiting
+            // get picked up by the next iteration.
+            // One queue, drained in place: the bridge pushes to the array it
+            // was given. A call a result sets off (one task's value starting
+            // the next) arrives a moment after that result goes back, so
+            // once drained, wait a beat for it before calling the app idle.
+            for (;;) {
+                signal?.throwIfAborted();
+                while (pendingHandlers.length > 0) {
+                    await Promise.allSettled(pendingHandlers.splice(0));
+                }
+                await new Promise((resolve) => setTimeout(resolve, CHAIN_GRACE_MS));
+                if (pendingHandlers.length === 0) break;
             }
-            await new Promise((resolve) => setTimeout(resolve, CHAIN_GRACE_MS));
-            if (pendingHandlers.length === 0) break;
-        }
 
-        return await collectResults(frame, actionResults, leading);
+            return await collectResults(frame, actionResults, leading);
+        })();
+        return await unlessStopped(work, signal);
     } catch (e) {
         // A failed action escapes: agent's emission errors out
         // (per agex-ts's recoverable-error path), agent sees the
         // failure on the next turn and self-corrects. Other failures
         // (test_app infrastructure / harness errors, iframe load
         // failures) get wrapped as a result entry so the agent sees
-        // the failure but the chat loop continues normally.
+        // the failure but the chat loop continues normally. A stopped
+        // test ends with its signal's reason, and its page goes at once.
+        if (signal?.aborted) throw signal.reason;
         if (_endsTheCall(e)) {
             // with the console's output, under the same bounds as a passing call's
             e.results = await collectResults(iframe, e.results ?? [], leading);
@@ -993,11 +1060,12 @@ export async function runTestApp(opts) {
  *   iframe: HTMLIFrameElement | null,
  *   actions?: Array<object>,
  *   loadMs?: number,
+ *   signal?: AbortSignal | null,
  * }} opts
  * @returns {Promise<Array<object>>}
  */
 export async function runLiveApp(opts) {
-    const { iframe, actions = [], loadMs = LOAD_TIMEOUT_MS } = opts;
+    const { iframe, actions = [], loadMs = LOAD_TIMEOUT_MS, signal = null } = opts;
     /** A note that the preview's page hadn't loaded, before its console output. */
     const leading = [];
     try {
@@ -1011,18 +1079,20 @@ export async function runLiveApp(opts) {
             ];
         }
         const loading = !hasLoaded(iframe);
-        if (!(await waitForLoad(iframe, loadMs))) {
+        if (!(await unlessStopped(waitForLoad(iframe, loadMs), signal))) {
             leading.push({
                 type: "log",
                 level: "warn",
                 message: `live_app: the preview's page hadn't finished loading after ${Math.round(loadMs / 1000)}s, so the actions ran on it as it was.`,
             });
         }
-        if (loading) await waitForIdle(iframe, 15000, COLD_START_IDLE_GAP_MS);
-        const actionResults = await executeActions(iframe, actions);
+        if (loading) await unlessStopped(waitForIdle(iframe, 15000, COLD_START_IDLE_GAP_MS), signal);
+        // an action the page is still answering ends with the stop too
+        const actionResults = await unlessStopped(executeActions(iframe, actions, { signal }), signal);
         return await collectResults(iframe, actionResults, leading);
     } catch (e) {
-        // Same failed-action rule as `runTestApp`.
+        // Same failed-action and stop rules as `runTestApp`.
+        if (signal?.aborted) throw signal.reason;
         if (_endsTheCall(e)) {
             e.results = await collectResults(iframe, e.results ?? [], leading);
             throw e;

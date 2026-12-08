@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { appDigest, hasApp, readApp } from './app-files.js'
 import { GRID_MAX, gridLayout } from './grid.js'
 import { COMPACT_MIN } from './image-compact.js'
-import { HIDDEN_NOTE, compactShot, formatResults, testAppTool, watchHidden } from './test-app.js'
+import { HIDDEN_NOTE, actionsSummary, compactShot, formatResults, testAppTool, watchHidden } from './test-app.js'
 
 describe('the app’s files', () => {
     it('are read by app/ path, text apart from binary, with a fingerprint that follows them', async () => {
@@ -264,6 +264,38 @@ describe('test_app on an app whose app/agex.json has a mistake', () => {
         await ws.files.write('/workspace/app/agex.json', '{ "needs": { "model": "yes" } }')
         const out = await testAppTool({ ws, name: 's' }).call({ fresh: true })
         expect(out.text).toBe('[error] test_app failed: app/agex.json: needs.model: must be true or false; got "yes"')
+        await ws.close()
+    })
+})
+
+describe('test_app in the call table', () => {
+    it('is named by its actions’ verbs and the start of each argument', () => {
+        expect(
+            actionsSummary({
+                actions: [
+                    { click: '#add' },
+                    { type: '#name', value: 'Ada' },
+                    { eval: 'window.app.state.items.map((x) => x.name)', label: 'names' },
+                    { screenshot: true, grid: 'steps' },
+                    { waitFor: '.done' },
+                    { wait: 500 },
+                    { viewport: { width: 400, height: 800 } },
+                    'not an action',
+                ],
+            }),
+        ).toBe('click #add, type #name, eval window.app.state.items.…, screenshot, waitFor .done, wait 500, viewport, ?')
+        expect(actionsSummary({})).toBe('(no actions)')
+        expect(actionsSummary({ live: true, actions: [{ read: '#n' }] })).toBe('live: read #n')
+    })
+
+    it('can run on in the background, and stops on its signal', async () => {
+        const ws = await (await Store.open(new Memory())).open('s')
+        await ws.files.write('/workspace/app/index.html', '<div id="app"></div>')
+        const tool = testAppTool({ ws, name: 's' })
+        expect(tool.detachable).toBe(true)
+        expect(tool.summary({ actions: [{ click: '#go' }] })).toBe('click #go')
+        const stopped = tool.call({ fresh: true, actions: [{ click: '#go' }] }, { signal: AbortSignal.abort(new Error('killed')) })
+        await expect(stopped).rejects.toThrow('killed')
         await ws.close()
     })
 })
