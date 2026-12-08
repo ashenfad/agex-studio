@@ -126,4 +126,15 @@ describe("the studio's sessions and the vault", () => {
         await studio.remove("s-own");
         expect([...infos.keys()].sort()).toEqual(["s-ownx", "s-ownx.helper"]);
     });
+
+    it("look at another session when the one looked at is a delegate of a session removed", async () => {
+        for (const name of ["s-own", "s-own.helper", "s-other"]) infos.set(name, { name, title: "", createdAt: 0, updatedAt: 0 });
+        const studio = new Studio();
+        await studio.refresh();
+        studio.current = /** @type {any} */ ({ name: "s-own.helper" });
+        const switchTo = vi.spyOn(studio, "switchTo").mockResolvedValue(undefined);
+        await studio.remove("s-own");
+        expect(studio.current).toBeNull();
+        expect(switchTo).toHaveBeenCalledWith("s-other");
+    });
 });
