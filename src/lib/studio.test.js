@@ -156,3 +156,94 @@ describe("the studio's sessions and the vault", () => {
         expect(switchTo).toHaveBeenCalledWith("s-other");
     });
 });
+
+describe("deleting a session in the background", () => {
+    /** Sessions s-a, s-b and s-c, newest first, and the page's looking
+     *  at one stubbed to take effect at once. */
+    async function three() {
+        for (const [i, name] of ["s-a", "s-b", "s-c"].entries()) {
+            infos.set(name, { name, title: name.toUpperCase(), createdAt: 0, updatedAt: 10 - i });
+        }
+        const studio = new Studio();
+        await studio.refresh();
+        const looked = vi.spyOn(studio, "switchTo").mockImplementation(async (name) => {
+            studio.current = /** @type {any} */ ({ name });
+        });
+        return { studio, looked };
+    }
+
+    it("leaves the session looked at at once, and marks its row until the delete is done", async () => {
+        const { studio, looked } = await three();
+        studio.current = /** @type {any} */ ({ name: "s-a" });
+        const done = studio.deleteInBackground("s-a", () => studio.remove("s-a"), "Deleting…");
+        expect(studio.current?.name).toBe("s-b");
+        expect(studio.deleting.get("s-a")).toBe("Deleting…");
+        expect(studio.working()).toBe(true);
+        await done;
+        expect(looked).toHaveBeenCalledOnce();
+        expect(studio.deleting.size).toBe(0);
+        expect(studio.working()).toBe(false);
+        expect(studio.sessions.map((s) => s.name)).toEqual(["s-b", "s-c"]);
+        expect(studio.deleteFailures).toEqual([]);
+    });
+
+    it("stays on a session other than the one deleted", async () => {
+        const { studio, looked } = await three();
+        studio.current = /** @type {any} */ ({ name: "s-c" });
+        await studio.deleteInBackground("s-a", () => studio.remove("s-a"), "Deleting…");
+        expect(looked).not.toHaveBeenCalled();
+        expect(studio.current?.name).toBe("s-c");
+    });
+
+    it("keeps a failed delete for the list, which shows the sessions the store still has", async () => {
+        const { studio } = await three();
+        studio.current = /** @type {any} */ ({ name: "s-c" });
+        const work = async () => {
+            infos.delete("s-b");
+            throw new Error("the session changed in the sync repo meanwhile");
+        };
+        await studio.deleteInBackground("s-b", work, "Moving to trash…");
+        expect(studio.deleting.size).toBe(0);
+        expect(studio.sessions.map((s) => s.name)).toEqual(["s-a", "s-c"]);
+        expect(studio.deleteFailures).toEqual([{ id: expect.any(Number), title: "S-B", error: "the session changed in the sync repo meanwhile" }]);
+        studio.dismissDeleteFailure(studio.deleteFailures[0].id);
+        expect(studio.deleteFailures).toEqual([]);
+    });
+
+    it("looks past a session another delete is taking", async () => {
+        const { studio, looked } = await three();
+        studio.current = /** @type {any} */ ({ name: "s-a" });
+        /** @type {(value?: unknown) => void} */
+        let finish = () => {};
+        const first = studio.deleteInBackground("s-b", () => new Promise((resolve) => (finish = resolve)), "Deleting…");
+        await studio.deleteInBackground("s-a", () => studio.remove("s-a"), "Deleting…");
+        expect(looked.mock.calls).toEqual([["s-c"]]);
+        finish();
+        await first;
+    });
+
+    it("starts a new session when the one deleted was the last", async () => {
+        infos.set("s-a", { name: "s-a", title: "", createdAt: 0, updatedAt: 0 });
+        const studio = new Studio();
+        await studio.refresh();
+        studio.current = /** @type {any} */ ({ name: "s-a" });
+        const create = vi.spyOn(studio, "create").mockImplementation(async () => {
+            studio.current = /** @type {any} */ ({ name: "s-new" });
+        });
+        await studio.deleteInBackground("s-a", () => studio.remove("s-a"), "Deleting…");
+        expect(create).toHaveBeenCalledOnce();
+        expect(studio.current?.name).toBe("s-new");
+    });
+
+    it("tries once more, the delete done, when no other session would open first", async () => {
+        const { studio, looked } = await three();
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        studio.current = /** @type {any} */ ({ name: "s-a" });
+        looked.mockRejectedValueOnce(new Error("it won't open"));
+        await studio.deleteInBackground("s-a", () => studio.remove("s-a"), "Deleting…");
+        expect(looked).toHaveBeenCalledTimes(2);
+        expect(studio.current?.name).toBe("s-b");
+        expect(infos.has("s-a")).toBe(false);
+        expect(studio.deleteFailures).toEqual([]);
+    });
+});

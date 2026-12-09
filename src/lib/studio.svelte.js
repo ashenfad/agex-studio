@@ -16,6 +16,7 @@ import { onScreen } from "./status.js";
 import { PLANE, metaOf, newName, openStore, settleFork } from "./store.js";
 import { forgetLiveVariables } from "./variables.js";
 import { appKeyOf, vault } from "./vault.svelte.js";
+import { errorText } from "./errors.js";
 import { browserExtension } from "./browser-extension.svelte.js";
 import { watchSites } from "./site-sync.js";
 import { browser } from "./browser.js";
@@ -32,6 +33,9 @@ import { getSettings } from "./settings.js";
 
 /** Where the session last looked at is remembered. */
 const CURRENT_KEY = "agex-studio-current";
+
+/** Each failed delete's own id, for the list to key and dismiss it by. */
+let failureIds = 0;
 
 /**
  * A fork of session `from`, made by `make` under a new name, sharing
@@ -63,6 +67,14 @@ export class Studio {
     sessions = $state([]);
     /** @type {ChatSession | null} */
     current = $state(null);
+    /** Sessions being deleted (`deleteInBackground`), each with what is
+     *  under way, for the list to show on its row.
+     *  @type {SvelteMap<string, string>} */
+    deleting = new SvelteMap();
+    /** Deletes that failed after the person moved on, oldest first: the
+     *  session's title and what went wrong, kept until dismissed.
+     *  @type {{ id: number, title: string, error: string }[]} */
+    deleteFailures = $state([]);
     /** Sessions opened in this page, each kept open once opened, so a
      *  turn goes on while another session is looked at. Reactive, so
      *  what reads every open session's status follows new ones. */
@@ -108,6 +120,9 @@ export class Studio {
     storeSweep = new Sweeper(async () => (await openStore()).clean(), {
         idle: async () => !this.working() && (await noTurnsRunning()),
     });
+    /** Another session being opened for the page to look at, while one
+     *  is (`#lookAtFirst`). @type {Promise<void> | null} */
+    #looking = null;
     /** The retention sweep: delegates left idle, and changes calls held
      *  that never landed, deleted after the `retentionHours` setting. */
     #retention = new RetentionSweeper({ store: openStore, open: () => this.#open.keys(), swept: () => this.storeSweep.request() });
@@ -220,8 +235,9 @@ export class Studio {
     }
 
     /** Whether work would be lost by leaving the page: a turn running,
-     *  or a delegate (both run in the page). */
+     *  a delegate (both run in the page), or a delete part way. */
     working() {
+        if (this.deleting.size > 0) return true;
         for (const s of this.#open.values()) {
             if (s.busy || s.folding || s.jobs.some((j) => j.status === "running")) return true;
         }
@@ -433,8 +449,75 @@ export class Studio {
         return child.session;
     }
 
-    /** Delete session `name` for good. @param {string} name */
     /**
+     * Delete session `name` with `work` (`remove`, or sync's move to its
+     * trash), the person not waiting on it: the page leaves it at once if
+     * it was looking at it, for another session, the list shows `doing`
+     * on its row meanwhile, and a failure goes to `deleteFailures`.
+     * Throws, starting nothing, while a turn runs in it. Settles once the
+     * delete has, and never rejects.
+     *
+     * @param {string} name @param {() => Promise<unknown>} work @param {string} doing
+     * @returns {Promise<void>}
+     */
+    deleteInBackground(name, work, doing) {
+        const session = this.#open.get(name);
+        if (session?.busy || session?.folding) throw new Error("a turn is running in that session; stop it first");
+        if (this.deleting.has(name)) return Promise.resolve();
+        const title = this.sessions.find((s) => s.name === name)?.title || "New session";
+        this.deleting.set(name, doing);
+        /** @param {unknown} e */
+        const unopened = (e) => console.warn(`opening another session while deleting ${name} failed:`, e);
+        return (async () => {
+            try {
+                // a session that won't open doesn't stop the delete
+                await this.#lookAway(name).catch(unopened);
+                await work();
+            } catch (e) {
+                this.deleteFailures = [...this.deleteFailures, { id: ++failureIds, title, error: errorText(e) }];
+                // the list as the store has it, part of the delete done or none
+                await this.refresh().catch(() => {});
+            } finally {
+                this.deleting.delete(name);
+            }
+            // left looking at nothing, no other session having opened: once more
+            if (this.current === null) await this.#lookAtFirst(name).catch(unopened);
+        })();
+    }
+
+    /** Take a failed delete off the list. @param {number} id */
+    dismissDeleteFailure(id) {
+        this.deleteFailures = this.deleteFailures.filter((f) => f.id !== id);
+    }
+
+    /** If the session looked at is `name`, or a delegate's below it,
+     *  leave it at once (the page says another is opening) for the first
+     *  other session (`#lookAtFirst`). @param {string} name */
+    async #lookAway(name) {
+        const looked = this.current?.name;
+        if (looked !== name && !looked?.startsWith(`${name}.`)) return;
+        this.current = null;
+        await this.#lookAtFirst(name);
+    }
+
+    /** Look at the first session that isn't `skip` and isn't being
+     *  deleted, else a new one; one at a time. @param {string} skip */
+    #lookAtFirst(skip) {
+        this.#looking ??= (async () => {
+            try {
+                const next = this.sessions.find((s) => s.name !== skip && !this.deleting.has(s.name));
+                if (next) await this.switchTo(next.name);
+                else await this.create();
+            } finally {
+                this.#looking = null;
+            }
+        })();
+        return this.#looking;
+    }
+
+    /**
+     * Delete session `name` for good.
+     *
      * @param {string} name
      * @param {{ keepDb?: boolean }} [options] `keepDb`: the session stays
      *   in the sync repo (on other devices, or in its trash), so its
@@ -473,7 +556,7 @@ export class Studio {
         const looked = this.current?.name;
         if (looked === name || below.includes(looked ?? "")) {
             this.current = null;
-            const next = this.sessions[0];
+            const next = this.sessions.find((s) => !this.deleting.has(s.name));
             if (next) await this.switchTo(next.name);
             else await this.create();
         }
