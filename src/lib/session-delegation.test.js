@@ -67,11 +67,12 @@ afterEach(async () => {
     respond = () => step({ text: "(unscripted)" });
 });
 
-/** Session s1, open on a fresh world. */
-async function openSession() {
+/** Session s1, open on a fresh world; `beingDeleted`, as the studio
+ *  says of it. @param {(name: string) => boolean} [beingDeleted] */
+async function openSession(beingDeleted) {
     const store = await Store.open(new Memory());
     const ws = await store.open("s1");
-    const session = new ChatSession("s1", { current: null, opened: () => undefined });
+    const session = new ChatSession("s1", { current: null, opened: () => undefined, beingDeleted });
     await session.open(ws);
     open.push(session);
     return { store, session };
@@ -156,6 +157,33 @@ describe("a session's delegates", () => {
             await session.syncJobs();
             return session.unread.length === 0;
         });
+    });
+
+    it("don't wake a session being deleted", async () => {
+        let deleting = false;
+        const { session } = await openSession(() => deleting);
+        const go = later();
+        let calls = 0;
+        respond = async (sent) => {
+            if (isDelegate(sent)) {
+                await go.promise;
+                return step({ text: "Found three facts." });
+            }
+            calls += 1;
+            if (calls === 1) return ASK;
+            return step({ text: calls === 2 ? "Asked a scout." : "Read the scout's facts." });
+        };
+        await session.say("go");
+        deleting = true;
+        go.settle();
+        // the answer waits in the inbox, and nothing takes it up: past the
+        // inbox watcher's next look, a second or so after it lands
+        const inbox = /** @type {import("@agex-ts/world").Inbox} */ (session.inbox);
+        await until(async () => (await inbox.pending()).length > 0);
+        await new Promise((r) => setTimeout(r, 1500));
+        expect(session.runs).toHaveLength(1);
+        expect(session.busy).toBe(false);
+        expect(calls).toBe(2);
     });
 
     it("whose answer an undone turn read are given back, unread, for the next turn", async () => {

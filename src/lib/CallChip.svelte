@@ -29,8 +29,12 @@
     /** Why the call is over, once it is. */
     const over = $derived(personaCall.failure ?? personaCall.ended ?? 'The call is over.')
 
+    /** The call's session is being deleted: there's no going back to it. */
+    const leaving = $derived(personaCall.session !== null && studio.beingDeleted(personaCall.session))
+
     function back() {
-        if (personaCall.session !== null) void studio.switchTo(personaCall.session)
+        if (personaCall.session === null) return
+        studio.switchTo(personaCall.session).catch((e) => console.warn("couldn't go back to the call's session:", e))
     }
 
     function moveHere() {
@@ -50,7 +54,7 @@
             <span class="what"><span class="wide">{doing}</span><span class="narrow">{doingShort}</span></span>
         {:else}
             <span class="what">{personaCall.held ? 'On hold' : 'Calling'}<span class="wide"> · <span class="title" title={title}>{title}</span></span></span>
-            <button onclick={back} title="Back to the call's session">Back</button>
+            <button onclick={back} disabled={leaving} title={leaving ? "The call's session is being deleted" : "Back to the call's session"}>Back</button>
             <button class="move" onclick={moveHere} title="Move the call to this session: what you ask goes here from now on">Move here</button>
         {/if}
         {#if !personaCall.held}<CallMic small />{/if}
