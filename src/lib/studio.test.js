@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // a store of sessions in memory: each session's record by name
 const { infos } = vi.hoisted(() => ({ infos: /** @type {Map<string, any>} */ (new Map()) }));
+// what a session's opening waits on, by name: none, it opens at once
+const { opening } = vi.hoisted(() => ({ opening: /** @type {Map<string, Promise<unknown>>} */ (new Map()) }));
 
 vi.mock("./store.js", () => {
     let n = 0;
@@ -32,7 +34,25 @@ vi.mock("./store.js", () => {
 vi.mock("./app-db-clients.js", () => ({
     appDbs: { share: async () => {}, copyTo: async () => false, forget: async () => {}, release: async () => {} },
 }));
-vi.mock("./session.svelte.js", () => ({ ChatSession: class {} }));
+vi.mock("./session.svelte.js", () => ({
+    // a session as the page holds it: read-only, idle, opening when let
+    ChatSession: class {
+        readonly = true;
+        busy = false;
+        folding = false;
+        /** @type {unknown[]} */
+        jobs = [];
+        /** @param {string} name */
+        constructor(name) {
+            this.name = name;
+        }
+        async open() {
+            await opening.get(this.name);
+        }
+        async close() {}
+        seen() {}
+    },
+}));
 vi.mock("./profile.js", () => ({ PROFILE: {}, profileFor: () => ({}) }));
 vi.mock("./snapshot.js", () => ({ snapshotBranch: async () => {} }));
 vi.mock("./app-tasks.svelte.js", () => ({ appAgent: { forget: () => {} } }));
@@ -56,6 +76,7 @@ beforeEach(() => {
     });
     for (const e of [...vault.entries]) vault.remove(e.id);
     infos.clear();
+    opening.clear();
     key = vault.add({ label: "Stripe", value: "sk_test_fake_studio", origins: [STRIPE] }, { studioOrigins: [] });
 });
 
@@ -252,6 +273,37 @@ describe("deleting a session in the background", () => {
         await Promise.all([first, second]);
         expect(studio.current?.name).toBe("s-c");
         expect([...infos.keys()]).toEqual(["s-c"]);
+    });
+
+    it("won't look at a session being deleted, or a delegate's below it, however asked", async () => {
+        for (const name of ["s-a", "s-b"]) infos.set(name, { name, title: name, createdAt: 0, updatedAt: 0 });
+        const studio = new Studio();
+        await studio.refresh();
+        await studio.switchTo("s-b");
+        let finish = () => {};
+        const deleted = studio.deleteInBackground("s-a", () => new Promise((resolve) => (finish = () => resolve(undefined))), "Moving to trash…");
+        // a call's Back to it, a notification about it
+        await expect(studio.switchTo("s-a")).rejects.toThrow("being deleted");
+        await expect(studio.switchTo("s-a.d1")).rejects.toThrow("being deleted");
+        expect(studio.beingDeleted("s-ab")).toBe(false);
+        expect(studio.current?.name).toBe("s-b");
+        finish();
+        await deleted;
+    });
+
+    it("gives up a look at a session whose delete began while it opened", async () => {
+        for (const name of ["s-a", "s-b"]) infos.set(name, { name, title: name, createdAt: 0, updatedAt: 1 - Number(name === "s-a") });
+        const studio = new Studio();
+        await studio.refresh();
+        /** @type {(value?: unknown) => void} */
+        let open = () => {};
+        opening.set("s-a", new Promise((resolve) => (open = resolve)));
+        const looking = studio.switchTo("s-a");
+        await studio.deleteInBackground("s-a", () => studio.remove("s-a"), "Deleting…");
+        expect(studio.current?.name).toBe("s-b");
+        open();
+        await expect(looking).rejects.toThrow("deleted while it opened");
+        expect(studio.current?.name).toBe("s-b");
     });
 
     it("tries once more, the delete done, when no other session would open first", async () => {

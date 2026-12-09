@@ -330,6 +330,8 @@ export class Studio {
 
     /** @param {string} name */
     async switchTo(name) {
+        // a session being deleted isn't looked at again, however asked for
+        if (this.beingDeleted(name)) throw new Error("that session is being deleted");
         let session = this.#open.get(name);
         if (session === undefined) {
             // held first, so a sweep can't take it between the look and the open
@@ -347,6 +349,8 @@ export class Studio {
             await session.open();
             if (!session.readonly) void this.shares.remind(session);
         }
+        // nor one whose delete began, or that closed, while it opened
+        if (this.beingDeleted(name) || this.#open.get(name) !== session) throw new Error("that session was deleted while it opened");
         this.current = session;
         if (onScreen()) session.seen();
         writeLocal(CURRENT_KEY, name);
@@ -485,6 +489,16 @@ export class Studio {
         })();
     }
 
+    /** Whether session `name` is being deleted, or is a delegate's or a
+     *  call's below one that is: it isn't looked at, and starts no turn.
+     *  @param {string} name */
+    beingDeleted(name) {
+        for (const going of this.deleting.keys()) {
+            if (name === going || name.startsWith(`${going}.`)) return true;
+        }
+        return false;
+    }
+
     /** Take a failed delete off the list. @param {number} id */
     dismissDeleteFailure(id) {
         this.deleteFailures = this.deleteFailures.filter((f) => f.id !== id);
@@ -511,7 +525,11 @@ export class Studio {
                 for (;;) {
                     const next = this.sessions.find((s) => !going(s.name));
                     if (next === undefined) return await this.create();
-                    await this.switchTo(next.name);
+                    try {
+                        await this.switchTo(next.name);
+                    } catch (e) {
+                        if (!going(next.name)) throw e;
+                    }
                     if (!going(next.name)) return;
                     this.current = null;
                 }

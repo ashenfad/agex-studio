@@ -62,9 +62,10 @@ afterEach(async () => {
     uninstall();
 });
 
-async function openSession() {
+/** @param {(name: string) => boolean} [beingDeleted] */
+async function openSession(beingDeleted) {
     const store = await Store.open(new Memory());
-    const session = new ChatSession("s1", { current: null, opened: () => undefined });
+    const session = new ChatSession("s1", { current: null, opened: () => undefined, beingDeleted });
     await session.open(await store.open("s1"));
     open.push(session);
     return session;
@@ -157,5 +158,40 @@ describe("a message that wasn't sent", () => {
         session.unsend(withAttachments("chart these", ["/workspace/uploads/a.csv"]));
         expect(session.draft).toBe("chart these\n\nand then");
         expect(session.attached).toEqual(["/workspace/uploads/a.csv"]);
+    });
+});
+
+describe("a message sent to a session being deleted", () => {
+    it("isn't sent, and starts no turn", async () => {
+        let asked = 0;
+        respond = () => {
+            asked += 1;
+            return step({ text: "Done." });
+        };
+        const session = await openSession(() => true);
+        await expect(session.say("make it blue")).rejects.toBeInstanceOf(NotSent);
+        expect(session.pending).toEqual([]);
+        expect(asked).toBe(0);
+    });
+
+    it("isn't sent when the delete began while a sync held the session", async () => {
+        let asked = 0;
+        respond = () => {
+            asked += 1;
+            return step({ text: "Done." });
+        };
+        let deleting = false;
+        const session = await openSession(() => deleting);
+        const synced = later();
+        const sync = session.hold(() => synced.promise);
+        await until(() => session.holding === "sync");
+        const turn = session.say("make it blue");
+        deleting = true;
+        synced.settle();
+        await sync;
+        await expect(turn).rejects.toBeInstanceOf(NotSent);
+        expect(session.pending).toEqual([]);
+        expect(session.holding).toBe(null);
+        expect(asked).toBe(0);
     });
 });

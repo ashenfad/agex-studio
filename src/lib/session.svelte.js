@@ -351,10 +351,11 @@ export class ChatSession {
     #watchers = new Set();
 
     /** The studio the session is open in: what the person is looking at,
-     *  and the sessions open beside it. @type {Pick<import("./studio.svelte.js").Studio, "current" | "opened">} */
+     *  the sessions open beside it, and whether this one is being deleted.
+     *  @type {Pick<import("./studio.svelte.js").Studio, "current" | "opened"> & Partial<Pick<import("./studio.svelte.js").Studio, "beingDeleted">>} */
     studio;
 
-    /** @param {string} name @param {Pick<import("./studio.svelte.js").Studio, "current" | "opened">} studio */
+    /** @param {string} name @param {ChatSession["studio"]} studio */
     constructor(name, studio) {
         this.name = name;
         this.studio = studio;
@@ -766,6 +767,7 @@ export class ChatSession {
      */
     async say(prompt) {
         if (this.ws === null) throw new NotSent(new Error("the session isn't open"));
+        if (this.#leaving()) throw new NotSent(new Error("the session is being deleted"));
         // the person spoke (a note mid-turn too): answers may wake the session again
         this.#wake.heard();
         this.#nudge();
@@ -783,6 +785,10 @@ export class ChatSession {
             if (ws === null) {
                 release?.();
                 throw new Error("the session isn't open");
+            }
+            if (release !== null && this.#leaving()) {
+                release();
+                throw new Error("the session is being deleted");
             }
             if (release === null) return await this.#queue(prompt, id);
             const turnHeld = await turnLock(this.name);
@@ -816,6 +822,12 @@ export class ChatSession {
             if (this.#unpend(id)) throw new NotSent(e);
             throw e;
         }
+    }
+
+    /** The studio is deleting this session: no turn starts in it, the
+     *  person's or one its inbox wakes. */
+    #leaving() {
+        return this.studio.beingDeleted?.(this.name) === true;
     }
 
     /** Take message `id` out of `pending`; whether it was there.
@@ -884,7 +896,7 @@ export class ChatSession {
 
     /** Continue the last turn, which an interruption cut short. */
     async resume() {
-        const taken = await this.#gate.take("turn", ["turn", "fold"], () => this.ws !== null && this.interrupted);
+        const taken = await this.#gate.take("turn", ["turn", "fold"], () => this.ws !== null && this.interrupted && !this.#leaving());
         if (taken === null || this.ws === null) return taken?.();
         const turnHeld = await turnLock(this.name);
         if (turnHeld === null) {
@@ -1287,7 +1299,7 @@ export class ChatSession {
     async #maybeWake() {
         // a sync or an edit of this session finishes first; a turn or a
         // fold nudges the watcher when it ends
-        const taken = await this.#gate.take("turn", ["turn", "fold"], () => this.ws !== null && this.helper !== null && this.#wake.on && isConfigured(getSettings()));
+        const taken = await this.#gate.take("turn", ["turn", "fold"], () => this.ws !== null && this.helper !== null && this.#wake.on && isConfigured(getSettings()) && !this.#leaving());
         const ws = this.ws;
         const inbox = this.inbox;
         if (taken === null || ws === null || inbox === null) {
