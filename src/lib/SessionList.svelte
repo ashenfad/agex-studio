@@ -9,7 +9,9 @@
      * other forks, export, publish, delete). A bundle (.agex) opens as a
      * new session. With sync on, each shows its sync (a glyph, and the
      * choices when it needs the person), and below them the repo's other
-     * sessions to download and its trash.
+     * sessions to download and its trash. A session being deleted shows
+     * what is under way on its row, which can't be opened meanwhile, and
+     * a delete that failed says so above the list until dismissed.
      */
     import { errorText } from './errors.js'
     import { formatDate } from './format-time.js'
@@ -91,6 +93,12 @@
         }
     }
 
+    /** Delete session `name` from this device alone, in the background:
+     *  the sync repo no longer has it. @param {string} name */
+    function deleteHere(name) {
+        return act(async () => void studio.deleteInBackground(name, () => studio.remove(name, { keepDb: true }), 'Removing…'))
+    }
+
     /** @param {string} name */
     async function pick(name) {
         await act(() => studio.switchTo(name))
@@ -117,9 +125,16 @@
 <nav class="sessions">
     <button class="new" onclick={() => act(() => studio.create()).then(onPicked)}>+ New session</button>
     {#if failed}<p class="failed">{failed}</p>{/if}
+    {#each studio.deleteFailures as f (f.id)}
+        <p class="failed" role="alert">
+            Couldn’t delete “{f.title}”: {f.error}
+            <button class="small" onclick={() => studio.dismissDeleteFailure(f.id)}>Dismiss</button>
+        </p>
+    {/each}
     <ul>
         {#each studio.sessions as s (s.name)}
-            <li class:current={studio.current?.name === s.name}>
+            {@const deleting = studio.deleting.get(s.name)}
+            <li class:current={studio.current?.name === s.name} class:deleting={deleting !== undefined}>
                 {#if renaming === s.name}
                     <!-- svelte-ignore a11y_autofocus -->
                     <input
@@ -136,7 +151,7 @@
                     {@const shown = studio.opened(s.name)}
                     {@const status = shown ? statusOf(shown) : null}
                     <div class="line">
-                        <button class="row" onclick={() => pick(s.name)} ondblclick={() => startRename(s.name, s.title)} title="Open it; double-click to rename">
+                        <button class="row" disabled={deleting !== undefined} onclick={() => pick(s.name)} ondblclick={() => startRename(s.name, s.title)} title={deleting ?? 'Open it; double-click to rename'}>
                             <span class="title">
                                 {#if status}<span class="dot {status}" role="img" aria-label={STATUS_TITLES[status]} title={STATUS_TITLES[status]}></span>{/if}{s.title || 'New session'}
                             </span>
@@ -163,51 +178,58 @@
                             {@const m = mark(s.name)}
                             <span class="sync" title={m?.title}>{m?.glyph}</span>
                         {/if}
-                        <span class="tray">
-                            <button
-                                class="tool"
-                                aria-label="Fork it"
-                                title="Create a fork with history"
-                                onclick={() => act(async () => { await studio.switchTo(s.name); await studio.fork('full', { ownDb: true }) }).then(onPicked)}
-                            >⑂</button>
-                            <button class="tool" aria-label="More for this session" title="Rename, fork, export, publish, delete" onclick={() => (dialogFor = s.name)}>⋯</button>
-                        </span>
-                    </div>
-                {/if}
-                {#if distribution.updates[s.name]}
-                    <div class="menu">
-                        <span>A newer version was published.</span>
-                        <button onclick={() => act(() => distribution.update(s.name)).then(onPicked)}>Open it</button>
-                        <button onclick={() => distribution.dismissUpdate(s.name)}>Not now</button>
-                    </div>
-                {/if}
-                {#if sync.connected && sync.status[s.name]?.state === 'diverged'}
-                    <div class="menu attention">
-                        <span>Changed on another device too.</span>
-                        <button onclick={() => act(() => sync.useSynced(s.name))} title="This device's version is kept as a session of its own">Use the synced version</button>
-                        <button onclick={() => act(() => sync.keepMine(s.name))} title="Written on top of the synced version, which stays in the history">Keep this device's</button>
-                    </div>
-                {:else if sync.connected && sync.status[s.name]?.state === 'remote-gone'}
-                    <div class="menu attention">
-                        <span>{sync.status[s.name]?.detail}</span>
-                        <button onclick={() => act(() => sync.syncAgain(s.name))}>Sync it again</button>
-                        <button class="danger" onclick={() => act(() => studio.remove(s.name, { keepDb: true }))}>Delete here too</button>
-                    </div>
-                {:else if sync.connected && sync.status[s.name]?.state === 'error'}
-                    <div class="menu attention">
-                        <span>Sync failed: {sync.status[s.name]?.detail}</span>
-                        <button onclick={() => act(() => sync.syncNow(s.name))}>Retry</button>
-                    </div>
-                {/if}
-                {#if sync.connected && sync.dbState(s.name)?.state === 'conflict'}
-                    {@const dbSync = sync.dbState(s.name)}
-                    <div class="menu attention">
-                        <span title={dbSync?.detail}>Its app's data changed on another device too.</span>
-                        <button onclick={() => act(() => sync.resolveDb(s.name, 'mine'))} title="This device's data stands; the synced changes are kept as a checkpoint">Keep this device's</button>
-                        {#if dbSync?.conflict?.step !== 'adopt'}
-                            <button onclick={() => act(() => sync.resolveDb(s.name, 'theirs'))} title="The synced data stands; this device's changes are kept as a checkpoint">Use the synced</button>
+                        {#if deleting !== undefined}
+                            <span class="small under-way" role="status">{deleting}</span>
+                        {:else}
+                            <span class="tray">
+                                <button
+                                    class="tool"
+                                    aria-label="Fork it"
+                                    title="Create a fork with history"
+                                    onclick={() => act(async () => { await studio.switchTo(s.name); await studio.fork('full', { ownDb: true }) }).then(onPicked)}
+                                >⑂</button>
+                                <button class="tool" aria-label="More for this session" title="Rename, fork, export, publish, delete" onclick={() => (dialogFor = s.name)}>⋯</button>
+                            </span>
                         {/if}
                     </div>
+                {/if}
+                <!-- a session going has nothing more to offer -->
+                {#if deleting === undefined}
+                    {#if distribution.updates[s.name]}
+                        <div class="menu">
+                            <span>A newer version was published.</span>
+                            <button onclick={() => act(() => distribution.update(s.name)).then(onPicked)}>Open it</button>
+                            <button onclick={() => distribution.dismissUpdate(s.name)}>Not now</button>
+                        </div>
+                    {/if}
+                    {#if sync.connected && sync.status[s.name]?.state === 'diverged'}
+                        <div class="menu attention">
+                            <span>Changed on another device too.</span>
+                            <button onclick={() => act(() => sync.useSynced(s.name))} title="This device's version is kept as a session of its own">Use the synced version</button>
+                            <button onclick={() => act(() => sync.keepMine(s.name))} title="Written on top of the synced version, which stays in the history">Keep this device's</button>
+                        </div>
+                    {:else if sync.connected && sync.status[s.name]?.state === 'remote-gone'}
+                        <div class="menu attention">
+                            <span>{sync.status[s.name]?.detail}</span>
+                            <button onclick={() => act(() => sync.syncAgain(s.name))}>Sync it again</button>
+                            <button class="danger" onclick={() => deleteHere(s.name)}>Delete here too</button>
+                        </div>
+                    {:else if sync.connected && sync.status[s.name]?.state === 'error'}
+                        <div class="menu attention">
+                            <span>Sync failed: {sync.status[s.name]?.detail}</span>
+                            <button onclick={() => act(() => sync.syncNow(s.name))}>Retry</button>
+                        </div>
+                    {/if}
+                    {#if sync.connected && sync.dbState(s.name)?.state === 'conflict'}
+                        {@const dbSync = sync.dbState(s.name)}
+                        <div class="menu attention">
+                            <span title={dbSync?.detail}>Its app's data changed on another device too.</span>
+                            <button onclick={() => act(() => sync.resolveDb(s.name, 'mine'))} title="This device's data stands; the synced changes are kept as a checkpoint">Keep this device's</button>
+                            {#if dbSync?.conflict?.step !== 'adopt'}
+                                <button onclick={() => act(() => sync.resolveDb(s.name, 'theirs'))} title="The synced data stands; this device's changes are kept as a checkpoint">Use the synced</button>
+                            {/if}
+                        </div>
+                    {/if}
                 {/if}
             </li>
         {/each}
@@ -364,6 +386,11 @@
         padding: 0.4rem 0.5rem;
         cursor: pointer;
     }
+    /* a session being deleted: muted, and not to be opened */
+    li.deleting .row {
+        color: var(--text-muted);
+        cursor: default;
+    }
     .title {
         width: 100%;
         overflow: hidden;
@@ -485,6 +512,9 @@
     .failed {
         color: var(--error);
         font-size: 0.8rem;
+    }
+    .failed .small {
+        margin: 0 0 0 0.4rem;
     }
     .delegates {
         color: var(--accent);

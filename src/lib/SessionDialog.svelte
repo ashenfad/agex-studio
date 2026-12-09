@@ -241,16 +241,26 @@
         }
     }
 
+    /** Start the delete and close: it goes on in the background, the
+     *  list showing it on the session's row, and any failure there. */
     function removeSession() {
         if (openSession?.busy || openSession?.folding) {
             failed = 'A turn is running in this session. Stop it before deleting the session.'
             return
         }
         if (synced && deleteScope === null) return
-        if (synced && deleteScope === 'all') {
-            return act(() => sync.deleteEverywhere(name), { close: true, doing: 'Moving to sync trash…' })
+        failed = null
+        // read now: the dialog, and its props with it, is gone before the delete runs
+        const target = name
+        const keepDb = synced
+        try {
+            if (keepDb && deleteScope === 'all') void studio.deleteInBackground(target, () => sync.deleteEverywhere(target), 'Moving to trash…')
+            else void studio.deleteInBackground(target, () => studio.remove(target, { keepDb }), keepDb ? 'Removing…' : 'Deleting…')
+        } catch (e) {
+            failed = errorText(e)
+            return
         }
-        return act(() => studio.remove(name, { keepDb: synced }), { close: true, doing: 'Removing session…' })
+        onClose()
     }
 
     /** The app's database: undefined while it's looked up, null if the
