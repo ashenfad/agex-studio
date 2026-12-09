@@ -1422,7 +1422,7 @@ export class ChatSession {
     async #unsay(cut) {
         const calls = this.#calls;
         if (calls === null || cut.length === 0) return [];
-        await calls.cancel({ runs: cut.map((run) => run.runId), quiet: true });
+        await calls.unsay(cut.map((run) => run.runId));
         return this.#redeliver([...answersRead(cut, this.name)].map((name) => ({ name, started: null })));
     }
 

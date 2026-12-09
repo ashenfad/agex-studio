@@ -326,7 +326,7 @@ message, or a few seconds, before it looks again.
 **Stopping and undoing.** A turn that ends stopped stops the
 delegates it asked, on the call table attached to the workspace; those
 of earlier turns go on. Undoing a turn unsays the turns it takes away
-before the checkout: a quiet cancel of their runs stops what they
+before the checkout: `calls.unsay` of their runs stops what they
 asked, which the agent is then never told of and `sessions list` no
 longer shows. The answers those turns had read (a delegate's note in
 the turn, or a `sessions result`) go back in the inbox, unread, for

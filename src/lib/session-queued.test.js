@@ -192,9 +192,9 @@ describe("while another tab's turn runs on the session", () => {
             expect(session.queued.map((q) => q.text)).toEqual(["make it blue"]);
             // the other tab's turn reads it: it's no longer queued here
             const inbox = store.inbox("s1");
-            const [attempt, notes] = await inbox.claim();
+            const notes = await inbox.drain();
             expect(notes.map((n) => n.text)).toEqual(["make it blue"]);
-            await inbox.settle({ attempt });
+            await inbox.settle();
             await until(() => session.queued.length === 0);
         } finally {
             letGo();
