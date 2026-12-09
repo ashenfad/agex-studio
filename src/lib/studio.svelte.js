@@ -501,13 +501,20 @@ export class Studio {
     }
 
     /** Look at the first session that isn't `skip` and isn't being
-     *  deleted, else a new one; one at a time. @param {string} skip */
+     *  deleted, else a new one; one at a time. One deleted while it
+     *  opened is left again for the next. @param {string} skip */
     #lookAtFirst(skip) {
+        /** @param {string} name */
+        const going = (name) => name === skip || this.deleting.has(name) || !this.sessions.some((s) => s.name === name);
         this.#looking ??= (async () => {
             try {
-                const next = this.sessions.find((s) => s.name !== skip && !this.deleting.has(s.name));
-                if (next) await this.switchTo(next.name);
-                else await this.create();
+                for (;;) {
+                    const next = this.sessions.find((s) => !going(s.name));
+                    if (next === undefined) return await this.create();
+                    await this.switchTo(next.name);
+                    if (!going(next.name)) return;
+                    this.current = null;
+                }
             } finally {
                 this.#looking = null;
             }

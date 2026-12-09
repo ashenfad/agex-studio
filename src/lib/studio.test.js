@@ -235,6 +235,25 @@ describe("deleting a session in the background", () => {
         expect(studio.current?.name).toBe("s-new");
     });
 
+    it("looks past a session deleted while it opened in place of another", async () => {
+        const { studio, looked } = await three();
+        studio.current = /** @type {any} */ ({ name: "s-a" });
+        /** @type {(value?: unknown) => void} */
+        let opened = () => {};
+        looked.mockImplementation(async (name) => {
+            if (name === "s-b") await new Promise((resolve) => (opened = resolve));
+            studio.current = /** @type {any} */ ({ name });
+        });
+        const first = studio.deleteInBackground("s-a", () => studio.remove("s-a"), "Deleting…");
+        // s-b opening in s-a's place, the person deletes s-b
+        const second = studio.deleteInBackground("s-b", () => studio.remove("s-b"), "Deleting…");
+        await vi.waitFor(() => expect(infos.has("s-b")).toBe(false));
+        opened();
+        await Promise.all([first, second]);
+        expect(studio.current?.name).toBe("s-c");
+        expect([...infos.keys()]).toEqual(["s-c"]);
+    });
+
     it("tries once more, the delete done, when no other session would open first", async () => {
         const { studio, looked } = await three();
         vi.spyOn(console, "warn").mockImplementation(() => {});
