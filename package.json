@@ -31,7 +31,7 @@
     "vitest": "^4.0.18"
   },
   "dependencies": {
-    "@agex-ts/kvgit": "^0.5.0",
+    "@agex-ts/kvgit": "^0.5.3",
     "@agex-ts/kvsql": "^0.2.0",
     "@agex-ts/termish": "^0.4.0",
     "@agex-ts/world": "^0.7.0",
