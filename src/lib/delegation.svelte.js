@@ -22,6 +22,7 @@
 
 import { Sessions, SessionsError, commandFactory, untilSettled } from "@agex-ts/world";
 import { RunStream } from "agex-ts";
+import { dbHost } from "./agent-db.js";
 import { dbRestores } from "./db-restore.svelte.js";
 import { sessionMedia } from "./image-compact.js";
 import { fullImages } from "./media-read.js";
@@ -240,7 +241,7 @@ export async function cancelRunning(helper) {
  * its tools at a depth, the chat session open on a delegate, and what a
  * run holds while it goes (`hold`, its letting go returned).
  *
- * @typedef {{ agent: (opts: { delegate: boolean, session: string }) => Agent, tools: (ws: import("@agex-ts/world").Workspace) => Tool[], observe: (name: string) => Observer | undefined, toolOptions: () => { vision: boolean, codePrimer: string, calls: "fork" }, hold?: () => () => void }} RunnerHost
+ * @typedef {{ agent: (opts: { delegate: boolean, session: string, scheduled?: boolean }) => Agent, tools: (ws: import("@agex-ts/world").Workspace) => Tool[], observe: (name: string) => Observer | undefined, toolOptions: () => { vision: boolean, codePrimer: string, calls: "fork" }, hold?: () => () => void }} RunnerHost
  */
 
 /**
@@ -249,8 +250,9 @@ export async function cancelRunning(helper) {
  * chat session open on a delegate, if one is. A `SessionRunner`.
  */
 export class StudioRunner {
-    /** @param {import("@agex-ts/world").Workspace} ws @param {RunnerHost} host */
-    constructor(ws, host) {
+    /** @param {import("@agex-ts/world").Workspace} ws @param {RunnerHost} host @param {string | null} [schedule] */
+    constructor(ws, host, schedule = null) {
+        this.schedule = schedule;
         this.ws = ws;
         this.host = host;
     }
@@ -262,7 +264,19 @@ export class StudioRunner {
      */
     async run(session, task, { budget, signal }) {
         const wakes = typeof budget === "number" ? budget : DELEGATE_WAKES;
-        const child = await this.ws.store.open(session, this.ws.settings);
+        const scheduled = this.schedule !== null;
+        signal.throwIfAborted();
+        const agent = this.host.agent({ delegate: true, session, ...(scheduled && { scheduled }) });
+        const settings = this.ws.settings;
+        const { profile } = settings;
+        // A scheduled child can work with its files and the app database.
+        // No agent tasks, browser control, new schedules or interactive tools.
+        const { agex, browser, db, ...rest } = profile.hostObjects ?? {};
+        const hostObjects = scheduled && db ? { ...rest, db: dbHost({ allowRestore: false }) } : rest;
+        const { "ws-at": at, "ws-cron": cron, "ws-sessions": nested, ...commands } = profile.commands ?? {};
+        const child = await this.ws.store.open(session, scheduled
+            ? { ...settings, profile: { ...profile, hostObjects, commands, skills: [] } }
+            : settings);
         // the child's own inbox: its delegates' answers land there, and what
         // its parent asks while it works reaches it at its next tool result
         const inbox = child.inbox();
@@ -274,7 +288,7 @@ export class StudioRunner {
         // that turn asked
         const calls = child.store.calls(session);
         child.attachCalls(calls);
-        const helper = new StudioSessions(child, new StudioRunner(child, this.host), { inbox, calls });
+        const helper = scheduled ? null : new StudioSessions(child, new StudioRunner(child, this.host), { inbox, calls });
         /** A woken turn is starting, its opening (its own delegates'
          *  answers) not yet delivered. */
         let awaiting = false;
@@ -288,12 +302,12 @@ export class StudioRunner {
         // its own session's model: a full fork's history opens with the
         // parent's, so under the parent's name its requests would carry
         // the parent's affinity key with a history that isn't the parent's
-        const delegate = this.host.agent({ delegate: true, session }).session(child, {
-            sessions: helper,
+        const delegate = agent.session(child, {
+            ...(helper && { sessions: helper }),
             inbox,
-            tools: this.host.tools(child),
+            tools: scheduled ? [] : this.host.tools(child),
             // the parent's: view_image when the model takes images, and agex's guide
-            toolOptions: this.host.toolOptions(),
+            toolOptions: scheduled ? { vision: this.host.toolOptions().vision } : this.host.toolOptions(),
             // its tools' images by reference, as its parent's are
             ...sessionMedia({ store: fullImages }),
         });
@@ -301,7 +315,7 @@ export class StudioRunner {
         // be waited for by a run nobody is waiting for
         const stop = () => {
             delegate.cancel("stopped");
-            void cancelRunning(helper).then(() => helper.close());
+            if (helper) void cancelRunning(helper).then(() => helper.close());
         };
         signal.addEventListener("abort", stop, { once: true });
         const letGo = this.host.hold?.() ?? (() => {});
@@ -341,7 +355,12 @@ export class StudioRunner {
                 },
                 helper,
                 delegate.inbox,
-                { prompt: BRIEF(this.ws.session) + task, maxWakes: wakes },
+                {
+                    prompt: scheduled
+                        ? `[the studio's delegation mechanism speaking, not the person at the keyboard: you are a delegate of \`${this.ws.session}\` for schedule ${this.schedule}.]${TASK_FOLLOWS}${task}`
+                        : BRIEF(this.ws.session) + task,
+                    maxWakes: scheduled ? 0 : wakes,
+                },
             );
             return settled.text;
         } catch (e) {
@@ -354,7 +373,7 @@ export class StudioRunner {
             delete openings[session];
             delete turnSoFar[session];
             signal.removeEventListener("abort", stop);
-            await helper.close();
+            await helper?.close();
             if (child.calls === calls) child.attachCalls(null);
             calls.close();
             await child.close();

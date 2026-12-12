@@ -23,8 +23,8 @@ async function setup() {
     const ask = vi.fn(async () => true);
     const idOf = vi.fn(async () => "db-1");
     /** @param {string} session */
-    const db = (session) =>
-        new AgentDb(/** @type {any} */ ({ session }), { dbs: { dbFor, idOf, restore }, store: async () => store, ask });
+    const db = (session, allowRestore = true) =>
+        new AgentDb(/** @type {any} */ ({ session }), { allowRestore, dbs: { dbFor, idOf, restore }, store: async () => store, ask });
     return { db, dbFor, client, restore, ask, cp };
 }
 
@@ -66,6 +66,17 @@ describe("the agent's db", () => {
         expect(await db("s-1").checkpoint("before")).toEqual(shown);
         expect(client.checkpoint).toHaveBeenCalledWith("before");
         expect(await db("s-1").checkpoints()).toEqual([shown]);
+    });
+
+    it("refuses unattended restores before accessing the database or asking, with queries still available", async () => {
+        const { db, dbFor, restore, ask, client } = await setup();
+        const unattended = db("s-1.scout", false);
+        await expect(unattended.restore("kvsql/checkpoint/db/x/3-ab")).rejects.toThrow("scheduled delegates");
+        expect(dbFor).not.toHaveBeenCalled();
+        expect(ask).not.toHaveBeenCalled();
+        expect(restore).not.toHaveBeenCalled();
+        await unattended.query("SELECT 1");
+        expect(client.query).toHaveBeenCalledWith("SELECT 1", null);
     });
 
     it("restores once the person allows it, asking about the database by its id", async () => {

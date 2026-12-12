@@ -26,7 +26,7 @@ const MEDIA = `\`media\` makes images, speech and music and writes them into the
 
 const NO_ROUTER = `\`web\` and \`media\` (web search and generated images, speech and music) run on OpenRouter, and the settings hold no OpenRouter key now, so their calls fail. If the person asks for either, say they can add an OpenRouter key in settings, beside whichever model they use.`;
 
-const SCHEDULES = "For reminders and recurring checks, read the scheduling skill before using ws-at or ws-cron in the terminal. Tell the person that the session must stay open in a Studio tab on this device and browser timers can run late. Only the person's next message enables automatic turns after reopening.";
+const SCHEDULES = "For reminders and recurring checks, read the scheduling skill before using ws-at or ws-cron in the terminal. Tell the person that the session must stay open in a Studio tab on this device and browser timers can run late. Only the person's next message enables automatic turns after reopening. Scheduled ws-sessions asks need the person's approval in Schedules.";
 
 const DELEGATION = `Use the terminal to delegate independent work. Finish file edits in a separate call first. \`ws-sessions ask --name scout 'Review the parser'\` forks your last commit and returns immediately. Keep working or end your turn saying what you are waiting for. The answer comes with a tool result or wakes you, so skip polling. Use \`ws-sessions ask --wait 'task'\` when you need the answer now, or \`cat brief.md | ws-sessions ask -\` for a longer brief. Add \`--raw\` to pipe the reply alone or \`--json\` for status and metadata. Read \`ws-sessions --help\` for options. Before splitting work across several delegates, read the delegation skill. Keep short edit-and-test loops local.
 

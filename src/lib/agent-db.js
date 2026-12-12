@@ -37,10 +37,11 @@ export class AgentDb {
 
     /**
      * @param {Workspace} ws
-     * @param {{ dbs?: Pick<import("./app-db-clients.js").AppDbs, "dbFor" | "idOf" | "restore">, store?: () => Promise<import("@agex-ts/world").Store>, ask?: typeof dbRestores.ask }} [deps]
+     * @param {{ allowRestore?: boolean, dbs?: Pick<import("./app-db-clients.js").AppDbs, "dbFor" | "idOf" | "restore">, store?: () => Promise<import("@agex-ts/world").Store>, ask?: typeof dbRestores.ask }} [deps]
      */
-    constructor(ws, { dbs = defaultDbs, store = openStore, ask = (id, asker, cp) => dbRestores.ask(id, asker, cp) } = {}) {
+    constructor(ws, { allowRestore = true, dbs = defaultDbs, store = openStore, ask = (id, asker, cp) => dbRestores.ask(id, asker, cp) } = {}) {
         this._ws = ws;
+        this._allowRestore = allowRestore;
         this._dbs = dbs;
         this._store = store;
         this._ask = ask;
@@ -118,6 +119,7 @@ export class AgentDb {
      * @param {string} id
      */
     restore = async (id) => {
+        if (!this._allowRestore) throw new Error("db.restore is unavailable for scheduled delegates.");
         const db = await this._db();
         const checkpoint = (await db.checkpoints()).find((c) => c.id === id);
         if (checkpoint === undefined) {
@@ -145,8 +147,8 @@ const params = z.union([z.array(z.unknown()), z.record(z.string(), z.unknown())]
 
 /** `db` as the profile grants it: one per session, its arguments
  *  checked (the database checks the rest). */
-export function dbHost() {
-    return typedHost(hostFactory((ws) => new AgentDb(ws)), {
+export function dbHost({ allowRestore = true } = {}) {
+    return typedHost(hostFactory((ws) => new AgentDb(ws, { allowRestore })), {
         query: { args: { sql: z.string(), params } },
         transaction: {
             args: { statements: z.array(z.union([z.string(), z.tuple([z.string()]).rest(z.unknown())])) },

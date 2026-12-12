@@ -19,6 +19,22 @@ function pauseKey(session, name) {
     return `agex-studio:paused:${session}/${name}`;
 }
 
+/** Grants are local to this device and bound to the exact committed
+ * schedule bytes. A new definition has no permission by default.
+ * @param {string} session @param {ScheduleSpec} spec */
+function grantKey(session, spec) {
+    return `agex-studio:scheduled-delegation:${session}/${spec.name}`;
+}
+
+/** @param {string} session @param {ScheduleSpec} spec */
+export function canDelegate(session, spec) {
+    try {
+        return spec.home === session && !!spec.revision && localStorage.getItem(grantKey(session, spec)) === spec.revision;
+    } catch {
+        return false;
+    }
+}
+
 /** Shared by the terminal, clock and panel. Without arguments, check
  * whether this device can run a clock at all. A failed read must never
  * silently let a paused command run.
@@ -48,18 +64,24 @@ export class SessionClock {
     #unlock = null;
     #users = 0;
     #scheduler;
+    /** @type {import("@agex-ts/world").ScheduledRunner} */
+    #scheduledRunner;
 
     /**
      * @param {import("@agex-ts/world").Workspace} ws
      * @param {import("./gate.js").Gate} gate
-     * @param {{ live: () => boolean, onWake: () => void, landed: () => Promise<void> }} host
+     * @param {{ live: () => boolean, onWake: () => void, delegate: (schedule: string) => import("@agex-ts/world").SessionRunner, landed: () => Promise<void> }} host
      */
     constructor(ws, gate, host) {
         this.ws = ws;
         this.name = ws.session;
         this.gate = gate;
         this.host = host;
-        this.#scheduler = new Scheduler([ws], { hold: scheduleHold, onWake: host.onWake });
+        this.#scheduledRunner = (_, spec) => {
+            if (this.#stop.signal.aborted || !host.live() || !canDelegate(this.name, spec)) return null;
+            return host.delegate(spec.name);
+        };
+        this.#scheduler = new Scheduler([ws], { hold: scheduleHold, onWake: host.onWake, scheduledRunner: this.#scheduledRunner });
     }
 
     /** @type {string | null} */
@@ -177,6 +199,23 @@ export class SessionClock {
         const key = pauseKey(this.name, spec.name);
         if (!paused) return localStorage.removeItem(key);
         localStorage.setItem(key, "1");
+        await this.#stopRunning(spec);
+    }
+
+    /** @param {ScheduleSpec} spec @param {boolean} enabled */
+    async setDelegation(spec, enabled) {
+        await this.#check(spec);
+        const key = grantKey(this.name, spec);
+        if (enabled) {
+            localStorage.setItem(key, spec.revision);
+        } else {
+            localStorage.removeItem(key);
+            await this.#stopRunning(spec);
+        }
+    }
+
+    /** @param {ScheduleSpec} spec */
+    async #stopRunning(spec) {
         const table = this.ws.store.calls(this.name);
         try {
             for (const row of await table.calls()) {
@@ -203,6 +242,7 @@ export class SessionClock {
                 if (held) throw new Error(held);
                 const fire = runFire(this.ws, spec.name, {
                     manual: true,
+                    scheduledRunner: this.#scheduledRunner,
                     alert: inboxAlerts(this.ws.inbox()),
                     hold: (session, current) => current.revision === spec.revision
                         ? scheduleHold(session, current) : "The schedule changed before it could run.",

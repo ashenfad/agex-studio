@@ -150,7 +150,8 @@ ws-sessions list --json
 
 Use `--raw` for the exact reply without the footer, including when you ask
 for JSON in your own schema. For large data, ask the delegate to write a
-file on its branch and return the path. Reply text can be shortened.
+file on its branch and return the path. Inbox previews can be shortened. Redirect `ws-sessions result --raw NAME`
+to recover a retained reply in full.
 
 Use `--json` for the answer record. In `handle.ts`, read `stdin` as a
 string and check it before calling `JSON.parse(stdin)`. Use `status`,
