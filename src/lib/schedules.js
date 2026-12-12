@@ -4,14 +4,34 @@
  * doesn't stop the clock. Only the holder can dispatch. The world's
  * durable claims and heartbeat survive a change of tab.
  */
-import { Scheduler } from "@agex-ts/world";
-import { turnLock } from "./gate.js";
+import { Scheduler, inboxAlerts, runFire } from "@agex-ts/world";
+import { SessionBusy, turnLock } from "./gate.js";
 
 const EVERY = 3000;
 
-/** Also shown by the terminal when a timer would be unsafe. */
-export function scheduleHold() {
-    return globalThis.navigator?.locks ? null : "schedules need Web Locks in this browser";
+/** @typedef {import("@agex-ts/world").ScheduleSpec} ScheduleSpec */
+/** @typedef {import("@agex-ts/world").FireResult} FireResult */
+
+/** One local switch per name, outside the files an agent can change.
+ * Read it afresh in every tab, including on admission to a real fire.
+ * @param {string} session @param {string} name */
+function pauseKey(session, name) {
+    return `agex-studio:paused:${session}/${name}`;
+}
+
+/** Shared by the terminal, clock and panel. Without arguments, check
+ * whether this device can run a clock at all. A failed read must never
+ * silently let a paused command run.
+ * @param {string} [session] @param {ScheduleSpec} [spec] */
+export function scheduleHold(session, spec) {
+    if (!globalThis.navigator?.locks) return "schedules need Web Locks in this browser";
+    try {
+        const key = session && spec ? pauseKey(session, spec.name) : "";
+        const held = localStorage.getItem(key);
+        return key && held !== null ? "Paused in Studio on this device" : null;
+    } catch {
+        return "Studio can’t read schedule pauses in this browser";
+    }
 }
 
 export class SessionClock {
@@ -22,7 +42,7 @@ export class SessionClock {
     #timer = null;
     /** @type {Promise<void> | null} */
     #polling = null;
-    /** @type {Set<Promise<void>>} */
+    /** @type {Set<Promise<FireResult>>} */
     #running = new Set();
     /** @type {(() => void) | null} */
     #unlock = null;
@@ -35,11 +55,15 @@ export class SessionClock {
      * @param {{ live: () => boolean, onWake: () => void, landed: () => Promise<void> }} host
      */
     constructor(ws, gate, host) {
+        this.ws = ws;
         this.name = ws.session;
         this.gate = gate;
         this.host = host;
         this.#scheduler = new Scheduler([ws], { hold: scheduleHold, onWake: host.onWake });
     }
+
+    /** @type {string | null} */
+    issue = null;
 
     start() {
         const { signal } = this.#stop;
@@ -53,7 +77,9 @@ export class SessionClock {
                 this.#tick();
             });
         }).catch((error) => {
-            if (!signal.aborted) console.warn(`${this.name}: couldn't lead its clock`, error);
+            if (signal.aborted) return;
+            this.issue = "Studio couldn’t start the schedule clock";
+            console.warn(`${this.name}: couldn't lead its clock`, error);
         });
     }
 
@@ -105,8 +131,7 @@ export class SessionClock {
                 for (const fire of await this.#scheduler.tick()) {
                     // Keep polling during a slow command. A subsequent
                     // tick may cancel it after a pause or deletion.
-                    const done = this.#finish(fire).finally(() => this.#running.delete(done));
-                    this.#running.add(done);
+                    this.#track(fire.result).catch((error) => console.warn(`${this.name}: schedule ${fire.name} failed`, error));
                 }
             } finally {
                 release();
@@ -116,16 +141,78 @@ export class SessionClock {
         }
     }
 
-    /** @param {import("@agex-ts/world").ScheduledFire} fire */
-    async #finish(fire) {
+    /** @param {Promise<FireResult>} fire */
+    #track(fire, manual = false) {
         const release = this.#retain();
-        try {
-            const result = await fire.result;
+        const done = fire.then(async (result) => {
+            // Scheduler already forwards automatic wakes to the host.
+            if (manual && result.wake) this.host.onWake();
             if (result.commit && !this.#stop.signal.aborted) await this.host.landed();
-        } catch (error) {
-            console.warn(`${this.name}: schedule ${fire.name} failed`, error);
-        } finally {
+            return result;
+        }).finally(() => {
+            this.#running.delete(done);
             release();
+        });
+        this.#running.add(done);
+        return done;
+    }
+
+    /** Reject stale controls, including after a switch to a copied definition.
+     * @param {ScheduleSpec} spec */
+    async #check(spec) {
+        const snapshot = await this.ws.store.schedules(this.name, { root: this.ws.root });
+        const current = snapshot.specs.get(spec.name);
+        if (current?.home !== this.name || current.revision !== spec.revision)
+            throw new Error("The schedule changed. Check its definition and try again.");
+        if (this.#stop.signal.aborted || !this.host.live()) throw new Error("The session is closing.");
+        const problem = this.issue ?? scheduleHold();
+        if (problem) throw new Error(problem);
+    }
+
+    /** A pause must work even when a fire in another tab owns the
+     * turn lock. Touch only the local switch and shared call table.
+     * @param {ScheduleSpec} spec @param {boolean} paused */
+    async setPaused(spec, paused) {
+        await this.#check(spec);
+        const key = pauseKey(this.name, spec.name);
+        if (!paused) return localStorage.removeItem(key);
+        localStorage.setItem(key, "1");
+        const table = this.ws.store.calls(this.name);
+        try {
+            for (const row of await table.calls()) {
+                if (row.fire?.name === spec.name && row.state === "running") await table.kill(row.id);
+            }
+        } finally {
+            table.close();
+        }
+    }
+
+    /** Keep the gate through admission and a share of the turn lock
+     * through the last write, just like a tick. The session stays
+     * responsive while the command runs.
+     * @param {ScheduleSpec} spec */
+    async runNow(spec) {
+        const idle = await this.gate.take("sync", ["turn", "fold"]);
+        if (!idle) throw new SessionBusy();
+        try {
+            const release = await this.takeTurn();
+            if (!release) throw new Error("This session is busy in another tab. Try again when it’s free.");
+            try {
+                await this.#check(spec);
+                const held = scheduleHold(this.name, spec);
+                if (held) throw new Error(held);
+                const fire = runFire(this.ws, spec.name, {
+                    manual: true,
+                    alert: inboxAlerts(this.ws.inbox()),
+                    hold: (session, current) => current.revision === spec.revision
+                        ? scheduleHold(session, current) : "The schedule changed before it could run.",
+                });
+                return this.#track(fire, true);
+            } finally {
+                release();
+            }
+        } finally {
+            idle();
         }
     }
 

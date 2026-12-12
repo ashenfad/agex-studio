@@ -437,6 +437,22 @@ export class ChatSession {
         return this.name.includes(".");
     }
 
+    /** A follower can dispatch too, under the same turn lock. */
+    get scheduleIssue() {
+        if (this.readonly) return "Delegate sessions are read-only.";
+        if (this.#clock === null) return scheduleHold() ?? "Scheduling is unavailable for this session.";
+        return this.#clock.issue ?? scheduleHold();
+    }
+
+    /** @param {import("@agex-ts/world").ScheduleSpec} spec
+     *  @param {"pause" | "resume" | "run"} action */
+    async controlSchedule(spec, action) {
+        const issue = this.scheduleIssue;
+        if (issue || !this.#clock) throw new Error(issue ?? "Scheduling is unavailable.");
+        if (action === "run") return this.#clock.runNow(spec);
+        await this.#clock.setPaused(spec, action === "pause");
+    }
+
     /** The parent of a delegate's session. */
     get parent() {
         return this.readonly ? this.name.slice(0, this.name.lastIndexOf(".")) : null;

@@ -5,7 +5,7 @@
  * session's shared call table, and leaves what the other runs alone.
  */
 import { Memory } from "@agex-ts/kvgit/backends/memory";
-import { Store, scheduleCommands } from "@agex-ts/world";
+import { Store, scheduleCommands, scheduleStatuses } from "@agex-ts/world";
 import { ScriptedProvider } from "agex-ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeLocks, installLocks } from "./fake-locks.js";
@@ -334,6 +334,18 @@ describe("a session's schedule clock", () => {
         }
     }
 
+    async function schedule(chat, name = "check") {
+        const { scheduleHold } = await import("./schedules.js");
+        const snapshot = await scheduleStatuses(chat.ws, { hold: scheduleHold });
+        return snapshot.schedules.get(name);
+    }
+
+    async function futureSchedule(chat, command) {
+        const out = await chat.ws.terminal(`ws-at --name check +1h '${command}'`);
+        expect(out.exitCode, out.stderr).toBe(0);
+        return (await schedule(chat)).spec;
+    }
+
     it("shows a hold and dispatches nothing without Web Locks", async () => {
         const restore = installLocks(undefined);
         try {
@@ -342,11 +354,142 @@ describe("a session's schedule clock", () => {
             const chat = await page.open("s1", profileFor("s1"));
             await due(chat.ws, 'ws-wake "never"');
             await vi.advanceTimersByTimeAsync(6000);
+            const held = await schedule(chat);
+            expect(held.hold).toContain("need Web Locks");
+            await expect(chat.controlSchedule(held.spec, "run")).rejects.toThrow("need Web Locks");
             expect((await chat.ws.terminal("ws-cron ls")).stdout).toContain("need Web Locks");
             expect(await chat.inbox.pending()).toEqual([]);
         } finally {
             restore();
         }
+    });
+
+    it("never treats an unreadable pause as permission to run", async () => {
+        const chat = await (await tab(new Memory())).open("s1", profile);
+        await due(chat.ws, 'ws-wake "never"');
+        const { spec } = await schedule(chat);
+        const blocked = vi.spyOn(localStorage, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+        try {
+            expect(chat.scheduleIssue).toContain("can’t read schedule pauses");
+            await expect(chat.controlSchedule(spec, "run")).rejects.toThrow("can’t read schedule pauses");
+            await vi.advanceTimersByTimeAsync(3000);
+            expect(await chat.inbox.pending()).toEqual([]);
+            expect((await schedule(chat)).state).toBe("held");
+        } finally {
+            blocked.mockRestore();
+        }
+    });
+
+    it("runs a real manual occurrence, leaving the scheduled time intact", async () => {
+        const chat = await (await tab(new Memory())).open("s1", profile);
+        const spec = await futureSchedule(chat, 'echo ready > report.txt && echo saved && ws-wake "report ready"');
+        expect(chat.scheduleIssue).toBeNull();
+        const result = await chat.controlSchedule(spec, "run");
+        expect(result.state).toBe("ok");
+        expect(chat.files).toContain("report.txt");
+        expect((await chat.inbox.pending()).map((note) => note.text)).toEqual(["report ready"]);
+        const status = await schedule(chat);
+        expect(status.nextDue).toBe(spec.at);
+        expect(status.last).toMatchObject({ manual: true, state: "ok", outputTail: "saved" });
+        expect(status.last.started).toBeGreaterThan(0);
+        expect(status.last.finished).toBeGreaterThanOrEqual(status.last.started);
+    });
+
+    it("honors an active turn and reports a failed manual run through the inbox", async () => {
+        const chat = await (await tab(new Memory())).open("s1", profile);
+        const spec = await futureSchedule(chat, "echo oops >&2 && false");
+        const go = later();
+        finish.push(go.settle);
+        respond = async () => {
+            await go.promise;
+            return step({ text: "Ready." });
+        };
+        const turn = chat.say("start");
+        await until(() => chat.busy);
+        await expect(chat.controlSchedule(spec, "run")).rejects.toThrow("a turn is running");
+        expect((await schedule(chat)).last).toBeNull();
+        go.settle();
+        await turn;
+        await chat.ws.terminal("ws-cron pause check");
+        const paused = (await schedule(chat)).spec;
+        expect(paused.paused).toBe(true);
+        await chat.controlSchedule(paused, "pause");
+        await chat.controlSchedule(paused, "resume");
+        expect((await schedule(chat)).state).toBe("paused");
+        const result = await chat.controlSchedule(paused, "run");
+        expect(result).toMatchObject({ state: "failed", outputTail: "oops", wake: true });
+        expect((await schedule(chat)).last.error).toContain("command exited");
+    });
+
+    it("shares a local pause with the clock and terminal across tabs and reloads, without editing the file", async () => {
+        const kv = new Memory();
+        const page = await tab(kv);
+        const { profileFor } = await import("./profile.js");
+        const a = await page.open("s1", profileFor("s1"));
+        const b = await (await tab(kv)).open("s1", profile);
+        await due(a.ws, 'ws-wake "after resume"');
+        const { spec } = await schedule(b);
+        const head = a.ws.head;
+        await b.controlSchedule(spec, "pause");
+        await b.close();
+        open = [a];
+        await vi.advanceTimersByTimeAsync(3000);
+        const c = await (await tab(kv)).open("s1", profile);
+        expect((await a.ws.terminal("ws-cron ls")).stdout).toContain("Paused in Studio");
+        expect(await schedule(c)).toMatchObject({ state: "held", nextDue: null, spec: { paused: false } });
+        await expect(c.controlSchedule(spec, "run")).rejects.toThrow("Paused in Studio");
+        expect(await a.inbox.pending()).toEqual([]);
+        expect(a.ws.head).toBe(head);
+        await c.controlSchedule(spec, "resume");
+        await vi.advanceTimersByTimeAsync(3000);
+        await until(async () => (await a.inbox.pending()).length === 1);
+        expect((await a.inbox.pending())[0].text).toBe("after resume");
+    });
+
+    it("lets another tab pause a slow manual run while the run owns the turn lock", async () => {
+        const kv = new Memory();
+        const go = later();
+        finish.push(go.settle);
+        const started = later();
+        const slow = async () => {
+            started.settle();
+            await go.promise;
+        };
+        const a = await (await tab(kv)).open("s1", { commands: { ...profile.commands, slow } });
+        const spec = await futureSchedule(a, 'slow && echo bad > refused.txt && ws-wake "bad"');
+        const b = await (await tab(kv)).open("s1", profile);
+        const run = a.controlSchedule(spec, "run");
+        await started.promise;
+        expect((await schedule(b)).running?.manual).toBe(true);
+        await expect(b.controlSchedule(spec, "run")).rejects.toThrow("another tab");
+        await b.controlSchedule(spec, "pause");
+        await vi.advanceTimersByTimeAsync(1000);
+        go.settle();
+        expect((await run).state).toBe("killed");
+        expect(await schedule(b)).toMatchObject({ state: "held", last: { state: "killed" } });
+        expect(a.files).not.toContain("refused.txt");
+        expect(await a.inbox.pending()).toEqual([]);
+        expect((await locks.query()).held.some((l) => l.name === "agex-studio:turn:s1")).toBe(false);
+    });
+
+    it("refuses stale, copied, invalid and read-only definitions", async () => {
+        const page = await tab(new Memory());
+        const a = await page.open("s1", profile);
+        const spec = await futureSchedule(a, "echo hello");
+        const copy = await page.open("s2", profile);
+        await copy.ws.files.write(spec.path, await a.ws.files.read(spec.path));
+        await copy.ws.commit({ tool: "test" });
+        const copied = await schedule(copy);
+        expect(copied.state).toBe("not enabled here");
+        await expect(copy.controlSchedule(copied.spec, "pause")).rejects.toThrow("changed");
+        await expect(copy.controlSchedule(copied.spec, "run")).rejects.toThrow("changed");
+        await a.ws.files.write(spec.path, "bad");
+        await a.ws.commit({ tool: "test" });
+        expect((await scheduleStatuses(a.ws)).errors.get("check").message).toBeTruthy();
+        await expect(a.controlSchedule(spec, "run")).rejects.toThrow("changed");
+        const child = await page.open("s1.scout", profile);
+        expect(child.scheduleIssue).toContain("read-only");
+        await expect(child.controlSchedule(spec, "run")).rejects.toThrow("read-only");
     });
 
     it("waits for the definition to be committed", async () => {
