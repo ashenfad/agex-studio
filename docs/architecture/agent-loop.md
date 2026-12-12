@@ -295,6 +295,7 @@ agex-ts's; `delegation.svelte.js` adds:
   `published/<slug>/<n>` tags (`renderPublished`). `ws-studio others`
   lists other top-level sessions from the sidebar. The workspace profile
   carries neither command into scheduled runs or app snapshots.
+  A real schedule run can receive its own grant as described below.
 
 With `--allow-nothing`, a delegate can answer `NOTHING` on the first line.
 The job strip shows “nothing to report” and the reason stays available
@@ -395,6 +396,32 @@ under the same lock and wake budget as delegate answers. Notes go at
 the opening, including before a new prompt. Opening a chat disarms
 automatic turns until the person writes there. The wake budget and
 stop state are local to each open chat in each tab.
+
+### Scheduled delegation
+
+**Allow scheduled delegation** records a device-local grant keyed by
+session and schedule name. It matches the exact definition digest. A
+different definition defaults to off. Restoring the approved bytes can
+restore access. Files and scripts the command reads can change independently.
+Revocation removes the grant and requests cancellation through the shared
+call table. A terminal preview never receives the grant.
+
+For automatic runs and **Run now**, the clock checks that grant against
+the specification the SDK is executing. The SDK installs `ws-sessions`
+only for this occurrence. Its delegates fork from the command's current
+snapshot. Studio uses the configured model and delegate tool-call limit
+with a short unattended primer, no nested delegation, no browser control,
+no scheduling commands, database restores or interactive Studio tools. The delegate
+inherits the session's grants for secrets and network access. Its file
+edits stay on its branch. External writes can take effect immediately.
+
+The run waits for its delegates. Uncollected reports join the schedule's
+note. Quiet replies stay in the job history. Inspect them with
+`ws-sessions list -a` and `ws-sessions result NAME`. A cancelled run
+discards staged reports. A timeout still follows failure notification
+policy. [Budgeting](../../roadmap/scheduled-delegation.md) is future work.
+
+### Availability
 
 This is local to open chats on one browser origin. Hidden tabs can
 run late. Closed chats wait until reopened. Sync can copy definitions

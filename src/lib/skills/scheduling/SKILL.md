@@ -96,3 +96,37 @@ and returns.
   `ws-cron resume stock`.
 - Remove a recurring check with `ws-cron rm stock` or cancel a one-shot
   with `ws-at -r review`. See `ws-at --help` and `ws-cron --help` for options.
+
+## Ask a delegate during a run
+
+Use a script for fixed rules. When a check needs judgment, let a delegate
+decide whether there is something to report.
+
+```sh
+ws-cron add --name review @daily 'ws-sessions ask --allow-nothing "Read report.md and flag new anomalies."'
+```
+
+Ask the person to open **Schedules**, expand **review** and turn on
+**Allow scheduled delegation**. This applies on this device to this
+definition, including **Run now**. A changed definition needs approval
+again. Each invocation can spend model credits. A terminal preview with
+`ws-cron run` cannot start a delegate.
+
+The delegate sees the run's files at the ask. Its edits stay on its own
+branch. Uncollected replies join one schedule note. Use `--allow-nothing`
+for a quiet check, or `--wait` to read the reply in the pipeline. Omit
+`--name` for recurring work. Use `ws-sessions list -a` to include
+scheduled delegates when inspecting past work.
+
+When a script needs the answer, add `--wait` and a format. For example,
+with a script that reads the record from `stdin` and prints only findings:
+
+```sh
+ws-cron add --name triage @daily 'ws-sessions ask --wait --allow-nothing --json "Check report.md" | run-ts triage.ts | ws-wake -'
+```
+
+Use `--raw` for just the reply. A quiet check produces no bytes, so
+`--raw` works directly with `ws-wake -`. JSON includes a reason even for
+`status: "nothing"`. In `triage.ts`, check for empty input, parse the
+record and print `text` only for `status: "answered"`. Failures exit
+nonzero and fail the pipeline.

@@ -409,6 +409,7 @@ export class ChatSession {
             if (this.ws.settings.profile.commands?.["ws-cron"] && !scheduleHold()) {
                 this.#clock = new SessionClock(this.ws, this.#gate, {
                     live: () => !this.#leaving(),
+                    delegate: (schedule) => new StudioRunner(/** @type {Workspace} */ (this.ws), runnerHost(this), schedule),
                     onWake: () => this.#nudge(),
                     landed: async () => {
                         this.redoHead = null;
@@ -461,12 +462,13 @@ export class ChatSession {
     }
 
     /** @param {import("@agex-ts/world").ScheduleSpec} spec
-     *  @param {"pause" | "resume" | "run"} action */
+     *  @param {"pause" | "resume" | "run" | "grant" | "revoke"} action */
     async controlSchedule(spec, action) {
         const issue = this.scheduleIssue;
         if (issue || !this.#clock) throw new Error(issue ?? "Scheduling is unavailable.");
         if (action === "run") return this.#clock.runNow(spec);
-        await this.#clock.setPaused(spec, action === "pause");
+        if (action === "grant" || action === "revoke") await this.#clock.setDelegation(spec, action === "grant");
+        else await this.#clock.setPaused(spec, action === "pause");
     }
 
     /** The parent of a delegate's session. */
@@ -735,18 +737,20 @@ export class ChatSession {
 
     /** The agent for the next turn: a new one each time, since an agent
      *  holds nothing and the settings may have changed. */
-    /** @param {{ delegate?: boolean, session?: string }} [opts] a
+    /** @param {{ delegate?: boolean, session?: string, scheduled?: boolean }} [opts] a
      *  delegate's agent caps its tool calls per turn, and its model is
      *  its own session's (`session`, which names its affinity key) */
     #agent(opts = {}) {
         const s = getSettings();
         return new Agent({
             model: scriptedNow(s) ?? buildModel(s, { session: opts.session ?? this.name }),
-            primer: primer(s, {
-                heard: heardByVoice(this.runs),
-                voice: !opts.delegate && this.#onCall() ? liveCall.name || "the voice" : null,
-                schedules: !opts.delegate && this.#clock !== null,
-            }),
+            primer: opts.scheduled
+                ? "You are running an unattended check. Use the workspace and report findings in your reply. You have no interactive browser, app preview, approval tools, or further delegation. File changes stay on your branch. Database and network writes are live."
+                : primer(s, {
+                    heard: heardByVoice(this.runs),
+                    voice: !opts.delegate && this.#onCall() ? liveCall.name || "the voice" : null,
+                    schedules: !opts.delegate && this.#clock !== null,
+                }),
             settings: { thinking: thinkingOf(s), maxTokens: 16000 },
             compaction: foldBudgetOf(s) > 0 ? new Policy(foldBudgetOf(s)) : null,
             ...(opts.delegate && { maxToolCalls: DELEGATE_TOOL_CALLS }),
@@ -790,7 +794,7 @@ export class ChatSession {
 
     /** The agent a delegate of this session runs on: this one's, its
      *  tool calls capped, its model the delegate's own session's.
-     *  @param {{ delegate: boolean, session: string }} opts */
+     *  @param {{ delegate: boolean, session: string, scheduled?: boolean }} opts */
     delegateAgent(opts) {
         return this.#agent(opts);
     }
