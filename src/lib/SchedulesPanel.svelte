@@ -113,6 +113,8 @@
         {@const invalid = snapshot?.errors.get(name)}
         {@const spec = status?.spec}
         {@const last = status?.last}
+        {@const until = spec && 'until' in spec && typeof spec.until === 'number' ? spec.until : null}
+        {@const ended = until != null && status?.state === 'done'}
         {@const open = expanded.has(name)}
         <article>
             <div class="row">
@@ -123,15 +125,20 @@
                         {#if spec && status?.nextDue != null}
                             <span>Next run {time(status.nextDue, spec.tz)}</span>
                         {/if}
+                        {#if spec && until != null}
+                            <span>{ended ? 'Ended' : 'Until'} {time(until, spec.tz)}</span>
+                        {/if}
                     </span>
                     <span class:issue={!!invalid}>{status?.state ?? 'invalid'}</span>
                 </button>
                 {#if !issue && spec?.home === session.name && status && status.state !== 'not enabled here'}
                     <div class="actions" role="group" aria-label={name}>
-                        <button disabled={changing.has(name) || !!loadError}
-                            onclick={() => act(spec, status.hold ? 'resume' : 'pause')}>
-                            {status.hold ? 'Resume' : 'Pause'}
-                        </button>
+                        {#if !ended || status.hold}
+                            <button disabled={changing.has(name) || !!loadError}
+                                onclick={() => act(spec, status.hold ? 'resume' : 'pause')}>
+                                {status.hold ? (ended ? 'Clear hold' : 'Resume') : 'Pause'}
+                            </button>
+                        {/if}
                         <button disabled={changing.has(name) || running.has(name) || !!status.hold || !!status.running || !!loadError || session.busy || session.folding}
                             title="Run this command once with its usual permissions"
                             onclick={() => act(spec, 'run')}>
@@ -142,7 +149,7 @@
             </div>
             {#if invalid}<p class="issue">{invalid.message}</p>{/if}
             {#if status?.hold && status.hold !== issue}<p class="issue">{status.hold}</p>{/if}
-            {#if spec?.paused}<p>Paused in the schedule file. Ask the agent to resume automatic runs.</p>{/if}
+            {#if spec?.paused && !ended}<p>Paused in the schedule file. Ask the agent to resume automatic runs.</p>{/if}
             {#if last && last.state !== 'ok'}
                 <p class="issue">Last run {last.state}{last.error ? ` · ${last.error}` : ''}</p>
             {/if}
@@ -154,6 +161,10 @@
                             <dd><code>{spec.command}</code></dd>
                             <dt>Schedule</dt>
                             <dd>{spec.when} · {spec.tz}</dd>
+                            {#if until != null}
+                                <dt>Automatic runs</dt>
+                                <dd>No starts at or after {time(until, spec.tz)}. Runs in progress can finish.</dd>
+                            {/if}
                             {#if status?.running?.started != null}
                                 <dt>Running</dt>
                                 <dd>Started {time(status.running.started, spec.tz)}</dd>

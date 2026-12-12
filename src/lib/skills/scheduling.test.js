@@ -27,6 +27,14 @@ it("previews the scheduling skill's stock check and wakes only on fresh availabi
         expect(await run(edit)).toContain("30 9 * * 1-5");
         expect(await ws.files.readText("cron/standup.cron")).toBe(before.replace(/^0 9 /m, "30 9 "));
         await run(monitor);
+        // Use the same feature check the guide recommends during the SDK rollout.
+        const help = await run("ws-cron --help");
+        if (help.includes("--until")) {
+            const option = guide.match(/`(--until \+2h)`/)[1];
+            await run(`ws-cron add --name bounded --every 5m ${option} 'echo ok'`);
+            expect(await ws.files.readText("cron/bounded.cron")).toMatch(/until=\d{4}-.*Z/);
+            expect((await run("ws-cron next bounded -n 5")).trim().split("\n")).toHaveLength(6);
+        }
         const listing = await run("ws-cron ls");
         for (const name of ["review", "standup", "stock"]) expect(listing).toContain(name);
         const reminders = await run("ws-at -l");
