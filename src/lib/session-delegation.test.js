@@ -347,6 +347,22 @@ describe("a session's delegates", () => {
         expect((await session.inbox?.pending())?.map((n) => n.label).sort()).toEqual(["delegate s1.first", "delegate s1.second"]);
     });
 
+    it("pipes the reply alone and keeps structured answers available for inspection", async () => {
+        const { session } = await openSession();
+        let calls = 0;
+        respond = (sent) => {
+            if (isDelegate(sent)) return step({ text: "Three facts." });
+            if (++calls === 1) return step({ tool_calls: [{ name: "terminal", args: { command: "ws-sessions ask --wait --raw --name scout inspect > summary" } }] });
+            if (calls === 2) return step({ tool_calls: [{ name: "terminal", args: { command: "ws-sessions result --json scout > record && ws-sessions list --json > jobs" } }] });
+            return step({ text: "Done." });
+        };
+        await session.say("summarize and check");
+        expect(await session.ws?.files.readText("summary")).toBe("Three facts.");
+        expect(JSON.parse(await session.ws?.files.readText("record") ?? "")).toMatchObject({ status: "answered", text: "Three facts.", branch: "s1.scout" });
+        expect(JSON.parse(await session.ws?.files.readText("jobs") ?? "")[0].name).toBe("s1.scout");
+        expect(await session.inbox?.pending()).toEqual([]);
+    });
+
     it("keeps a quiet answer without waking the parent", async () => {
         const { session } = await openSession();
         let calls = 0;
