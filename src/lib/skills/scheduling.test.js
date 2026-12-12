@@ -13,13 +13,25 @@ it("previews the scheduling skill's stock check and wakes only on fresh availabi
         const guide = await ws.files.readText("skills/scheduling/SKILL.md");
         const script = guide.match(/```ts\n([\s\S]+?)```/)[1];
         await ws.files.write("stock.ts", script);
-        const commands = guide.match(/^ws-(?:at --name|cron add) .+$/gm);
-        for (const command of commands) {
-            const out = await ws.terminal(command);
-            expect(out.exitCode, out.stderr).toBe(0);
-        }
-        const listing = (await ws.terminal("ws-cron ls")).stdout;
+        const [create, edit, monitor] = [...guide.matchAll(/```sh\n([\s\S]+?)```/g)].map((match) => match[1]);
+        const run = async (example) => {
+            let out;
+            for (const command of example.trim().split("\n")) {
+                out = await ws.terminal(command);
+                expect(out.exitCode, out.stderr).toBe(0);
+            }
+            return out.stdout;
+        };
+        await run(create);
+        const before = await ws.files.readText("cron/standup.cron");
+        expect(await run(edit)).toContain("30 9 * * 1-5");
+        expect(await ws.files.readText("cron/standup.cron")).toBe(before.replace(/^0 9 /m, "30 9 "));
+        await run(monitor);
+        const listing = await run("ws-cron ls");
         for (const name of ["review", "standup", "stock"]) expect(listing).toContain(name);
+        const reminders = await run("ws-at -l");
+        expect(reminders).toContain("review");
+        expect(reminders).not.toContain("standup");
 
         const inbox = ws.inbox();
         const alert = inboxAlerts(inbox);
