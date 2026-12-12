@@ -1,0 +1,25 @@
+# Temporary until ashenfad/agex-ts#235 is published. Exercise the same
+# packed world package in both jobs, with Studio's own kvgit and termish.
+name: Install scheduler candidate
+description: Build and install the unreleased world package
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: ashenfad/agex-ts
+        ref: 36e408c1f5da6ca6fad7f937247516b3a743c266
+        path: .scheduler-sdk
+        persist-credentials: false
+    - shell: bash
+      run: |
+        sdk="$RUNNER_TEMP/agex-ts"
+        mv .scheduler-sdk "$sdk"
+        pnpm --dir "$sdk" install --frozen-lockfile
+        pnpm --dir "$sdk/packages/world" pack --out "$PWD/world.tgz"
+        cat >> pnpm-workspace.yaml <<'YAML'
+
+        overrides:
+          "@agex-ts/world": file:./world.tgz
+        YAML
+        pnpm add ./world.tgz --prefer-offline
