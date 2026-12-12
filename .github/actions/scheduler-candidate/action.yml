@@ -24,4 +24,4 @@ runs:
           "@agex-ts/world": file:./world.tgz
           agex-ts: file:./agex-ts.tgz
         YAML
-        pnpm install --no-frozen-lockfile --prefer-offline
+        pnpm add ./world.tgz ./agex-ts.tgz --prefer-offline
