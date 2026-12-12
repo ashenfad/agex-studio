@@ -1,7 +1,7 @@
 <script>
     /**
-     * What sits beside the chat: the app the session builds, and its
-     * files, as two tabs under one bar. The bar carries what the tab
+     * What sits beside the chat: the app the session builds, its
+     * files and its schedules. The bar carries what the tab
      * shown can do: rebuilding the app, its agent meter, full screen; or
      * adding files. The app stays loaded while the files are shown. A
      * compact call leads the bar's actions when the app pane is on its
@@ -15,11 +15,12 @@
     import { appAgent } from './app-tasks.svelte.js'
     import { isDriveImportAvailable } from './drive-import.js'
     import FilesPanel from './FilesPanel.svelte'
+    import SchedulesPanel from './SchedulesPanel.svelte'
 
     /** @type {{ session: import('./session.svelte.js').ChatSession, fullscreen?: boolean, onFullscreen?: (on: boolean) => void, onChat?: () => void, call?: import('svelte').Snippet }} */
     let { session, fullscreen = false, onFullscreen, onChat, call } = $props()
 
-    /** @type {'app' | 'files'} */
+    /** @type {'app' | 'files' | 'schedules'} */
     let tab = $state('app')
     let loading = $state(false)
     let empty = $state(false)
@@ -61,6 +62,7 @@
             <button role="tab" class="tab" class:on={tab === 'files'} aria-selected={tab === 'files'} onclick={() => (tab = 'files')}>
                 Files{#if fileCount}<span class="count">{fileCount}</span>{/if}
             </button>
+            <button role="tab" class="tab" class:on={tab === 'schedules'} aria-selected={tab === 'schedules'} onclick={() => (tab = 'schedules')}>Schedules</button>
         {/if}
         <span class="gap"></span>
         {#if call}{@render call()}{/if}
@@ -91,7 +93,7 @@
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>
                 {/if}
             </button>
-        {:else}
+        {:else if tab === 'files'}
             <button class="add" onclick={() => files?.upload()} disabled={session.busy} title={session.busy ? 'A turn is running' : 'Add files from this device to uploads/'} aria-label="Upload">
                 <svg class="glyph" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
                 <span class="word">Upload</span>
@@ -109,6 +111,8 @@
     </div>
     {#if tab === 'files' && !fullscreen}
         <FilesPanel bind:this={files} {session} />
+    {:else if tab === 'schedules' && !fullscreen}
+        <SchedulesPanel {session} />
     {/if}
 </div>
 {#if meterOpen}
@@ -125,6 +129,7 @@
     }
     .bar {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 0.5rem;
         padding: 0 0.6rem;
@@ -136,6 +141,7 @@
         flex: 1;
     }
     .tab {
+        min-height: 2.3rem;
         align-self: stretch;
         display: flex;
         align-items: center;
@@ -229,7 +235,6 @@
             padding: 0 0.5rem;
         }
         .bar.calling {
-            flex-wrap: wrap;
             row-gap: 0.25rem;
             padding-block: 0.25rem;
         }

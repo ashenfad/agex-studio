@@ -87,6 +87,27 @@ Some places matter:
 - `app/` is the session's app, shown in the preview.
 - `ui/` holds the charts, tables and cards in the agent's replies.
 
+## Schedules
+
+Ask the agent to set a reminder or schedule a command. Open **Schedules**
+beside **Files** to see what runs next. Expand a row to see the command,
+the committed file in `cron/`, when the last run started and finished,
+and the end of its output.
+
+Keep the chat open in a Studio tab. Browser timers can run late, and
+closing the last tab stops the clock until you reopen the session.
+A synced session open on two devices can run on both.
+
+- **Pause** stops future runs and asks any current run to stop. It
+  can't undo work already done. The pause applies across tabs in this
+  browser, even after a reload. **Resume** clears that local pause.
+  If the file itself is paused, ask the agent to resume it too.
+- **Run now** runs the command once, with its usual permissions. It
+  can change files and send a note to the agent. The next scheduled
+  run keeps its time.
+- A schedule copied into a fork stays inactive there until you ask the
+  agent to enable it in that session.
+
 ## Long conversations
 
 Past the fold limit in Settings, the earlier part of a conversation

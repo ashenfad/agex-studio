@@ -369,6 +369,15 @@ work and yields leadership to a waiting tab. A discarded tab simply
 loses its locks. The next tick reconciles durable claims and catches up
 from the local heartbeat, subject to the world's lateness rules.
 
+The **Schedules** panel reads committed definitions and retained
+outcomes through `scheduleStatuses`. Pause sets a browser-local hold
+by session and schedule name in `localStorage` before requesting a
+stop for the matching running call. The shared hold policy checks on
+each admission and reports the reason in `ws-cron ls`. A file pause
+is independent. Run now admits a manual `runFire` under the session
+gate and retains the turn lock through settlement, sharing the clock's
+file refresh and inbox delivery paths.
+
 A scheduled shell runs on a fork with the session's grants. It needs
 no model unless a command uses one. A nonempty `ws-wake` or a failure
 can leave a held inbox note. Only the existing watcher starts a turn,
