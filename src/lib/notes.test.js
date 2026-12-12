@@ -139,6 +139,7 @@ describe("the end of a call that ran on in the background", () => {
             ],
         });
 
+        await wake.ended("completed");
         await inbox.put("Call t4 (test_app: read #n) finished after 2.0 s. Its result:\n2", { kind: "mechanism", label: CALLS_LABEL, call: "t4" });
         await inbox.put("And make it blue.");
         const [spoke] = await wake.take(inbox, await wake.next(inbox));

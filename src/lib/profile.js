@@ -5,13 +5,14 @@
  */
 
 import workerUrl from "@agex-ts/world/worker?worker&url";
-import { commandFactory, curlCommand, httpHost, wsGit, wsPs } from "@agex-ts/world";
+import { commandFactory, curlCommand, httpHost, scheduleCommands, wsGit, wsPs } from "@agex-ts/world";
 import { AGEX_GUIDE, Agent, AiSdkProvider, agentTasks } from "agex-ts";
 import { runEsbuildCommand } from "./esbuild-terminal.js";
 import { buildModel, thinkingOf, visionOf } from "./model.js";
 import { dbHost } from "./agent-db.js";
 import { mediaHost } from "./media.js";
 import { pdfHost } from "./pdf.js";
+import { scheduleHold } from "./schedules.js";
 import { scriptedNow } from "./scripted.js";
 import { getSettings } from "./settings.js";
 import { SKILLS } from "./skills/index.js";
@@ -92,7 +93,7 @@ const agentFetch = (input, init) => fetch(input, { ...init, credentials: "omit" 
  * studio's host objects (`web`, `media`, `pdf`, `db` for the session's
  * app database, `http` for requests, `browser` for the session's tabs,
  * and `agex` for tasks the agent's code defines); `esbuild`, `curl`,
- * `ws-git` and `ws-ps` in the terminal; and the studio's
+ * `ws-git`, `ws-ps`, `ws-at` and `ws-cron` in the terminal; and the studio's
  * skills (`skills/`: a directory each), mounted read-only under
  * /workspace/skills. A session's secrets are its own (`profileFor`).
  */
@@ -107,7 +108,10 @@ export const PROFILE = {
     hostObjects: { web: webHost(), media: mediaHost(), pdf: pdfHost(), db: dbHost(), http: httpHost({ fetch: agentFetch }), browser: browserHost(), agex },
     // ws-git: the agent's own git, which brings a delegate's work back;
     // ws-ps: its calls still running (a test, a delegate), to list and kill
-    commands: { esbuild, curl: curlCommand({ fetch: agentFetch }), "ws-git": wsGit, "ws-ps": wsPs },
+    commands: {
+        esbuild, curl: curlCommand({ fetch: agentFetch }), "ws-git": wsGit, "ws-ps": wsPs,
+        ...scheduleCommands({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, hold: scheduleHold }),
+    },
     skills: SKILLS,
 };
 

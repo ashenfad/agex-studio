@@ -120,6 +120,25 @@ and report back. It decides when to; you can also ask for it.
   you come back, the strip shows it as interrupted, and the next turn
   is told, so the agent can pick up what it left or ask again.
 
+## Reminders and scheduled checks
+
+Ask the agent to remind you in 20 minutes, run a check every hour, or
+list, pause or remove its schedules. Keep the session open in a Studio
+tab. You can switch to another chat in that tab. Browsers can delay
+timers in hidden tabs and suspend them while asleep.
+
+The commands live in the session's `cron/` folder. They can use the
+session's tools and grants, including paid services. **Stop** ends the
+current turn. Ask the agent to pause a schedule to stop future runs.
+A command can leave the agent a note, which shares the limit of ten
+automatic turns per tab with delegates.
+
+When you reopen a session, a recent missed check can run immediately.
+A reminder can run up to an hour late by default. Notes wait for you
+to write before starting a turn in a newly opened tab. Tabs in one
+browser profile share a clock for this session. If you sync the session
+to another device, each device can run its own copy.
+
 ## What it can't do
 
 The agent can reach public web pages and APIs your browser can, and

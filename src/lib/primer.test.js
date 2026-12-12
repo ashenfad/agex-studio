@@ -16,6 +16,11 @@ describe("primer", () => {
         expect(primer(DEFAULTS)).toContain("[the plan](/workspace/notes/plan.md)");
     });
 
+    it("explains the open tab requirement only when given a clock", () => {
+        expect(primer(DEFAULTS)).not.toContain("ws-at");
+        expect(primer(DEFAULTS, { schedules: true })).toContain("must stay open in a Studio tab");
+    });
+
     it("points the agent at the delegation skill before it splits work", () => {
         expect(primer(DEFAULTS)).toContain("read the delegation skill");
     });

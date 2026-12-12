@@ -15,9 +15,9 @@
  * leaves the person's last request and the agent's last words instead.
  */
 
-import { messageText, thinkingOptions } from "agex-ts";
+import { thinkingOptions } from "agex-ts";
 import { buildModel, thinkingOf } from "./model.js";
-import { wordsOf } from "./notes.js";
+import { openingNotes, turnOpening, wordsOf } from "./notes.js";
 import { lastReply } from "./notify.js";
 import { doingWords, speakable } from "./persona-bridge.js";
 import { getSettings, isConfigured } from "./settings.js";
@@ -102,9 +102,9 @@ export function recapInput(session, call = null) {
  */
 export function fallbackSummary(session) {
     for (const run of [...session.runs].reverse()) {
-        const first = run.messages[0];
-        if (first?.role !== "user") continue;
-        const asked = speakable(wordsOf(messageText(first))).slice(0, 200);
+        const { text } = turnOpening(run.messages);
+        if (text === null) continue;
+        const asked = speakable(wordsOf(openingNotes(text)?.said ?? text)).slice(0, 200);
         if (asked === "") continue;
         const reply = speakable(lastReply(run)).slice(0, 200);
         return `The person last asked: "${asked}"${reply ? `, and the builder answered: "${reply}"` : ""}.`;
