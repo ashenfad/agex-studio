@@ -8,7 +8,7 @@ runs:
     - uses: actions/checkout@v4
       with:
         repository: ashenfad/agex-ts
-        ref: 36e408c1f5da6ca6fad7f937247516b3a743c266
+        ref: 24a9afefa37a9c345112cd8ae30cbd16849d5136
         path: .scheduler-sdk
         persist-credentials: false
     - shell: bash
