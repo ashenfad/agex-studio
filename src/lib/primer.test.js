@@ -16,9 +16,12 @@ describe("primer", () => {
         expect(primer(DEFAULTS)).toContain("[the plan](/workspace/notes/plan.md)");
     });
 
-    it("explains the open tab requirement only when given a clock", () => {
-        expect(primer(DEFAULTS)).not.toContain("ws-at");
-        expect(primer(DEFAULTS, { schedules: true })).toContain("must stay open in a Studio tab");
+    it("points to scheduling and explains browser timing only when given a clock", () => {
+        expect(primer(DEFAULTS)).not.toMatch(/scheduling skill|ws-at|ws-cron/);
+        const text = primer(DEFAULTS, { schedules: true });
+        expect(text).toContain("read the scheduling skill");
+        expect(text).toContain("must stay open in a Studio tab");
+        expect(text).toContain("browser timers can run late");
     });
 
     it("points the agent at the delegation skill before it splits work", () => {
