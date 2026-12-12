@@ -245,6 +245,9 @@ agent reads when the skill points to them.
   license.
 - **media**: the `media` calls, their options, voices, costs, and
   how an app uses the files.
+- **scheduling** covers [reminders and recurring checks](agent-loop.md#schedules),
+  including a TypeScript example that wakes the agent only when an item
+  comes into stock, safe previews and diagnosing failed runs.
 
 The world lists the skills in the tool instructions; the agent reads
 one with `cat`. The Files tab hides `skills/`.
