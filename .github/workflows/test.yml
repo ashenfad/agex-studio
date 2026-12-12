@@ -26,8 +26,6 @@ jobs:
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
 
-    - uses: ./.github/actions/scheduler-candidate
-
     - name: Typecheck
       run: pnpm typecheck
 
@@ -60,8 +58,6 @@ jobs:
 
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
-
-    - uses: ./.github/actions/scheduler-candidate
 
     # Playwright's Chromium, kept between runs: the lockfile pins Playwright, and with it the
     # browser; its system libraries aren't cached, so they're installed either way
