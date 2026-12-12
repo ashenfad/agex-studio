@@ -124,7 +124,7 @@ start and the contract file.
 For a long brief, pipe it in with `cat brief.md | ws-sessions ask --name hearth -`.
 Use `--wait` for an answer you need before you can continue. Add
 `--allow-nothing` for a check that only needs to report findings. A quiet
-answer sends no note and prints nothing with `--wait`. You can still read
+answer sends no note and prints nothing with plain `--wait`. You can still read
 the reason with `ws-sessions result NAME`.
 
 - **Ask them all in one turn,** one `ws-sessions ask` each, with a `--name`
@@ -136,6 +136,29 @@ the reason with `ws-sessions result NAME`.
   for. Work only outside their paths meanwhile (the wiring, docs, the
   next skeleton). Each answer comes with your next tool result, or
   starts a turn of its own; don't poll `ws-sessions list` or `result`.
+
+## Using a reply in a pipeline
+
+Use a script for fixed rules. Ask a delegate when you need judgment.
+
+```sh
+ws-sessions ask --wait --raw 'Write a short summary of report.md' > summary.md
+ws-sessions ask --wait --allow-nothing --json 'Flag anomalies in report.md' | run-ts handle.ts
+ws-sessions result --json scout
+ws-sessions list --json
+```
+
+Use `--raw` for the exact reply without the footer, including when you ask
+for JSON in your own schema. For large data, ask the delegate to write a
+file on its branch and return the path. Reply text can be shortened.
+
+Use `--json` for the answer record. In `handle.ts`, read `stdin` as a
+string and check it before calling `JSON.parse(stdin)`. Use `status`,
+`text`, `branch` and `changed` to decide what to do. A quiet answer has
+status `nothing` and a reason in `text`. Only `answered` and `nothing`
+exit successfully. A failure leaves raw stdout empty. An interrupted
+wait can leave either pipe empty. Check stderr for the job name and
+collect the answer later with `ws-sessions result --json NAME`.
 
 ## Bringing it back
 
