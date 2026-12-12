@@ -293,8 +293,8 @@
             class="icon"
             class:on={!narrow && showApp}
             onclick={toggleApp}
-            aria-label={!narrow && showApp ? 'Hide the app and files' : 'Show the app and files'}
-            title={!narrow && showApp ? 'Hide the app and files' : 'Show the app and files'}
+            aria-label={!narrow && showApp ? 'Hide the app, files and schedules' : 'Show the app, files and schedules'}
+            title={!narrow && showApp ? 'Hide the app, files and schedules' : 'Show the app, files and schedules'}
         >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="14" y1="4" x2="14" y2="20"></line></svg>
         </button>
