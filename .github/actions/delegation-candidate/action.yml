@@ -8,7 +8,7 @@ runs:
     - uses: actions/checkout@v4
       with:
         repository: ashenfad/agex-ts
-        ref: 79996a2a30b308b8cfd3d066c17968887c303753
+        ref: 8ab9370afda37ac9091eafb190de65e9198b4c57
         path: .delegation-sdk
         persist-credentials: false
     - shell: bash
