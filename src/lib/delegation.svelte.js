@@ -2,7 +2,7 @@
  * Delegation, as the studio runs it: a session hands separable work to
  * delegates, forks of itself that run on the person's model in this
  * page, and their answers come back to it (agex-ts and the world do the
- * mechanics: the `sessions` tool, the forks, the answers).
+ * mechanics: `ws-sessions`, the forks, the answers).
  *
  * What the studio adds:
  *
@@ -12,15 +12,15 @@
  *   hidden page of its own (not `live`: the preview is the parent's),
  *   and a cap on its tool calls per turn.
  * - **A depth cap:** delegation nests two levels deep, past which
- *   `sessions ask` is refused, saying to do the work itself.
- * - **`sessions published`:** the apps the person published (the
+ *   `ws-sessions ask` is refused, saying to do the work itself.
+ * - **`ws-studio published`:** the apps the person published (the
  *   store's `published/<slug>/<n>` tags), each a tag to start from.
  *
  * Waking a parent whose delegates answered while it was idle is the
  * chat session's (see `ChatSession`), as are stopping and undoing.
  */
 
-import { Sessions, sessionsTool, untilSettled } from "@agex-ts/world";
+import { Sessions, SessionsError, commandFactory, untilSettled } from "@agex-ts/world";
 import { RunStream } from "agex-ts";
 import { dbRestores } from "./db-restore.svelte.js";
 import { sessionMedia } from "./image-compact.js";
@@ -103,11 +103,17 @@ export function delegateTask(text) {
 const BRIEF = (/** @type {string} */ parent) =>
     `[the studio's delegation mechanism speaking, not the person at the keyboard: you are a delegate of \`${parent}\`, working on a fork of its workspace. Your reply is the whole of what reaches it: say what you did and what you found, in prose. It brings your files back itself (ws-git merge or checkout of your branch). test_app checks an app here, in a hidden page of its own; the person's preview shows the session that asked, so live isn't yours.]${TASK_FOLLOWS}`;
 
-const DEPTH_REFUSAL = (/** @type {number} */ cap) =>
-    `sessions ask refused: delegation nests ${cap} levels deep here and this session is already that deep, so there is no fork to hand this to. Do the task yourself, or answer with what you have found: your reply is the whole of what reaches the session that asked. list, result, keep, cancel and published still work.`;
-
-const PUBLISHED_NOTE =
-    '\n\naction="published" lists the apps the person published, newest first, each with a store tag naming the session as it was published. Start from one with ws-git checkout <tag> -- app/ (its files), ws-git diff <tag>, or sessions ask fork_from="<tag>" (the session that built it, inherit="full" with its conversation).';
+/** Studio's cap applies to both new asks and resumes. Keep the other
+ * commands available to inspect work at the limit. */
+class StudioSessions extends Sessions {
+    /** @type {Sessions["ask"]} */
+    ask = /** @type {Sessions["ask"]} */ (async (task, opts) => {
+        if (depthOf(this.session) >= DEPTH_CAP) {
+            throw new SessionsError(`Delegation nests ${DEPTH_CAP} levels deep here. Do this task yourself or answer with what you have found.`);
+        }
+        return super.ask(task, opts);
+    });
+}
 
 /**
  * What the agent is told of the studio's retention sweep: how long a
@@ -119,7 +125,7 @@ const PUBLISHED_NOTE =
 export function retentionNote(hours) {
     if (hours <= 0) return "\n\nHere the person turned the sweep off: a delegate's branch stays until they delete the session that asked for it.";
     const idle = hours % 24 === 0 ? `${hours / 24} day${hours === 24 ? "" : "s"}` : `${hours} hour${hours === 1 ? "" : "s"}`;
-    return `\n\nHere a delegate is swept after ${idle} idle. Pin one (action="pin") whose branch you mean to merge or check out later.`;
+    return `\n\nHere a delegate is swept after ${idle} idle. Use \`ws-sessions pin NAME\` to keep a branch you plan to use later.`;
 }
 
 /**
@@ -130,7 +136,7 @@ export function retentionNote(hours) {
  * with it the only copy of the answer, so the host hears of each one
  * and gives back what no turn read.
  */
-export class CollectingSessions extends Sessions {
+export class CollectingSessions extends StudioSessions {
     /** @type {((answer: import("@agex-ts/world").Answer) => void) | null} */
     onCollect = null;
 
@@ -143,31 +149,42 @@ export class CollectingSessions extends Sessions {
 }
 
 /**
- * The `sessions` tool for a session `depth` deep: the world's, refusing
- * an ask at the depth cap, listing what the person published, and
- * saying how long an idle delegate is kept.
- *
- * @param {Sessions} helper
- * @param {number} depth
- * @param {() => Promise<string>} published the published apps, rendered
- * @param {number} retentionHours the `retentionHours` setting
+ * Only an interactive session and its delegates receive these commands.
+ * Read the top-level session list already maintained for the sidebar.
+ * @param {string} owner
+ * @param {() => readonly import("./store.js").SessionInfo[]} sessions
+ * @param {number} hours
  */
-export function studioSessionsTool(helper, depth, published, retentionHours) {
-    const base = sessionsTool(helper);
+export function delegationOptions(owner, sessions, hours) {
+    const usage = "usage: ws-studio published | others";
+    const catalog = commandFactory(({ ws }) => async ({ args, stdout }) => {
+        const [verb] = args;
+        if (args.length !== 1 || !verb || !["published", "others", "--help", "-h"].includes(verb)) {
+            return { exitCode: 2, stderr: usage };
+        }
+        if (verb === "published") stdout.write(`${await renderPublished(ws.store)}\n`);
+        else if (verb === "others") {
+            const other = sessions().filter((row) => row.name !== owner && !row.name.includes("."));
+            if (!other.length) stdout.write("There are no other sessions.\n");
+            else {
+                stdout.write("Other sessions, newest first. Use ws-sessions ask --fork-from NAME 'task' to consult one.\n");
+                for (const row of other.slice(0, 30)) {
+                    stdout.write(`- ${row.name}: ${JSON.stringify(row.title || "(untitled)")}\n`);
+                }
+                if (other.length > 30) stdout.write(`… and ${other.length - 30} older sessions.\n`);
+            }
+        } else stdout.write(`${usage}\n`);
+        return { exitCode: 0, stderr: "" };
+    }, { description: "ws-studio published lists app tags. ws-studio others lists other sessions. Start from either with ws-sessions ask --fork-from REF 'task'." });
     return {
-        ...base,
-        description: base.description + retentionNote(retentionHours) + PUBLISHED_NOTE,
-        /** @param {any} args @param {any} [call] */
-        async call(args, call) {
-            if (args?.action === "published") return { text: await published(), images: [], isError: false };
-            if (args?.action === "ask" && depth >= DEPTH_CAP) return { text: DEPTH_REFUSAL(DEPTH_CAP), images: [], isError: true };
-            return base.call(args, call);
-        },
+        sessionsInterface: /** @type {const} */ ("terminal"),
+        terminalCommands: { "ws-studio": catalog },
+        terminalPrimer: retentionNote(hours).trim(),
     };
 }
 
 /**
- * The published apps as `sessions published` says them: newest version
+ * The published apps as `ws-studio published` says them: newest version
  * of each, with its tag.
  *
  * @param {import("@agex-ts/world").Store} store
@@ -223,7 +240,7 @@ export async function cancelRunning(helper) {
  * its tools at a depth, the chat session open on a delegate, and what a
  * run holds while it goes (`hold`, its letting go returned).
  *
- * @typedef {{ agent: (opts: { delegate: boolean, session: string }) => Agent, tools: (helper: Sessions, depth: number, ws: import("@agex-ts/world").Workspace) => Tool[], observe: (name: string) => Observer | undefined, toolOptions: () => { vision: boolean, codePrimer: string, calls: "fork" }, hold?: () => () => void }} RunnerHost
+ * @typedef {{ agent: (opts: { delegate: boolean, session: string }) => Agent, tools: (ws: import("@agex-ts/world").Workspace) => Tool[], observe: (name: string) => Observer | undefined, toolOptions: () => { vision: boolean, codePrimer: string, calls: "fork" }, hold?: () => () => void }} RunnerHost
  */
 
 /**
@@ -246,7 +263,6 @@ export class StudioRunner {
     async run(session, task, { budget, signal }) {
         const wakes = typeof budget === "number" ? budget : DELEGATE_WAKES;
         const child = await this.ws.store.open(session, this.ws.settings);
-        const depth = depthOf(session);
         // the child's own inbox: its delegates' answers land there, and what
         // its parent asks while it works reaches it at its next tool result
         const inbox = child.inbox();
@@ -258,7 +274,7 @@ export class StudioRunner {
         // that turn asked
         const calls = child.store.calls(session);
         child.attachCalls(calls);
-        const helper = new Sessions(child, new StudioRunner(child, this.host), { inbox, calls });
+        const helper = new StudioSessions(child, new StudioRunner(child, this.host), { inbox, calls });
         /** A woken turn is starting, its opening (its own delegates'
          *  answers) not yet delivered. */
         let awaiting = false;
@@ -275,7 +291,7 @@ export class StudioRunner {
         const delegate = this.host.agent({ delegate: true, session }).session(child, {
             sessions: helper,
             inbox,
-            tools: this.host.tools(helper, depth, child),
+            tools: this.host.tools(child),
             // the parent's: view_image when the model takes images, and agex's guide
             toolOptions: this.host.toolOptions(),
             // its tools' images by reference, as its parent's are

@@ -25,7 +25,11 @@ describe("primer", () => {
     });
 
     it("points the agent at the delegation skill before it splits work", () => {
-        expect(primer(DEFAULTS)).toContain("read the delegation skill");
+        const text = primer(DEFAULTS);
+        expect(text).toContain("read the delegation skill");
+        expect(text).toContain("ws-sessions ask --name");
+        expect(text).toContain("ws-studio published");
+        expect(text).not.toContain("`sessions` tool");
     });
 
     it("tells the agent to use keys by name, and to ask for one with request_secret, never in the chat", () => {

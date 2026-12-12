@@ -167,7 +167,7 @@ its: the tabs it opens itself. Two agents working in one tab undo each
 other's steps.
 
 ```
-sessions ask task="On ihg.com, find hotels in Lisbon for December 3 to 6 2026, two adults: each hotel's
+ws-sessions ask "On ihg.com, find hotels in Lisbon for December 3 to 6 2026, two adults: each hotel's
 nightly price and whether rooms are free. Open a tab of your own for it; don't use other tabs.
 Check the dates show on the results page. If a CAPTCHA, a login or a bot check stops you, stop and
 answer with the tab's id and what you had done. Don't book or reserve anything."
@@ -193,7 +193,7 @@ For a delegate that stopped at one: hand the tab it named to the person
 the same way, then resume it on its own branch, its conversation kept:
 
 ```
-sessions ask resume="<name>" task="The person cleared the check in tab 1234; go on from where you stopped."
+ws-sessions ask --resume NAME "The person cleared the check in tab 1234; go on from where you stopped."
 ```
 
 If the browser is stopped (the person cancelled Chrome's debugging bar,

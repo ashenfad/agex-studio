@@ -84,8 +84,8 @@ async function jobs(session) {
     return session.jobs.map((j) => [j.name, j.status]);
 }
 
-const ASK = step({ tool_calls: [{ name: "sessions", args: { action: "ask", task: "look around", name: "scout" } }] });
-const WAITED = step({ tool_calls: [{ name: "sessions", args: { action: "ask", task: "look around", name: "scout", wait: true } }] });
+const ASK = step({ tool_calls: [{ name: "terminal", args: { command: "ws-sessions ask --name scout 'look around'" } }] });
+const WAITED = step({ tool_calls: [{ name: "terminal", args: { command: "ws-sessions ask --name scout --wait 'look around'" } }] });
 
 /**
  * The person stops `session`'s turn the moment a `sessions` call takes a
@@ -294,7 +294,7 @@ describe("a session's delegates", () => {
             if (isDelegate(request)) return step({ text: "Found three facts." });
             calls += 1;
             if (calls === 1) return WAITED;
-            if (calls === 3) return step({ tool_calls: [{ name: "sessions", args: { action: "result", name: "scout" } }] });
+            if (calls === 3) return step({ tool_calls: [{ name: "terminal", args: { command: "ws-sessions result scout" } }] });
             return step({ text: "Read them." });
         };
         await session.say("go");
@@ -304,6 +304,78 @@ describe("a session's delegates", () => {
         await session.say("show me that again");
         expect(session.runs[1]?.status).toBe("cancelled");
         expect(await session.inbox?.pending()).toEqual([]);
+    });
+
+    it("records a collection for undo even when a pipe hides the delegate's answer", async () => {
+        const { session } = await openSession();
+        let calls = 0;
+        respond = (sent) => {
+            if (isDelegate(sent)) return step({ text: "Three facts." });
+            calls += 1;
+            if (calls === 1) return WAITED;
+            if (calls === 3) return step({ tool_calls: [{ name: "terminal", args: { command: "ws-sessions result scout | wc -l" } }] });
+            return step({ text: "Done." });
+        };
+        await session.say("look");
+        await session.say("count lines");
+        expect(JSON.stringify(session.runs[1]?.messages)).not.toContain("Three facts.");
+        await session.undo(/** @type {string} */ (session.runs[1]?.runId));
+        expect((await session.inbox?.pending())?.map((n) => n.label)).toEqual(["delegate s1.scout"]);
+    });
+
+    it("keeps a quiet answer without waking the parent", async () => {
+        const { session } = await openSession();
+        let calls = 0;
+        let brief = "";
+        respond = (sent) => {
+            if (isDelegate(sent)) {
+                brief = JSON.stringify(sent);
+                return step({ text: "NOTHING\nNo exceptions." });
+            }
+            if (++calls === 1) return step({ tool_calls: [{ name: "terminal", args: { command: "ws-sessions ask --allow-nothing --name scout check" } }] });
+            return step({ text: "Asked." });
+        };
+        await session.say("check");
+        await until(async () => (await jobs(session))[0]?.[1] === "nothing");
+        expect(brief).toContain("answer NOTHING");
+        expect(session.runs).toHaveLength(1);
+        expect(await session.inbox?.pending()).toEqual([]);
+        expect((await session.helper?.result("scout"))?.text).toBe("No exceptions.");
+        expect(session.unread).toEqual([]);
+    });
+
+    it("lists the Studio catalog in the interactive terminal alone", async () => {
+        const { session } = await openSession();
+        session.studio.sessions = ["s1", "other", "other.scout"].map((name) => ({ name, title: "Project", createdAt: 1, updatedAt: 1 }));
+        let calls = 0;
+        respond = () => ++calls === 1
+            ? step({ tool_calls: [{ name: "terminal", args: { command: "ws-studio published && ws-studio others" } }] })
+            : step({ text: "Done." });
+        await session.say("list");
+        const record = JSON.stringify(session.runs[0]?.messages);
+        expect(record).toContain("published nothing");
+        expect(record).toContain("- other: ");
+        expect(record).not.toContain("- s1: ");
+        expect(record).not.toContain("other.scout");
+        expect((await session.ws?.terminal("ws-studio others"))?.exitCode).not.toBe(0);
+    });
+
+    it("refuses a third level in the terminal", async () => {
+        const { store, session } = await openSession();
+        const seen = new Set();
+        let refusal = "";
+        respond = (sent) => {
+            const level = sent.some(([, text]) => text.includes("delegate of `s1.scout`")) ? 2 : isDelegate(sent) ? 1 : 0;
+            if (!seen.has(level)) {
+                seen.add(level);
+                return WAITED;
+            }
+            if (level === 2) refusal = sent.at(-1)?.[1] ?? "";
+            return step({ text: "Done." });
+        };
+        await session.say("try nesting");
+        expect(refusal).toContain("nests 2 levels");
+        expect(await store.sessions()).toEqual(["s1", "s1.scout", "s1.scout.scout"]);
     });
 
     it("whose own delegates are kept in the store, so a later run of theirs still has them", async () => {
@@ -318,7 +390,7 @@ describe("a session's delegates", () => {
             if (of(sent, "s1.scout")) return step({ text: "Dug three holes." });
             if (of(sent, "s1")) {
                 scout += 1;
-                if (scout === 1) return step({ tool_calls: [{ name: "sessions", args: { action: "ask", task: "dig", name: "digger" } }] });
+                if (scout === 1) return step({ tool_calls: [{ name: "terminal", args: { command: "ws-sessions ask --name digger 'dig'" } }] });
                 if (listing) {
                     listing = false;
                     listed = last;
@@ -326,7 +398,7 @@ describe("a session's delegates", () => {
                 }
                 if (last.includes("list your delegates")) {
                     listing = true;
-                    return step({ tool_calls: [{ name: "sessions", args: { action: "list" } }] });
+                    return step({ tool_calls: [{ name: "terminal", args: { command: "ws-sessions list" } }] });
                 }
                 return step({ text: "Noted." });
             }
@@ -357,8 +429,8 @@ describe("a session's delegates", () => {
             if (of(sent, "s1.scout")) return step({ text: "Dug three holes." });
             if (of(sent, "s1")) {
                 scout += 1;
-                if (scout === 1) return step({ tool_calls: [{ name: "sessions", args: { action: "ask", task: "dig", name: "digger" } }] });
-                if (scout === 2) return step({ tool_calls: [{ name: "sessions", args: { action: "pin", name: "digger" } }] });
+                if (scout === 1) return step({ tool_calls: [{ name: "terminal", args: { command: "ws-sessions ask --name digger 'dig'" } }] });
+                if (scout === 2) return step({ tool_calls: [{ name: "terminal", args: { command: "ws-sessions pin digger" } }] });
                 return step({ text: "Noted." });
             }
             if (asked) return step({ text: "Noted." });

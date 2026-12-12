@@ -18,8 +18,8 @@ how it shows what comes back. The code is `ChatSession` in
    budget isn't 0.
 3. Opens an agex-ts `Session` over the workspace (`#session`): the
    session's inbox, its delegation helper, and the studio's tools
-   beside the world's (`test_app`, and the `sessions` tool wrapped
-   for the depth cap).
+   beside the world's. Interactive terminals get `ws-sessions` and
+   `ws-studio` for this call only.
 4. Streams the turn (`session.stream(prompt)`), applying each
    `TurnEvent` to `live` (`#apply`), the parts `LiveTurn.svelte`
    shows: text and thinking as their deltas arrive, each tool call
@@ -263,14 +263,14 @@ or a redo isn't done while it runs.
 - `web` and `media` when the settings hold an OpenRouter key, or a
   line saying they need one;
 - `pdf`, and delegation with ws-git (separable work only; don't poll;
-  read the diff, then merge or check out; `sessions published`);
+  read the diff, then merge or check out; `ws-studio published`);
 - with vision off, how to check an app without screenshots.
 
 The world appends its own tool instructions after it.
 
 ## Delegation
 
-The agent hands separable work to delegates with the `sessions` tool:
+The agent hands separable work to delegates with `ws-sessions ask`:
 forks of the session, each a dotted branch (`<session>.<name>`) that
 runs its own turns in the page, on the person's model. The mechanics
 (asking, forking, answers as notes) are the world's `Sessions` and
@@ -286,13 +286,23 @@ agex-ts's; `delegation.svelte.js` adds:
   message is a brief from the mechanism, then the task.
 - **The delegate's agent** is the parent's, with `maxToolCalls: 60`
   (`DELEGATE_TOOL_CALLS`). It has `test_app` in a hidden page of its
-  own (`live` is refused), the `sessions` tool at its depth, and the
+  own (`live` is refused), `ws-sessions` at its depth, and the
   parent's tool options (`view_image` when the model takes images,
   `agex`'s guide).
-- **A depth cap**: `DEPTH_CAP`, 2. At that depth `sessions ask` is
-  refused, saying to do the work itself (`studioSessionsTool`).
-- **`sessions published`**: the published apps, from the store's
-  `published/<slug>/<n>` tags (`renderPublished`).
+- **A depth cap**: `DEPTH_CAP`, 2. At that depth `ws-sessions ask` is
+  refused, saying to do the work itself (`StudioSessions`).
+- **`ws-studio published`**: the published apps, from the store's
+  `published/<slug>/<n>` tags (`renderPublished`). `ws-studio others`
+  lists other top-level sessions from the sidebar. The workspace profile
+  carries neither command into scheduled runs or app snapshots.
+
+With `--allow-nothing`, a delegate can answer `NOTHING` on the first line.
+The job strip shows “nothing to report” and the reason stays available
+through `ws-sessions result`. A quiet answer never wakes the parent.
+
+The Studio plane records collected answers by run so undo can return
+an answer even when a pipeline redirected the entire result. Older
+transcripts still identify reads through the dedicated `sessions` tool.
 
 Each `ChatSession` owns one `Sessions` helper for its workspace, so
 its delegates outlive each turn's agent. The helper keeps their runs
@@ -328,9 +338,9 @@ message, or a few seconds, before it looks again.
 delegates it asked, on the call table attached to the workspace; those
 of earlier turns go on. Undoing a turn unsays the turns it takes away
 before the checkout: `calls.unsay` of their runs stops what they
-asked, which the agent is then never told of and `sessions list` no
+asked, which the agent is then never told of and `ws-sessions list` no
 longer shows. The answers those turns had read (a delegate's note in
-the turn, or a `sessions result`) go back in the inbox, unread, for
+the turn, or a `ws-sessions result`) go back in the inbox, unread, for
 the turn that replaces them, unless their own ask was unsaid too; a
 redo, bringing those turns back, takes them out again while they still
 wait. After an undo nothing wakes the session until the person writes.

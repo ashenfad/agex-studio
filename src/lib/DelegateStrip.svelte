@@ -32,6 +32,7 @@
 
     const LABEL = /** @type {Record<string, string>} */ ({
         answered: 'answered',
+        nothing: 'nothing to report',
         declined: 'declined',
         capped: 'ran out of turns',
         failed: 'failed',

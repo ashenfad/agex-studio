@@ -34,7 +34,7 @@ function step(o) {
 /** Whether a request is a delegate's: its brief opens its conversation. @param {Sent} sent */
 const isDelegate = (sent) => sent.some(([role, text]) => role === "user" && text.includes("you are a delegate of"));
 
-const ASK = step({ tool_calls: [{ name: "sessions", args: { action: "ask", task: "look around", name: "scout" } }] });
+const ASK = step({ tool_calls: [{ name: "terminal", args: { command: "ws-sessions ask --name scout 'look around'" } }] });
 
 /** A promise and what settles it. */
 function later() {
