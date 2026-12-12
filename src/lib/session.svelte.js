@@ -380,12 +380,20 @@ export class ChatSession {
             this.#calls = calls;
             this.#unlisten = inbox.listen((notes) => this.#delivered(notes));
             const helper = new CollectingSessions(this.ws, new StudioRunner(this.ws, runnerHost(this)), { inbox, calls });
-            helper.onCollect = (answer) => {
+            helper.onCollect = async (answer) => {
                 this.#collected.push(answer);
                 // A pipe or redirect can hide every byte of an answer. Record
                 // the read alongside its turn so undo never parses shell text.
                 const run = this.ws?.currentTurn?.runId;
-                if (run) this.ws?.plane(PLANE).set(`collected/${run}`, this.#collected.map((a) => ({ name: a.branch, started: a.provenance.started })));
+                if (!run || !this.ws || answer.branch === null) return;
+                const plane = this.ws.plane(PLANE);
+                const key = `collected/${run}`;
+                // Resume uses the same run id but starts a fresh #collected.
+                // Read the committed prefix and any pending writes in this turn.
+                const previous = await plane.get(key);
+                const started = answer.provenance.started;
+                const read = { name: answer.branch, started: typeof started === "number" ? started : null };
+                plane.set(key, [...(Array.isArray(previous) ? previous : []), read]);
             };
             this.helper = helper;
             // a page just opened starts nothing on its own: what waits (answers
@@ -1501,7 +1509,7 @@ export class ChatSession {
         const plane = this.ws?.plane(PLANE);
         const owed = [];
         for (const run of cut) {
-            const reads = /** @type {{ name: string, started: number }[] | undefined} */ (await plane?.get(`collected/${run.runId}`));
+            const reads = /** @type {{ name: string, started: number | null }[] | null | undefined} */ (await plane?.get(`collected/${run.runId}`));
             if (reads) owed.push(...reads);
         }
         await calls.unsay(cut.map((run) => run.runId));

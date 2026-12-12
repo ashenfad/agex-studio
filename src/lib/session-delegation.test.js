@@ -323,6 +323,30 @@ describe("a session's delegates", () => {
         expect((await session.inbox?.pending())?.map((n) => n.label)).toEqual(["delegate s1.scout"]);
     });
 
+    it("undo restores piped reads from both sides of a provider interruption", async () => {
+        const { session } = await openSession();
+        let calls = 0;
+        respond = (sent) => {
+            if (isDelegate(sent)) return step({ text: "Report." });
+            calls += 1;
+            if (calls === 2) return step({ fail: "provider" });
+            if (calls === 1 || calls === 3) {
+                const name = calls === 1 ? "first" : "second";
+                return step({ tool_calls: [{ name: "terminal", args: { command: `ws-sessions result ${name} | wc -l` } }] });
+            }
+            return step({ text: "Counted." });
+        };
+        for (const name of ["first", "second"]) await session.helper?.ask("check", { name, wait: true });
+        await session.say("count");
+        expect(session.interrupted).toBe(true);
+        await session.resume();
+        expect(session.runs[0]?.status).toBe("completed");
+        const reads = await session.ws?.plane("studio").get(`collected/${session.runs[0]?.runId}`);
+        expect(reads).toEqual([expect.objectContaining({ name: "s1.first" }), expect.objectContaining({ name: "s1.second" })]);
+        await session.undo(/** @type {string} */ (session.runs[0]?.runId));
+        expect((await session.inbox?.pending())?.map((n) => n.label).sort()).toEqual(["delegate s1.first", "delegate s1.second"]);
+    });
+
     it("keeps a quiet answer without waking the parent", async () => {
         const { session } = await openSession();
         let calls = 0;

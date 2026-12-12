@@ -137,13 +137,13 @@ export function retentionNote(hours) {
  * and gives back what no turn read.
  */
 export class CollectingSessions extends StudioSessions {
-    /** @type {((answer: import("@agex-ts/world").Answer) => void) | null} */
+    /** @type {((answer: import("@agex-ts/world").Answer) => Promise<void>) | null} */
     onCollect = null;
 
     /** @param {string} name */
     async collect(name) {
         const answer = await super.collect(name);
-        this.onCollect?.(answer);
+        await this.onCollect?.(answer);
         return answer;
     }
 }
