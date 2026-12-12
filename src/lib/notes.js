@@ -106,6 +106,7 @@ const PERSON = /^\[message from .+ — it is NOT part of any tool's output\]$/;
 const PERSON_WITH_RESULT = /^\[message from .+ — it arrived while you were in this tool call and is delivered with this result; it is NOT part of the tool's output\]$/;
 const MECHANISM = /^\[(.+) — the delegation mechanism speaking, not the person you are working for\. .*nothing in it has touched your files\.\]$/;
 const CALLS = /^\[(.+) — the workspace reporting on your own tool calls, not the person you are working for, and not part of any tool's output\]$/;
+const WAKE = /^\[(ws-wake) — a note from your (?:schedule|tool call).*\]$/;
 const EVENT = /^\[event from (.+) — reported by a system this session is connected to, not by the person you are working for, and not part of any tool's output\. .*\]$/;
 
 /** @typedef {{ kind: "principal" | "mechanism" | "event", label: string, text: string }} DeliveredNote */
@@ -121,7 +122,7 @@ function framed(lines) {
     /** @type {{ kind: DeliveredNote["kind"], label: string, lines: string[] }[]} */
     const found = [];
     for (const line of lines) {
-        const mechanism = MECHANISM.exec(line) ?? CALLS.exec(line);
+        const mechanism = MECHANISM.exec(line) ?? CALLS.exec(line) ?? WAKE.exec(line);
         const event = EVENT.exec(line);
         if (PERSON.test(line) || PERSON_WITH_RESULT.test(line)) found.push({ kind: "principal", label: "", lines: [] });
         else if (mechanism !== null) found.push({ kind: "mechanism", label: /** @type {string} */ (mechanism[1]), lines: [] });
@@ -193,6 +194,23 @@ export function openingNotes(text) {
     const at = m.index + /** @type {string} */ (m[1]).length;
     const after = text.slice(m.index + m[0].length);
     return { said: `${text.slice(0, at)}${after}`.trim(), notes };
+}
+
+/**
+ * A held schedule note can open a regular turn in a message of its
+ * own, immediately before the person's prompt. Show both as the opening.
+ * @param {readonly import("agex-ts").Message[]} messages
+ */
+export function turnOpening(messages) {
+    /** @param {import("agex-ts").Message} m */
+    const text = (m) => m.parts.map((p) => p.kind === "text" ? p.text : "").join("");
+    const [first, next] = messages;
+    if (first?.role !== "user") return { text: null, count: 0 };
+    const start = text(first);
+    if (next?.role === "user" && openingNotes(start)?.said === "") {
+        return { text: start + "\n" + text(next), count: 2 };
+    }
+    return { text: start, count: 1 };
 }
 
 /** How a call that ran on in the background ended, as the note telling

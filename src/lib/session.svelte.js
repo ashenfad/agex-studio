@@ -25,6 +25,7 @@ import { requestSitesTool } from "./request-sites.js";
 import { browserTool } from "./browser-tool.js";
 import { setVariablesTool } from "./set-variables.js";
 import { keepUnchanged } from "./runs.js";
+import { SessionClock, scheduleHold } from "./schedules.js";
 import { scriptedNow } from "./scripted.js";
 import { getSettings, isConfigured } from "./settings.js";
 import { looking } from "./status.js";
@@ -302,14 +303,16 @@ export class ChatSession {
      *  over, say), as the strip shows them, copied with the jobs.
      *  @type {{ id: string, tool: string, summary: string, started: number }[]} */
     background = $state([]);
-    /** Whether what waits in the inbox starts a turn: up to `WAKES` of
-     *  them before the person writes again, none after a turn that
-     *  didn't complete until they do. */
+    /** @type {SessionClock | null} */
+    #clock = null;
+    /** Scheduled notes and delegates share the same wake budget. */
     #wake = new Wake(WAKES);
     /** Stops the loop that watches the inbox. @type {AbortController | null} */
     #watching = null;
     /** The last look found another tab's turn running on the session. */
     #turnElsewhere = false;
+    /** When a failed automatic turn can try again, in epoch milliseconds. */
+    #retryAt = Infinity;
     /** What wakes that loop early, when what it waits on may have
      *  changed: a turn ended, the person spoke.
      *  @type {Set<() => void>} */
@@ -379,7 +382,7 @@ export class ChatSession {
             this.helper = helper;
             // a page just opened starts nothing on its own: what waits (answers
             // that landed with no page open, delegates found lost) waits for the person
-            this.#wake.ended("cancelled");
+            await this.#wake.ended("cancelled");
             await holdPage();
             await this.#takeLeftovers();
         }
@@ -387,6 +390,20 @@ export class ChatSession {
         if (!this.readonly) {
             await this.syncJobs();
             this.#watch();
+            if (this.ws.settings.profile.commands?.["ws-cron"] && !scheduleHold()) {
+                this.#clock = new SessionClock(this.ws, this.#gate, {
+                    live: () => !this.#leaving(),
+                    onWake: () => this.#nudge(),
+                    landed: async () => {
+                        this.redoHead = null;
+                        await this.refreshFiles();
+                        this.filesStamp++;
+                        this.appStamp++;
+                        this.onMeta();
+                    },
+                });
+                this.#clock.start();
+            }
         }
         // a delegate opened while it runs: its turn from its start, then live
         // (unless its runner's events, arriving while this opened, caught it up)
@@ -671,6 +688,19 @@ export class ChatSession {
         this.files = all.filter((p) => p !== "skills" && !p.startsWith("skills/"));
     }
 
+    /** Keep the gate while taking the turn lock, sharing it with this
+     *  tab's running schedules. A refused lock request must also free
+     *  the gate if the browser reports an error.
+     *  @param {() => void} release */
+    async #lockTurn(release) {
+        try {
+            return await (this.#clock?.takeTurn() ?? turnLock(this.name));
+        } catch (error) {
+            release();
+            throw error;
+        }
+    }
+
     /** The agent for the next turn: a new one each time, since an agent
      *  holds nothing and the settings may have changed. */
     /** @param {{ delegate?: boolean, session?: string }} [opts] a
@@ -680,7 +710,11 @@ export class ChatSession {
         const s = getSettings();
         return new Agent({
             model: scriptedNow(s) ?? buildModel(s, { session: opts.session ?? this.name }),
-            primer: primer(s, { heard: heardByVoice(this.runs), voice: !opts.delegate && this.#onCall() ? liveCall.name || "the voice" : null }),
+            primer: primer(s, {
+                heard: heardByVoice(this.runs),
+                voice: !opts.delegate && this.#onCall() ? liveCall.name || "the voice" : null,
+                schedules: !opts.delegate && this.#clock !== null,
+            }),
             settings: { thinking: thinkingOf(s), maxTokens: 16000 },
             compaction: foldBudgetOf(s) > 0 ? new Policy(foldBudgetOf(s)) : null,
             ...(opts.delegate && { maxToolCalls: DELEGATE_TOOL_CALLS }),
@@ -791,7 +825,7 @@ export class ChatSession {
                 throw new Error("the session is being deleted");
             }
             if (release === null) return await this.#queue(prompt, id);
-            const turnHeld = await turnLock(this.name);
+            const turnHeld = await this.#lockTurn(release);
             if (turnHeld === null) {
                 release();
                 // another tab's turn runs on this session: the message rides it
@@ -898,7 +932,7 @@ export class ChatSession {
     async resume() {
         const taken = await this.#gate.take("turn", ["turn", "fold"], () => this.ws !== null && this.interrupted && !this.#leaving());
         if (taken === null || this.ws === null) return taken?.();
-        const turnHeld = await turnLock(this.name);
+        const turnHeld = await this.#lockTurn(taken);
         if (turnHeld === null) {
             taken();
             this.error = TURN_ELSEWHERE;
@@ -980,9 +1014,14 @@ export class ChatSession {
                 // reached it: taken back before the session is let go, so a
                 // turn starting next doesn't take it as its own note
                 const missed = await this.#takeQueued();
-                // a turn stopped or failed: no waking until the person writes
-                this.#wake.ended(/** @type {import("@agex-ts/world").RunStatus} */ (this.#lastStatus));
-                release();
+                // A failed wake backs off. Stop waits for the person.
+                try {
+                    await this.#wake.ended(/** @type {import("@agex-ts/world").RunStatus} */ (this.#lastStatus));
+                } catch (error) {
+                    this.error = `couldn't settle the turn's notes: ${errorText(error)}`;
+                } finally {
+                    release();
+                }
                 this.#ended();
                 // the next request's size, now the turn's reply is in it
                 void this.#measure();
@@ -1263,7 +1302,8 @@ export class ChatSession {
                     console.warn(`${this.name}: watching its inbox failed:`, e);
                 }
                 // another tab's turn ends with no word here: look again soon
-                await this.#changed(this.#turnElsewhere ? 1000 : 5000, stop.signal);
+                const poll = this.#turnElsewhere ? 1000 : 5000;
+                if (!stop.signal.aborted) await this.#changed(Math.min(poll, this.#retryAt - Date.now()), stop.signal);
             }
         })();
     }
@@ -1290,16 +1330,15 @@ export class ChatSession {
     }
 
     /**
-     * A turn woken by what waits in the inbox (delegates' answers, a
-     * message another tab queued) while the session is idle, as the wake
-     * policy says: up to `WAKES` before the person writes again, none
-     * after a turn that didn't complete, and none without a model.
-     * Whether it ran one.
+     * Whether the inbox started a turn while idle. Answers and schedule
+     * notes share the wake budget. Failed wakes retry with backoff, a
+     * stop waits for the person, and queued messages refill the budget.
      */
     async #maybeWake() {
+        this.#retryAt = Infinity;
         // a sync or an edit of this session finishes first; a turn or a
         // fold nudges the watcher when it ends
-        const taken = await this.#gate.take("turn", ["turn", "fold"], () => this.ws !== null && this.helper !== null && this.#wake.on && isConfigured(getSettings()) && !this.#leaving());
+        const taken = await this.#gate.take("turn", ["turn", "fold"], () => this.ws !== null && this.helper !== null && this.#watching !== null && isConfigured(getSettings()) && !this.#leaving());
         const ws = this.ws;
         const inbox = this.inbox;
         if (taken === null || ws === null || inbox === null) {
@@ -1307,7 +1346,7 @@ export class ChatSession {
             return false;
         }
         // another tab's turn on this session reads what waits, or wakes for it after
-        const turnHeld = await turnLock(this.name);
+        const turnHeld = await this.#lockTurn(taken);
         this.#turnElsewhere = turnHeld === null;
         if (turnHeld === null) {
             taken();
@@ -1322,15 +1361,29 @@ export class ChatSession {
             release();
             throw e;
         }
+        if (decision.kind === "notYet") this.#retryAt = decision.at;
         if (decision.kind === "spent" && decision.say) {
-            this.notice = "Delegates have answered, but their answers have already started as many turns as they may since your last message. The agent will read them when you next write.";
+            this.notice = decision.reason === "failed"
+                ? "Three automatic turns failed. Write again to let the agent retry."
+                : "Automatic turns have reached their limit. The agent will read pending notes when you next write.";
         }
         if (decision.kind !== "woken" && decision.kind !== "message") {
             release();
             return false;
         }
         await this.#followHolding(release);
-        const session = this.#session(ws);
+        if (this.#watching === null) {
+            release();
+            return false;
+        }
+        /** @type {import("agex-ts").Session} */
+        let session;
+        try {
+            session = this.#session(ws);
+        } catch (error) {
+            release();
+            throw error;
+        }
         const startedAt = ws.head;
         if (decision.kind === "message") {
             // the person's words (from another tab, whose turn ended first) open
@@ -1402,7 +1455,7 @@ export class ChatSession {
             await this.reload();
             // what follows is the person's: they're editing the conversation,
             // and the answers given back wait for their next message
-            this.#wake.ended("cancelled");
+            await this.#wake.ended("cancelled");
         } finally {
             release();
         }
@@ -1625,6 +1678,8 @@ export class ChatSession {
         this.#watching?.abort();
         this.#watching = null;
         this.#unlisten();
+        await this.#clock?.close();
+        this.#clock = null;
         // its delegates stop with it: closing waits for running ones
         if (this.helper !== null) {
             await cancelRunning(this.helper);

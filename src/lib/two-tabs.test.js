@@ -5,7 +5,7 @@
  * session's shared call table, and leaves what the other runs alone.
  */
 import { Memory } from "@agex-ts/kvgit/backends/memory";
-import { Store } from "@agex-ts/world";
+import { Store, scheduleCommands } from "@agex-ts/world";
 import { ScriptedProvider } from "agex-ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeLocks, installLocks } from "./fake-locks.js";
@@ -80,6 +80,7 @@ afterEach(async () => {
     for (const session of open) await session.close();
     open = [];
     respond = () => step({ text: "(unscripted)" });
+    vi.useRealTimers();
     uninstall();
 });
 
@@ -96,9 +97,9 @@ async function tab(kv) {
     return {
         store,
         /** Session `name`, opened in this tab. @param {string} name */
-        async open(name) {
+        async open(name, profile = {}) {
             const session = new ChatSession(name, { current: null, opened: () => undefined });
-            await session.open(await store.open(name));
+            await session.open(await store.open(name, { profile }));
             open.push(session);
             return session;
         },
@@ -311,5 +312,183 @@ describe("a sync of a session another tab runs a turn on", () => {
         await b.hold(sync);
         await withoutTurns("s1", sync);
         expect(synced).toBe(2);
+    });
+});
+
+describe("a session's schedule clock", () => {
+    beforeEach(() => {
+        // Advance the browser tick without advancing storage leases or inbox waits.
+        vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    });
+
+    const profile = { commands: scheduleCommands() };
+
+    /** A committed one-shot already due when the tab opens. */
+    async function due(ws, command, name = "check") {
+        const earlier = vi.spyOn(Date, "now").mockReturnValue(Date.now() - 10000);
+        try {
+            const out = await ws.terminal(`ws-at --name ${name} +1s '${command}'`);
+            expect(out.exitCode, out.stderr).toBe(0);
+        } finally {
+            earlier.mockRestore();
+        }
+    }
+
+    it("shows a hold and dispatches nothing without Web Locks", async () => {
+        const restore = installLocks(undefined);
+        try {
+            const page = await tab(new Memory());
+            const { profileFor } = await import("./profile.js");
+            const chat = await page.open("s1", profileFor("s1"));
+            await due(chat.ws, 'ws-wake "never"');
+            await vi.advanceTimersByTimeAsync(6000);
+            expect((await chat.ws.terminal("ws-cron ls")).stdout).toContain("need Web Locks");
+            expect(await chat.inbox.pending()).toEqual([]);
+        } finally {
+            restore();
+        }
+    });
+
+    it("waits for the definition to be committed", async () => {
+        const page = await tab(new Memory());
+        const chat = await page.open("s1", profile);
+        const dueAt = new Date(Date.now() - 60000).toISOString().replace(/\.\d+Z$/, "Z");
+        await chat.ws.files.write("cron/wait.cron", `# home=s1 since=${dueAt} tz=UTC\n@at ${dueAt}  ws-wake "committed"\n`);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(await chat.inbox.pending()).toEqual([]);
+        await chat.ws.commit({ tool: "test" });
+        await vi.advanceTimersByTimeAsync(3000);
+        await until(async () => (await chat.inbox.pending()).length === 1);
+        expect((await chat.inbox.pending())[0].text).toBe("committed");
+    });
+
+    it("catches up on open, leaving the held note for the first message", async () => {
+        const page = await tab(new Memory());
+        const { profileFor } = await import("./profile.js");
+        const studio = profileFor("s1");
+        const ws = await page.store.open("s1", { profile: studio });
+        await due(ws, 'echo ready > report.txt && ws-wake "report ready"');
+        await ws.close();
+        const chat = await page.open("s1", studio);
+        await until(async () => (await chat.inbox.pending()).length === 1 && chat.files.includes("report.txt"));
+        expect(chat.runs).toHaveLength(0);
+        await chat.say("What's new?");
+        const { openingNotes, turnOpening } = await import("./notes.js");
+        const { transcriptText, personTurns } = await import("./titles.js");
+        const opening = turnOpening(chat.runs[0].messages);
+        expect(openingNotes(opening.text)).toEqual({
+            notes: [{ kind: "mechanism", label: "ws-wake", text: "report ready" }],
+            said: "What's new?",
+        });
+        expect(personTurns(chat.runs)).toBe(1);
+        expect(transcriptText(chat.runs)).toContain("user: What's new?");
+        expect(transcriptText(chat.runs)).not.toContain("report ready");
+        expect(await chat.inbox.pending()).toEqual([]);
+    });
+
+    it("lets the tab running the turn fire, then wakes exactly one tab", async () => {
+        const kv = new Memory();
+        const fired = [];
+        const here = (id) => ({ commands: { ...profile.commands, mark: async () => { fired.push(id); } } });
+        const a = await (await tab(kv)).open("s1", here("a"));
+        const b = await (await tab(kv)).open("s1", here("b"));
+        await a.say("first");
+        const go = later();
+        finish.push(go.settle);
+        let woke = 0;
+        respond = async (sent) => {
+            if (sent.some(([, text]) => text.includes("new reading"))) woke++;
+            else await go.promise;
+            return step({ text: "Done." });
+        };
+        const turn = b.say("second");
+        await until(() => b.busy);
+        await due(b.ws, 'mark && ws-wake "new reading"');
+        await vi.advanceTimersByTimeAsync(3000);
+        await until(async () => (await b.inbox.pending()).length === 1);
+        expect(fired).toEqual(["b"]);
+        expect(woke).toBe(0);
+        go.settle();
+        await turn;
+        await until(async () => woke === 1 && !a.busy && !b.busy && !(await b.inbox.pending()).length);
+        await vi.advanceTimersByTimeAsync(6000);
+        await a.syncJobs();
+        await b.syncJobs();
+        expect(a.runs).toHaveLength(3);
+        expect(b.runs).toHaveLength(3);
+        expect(fired).toEqual(["b"]);
+        expect(woke).toBe(1);
+    });
+
+    it("releases the turn lock if settling a wake fails", async () => {
+        const kv = new Memory();
+        const a = await (await tab(kv)).open("s1", profile);
+        const b = await (await tab(kv)).open("s1", profile);
+        const { Wake } = await import("@agex-ts/world");
+        const end = vi.spyOn(Wake.prototype, "ended").mockRejectedValueOnce(new Error("offline"));
+        try {
+            await a.say("first");
+            expect(a.error).toContain("offline");
+            await b.say("second");
+            expect(openedWith(b)).toEqual(["first", "second"]);
+        } finally {
+            end.mockRestore();
+        }
+    });
+
+    it("takes a message sent in another tab during a slow fire exactly once", async () => {
+        const kv = new Memory();
+        const page = await tab(kv);
+        const go = later();
+        finish.push(go.settle);
+        const started = later();
+        const slow = async () => {
+            started.settle();
+            await go.promise;
+        };
+        const ws = await page.store.open("s1", { profile });
+        await due(ws, "slow");
+        await ws.close();
+        const a = await page.open("s1", { commands: { ...profile.commands, slow } });
+        await started.promise;
+        const b = await (await tab(kv)).open("s1", profile);
+        await b.say("when you're free");
+        expect(b.queued.map((note) => note.text)).toEqual(["when you're free"]);
+        go.settle();
+        await until(() => b.runs.length === 1 && !b.busy);
+        await a.syncJobs();
+        expect(openedWith(a)).toEqual(["when you're free"]);
+        expect(await b.inbox.pending()).toEqual([]);
+    });
+
+    it("drains an accepted fire before leadership passes, then catches up without repeating it", async () => {
+        const kv = new Memory();
+        const page = await tab(kv);
+        const go = later();
+        finish.push(go.settle);
+        const started = [];
+        const here = (id) => ({ commands: { ...profile.commands, slow: async () => {
+            started.push(id);
+            await go.promise;
+        } } });
+        const ws = await page.store.open("s1", { profile });
+        await due(ws, "slow");
+        await ws.close();
+        const a = await page.open("s1", here("a"));
+        await until(() => started.length === 1);
+        const b = await (await tab(kv)).open("s1", here("b"));
+        await due(a.ws, "slow", "another");
+        const clock = "agex-studio:clock:s1";
+        const closing = a.close();
+        await vi.advanceTimersByTimeAsync(3000);
+        expect((await locks.query()).pending.some((l) => l.name === clock)).toBe(true);
+        expect((await locks.query()).held.some((l) => l.name === "agex-studio:turn:s1")).toBe(true);
+        go.settle();
+        await closing;
+        open = [b];
+        await until(async () => !(await locks.query()).pending.some((l) => l.name === clock));
+        await until(() => started.length === 2);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(started).toEqual(["a", "b"]);
     });
 });

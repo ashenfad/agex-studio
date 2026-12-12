@@ -29,7 +29,7 @@ so the history and undo follow the tool calls.
 
 ### Terminal commands
 
-The profile adds three commands to termish's own:
+The profile extends termish with these commands.
 
 - **`esbuild <entry> --outfile=<out>`** (`esbuild-terminal.js`):
   bundles JSX/TSX under `app/` (and `helpers/`) into a module the
@@ -44,6 +44,9 @@ The profile adds three commands to termish's own:
   page, sent without its cookies or other credentials (`agentFetch` in
   `profile.js`), so a site that allows only some origins answers with
   a CORS error. A key the agent has goes in as `$NAME`; see Keys below.
+- **`ws-ps`** lists the session's running calls and lets the agent stop one.
+- **`ws-at` and `ws-cron`** manage [schedules](agent-loop.md#schedules).
+  New definitions use the browser's time zone unless given `--tz`.
 
 ## The kernel
 

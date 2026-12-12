@@ -316,9 +316,10 @@ message another tab queued), the world's wake policy (`Wake`) decides
 whether it starts a turn; one it starts runs with no prompt
 (`RunStream` with `wake: true`) and opens with what woke it. The loop
 waits for a sync of the session in flight, and starts nothing without
-a model, after a turn that didn't complete, or once `WAKES` (10) woken
-turns have run since the person last wrote; then the session shows a
-notice that the answers will be read when they next write. Any message
+a model, after a stop, interruption or failed principal turn, or once
+`WAKES` (10) automatic turns have run since the person last wrote.
+A failed automatic turn retries after a minute, then five minutes.
+Three failures in a row stop automatic turns until the person writes. Any message
 from the person, a note mid-turn included, refills the wakes. A check
 that starts nothing waits for a turn's end or the person's next
 message, or a few seconds, before it looks again.
@@ -339,7 +340,45 @@ Closing a session cancels its delegates.
 closing or reloading it stops them. The call table notices a run
 whose page is gone (its Web Lock is released) and puts a note saying
 so in the inbox, which the strip shows as lost and the next turn
-reads. A page just opened starts nothing on its own: what waits
-there waits for the person. While a turn or a delegate runs, leaving
+reads. A page just opened starts no model turn on its own. Waiting notes
+stay in the inbox until the person writes. While a turn or a delegate runs, leaving
 the page asks first (`Studio.working()`, a `beforeunload` handler in
 `App.svelte`).
+
+## Schedules
+
+`SessionClock` in `schedules.js` drives the world's `Scheduler` for each
+open top-level chat. The terminal can write schedules on a fork.
+Only definitions committed to the session's `cron/` take effect.
+
+```sh
+ws-at --name review +20m 'ws-wake "Review the results"'
+ws-cron add --name check --every 5m 'run-ts check.ts | ws-wake -'
+ws-cron ls
+ws-cron log check
+ws-cron pause check
+```
+
+The clock needs Web Locks. One tab leads each open session under
+`agex-studio:clock:<session>`. It ticks on acquisition and every three
+seconds. Dispatch requires the session's turn lock. A tab holding that
+lock for a turn ticks locally too, so a long turn can run beside a
+scheduled command. Only this tab can dispatch until both the turn and
+the commands finish. A session closing stops the timer, drains accepted
+work and yields leadership to a waiting tab. A discarded tab simply
+loses its locks. The next tick reconciles durable claims and catches up
+from the local heartbeat, subject to the world's lateness rules.
+
+A scheduled shell runs on a fork with the session's grants. It needs
+no model unless a command uses one. A nonempty `ws-wake` or a failure
+can leave a held inbox note. Only the existing watcher starts a turn,
+under the same lock and wake budget as delegate answers. Notes go at
+the opening, including before a new prompt. Opening a chat disarms
+automatic turns until the person writes there. The wake budget and
+stop state are local to each open chat in each tab.
+
+This is local to open chats on one browser origin. Hidden tabs can
+run late. Closed chats wait until reopened. Sync can copy definitions
+to another device, but claims, leadership and wake budgets do not
+travel with them. Use `$CRON_FIRE` as an idempotency key for outside
+writes. A published app has no clock of its own.

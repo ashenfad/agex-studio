@@ -7,7 +7,7 @@
      * and the rest after it.
      */
     import { CLOSING_NOTE } from 'agex-ts'
-    import { notesIn, notesOf } from './notes.js'
+    import { notesIn, notesOf, turnOpening } from './notes.js'
     import AgentItems from './AgentItems.svelte'
     import Artifact from './Artifact.svelte'
     import { artifactsOf, unembedded } from './artifacts.js'
@@ -37,8 +37,8 @@
     const textOf = (message) =>
         message.parts.map((p) => (p.kind === 'text' ? p.text : '')).join('')
 
-    const opening = $derived(run.messages[0]?.role === 'user' ? textOf(run.messages[0]) : null)
-    const rest = $derived(opening === null ? run.messages : run.messages.slice(1))
+    const opening = $derived(turnOpening(run.messages))
+    const rest = $derived(run.messages.slice(opening.count))
 
     /** The reply, as the transcript lays it out: each call with its
      *  result, and a fold's band after the message it ends at. */
@@ -87,8 +87,8 @@
     )
 </script>
 
-{#if opening !== null}
-    <TurnOpening {session} text={opening} {onUndo} {onEdit} />
+{#if opening.text !== null}
+    <TurnOpening {session} text={opening.text} {onUndo} {onEdit} />
 {/if}
 <div class="agent">
     <AgentItems {session} {at} {items} />
