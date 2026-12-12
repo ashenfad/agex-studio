@@ -89,7 +89,7 @@ failure leaves nothing half-deleted.
 
 - **A delegate's turn** that doesn't complete answers `failed`, saying
   how; the parent reads it as any answer.
-- **The depth cap**: at two levels, `sessions ask` is refused, telling
+- **The depth cap**: at two levels, `ws-sessions ask` is refused, telling
   the delegate to do the work itself.
 - **Lost delegates**: delegates run in the page, so closing or
   reloading it stops them. While a turn or a delegate runs, leaving

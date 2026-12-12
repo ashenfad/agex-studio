@@ -10,7 +10,7 @@
 import { Policy, Sessions, Wake, noteParts, renderAnswer } from "@agex-ts/world";
 import { Agent, RunStream, ScriptedProvider } from "agex-ts";
 import { dbRestores } from "./db-restore.svelte.js";
-import { CollectingSessions, DELEGATE_TOOL_CALLS, StudioRunner, WAKES, cancelRunning, depthOf, openings, renderPublished, studioSessionsTool, turnSoFar } from "./delegation.svelte.js";
+import { CollectingSessions, DELEGATE_TOOL_CALLS, StudioRunner, WAKES, cancelRunning, delegationOptions, openings, turnSoFar } from "./delegation.svelte.js";
 import { buildModel, foldBudgetOf, thinkingOf } from "./model.js";
 import { attachmentsOf, notesIn, notesOf, sharesOf, wordsOf } from "./notes.js";
 import { lastReply, lastWords, notifyTurnEnded } from "./notify.js";
@@ -132,9 +132,12 @@ function queuedBy(id) {
     return /^q\.([0-9a-f]+)\./.exec(id)?.[1] ?? null;
 }
 
-/** The published apps, for `sessions published`. */
-async function publishedNow() {
-    return renderPublished(await openStore());
+/** @param {ChatSession} owner */
+function interactiveOptions(owner) {
+    return {
+        ...toolOptionsNow(),
+        ...delegationOptions(owner.name, () => owner.studio.sessions ?? [], getSettings().retentionHours),
+    };
 }
 
 /**
@@ -142,7 +145,7 @@ async function publishedNow() {
  * delegate's), `test_app`, `request_secret`, `set_variables` and, while
  * the browser extension is here, `request_sites` (which refuse, saying to
  * name what it needs in its answer) and `browser` (in its top session's
- * tabs), the `sessions` tool at their depth, and the chat session open on
+ * tabs), `ws-sessions` at their depth, and the chat session open on
  * one, which follows its turns.
  *
  * @param {ChatSession} owner
@@ -152,7 +155,7 @@ function runnerHost(owner) {
     return {
         agent: (opts) => owner.delegateAgent(opts),
         // a delegate tests its own app, seeded with its top session's storage
-        tools: (helper, depth, ws) => [
+        tools: (ws) => [
             testAppTool({ ws, name: ws.session.split(".")[0] ?? ws.session, delegate: true }),
             // refused: a delegate says in its answer which key or sites it needs
             requestSecretTool({ name: ws.session, delegate: true }),
@@ -160,10 +163,9 @@ function runnerHost(owner) {
             setVariablesTool({ name: ws.session, delegate: true }),
             // a delegate drives a site step by step in its top session's tabs
             ...(browserExtension.status === "found" ? [requestSitesTool({ name: ws.session, delegate: true }), browserTool({ name: ws.session, delegate: true })] : []),
-            studioSessionsTool(helper, depth, publishedNow, getSettings().retentionHours),
         ],
         observe: (name) => owner.studio.opened(name),
-        toolOptions: toolOptionsNow,
+        toolOptions: () => interactiveOptions(owner),
         // a delegate's run keeps the browser extension's port up, as a turn does
         hold: () => browserExtension.hold(),
     };
@@ -355,7 +357,7 @@ export class ChatSession {
 
     /** The studio the session is open in: what the person is looking at,
      *  the sessions open beside it, and whether this one is being deleted.
-     *  @type {Pick<import("./studio.svelte.js").Studio, "current" | "opened"> & Partial<Pick<import("./studio.svelte.js").Studio, "beingDeleted">>} */
+     *  @type {Pick<import("./studio.svelte.js").Studio, "current" | "opened"> & Partial<Pick<import("./studio.svelte.js").Studio, "beingDeleted" | "sessions">>} */
     studio;
 
     /** @param {string} name @param {ChatSession["studio"]} studio */
@@ -378,7 +380,13 @@ export class ChatSession {
             this.#calls = calls;
             this.#unlisten = inbox.listen((notes) => this.#delivered(notes));
             const helper = new CollectingSessions(this.ws, new StudioRunner(this.ws, runnerHost(this)), { inbox, calls });
-            helper.onCollect = (answer) => this.#collected.push(answer);
+            helper.onCollect = (answer) => {
+                this.#collected.push(answer);
+                // A pipe or redirect can hide every byte of an answer. Record
+                // the read alongside its turn so undo never parses shell text.
+                const run = this.ws?.currentTurn?.runId;
+                if (run) this.ws?.plane(PLANE).set(`collected/${run}`, this.#collected.map((a) => ({ name: a.branch, started: a.provenance.started })));
+            };
             this.helper = helper;
             // a page just opened starts nothing on its own: what waits (answers
             // that landed with no page open, delegates found lost) waits for the person
@@ -793,14 +801,13 @@ export class ChatSession {
                 setVariablesTool(this),
                 // the browser's tools only with the extension here to reach tabs through
                 ...(browserExtension.status === "found" ? [requestSitesTool(this), browserTool(this)] : []),
-                ...(helper !== null ? [studioSessionsTool(helper, depthOf(this.name), publishedNow, getSettings().retentionHours)] : []),
                 // what the person should hear and see, while they're on a call about this session
                 ...(this.#onCall() ? [sayTool(this, liveCall.name || "the voice"), viewTool(this)] : []),
             ],
             // a test, a command or code (each run on a fork of the session)
             // runs on in the background once the person speaks, and its
             // end, a note, wakes the session as a delegate's answer does
-            toolOptions: { ...toolOptionsNow(), ...(this.inbox !== null && { detach: true, wakes: true }) },
+            toolOptions: { ...(helper ? interactiveOptions(this) : toolOptionsNow()), ...(this.inbox !== null && { detach: true, wakes: true }) },
             // its tools' images by reference, once that's on, read from the sync repo when not here
             ...sessionMedia({ store: fullImages }),
         });
@@ -1491,8 +1498,15 @@ export class ChatSession {
     async #unsay(cut) {
         const calls = this.#calls;
         if (calls === null || cut.length === 0) return [];
+        const plane = this.ws?.plane(PLANE);
+        const owed = [];
+        for (const run of cut) {
+            const reads = /** @type {{ name: string, started: number }[] | undefined} */ (await plane?.get(`collected/${run.runId}`));
+            if (reads) owed.push(...reads);
+        }
         await calls.unsay(cut.map((run) => run.runId));
-        return this.#redeliver([...answersRead(cut, this.name)].map((name) => ({ name, started: null })));
+        for (const name of answersRead(cut, this.name)) owed.push({ name, started: null });
+        return this.#redeliver(owed);
     }
 
     /**
@@ -1735,9 +1749,9 @@ export class ChatSession {
             case "ToolEnded": {
                 // a call may have written the app; the preview looks again
                 this.appStamp += 1;
-                if (event.name === "sessions") void this.syncJobs();
                 const part = this.live.find((p) => p.kind === "tool" && p.callId === event.callId);
                 if (part?.kind === "tool") {
+                    if (event.name === "sessions" || (event.name === "terminal" && String(part.args.command).includes("ws-sessions"))) void this.syncJobs();
                     part.result = event.result;
                     part.isError = event.isError;
                 }

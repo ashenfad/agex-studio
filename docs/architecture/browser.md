@@ -173,8 +173,8 @@ first; the browser adds:
 
 - **Only the session's own agent asks.** A delegate is refused, as with
   keys: it stops and answers with its blocker (its tab, what it had
-  done), the agent asks the person, then resumes it (`sessions ask
-  resume=…`) with its conversation kept. Code reports a blocked site
+  done), the agent asks the person, then resumes it (`ws-sessions ask
+  --resume NAME …`) with its conversation kept. Code reports a blocked site
   and the agent reruns it once the person has cleared it; a clearance
   the site sets is in the person's profile, so a new tab gets through.
 - **Ask early, in one card.** `request_sites` takes a list (up to

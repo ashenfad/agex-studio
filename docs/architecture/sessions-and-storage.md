@@ -328,7 +328,7 @@ publishing token, else the sync token; it needs gist access.
 
 Each publish also tags the commit published in the store,
 `published/<slug>/<n>`, with the gist and its revision in the tag's
-info; `sessions published` lists these. Store tags don't sync, so the
+info; `ws-studio published` lists these. Store tags don't sync, so the
 list is the publishing device's.
 
 **Opening.** `/run/?gist=<owner>/<id>/<slug>` follows the gist's

@@ -332,7 +332,7 @@ each scene from `references/narrated-scene.js`, and remember:
 ## Long videos with delegates
 
 A video of more than a minute, or more than five or six scenes, can be
-built a scene per delegate, in parallel (`sessions ask`). Each delegate
+built a scene per delegate, in parallel (`ws-sessions ask`). Each delegate
 is a whole agent on your model, so use three to six of them, not twenty,
 and build a short video yourself.
 

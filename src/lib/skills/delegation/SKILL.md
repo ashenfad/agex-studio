@@ -1,6 +1,6 @@
 ---
 name: delegation
-description: Split a build across delegates (`sessions ask`) so their work merges and fits — when splitting pays and when it doesn't, the contract file and owned paths to write first, a brief that stands alone, sequencing pieces that depend on each other, bringing each answer back and checking the seams. Read it before handing work to two or more delegates; a delegate reads its last section before it reports.
+description: Split a build across delegates (`ws-sessions ask`) so their work merges and fits — when splitting pays and when it doesn't, the contract file and owned paths to write first, a brief that stands alone, sequencing pieces that depend on each other, bringing each answer back and checking the seams. Read it before handing work to two or more delegates; a delegate reads its last section before it reports.
 ---
 
 # Delegation
@@ -36,9 +36,9 @@ to split it.
 
 ## Before you ask: the skeleton
 
-Delegates start from your files as they are when you ask, and none of
+Delegates start from your files at the last commit, and none of
 them sees the others' work until you merge it. Everything they share has
-to be in the files first.
+to be in the files first. Finish edits in a separate call before asking.
 
 1. **The contract, in a file** (`PLAN.md`, say). For each piece: what it
    does, the paths it owns, and every name that crosses a boundary:
@@ -113,7 +113,7 @@ others you exercised, and how); what you didn't verify; and any change
 needed outside your paths.
 ```
 
-**`inherit="full"`** gives the delegate your conversation (as of your
+**`--inherit full`** gives the delegate your conversation (as of your
 last commit) instead of a fresh start. It carries your whole context
 into every one of its calls, so use it only when what it needs is long
 and hard to write down, and commit first. Otherwise, the default fresh
@@ -121,15 +121,21 @@ start and the contract file.
 
 ## Asking
 
-- **Ask them all in one turn,** one `sessions ask` each, with a `name`
-  that says what the piece is (`name="hearth"`): its branch, answer and
+For a long brief, pipe it in with `cat brief.md | ws-sessions ask --name hearth -`.
+Use `--wait` for an answer you need before you can continue. Add
+`--allow-nothing` for a check that only needs to report findings. A quiet
+answer sends no note and prints nothing with `--wait`. You can still read
+the reason with `ws-sessions result NAME`.
+
+- **Ask them all in one turn,** one `ws-sessions ask` each, with a `--name`
+  that says what the piece is (`ws-sessions ask --name hearth 'Build the hearth'`): its branch, answer and
   transcript read by that name.
-- **Leave `paths` out.** It narrows what the delegate sees, not what it
+- **Leave `--path` out.** It narrows what the delegate sees, not what it
   owns; a narrowed delegate can't run the whole app or its tests.
 - **Then keep working, or end your turn** saying what you are waiting
   for. Work only outside their paths meanwhile (the wiring, docs, the
   next skeleton). Each answer comes with your next tool result, or
-  starts a turn of its own; don't poll `sessions list` or `result`.
+  starts a turn of its own; don't poll `ws-sessions list` or `result`.
 
 ## Bringing it back
 
@@ -143,7 +149,7 @@ For each answer:
    otherwise `ws-git checkout <name> -- <its paths>`, which leaves its
    stray files and test edits behind.
 4. **Run its tests yourself,** on your tree.
-5. **Revise** with `sessions ask resume="<name>" task="…"`: it goes on
+5. **Revise** with `ws-sessions ask --resume NAME '…'`: it goes on
    from its own branch, its conversation kept. New work on your tree as
    it is now is a new ask.
 
