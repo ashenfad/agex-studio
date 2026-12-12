@@ -30,6 +30,14 @@ If held, report the reason. Finished or expired one-shots show as
 `done`. The next successful creation with `ws-at` or `ws-cron add`
 removes those files.
 
+For a temporary check, look for `--until` in `ws-cron --help`. When
+available, add `--until +2h` or `--until 2026-12-24T17:00` to
+`ws-cron add`. Confirm the times with `ws-cron next NAME -n 5`.
+No automatic run starts at or after the cutoff, even on reopening.
+Running commands can finish. Edit `until=` to extend a finished check.
+If the option is unavailable, report that limitation. Don't leave
+an indefinite check running.
+
 ## Change a schedule
 
 Read `cron/NAME.cron` from the workspace root. Edit the time or command
