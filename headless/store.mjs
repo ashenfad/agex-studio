@@ -34,6 +34,8 @@ export async function readConfig(directory) {
         apiKey: env.OPENAI_API_KEY,
         baseURL: env.OPENAI_BASE_URL,
         repo: env.HUB_REPO,
+        signalRepo: env.HUB_SIGNAL_REPO,
+        signalToken: env.HUB_SIGNAL_TOKEN,
     };
 }
 
