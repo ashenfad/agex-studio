@@ -7,32 +7,18 @@
      */
     import { errorText } from './errors.js'
     import { pickFromDrive } from './drive-import.js'
+    import FileTree from './FileTree.svelte'
     import FileModal from './FileModal.svelte'
 
     /** @type {{ session: import('./session.svelte.js').ChatSession }} */
     let { session } = $props()
 
-    /** The folders closed, by path. */
-    let closed = $state(/** @type {Record<string, boolean>} */ ({}))
     /** @type {string | null} */
     let opened = $state(null)
     /** What came of the last add: the paths added, or what failed. */
     let added = $state('')
     /** @type {HTMLInputElement | undefined} */
     let picker = $state()
-
-    /** A listed path that prefixes another is a folder. */
-    const entries = $derived.by(() => {
-        const all = session.files
-        return all.map((path) => ({
-            path,
-            depth: path.split('/').length - 1,
-            name: path.split('/').at(-1) ?? path,
-            dir: all.some((other) => other.startsWith(`${path}/`)),
-        }))
-    })
-    /** The entries under no closed folder. */
-    const shown = $derived(entries.filter((e) => !Object.keys(closed).some((dir) => closed[dir] && e.path.startsWith(`${dir}/`))))
 
     // the list follows the work: a turn's tool calls may write files
     /** @type {ReturnType<typeof setTimeout> | null} */
@@ -84,22 +70,10 @@
     {#if added}
         <p class="added">{added} <button class="dismiss" onclick={() => (added = '')} aria-label="Dismiss">✕</button></p>
     {/if}
-    {#if entries.length === 0}
+    {#if session.files.length === 0}
         <p class="empty">No files yet. The agent's work lands here, and files you add go under <code>uploads/</code>.</p>
     {:else}
-        <ul>
-            {#each shown as e (e.path)}
-                <li style:padding-left={`${e.depth * 0.9}rem`}>
-                    {#if e.dir}
-                        <button class="row dir" onclick={() => (closed[e.path] = !closed[e.path])} aria-expanded={!closed[e.path]}>
-                            <span class="chev" class:shut={closed[e.path]}>⌄</span>{e.name}/
-                        </button>
-                    {:else}
-                        <button class="row" onclick={() => (opened = e.path)}><span class="chev"></span>{e.name}</button>
-                    {/if}
-                </li>
-            {/each}
-        </ul>
+        <FileTree paths={session.files} onOpen={(path) => (opened = path)} />
     {/if}
 </div>
 
@@ -113,41 +87,6 @@
         min-height: 0;
         overflow-y: auto;
         background: var(--bg);
-    }
-    ul {
-        list-style: none;
-        margin: 0;
-        padding: 0.5rem 0.6rem;
-    }
-    .row {
-        display: flex;
-        align-items: baseline;
-        gap: 0.3rem;
-        width: 100%;
-        background: none;
-        border: none;
-        border-radius: 4px;
-        color: var(--text);
-        cursor: pointer;
-        font: inherit;
-        font-size: 0.88rem;
-        text-align: left;
-        padding: 0.18rem 0.4rem;
-    }
-    .row:hover {
-        background: var(--surface-hover);
-    }
-    .dir {
-        color: var(--text-muted);
-    }
-    .chev {
-        display: inline-block;
-        width: 0.8rem;
-        font-size: 0.7rem;
-        transition: transform 0.15s ease;
-    }
-    .chev.shut {
-        transform: rotate(-90deg);
     }
     .added {
         display: flex;
