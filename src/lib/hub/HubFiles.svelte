@@ -73,7 +73,7 @@
             <p>{preview.message}</p>
         {:else if preview.url}
             <img src={preview.url} alt={opened} onerror={(event) => {
-                if (event.currentTarget.src === preview?.url) preview = { message: 'Couldn’t display this image.' }
+                if (event.currentTarget.getAttribute('src') === preview?.url) preview = { message: 'Couldn’t display this image.' }
             }} />
         {:else if preview.text}
             <pre><code>{preview.text}</code></pre>
