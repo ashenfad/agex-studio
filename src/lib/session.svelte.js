@@ -831,10 +831,12 @@ export class ChatSession {
      * Until one or the other, `prompt` is in `pending`.
      *
      * @param {string} prompt
+     * @param {(noteId: string | null) => void} [admitted] Receives the
+     *   queued note's ID, or null as this prompt starts its own turn.
      * @throws {NotSent} when it fails before starting a turn or being
      *   queued: the message went nowhere.
      */
-    async say(prompt) {
+    async say(prompt, admitted) {
         if (this.ws === null) throw new NotSent(new Error("the session isn't open"));
         if (this.#leaving()) throw new NotSent(new Error("the session is being deleted"));
         // the person spoke (a note mid-turn too): answers may wake the session again
@@ -859,12 +861,12 @@ export class ChatSession {
                 release();
                 throw new Error("the session is being deleted");
             }
-            if (release === null) return await this.#queue(prompt, id);
+            if (release === null) return await this.#queue(prompt, id, admitted);
             const turnHeld = await this.#lockTurn(release);
             if (turnHeld === null) {
                 release();
                 // another tab's turn runs on this session: the message rides it
-                await this.#queue(prompt, id);
+                await this.#queue(prompt, id, admitted);
                 void this.syncJobs();
                 return;
             }
@@ -882,6 +884,7 @@ export class ChatSession {
             // the live turn shows it from here, in the same step
             this.#unpend(id);
             await this.#runTurn(session, async (apply) => {
+                admitted?.(null);
                 for await (const event of session.stream(prompt)) {
                     if (event.kind === "RunStarted") this.#started(event.runId, startedAt, prompt);
                     apply(event);
@@ -941,14 +944,16 @@ export class ChatSession {
     /** Queue `prompt` for the turn running, to ride its next tool result;
      *  shown queued in the step that takes message `pendingId`, if any,
      *  out of `pending`.
-     *  @param {string} prompt @param {number} [pendingId] */
-    async #queue(prompt, pendingId) {
+     *  @param {string} prompt @param {number} [pendingId]
+     *  @param {(noteId: string) => void} [admitted] */
+    async #queue(prompt, pendingId, admitted) {
         if (this.inbox === null) throw new Error("a delegate's session takes no messages here");
         queuedHere += 1;
         const note = await this.inbox.put(prompt, { id: `q.${PAGE}.${queuedHere}` });
         this.#queuedChanged += 1;
         this.queued = [...this.queued, { id: note.id, text: prompt }];
         if (pendingId !== undefined) this.#unpend(pendingId);
+        admitted?.(note.id);
     }
 
     /** Take back a message still waiting for the turn running; whether
