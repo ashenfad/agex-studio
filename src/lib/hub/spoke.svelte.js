@@ -1,0 +1,106 @@
+import { errorText } from "../errors.js";
+import { appendPart } from "../live-parts.js";
+import { keepUnchanged } from "../runs.js";
+
+/**
+ * One view of an already opened chat. The host continues the turn
+ * between views. Subscribe before reading history so a turn ending
+ * during that read always requests a newer copy.
+ */
+export class Spoke {
+    #hub;
+    #name;
+    #read = 0;
+    #finishing = false;
+    /** @type {string | null} */
+    #runId = null;
+    /** @type {import("./contract.js").StoredRun[]} */
+    runs = $state.raw([]);
+    ready = $state(false);
+    problem = $state("");
+    busy = $state(false);
+    prompt = $state("");
+    /** @type {import("../live-parts.js").LivePart[]} */
+    live = $state([]);
+
+    /** @param {import("./contract.js").Hub} hub @param {string} name */
+    constructor(hub, name) {
+        this.#hub = hub;
+        this.#name = name;
+    }
+
+    watch() {
+        const leave = this.#hub.watch(this.#name, (update) => {
+            switch (update.type) {
+                case "snapshot":
+                    this.#start(update.live?.prompt ?? "");
+                    this.busy = update.live !== null;
+                    for (const event of update.live?.events ?? []) this.#apply(event);
+                    break;
+                case "started":
+                    this.#start(update.prompt);
+                    break;
+                case "event":
+                    if (update.prompt !== undefined) this.prompt = update.prompt;
+                    this.#apply(update.event);
+                    break;
+                case "ended":
+                    // Keep the last live frame until the stored reply replaces it.
+                    this.#finishing = true;
+                    void this.refresh();
+                    break;
+            }
+        });
+        return () => {
+            leave();
+            this.#read++;
+        };
+    }
+
+    /** @param {string} prompt */
+    #start(prompt) {
+        this.#finishing = false;
+        this.busy = true;
+        this.#runId = null;
+        this.prompt = prompt;
+        this.live = [];
+    }
+
+    /** @param {import("./contract.js").TurnEvent} event */
+    #apply(event) {
+        if (event.kind === "RunStarted") this.#runId = event.runId;
+        appendPart(this.live, event);
+    }
+
+    /** The current branch may already contain the run being streamed. */
+    async refresh() {
+        const read = ++this.#read;
+        try {
+            const runs = await this.#hub.getRuns(this.#name);
+            if (read !== this.#read) return;
+            const showing = this.#finishing ? null : this.#runId;
+            this.runs = keepUnchanged(this.runs, runs.filter((r) => r.runId !== showing));
+            this.ready = true;
+            this.problem = "";
+        } catch (e) {
+            if (read === this.#read) this.problem = errorText(e);
+        } finally {
+            if (read === this.#read && this.#finishing) {
+                this.#finishing = false;
+                this.busy = false;
+                this.#runId = null;
+                this.live = [];
+                this.prompt = "";
+            }
+        }
+    }
+
+    /** @param {string} message */
+    send(message) {
+        return this.#hub.send(this.#name, message);
+    }
+
+    stop() {
+        return this.#hub.stop(this.#name);
+    }
+}

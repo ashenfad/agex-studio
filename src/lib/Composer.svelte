@@ -17,13 +17,12 @@
     import { errorText } from './errors.js'
     import ContextMeter from './ContextMeter.svelte'
     import { isDriveImportAvailable, pickFromDrive } from './drive-import.js'
-    import { withAttachments, withShares } from './notes.js'
-    import { NotSent } from './session.svelte.js'
+    import { sendDraft } from './send-draft.js'
     import { studio } from './studio.svelte.js'
     import { isConfigured, settingsStore } from './settings.js'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession }} */
-    let { session } = $props()
+    /** @type {{ session: import('./session.svelte.js').ChatSession, spoke: import('./hub/spoke.svelte.js').Spoke }} */
+    let { session, spoke } = $props()
 
     /** @type {HTMLTextAreaElement | undefined} */
     let textarea = $state()
@@ -93,21 +92,12 @@
 
     function send() {
         if (!written || !configured || attaching) return
-        const shares = session.sharedTabs
-        const message = withAttachments(withShares(session.draft.trim(), shares), session.attached)
-        session.draft = ''
-        session.attached = []
-        session.sharedTabs = []
-        studio.shares.told(session.name, shares)
         problem = ''
-        session.say(message).catch((e) => {
-            // the turn's own failures show in the chat; a message that went
-            // nowhere comes back to the box, to send again
-            if (!(e instanceof NotSent)) return
-            studio.shares.untell(session.name, shares)
-            session.unsend(message)
-            problem = e.message
-        })
+        void sendDraft(spoke, session, studio.shares)
+    }
+
+    function stop() {
+        spoke.stop().catch((e) => (problem = errorText(e)))
     }
 
     /** @param {KeyboardEvent} e */
@@ -145,7 +135,7 @@
     }
 
     const placeholder = $derived(
-        !configured ? (session.runs.length > 0 ? 'To carry on the conversation, choose a model in settings' : 'Choose a model to start') : session.busy ? 'Add a note to the turn running (it reaches the agent with its next step)…' : 'Ask for something…',
+        !configured ? (spoke.runs.length > 0 ? 'To carry on the conversation, choose a model in settings' : 'Choose a model to start') : spoke.busy ? 'Add a note to the turn running (it reaches the agent with its next step)…' : 'Ask for something…',
     )
 </script>
 
@@ -178,8 +168,8 @@
                     e.stopPropagation()
                     menuOpen = !menuOpen
                 }}
-                disabled={!configured || session.busy || attaching}
-                title={session.busy ? 'Files attach once the turn ends' : 'Attach files'}
+                disabled={!configured || spoke.busy || attaching}
+                title={spoke.busy ? 'Files attach once the turn ends' : 'Attach files'}
                 aria-label="Attach files"
                 aria-expanded={menuOpen}
             >
@@ -196,12 +186,12 @@
         {#if problem}<span class="problem">{problem}</span>{/if}
         <span class="gap"></span>
         <ContextMeter {session} />
-        {#if (session.busy || session.folding) && !written}
-            <button class="send stop" onclick={() => session.cancel()} title={session.folding ? 'Stop folding (nothing is folded)' : 'Stop this turn (the work so far is kept)'} aria-label="Stop">
+        {#if (spoke.busy || session.folding) && !written}
+            <button class="send stop" onclick={stop} title={session.folding ? 'Stop folding (nothing is folded)' : 'Stop this turn (the work so far is kept)'} aria-label="Stop">
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
             </button>
         {:else}
-            <button class="send" onclick={send} disabled={!written || !configured || attaching} title={attaching ? 'Adding the files…' : session.busy ? 'Queue it for the turn running (Enter)' : 'Send (Enter)'} aria-label="Send">
+            <button class="send" onclick={send} disabled={!written || !configured || attaching} title={attaching ? 'Adding the files…' : spoke.busy ? 'Queue it for the turn running (Enter)' : 'Send (Enter)'} aria-label="Send">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline></svg>
             </button>
         {/if}

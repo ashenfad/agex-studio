@@ -9,6 +9,8 @@
      * session opened by a visitor, say), the conversation reads and the
      * composer waits for one.
      */
+    import { untrack } from 'svelte'
+    import { Spoke } from './hub/spoke.svelte.js'
     import { errorText, linkedParts } from './errors.js'
     import Composer from './Composer.svelte'
     import BackgroundCalls from './BackgroundCalls.svelte'
@@ -34,6 +36,20 @@
 
     /** @type {{ session: import('./session.svelte.js').ChatSession, onSettings?: () => void }} */
     let { session, onSettings = () => {} } = $props()
+
+    // The keyed chat owns only its subscription. A delegate still gets its
+    // transcript and live events from the runner that opened it.
+    const spoke = $derived(session.readonly ? null : new Spoke(studio.hub, session.name))
+    const turn = $derived(spoke ?? session)
+    $effect(() => {
+        const view = spoke
+        if (view) return untrack(() => view.watch())
+    })
+    $effect(() => {
+        // Undo, redo and another tab's sync can also move the branch.
+        void session.historyStamp
+        void spoke?.refresh()
+    })
 
     /** Undo a turn and put what the person wrote back in the message
      *  box, files attached again, to change and send anew.
@@ -80,7 +96,7 @@
 
     /** Whether a drop can attach here: files, a writable session, no turn running.
      *  @param {DragEvent} e */
-    const droppable = (e) => !session.readonly && !session.busy && isConfigured($settingsStore) && (e.dataTransfer?.types.includes('Files') ?? false)
+    const droppable = (e) => !session.readonly && !turn.busy && isConfigured($settingsStore) && (e.dataTransfer?.types.includes('Files') ?? false)
 
     /** @param {DragEvent} e */
     function onDragOver(e) {
@@ -258,8 +274,8 @@
 >
     {#if dragging}<div class="drop">Drop files to attach</div>{/if}
     <div class="messages" bind:this={list} onscroll={onScroll} onclickcapture={onClick}>
-        {#each session.runs as run, i (run.runId)}
-            {@const editable = !session.busy && !session.readonly}
+        {#each turn.runs as run, i (run.runId)}
+            {@const editable = !turn.busy && !session.readonly}
             <RunView
                 {session}
                 {run}
@@ -269,19 +285,19 @@
                 onEdit={editable ? () => edit(run) : undefined}
             />
         {/each}
-        {#if session.runs.length === 0 && !session.busy && session.queued.length === 0 && session.pending.length === 0 && !session.readonly}
+        {#if spoke?.ready && turn.runs.length === 0 && !turn.busy && session.queued.length === 0 && session.pending.length === 0 && !session.readonly}
             <EmptyState {session} {onSettings} />
         {/if}
-        {#if session.interrupted && !session.busy}
+        {#if turn.runs.at(-1)?.status === 'interrupted' && !turn.busy}
             <div class="pill attention">
                 The model's provider cut the last turn short.
                 <button onclick={() => act(() => session.resume())}>Resume it</button>
                 <button class="quiet" onclick={() => act(() => session.abandon())}>Set it aside</button>
             </div>
         {/if}
-        {#if session.busy}
+        {#if turn.busy}
             <!-- once the turn's run is read back it's drawn above, in this one's place -->
-            {#if !session.settling}<LiveTurn {session} prompt={session.prompt} parts={session.live} />{/if}
+            {#if spoke || !session.settling}<LiveTurn {session} prompt={turn.prompt} parts={turn.live} />{/if}
             <!-- the one card the session's agent asks with now, by its kind -->
             {@const askedKey = keyRequests.open(session.name)}
             {@const askedSites = siteRequests.open(session.name)}
@@ -315,13 +331,16 @@
                 <UserBubble {session} text={p.text} label={waitingFor(session.holding)} faded />
             </div>
         {/each}
+        {#if spoke?.problem}
+            <div class="error">{spoke.problem} <button onclick={() => spoke?.refresh()}>Retry</button></div>
+        {/if}
         {#if session.error}
             <div class="error">{#each linkedParts(session.error) as part, i (i)}{#if part.url}<a href={part.url} target="_blank" rel="noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}</div>
         {/if}
     </div>
-    {#if session.redoHead !== null || session.notice || (!isConfigured($settingsStore) && session.runs.length > 0)}
+    {#if session.redoHead !== null || session.notice || (!isConfigured($settingsStore) && turn.runs.length > 0)}
         <div class="pills">
-            {#if !isConfigured($settingsStore) && session.runs.length > 0}
+            {#if !isConfigured($settingsStore) && turn.runs.length > 0}
                 <div class="pill">To carry on the conversation, choose a model. <button onclick={onSettings}>Settings</button></div>
             {/if}
             {#if session.redoHead !== null}
@@ -334,13 +353,13 @@
     {/if}
     <BackgroundCalls {session} />
     <DelegateStrip {session} />
-    {#if session.readonly}
+    {#if !spoke}
     <div class="delegate-bar">
         <button onclick={() => studio.switchTo(/** @type {string} */ (session.parent))}>← back to {studio.sessions.find((s) => s.name === session.parent)?.title || session.parent}</button>
-        <span>A delegate: {session.busy ? 'working' : 'its transcript'}, read-only</span>
+        <span>A delegate: {turn.busy ? 'working' : 'its transcript'}, read-only</span>
     </div>
     {:else}
-    <div class="composer"><Composer bind:this={composer} {session} /></div>
+    <div class="composer"><Composer bind:this={composer} {session} {spoke} /></div>
     {/if}
 </div>
 
