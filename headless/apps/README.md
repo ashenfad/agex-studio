@@ -15,10 +15,10 @@ and a kvsql log in the Hub's kvgit repository.
 - `await apps.close()` disconnects clients, drains admitted work and
   closes the databases.
 
-With an adjacent built M4 agex-ts checkout, from Studio's root run
+From the Studio checkout with Node 24 and the dependencies installed, run
 
 ```sh
-node scripts/with-headless-libs.mjs ../agex-ts --test headless/apps/test.mjs headless/apps/calendar.mjs
+node --test headless/apps/test.mjs headless/apps/calendar.mjs
 ```
 
 Install Playwright Chromium or set `CHROME` to its executable. The Node

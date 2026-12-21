@@ -3,3 +3,7 @@ allowBuilds:
   # cbor-x falls back to its pure-JS path, the one browsers use.
   cbor-extract: false
   esbuild: true
+minimumReleaseAgeExclude:
+  - '@agex-ts/kvsql@0.2.1'
+  - '@agex-ts/world@0.10.2'
+  - agex-ts@0.15.2
