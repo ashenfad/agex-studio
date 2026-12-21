@@ -6,6 +6,7 @@ import { FakeLocks, installLocks } from "../fake-locks.js";
 import { lastWords } from "../notify.js";
 import { openAnywhere } from "../retention.js";
 import { statusOf } from "../status.js";
+import { RequestLedger } from "./admission.js";
 import { Spoke } from "./spoke.svelte.js";
 import { Studio } from "../studio.svelte.js";
 
@@ -59,6 +60,36 @@ afterEach(async () => {
 });
 
 describe("LocalHub", () => {
+    it("tracks identical concurrent sends by their own run and note IDs across retries", async () => {
+        await hub.openSession("one");
+        const chat = studio.opened("one");
+        const model = request();
+        const ledger = new RequestLedger();
+        const send = (id) => ledger.run(id, ["send", "one", "same"], () => hub.sendTracked("one", "same"));
+        const [started, queued, duplicate] = await Promise.all([send("a"), send("b"), send("a")]);
+        await model.asked;
+        expect(started).toEqual({ type: "started", runId: expect.any(String) });
+        expect(duplicate).toEqual(started);
+        expect(queued).toEqual({ type: "queued", id: chat.queued[0].id });
+        expect(await chat.withdraw(queued.id)).toBe(true);
+        model.reply({ text: "complete" });
+        await chat.settled();
+        expect(await send("a")).toEqual(started);
+        expect(await send("b")).toEqual(queued);
+        expect(await hub.getRuns("one")).toMatchObject([{ runId: started.runId }]);
+        expect(respond).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps an ambiguous start failure if the stream ends before RunStarted", async () => {
+        await hub.openSession("one");
+        const say = vi.spyOn(studio.opened("one"), "say").mockImplementationOnce(async (_, admit) => admit(null));
+        const ledger = new RequestLedger();
+        const send = () => ledger.run("a", ["send", "one", "go"], () => hub.sendTracked("one", "go"));
+        expect(await send()).toMatchObject({ type: "error" });
+        expect(await send()).toMatchObject({ type: "error" });
+        expect(say).toHaveBeenCalledTimes(1);
+    });
+
     it("runs a complete turn with no observers, including a tool and its undo point", async () => {
         expect(await hub.listSessions()).toHaveLength(2);
         expect(studio.openSessions()).toEqual([]);
