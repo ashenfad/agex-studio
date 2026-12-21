@@ -276,6 +276,7 @@ next pull. Verify the old revision still opens, then reconnect to the
 Hub and see the completed turn exactly once. Run without GitHub.
 
 #### 6b. Discover and pair a Hub
+See the [M6b implementation plan](hub-pairing.md).
 
 Try a private GitHub repository for signaling first. The Hub publishes
 its name and identity and polls for connection requests. A Spoke posts
