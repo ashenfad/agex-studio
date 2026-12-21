@@ -33,8 +33,6 @@
      *  message waits for them, so it goes with every file it was given. */
     let pending = $state(0)
     const attaching = $derived(pending > 0)
-    /** What went wrong attaching, or what didn't come. */
-    let problem = $state('')
     const drive = isDriveImportAvailable()
 
     const configured = $derived(isConfigured($settingsStore))
@@ -54,7 +52,7 @@
      * @param {{ name: string, bytes: Uint8Array }[]} files @param {string[]} [errors]
      */
     async function attachFiles(files, errors = []) {
-        problem = errors.join('; ')
+        session.composerProblem = errors.join('; ')
         if (files.length === 0) return
         const paths = await session.importFiles(files)
         session.attached = [...new Set([...session.attached, ...paths])]
@@ -67,7 +65,7 @@
         try {
             await fn()
         } catch (e) {
-            problem = errorText(e)
+            session.composerProblem = errorText(e)
         } finally {
             pending -= 1
         }
@@ -92,12 +90,11 @@
 
     function send() {
         if (!written || !configured || attaching) return
-        problem = ''
         void sendDraft(spoke, session, studio.shares)
     }
 
     function stop() {
-        spoke.stop().catch((e) => (problem = errorText(e)))
+        spoke.stop().catch((e) => (session.composerProblem = errorText(e)))
     }
 
     /** @param {KeyboardEvent} e */
@@ -183,7 +180,7 @@
             {/if}
             <input bind:this={picker} type="file" multiple hidden onchange={() => { const files = [...(picker?.files ?? [])]; if (picker) picker.value = ''; void attach(files) }} />
         </div>
-        {#if problem}<span class="problem">{problem}</span>{/if}
+        {#if session.composerProblem}<span class="problem">{session.composerProblem}</span>{/if}
         <span class="gap"></span>
         <ContextMeter {session} />
         {#if (spoke.busy || session.folding) && !written}

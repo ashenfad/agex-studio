@@ -11,6 +11,7 @@ import { withAttachments, withShares } from "./notes.js";
 export async function sendDraft(spoke, session, shares) {
     const tabs = session.sharedTabs;
     const message = withAttachments(withShares(session.draft.trim(), tabs), session.attached);
+    session.composerProblem = "";
     session.draft = "";
     session.attached = [];
     session.sharedTabs = [];
@@ -21,8 +22,8 @@ export async function sendDraft(spoke, session, shares) {
             shares.untell(session.name, tabs);
             session.unsend(message);
         }
-        if (result.type === "not-sent" || result.type === "error") session.error = result.message;
+        if (result.type === "not-sent" || result.type === "error") session.composerProblem = result.message;
     } catch (e) {
-        session.error = errorText(e);
+        session.composerProblem = errorText(e);
     }
 }
