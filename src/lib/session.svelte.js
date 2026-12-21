@@ -830,10 +830,12 @@ export class ChatSession {
      * @param {string} prompt
      * @param {(noteId: string | null) => void} [admitted] Receives the
      *   queued note's ID, or null as this prompt starts its own turn.
+     * @param {(runId: string) => void} [started] The run ID from this
+     *   call's own stream, if the runtime reaches RunStarted.
      * @throws {NotSent} when it fails before starting a turn or being
      *   queued: the message went nowhere.
      */
-    async say(prompt, admitted) {
+    async say(prompt, admitted, started) {
         if (this.ws === null) throw new NotSent(new Error("the session isn't open"));
         if (this.#leaving()) throw new NotSent(new Error("the session is being deleted"));
         // the person spoke (a note mid-turn too): answers may wake the session again
@@ -883,7 +885,10 @@ export class ChatSession {
             await this.#runTurn(session, async (apply) => {
                 admitted?.(null);
                 for await (const event of session.stream(prompt)) {
-                    if (event.kind === "RunStarted") this.#started(event.runId, startedAt, prompt);
+                    if (event.kind === "RunStarted") {
+                        started?.(event.runId);
+                        this.#started(event.runId, startedAt, prompt);
+                    }
                     apply(event);
                 }
             }, prompt, held);

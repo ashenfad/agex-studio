@@ -17,7 +17,7 @@ import { errorText } from "../errors.js";
  * The run's eventual outcome comes from observation, independent of send.
  *
  * @typedef {(
- *   | { type: "started" }
+ *   | { type: "started", runId?: string }
  *   | { type: "queued", id: string }
  *   | { type: "not-sent", message: string }
  *   | { type: "error", message: string }
