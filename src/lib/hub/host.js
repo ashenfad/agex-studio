@@ -1,0 +1,155 @@
+import { errorText } from "../errors.js";
+import { RequestLedger } from "./admission.js";
+import { controlActions } from "./controls.js";
+import { TurnJournal } from "./journal.js";
+import { CAPABILITIES, checkCall, negotiate } from "./protocol.js";
+import { workspaceActions } from "./workspace.js";
+
+/** @typedef {import("./protocol.js").Call} Call */
+/** @typedef {import("../session.svelte.js").ChatSession} ChatSession */
+
+/**
+ * An opt-in, in-memory host for one Studio. A connection only owns its
+ * subscriptions. All ports share admission outcomes and the same stream.
+ * Replacing this host rotates its identity, even on the same store.
+ */
+export class ReconnectHost {
+    #id = crypto.randomUUID();
+    #studio;
+    #workspace;
+    #controls;
+    #limit;
+    #ledger = new RequestLedger();
+    /** @type {Map<string, { chat: ChatSession, journal: TurnJournal }>} */
+    #sessions = new Map();
+    /** @type {Set<() => void>} */
+    #links = new Set();
+    #closed = false;
+
+    /** @param {import("../studio.svelte.js").Studio} studio */
+    constructor(studio, { replayLimit = 256 } = {}) {
+        this.#studio = studio;
+        this.#workspace = workspaceActions(studio);
+        this.#controls = controlActions(studio);
+        this.#limit = replayLimit;
+    }
+
+    get hubId() {
+        return this.#id;
+    }
+
+    /** @param {string} name */
+    async #open(name) {
+        const row = await this.#studio.hub.openSession(name);
+        const chat = this.#studio.opened(name);
+        if (this.#closed || !chat?.ws || this.#studio.beingDeleted(name)) throw new Error("session closed");
+        const prior = this.#sessions.get(name);
+        if (prior?.chat !== chat) {
+            prior?.journal.close();
+            const journal = new TurnJournal(this.#id, name, this.#studio.hub, this.#limit);
+            this.#sessions.set(name, { chat, journal });
+        }
+        return { row, chat };
+    }
+
+    /** Bind only an explicitly trusted port. No global message listener.
+     * @param {MessagePort} port @param {readonly string[]} [capabilities] */
+    serve(port, capabilities = CAPABILITIES) {
+        if (this.#closed) throw new Error("Hub closed");
+        const offered = [...capabilities];
+        /** @type {ReturnType<typeof negotiate> | undefined} */
+        let peer;
+        /** @type {Map<string, ChatSession>} */
+        const opened = new Map();
+        /** @type {Map<string, () => void>} */
+        const watches = new Map();
+        const dispose = () => {
+            if (!this.#links.delete(dispose)) return;
+            for (const leave of watches.values()) leave();
+            watches.clear();
+            port.onmessage = null;
+            port.removeEventListener("close", dispose);
+            port.postMessage({ type: "disconnect" });
+            port.close();
+        };
+        this.#links.add(dispose);
+
+        /** @param {Call} call */
+        const dispatch = async (call) => {
+            if (!peer) throw new Error("handshake required");
+            const { mutation } = checkCall(peer, call);
+            const { method, args, name, id, requestId } = call;
+            if (method === "listSessions") return this.#studio.hub.listSessions();
+            if (method === "openSession") {
+                const { chat, row } = await this.#open(name);
+                opened.set(name, chat);
+                return row;
+            }
+            if (method === "unwatch") {
+                watches.get(id)?.();
+                watches.delete(id);
+                return;
+            }
+            const entry = this.#sessions.get(name);
+            if (!entry || opened.get(name) !== entry.chat || this.#studio.opened(name) !== entry.chat ||
+                !entry.chat.ws || this.#studio.beingDeleted(name)) throw new Error("open the session first");
+            const { journal } = entry;
+            if (method === "watch") {
+                if (watches.has(id)) throw new Error("duplicate watch");
+                watches.set(id, journal.watch(args[0], (frame) => port.postMessage({ type: "frame", id, frame })));
+                return;
+            }
+            const execute = () => this.#operate(call, journal);
+            return mutation ? this.#ledger.run(/** @type {string} */ (requestId), { method, name, args }, execute) : execute();
+        };
+
+        port.addEventListener("close", dispose);
+        port.onmessageerror = dispose;
+        port.onmessage = async ({ data }) => {
+            if (data?.type === "disconnect") return dispose();
+            try {
+                if (data?.type === "hello") {
+                    if (peer) throw new Error("already connected");
+                    peer = negotiate(this.#id, offered, data);
+                    port.postMessage({ type: "welcome", ...peer });
+                    return;
+                }
+                const value = await dispatch(data);
+                if (this.#links.has(dispose)) port.postMessage({ type: "reply", id: data.id, value });
+            } catch (error) {
+                if (this.#links.has(dispose)) port.postMessage({ type: "failure", id: data?.id, message: errorText(error) });
+            }
+        };
+        return dispose;
+    }
+
+    /** @param {Call} call @param {TurnJournal} journal */
+    async #operate({ method, name, args: [a, b, c] }, journal) {
+        const hub = this.#studio.hub;
+        switch (method) {
+            case "getRuns": return hub.getRuns(name);
+            case "send": return hub.sendTracked(name, a);
+            case "stop":
+                if (!a || journal.currentRunId !== a) throw new Error("turn changed");
+                return hub.stop(name);
+            case "head": return this.#workspace.head(name);
+            case "files": return this.#workspace.files(name);
+            case "readFile": return this.#workspace.readFile(name, a);
+            case "fork": return this.#workspace.fork(name, a, b);
+            case "undo": return this.#workspace.undo(name, a, b);
+            case "approvals": return this.#controls.approvals(name);
+            case "answer": return this.#controls.answer(name, a, b);
+            case "schedules": return this.#controls.schedules(name);
+            case "controlSchedule": return this.#controls.controlSchedule(name, a, b, c);
+            default: throw new Error("unknown Hub operation");
+        }
+    }
+
+    /** End the connection service. Studio still owns its local sessions. */
+    close() {
+        this.#closed = true;
+        for (const dispose of this.#links) dispose();
+        for (const { journal } of this.#sessions.values()) journal.close();
+        this.#sessions.clear();
+    }
+}
