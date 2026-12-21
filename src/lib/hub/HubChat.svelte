@@ -158,6 +158,7 @@
     form, [role='alert'] { padding: 0 var(--gutter) .85rem; }
     [role='alert'] { color: #ffcd8a; }
     .composer { display: flex; align-items: flex-end; gap: .5rem; margin-top: .3rem; }
+    .composer button { flex: none; white-space: nowrap; }
     textarea { min-width: 0; resize: none; padding: .65rem; }
     button { min-height: 2.6rem; font: inherit; }
 </style>

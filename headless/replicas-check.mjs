@@ -1,0 +1,164 @@
+// Run after vite build. Use the shipped Studio route, the authenticated
+// loopback transport and a persistent browser profile with a cold restart.
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright";
+import { preview } from "vite";
+import { ScriptedProvider } from "agex-ts";
+import { listenHub } from "./transport/server.mjs";
+import { openHubStore } from "./store.mjs";
+import { openRuntime } from "./runtime.mjs";
+
+const root = await mkdtemp(join(tmpdir(), "studio-replicas-"));
+const vite = await preview({ preview: { port: 0, host: "127.0.0.1" }, logLevel: "error" });
+const origin = "http://127.0.0.1:" + vite.httpServer.address().port;
+const step = fields => ({ kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0, ...fields });
+const write = word => step({ tool_calls: [{ name: "terminal", args: { command: "echo " + word + " > greeting.txt" } }] });
+const model = new ScriptedProvider([
+    write("first"), step({ text: "First reply" }), write("second"), step({ text: "Second reply" }),
+]);
+const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
+let runtime, storage, server, token, context, page;
+let interrupt = false, interrupted = false;
+const transfers = [];
+
+async function start(directory, init = false) {
+    storage = await openHubStore(join(root, directory), { init, name: "My desktop" });
+    if (init) for (const name of ["home", "other"]) await (await storage.store.open(name)).close();
+    runtime = await openRuntime({ ...storage, model, runner });
+    token = crypto.randomUUID();
+    server = await listenHub({ origin, token, serve(port) {
+        let pages = 0;
+        port.addEventListener("message", ({ data }) => {
+            if (data.method === "replicaStart") {
+                transfers.push(data.name);
+                if (interrupt) pages = 2;
+            }
+            // Cut the connection after a block, before the end marker.
+            if (pages && data.method === "replicaRead" && --pages === 0) {
+                interrupted = true;
+                interrupt = false;
+                port.postMessage({ type: "disconnect" });
+            }
+        });
+        return runtime.serve(port);
+    } });
+}
+
+async function stop() {
+    await server?.close();
+    await runtime?.close();
+    storage?.close();
+    server = runtime = storage = null;
+}
+
+async function launch(offline) {
+    context = await chromium.launchPersistentContext(join(root, "device"), {
+        offline, chromiumSandbox: true, executablePath: process.env.CHROME,
+        viewport: { width: offline ? 390 : 1150, height: 850 },
+    });
+    page = await context.newPage();
+    page.setDefaultTimeout(20000);
+    page.on("pageerror", error => console.error(error.message));
+    await page.route("https://**/*", route => route.abort());
+    const response = await page.goto(origin + "/hub/", { waitUntil: "domcontentloaded" });
+    if (offline) assert.ok(response.fromServiceWorker());
+}
+
+const button = name => page.getByRole("button", { name, exact: true });
+const text = value => page.getByText(value, { exact: true });
+const message = () => page.getByLabel("Message", { exact: true });
+async function connect() {
+    await page.getByLabel("Hub URL").fill(server.url);
+    await page.getByLabel("Token").fill(token);
+    await button("Connect").click();
+}
+async function file(word) {
+    await button("Files").click();
+    await button("greeting.txt").click();
+    const dialog = page.getByRole("dialog", { name: "greeting.txt" });
+    await dialog.waitFor();
+    await dialog.locator("pre").waitFor();
+    assert.equal((await dialog.locator("pre").innerText()).trim(), word);
+    await page.keyboard.press("Escape");
+    await button("Chat").click();
+}
+
+try {
+    await start("desktop", true);
+    await launch(false);
+    await connect();
+    await button("Download home").waitFor();
+    await button("Download other").waitFor();
+    assert.deepEqual(transfers, []);
+    await button("Download home").click();
+    await message().fill("Write a greeting");
+    await button("Send").click();
+    await text("First reply").waitFor();
+    await file("first");
+    await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === "activated");
+    assert.equal(await page.evaluate(t => [localStorage, sessionStorage].some(store => JSON.stringify(store).includes(t)), token), false);
+    assert.equal(await page.evaluate(async () => (await indexedDB.databases()).some(db => db.name === "agex-studio")), false);
+    await context.close();
+
+    // The browser and the agent go their separate ways.
+    assert.equal((await runtime.send("home", "Change it", "owner")).type, "started");
+    await launch(true);
+    await text("First reply").waitFor();
+    await file("first");
+    await message().fill("Offline idea");
+    assert.ok(await button("Send").isDisabled());
+    await button("Toggle sessions").click();
+    assert.ok(await button("Download other").isDisabled());
+    for (let i = 0; i < 100 && (await runtime.studio.hub.getRuns("home")).length < 2; i++) await delay(50);
+    assert.equal((await runtime.studio.hub.getRuns("home")).length, 2);
+    await stop();
+    await context.setOffline(false);
+
+    await start("different", true);
+    await connect();
+    await page.getByText(/Different Hub/).waitFor();
+    await stop();
+    await start("desktop");
+    interrupt = true;
+    await connect();
+    await page.waitForFunction(() => document.body.innerText.includes("Connection lost"));
+    assert.equal(interrupted, true);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await text("First reply").waitFor();
+    assert.equal(await text("Second reply").count(), 0);
+    await file("first");
+    await button("Toggle sessions").click();
+    await connect();
+    await text("Second reply").waitFor();
+    assert.equal(await text("Second reply").count(), 1);
+    assert.equal(await message().inputValue(), "Offline idea");
+    assert.equal(model.seen.length, 4);
+    await button("Toggle sessions").click();
+    await file("second");
+    assert.deepEqual([...new Set(transfers)], ["home"]);
+    await button("Toggle sessions").click();
+    await page.getByRole("button", { name: /Remove download for/ }).click();
+    await button("Remove copy").click();
+    await button("Download Write a greeting").waitFor();
+    assert.equal((await runtime.studio.hub.getRuns("home")).length, 2);
+    await page.getByLabel("Studio host").selectOption("/");
+    await page.waitForURL(origin + "/");
+    await button("Show the sessions").click();
+    await page.getByLabel("Studio host").selectOption("/hub/");
+    await page.waitForURL(origin + "/hub/");
+    await button("Download Write a greeting").waitFor();
+    assert.ok(await button("Download Write a greeting").isDisabled());
+    console.log("Selective downloads, cold offline chat and files, draft, wrong Hub, interruption, retry and removal passed.");
+} catch (error) {
+    if (page && !page.isClosed()) console.error((await page.locator("body").innerText()).slice(0, 900));
+    throw error;
+} finally {
+    await context?.close();
+    await stop();
+    await vite.close();
+    await rm(root, { recursive: true, force: true });
+}
