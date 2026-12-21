@@ -1,6 +1,7 @@
 <script>
     import { RemoteHub } from "../../src/lib/hub/remote.js";
     import { Spoke } from "../../src/lib/hub/spoke.svelte.js";
+    import HubSchedules from "./HubSchedules.svelte";
     import SiteApproval from "./SiteApproval.svelte";
     import { connectHub } from "../transport/client.js";
 
@@ -149,6 +150,9 @@
 {/if}
 
 {#if view}
+    {#if hub.capabilities.includes("schedules")}
+        {#key view}<HubSchedules {hub} name={selected} />{/key}
+    {/if}
     {#each view.runs as run (run.runId)}
         <article>
             <small>{run.status} · {run.runId}</small>
@@ -217,6 +221,8 @@
         overflow-wrap: anywhere;
     }
     header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    header button { flex-shrink: 0; }
+    @media (max-width: 32rem) { h1 small { display: block; } }
     h1, h2 { font-family: Georgia, serif; margin: 0; }
     h3 { margin: 1rem 0 0; font-size: .9rem; text-transform: capitalize; }
     small { font: .82rem system-ui; color: #bdbed1; }
