@@ -881,7 +881,7 @@ function _packageRoot(spec) {
  * @param {string} source
  * @returns {Set<string>}
  */
-function _extractBareImports(source) {
+export function bareImports(source) {
     const out = new Set();
     // Static `import ... from 'spec'` / `import 'spec'` / `export ... from 'spec'`.
     // The leading `[^\w$]` prevents matching mid-identifier (e.g. `_import`).
@@ -1107,7 +1107,7 @@ function _resolveAppModules(appFiles, html, assetUrls = {}) {
     )) {
         moduleScripts.push(match[1]);
     }
-    const bareSpecs = _extractBareImports(moduleScripts.join('\n'));
+    const bareSpecs = bareImports(moduleScripts.join('\n'));
     for (const spec of bareSpecs) {
         const pkg = _packageRoot(spec);
         if (pkg in CDN_IMPORTS) continue;
