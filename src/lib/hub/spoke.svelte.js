@@ -50,7 +50,14 @@ export class Spoke {
                     void this.refresh();
                     break;
             }
-        }, () => { void this.refresh(); });
+        }, (error) => {
+            if (!error) return void this.refresh();
+            this.#read++;
+            this.#start("");
+            this.busy = this.ready = false;
+            this.runs = [];
+            this.problem = errorText(error);
+        });
         return () => {
             leave();
             this.#read++;

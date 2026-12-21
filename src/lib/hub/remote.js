@@ -3,7 +3,7 @@ import { VERSION, checkCall, negotiate } from "./protocol.js";
 
 /** @typedef {import("./journal.js").Frame} Frame */
 /** @typedef {import("./contract.js").Observation} Observation */
-/** @typedef {{name: string, listener: (update: Observation) => void, resume?: () => void, cursor: import("./journal.js").Cursor | null}} Watch */
+/** @typedef {{name: string, listener: (update: Observation) => void, resume?: (error?: Error) => void, cursor: import("./journal.js").Cursor | null}} Watch */
 /** @typedef {import("./contract.js").Hub} Hub */
 /** @typedef {ReturnType<typeof import("./workspace.js").workspaceActions>} Workspace */
 /** @typedef {ReturnType<typeof import("./controls.js").controlActions>} Controls */
@@ -62,15 +62,23 @@ export class RemoteHub {
             this.#peer = negotiate(welcome.hubId, welcome.capabilities, { ...hello, version: welcome.version });
             this.#hubId = this.#peer.hubId;
             const watches = [...this.#watches];
-            const names = new Set(watches.map(([, view]) => view.name));
-            await Promise.all([...names].map((name) => this.openSession(name)));
-            if (port !== this.#port) throw new Error("disconnected");
+            // Share each open, but isolate failures. A deleted session must
+            // not prevent another view from resuming on this connection.
+            const opens = new Map();
             await Promise.all(watches.map(async ([id, view]) => {
-                if (!this.#watches.has(id)) return;
-                await this.#subscribe(id, view);
+                if (!opens.has(view.name)) opens.set(view.name, this.openSession(view.name));
+                try {
+                    await opens.get(view.name);
+                    if (this.#port !== port || !this.#watches.has(id)) return;
+                    await this.#subscribe(id, view);
+                } catch (error) {
+                    if (this.#port === port) this.#unavailable(id, view, error);
+                    return;
+                }
                 // Even a zero-length replay may follow an interrupted history read.
-                if (this.#port === port && this.#watches.has(id)) view.resume?.();
+                if (this.#port === port && this.#watches.has(id)) this.#resume(view);
             }));
+            if (port !== this.#port) throw new Error("disconnected");
         } catch (error) {
             lost();
             throw error;
@@ -135,7 +143,24 @@ export class RemoteHub {
         return this.#call("watch", view.name, [view.cursor], undefined, id);
     }
 
-    /** @param {string} name @param {(update: Observation) => void} listener @param {() => void} [resume] */
+    /** @param {Watch} view @param {Error} [error] */
+    #resume(view, error) {
+        try {
+            view.resume?.(error);
+        } catch (cause) {
+            console.warn("a remote observer failed", cause);
+        }
+    }
+
+    /** @param {string} id @param {Watch} view @param {Error} error */
+    #unavailable(id, view, error) {
+        if (!this.#watches.delete(id)) return;
+        this.#runs.delete(view.name);
+        if (view.resume) this.#resume(view, error);
+        else console.warn("watch failed", error);
+    }
+
+    /** @param {string} name @param {(update: Observation) => void} listener @param {(error?: Error) => void} [resume] */
     watch(name, listener, resume) {
         if (!this.#peer?.capabilities.includes("turns")) throw new Error("turns unavailable");
         const id = crypto.randomUUID();
@@ -143,7 +168,7 @@ export class RemoteHub {
         this.#watches.set(id, view);
         const port = this.#port;
         this.#subscribe(id, view).catch((error) => {
-            if (port === this.#port && this.#watches.has(id)) console.warn("watch failed", error);
+            if (port === this.#port) this.#unavailable(id, view, error);
         });
         return () => {
             if (!this.#watches.delete(id) || !this.#peer) return;
