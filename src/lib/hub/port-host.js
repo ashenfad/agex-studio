@@ -6,7 +6,7 @@ import { workspaceActions } from "./workspace.js";
 
 /** @typedef {import("./protocol.js").Call} Call */
 /** @typedef {import("../session.svelte.js").ChatSession} ChatSession */
-/** @typedef {ReturnType<typeof import("./controls.js").controlActions>} Controls */
+/** @typedef {ReturnType<typeof import("./controls.js").controlActions> & {pauseBackground(name: string, paused: boolean): Promise<null>}} Controls */
 /** @typedef {import("./contract.js").SendResult} SendResult */
 /**
  * The runtime must check the expected interrupted run under the session
@@ -76,6 +76,7 @@ export class PortHost {
             switch (capability) {
                 case "approvals": return this.#controls.approvals && this.#controls.answer;
                 case "schedules": return this.#controls.schedules && this.#controls.controlSchedule;
+                case "background": return this.#controls.pauseBackground;
                 case "recovery": return capabilities.includes("turns") && hub.resume && hub.abandon;
                 default: return true;
             }
@@ -165,6 +166,7 @@ export class PortHost {
             case "approvals": return this.#controls.approvals(name);
             case "answer": return this.#controls.answer(name, a, b);
             case "schedules": return this.#controls.schedules(name);
+            case "pauseBackground": return this.#controls.pauseBackground(name, a);
             case "controlSchedule": return this.#controls.controlSchedule(name, a, b, c);
             default: throw new Error("unknown Hub operation");
         }

@@ -1,4 +1,5 @@
 import { scheduleStatuses } from "@agex-ts/world";
+import { scheduleView } from "./schedule-view.js";
 import { asks } from "../asks.svelte.js";
 import { canDelegate, scheduleHold } from "../schedules.js";
 
@@ -63,28 +64,7 @@ export function controlActions(studio) {
             const issue = chat.scheduleIssue;
             const snapshot = await scheduleStatuses(chat.ws, { hold: issue ? () => issue : scheduleHold });
             if (opened(name) !== chat) throw new Error("The session has changed.");
-            return {
-                commit: snapshot.commit,
-                issue,
-                schedules: Array.from(snapshot.schedules.values(), ({ spec, state, nextDue, hold, running, last }) => ({
-                    name: spec.name,
-                    path: spec.path,
-                    home: spec.home,
-                    revision: spec.revision,
-                    when: spec.when,
-                    tz: spec.tz,
-                    until: spec.until,
-                    paused: spec.paused,
-                    canWrite: spec.canWrite,
-                    canDelegate: canDelegate(name, spec),
-                    state,
-                    nextDue,
-                    hold,
-                    running: running && { due: running.due, started: running.started },
-                    last: last && { state: last.state, due: last.due, finished: last.finished, exit: last.exit },
-                })),
-                errors: Array.from(snapshot.errors.values(), ({ name, path, revision }) => ({ name, path, revision })),
-            };
+            return scheduleView(snapshot, issue, spec => canDelegate(name, spec));
         },
 
         /**

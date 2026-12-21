@@ -8,6 +8,13 @@ import { VERSION, checkCall, negotiate } from "./protocol.js";
 /** @typedef {ReturnType<typeof import("./workspace.js").workspaceActions>} Workspace */
 /** @typedef {ReturnType<typeof import("./controls.js").controlActions>} Controls */
 
+/** @typedef {Awaited<ReturnType<Controls["schedules"]>>} ScheduleView */
+/** @typedef {Omit<ScheduleView, "schedules"> & {
+ *   globalPaused?: boolean,
+ *   budget?: {left: number, capacity: number, nextAt: number | null},
+ *   schedules: (ScheduleView["schedules"][number] & {held?: boolean})[]
+ * }} ScheduleReport */
+
 /**
  * A Spoke-side Hub on a trusted, ordered MessagePort. Only subscriptions
  * resume automatically. Keep the request ID with the original intent
@@ -221,8 +228,13 @@ export class RemoteHub {
     approvals(name) { return this.#call("approvals", name); }
     /** @param {string} name @param {string} key @param {boolean} allowed @param {string} [id] @returns {ReturnType<Controls["answer"]>} */
     answer(name, key, allowed, id = crypto.randomUUID()) { return this.#call("answer", name, [key, allowed], id); }
-    /** @param {string} name @returns {ReturnType<Controls["schedules"]>} */
+    /** @param {string} name @returns {Promise<ScheduleReport>} */
     schedules(name) { return this.#call("schedules", name); }
+    /** Hub-wide switch on a trusted connection with the background capability.
+     * @param {string} name @param {boolean} paused @param {string} [id] @returns {Promise<null>} */
+    pauseBackground(name, paused, id = crypto.randomUUID()) {
+        return this.#call("pauseBackground", name, [paused], id);
+    }
     /** @param {string} name @param {string} job @param {string} revision @param {"pause" | "resume" | "run"} action @param {string} [id] @returns {ReturnType<Controls["controlSchedule"]>} */
     controlSchedule(name, job, revision, action, id = crypto.randomUUID()) {
         return this.#call("controlSchedule", name, [job, revision, action], id);
