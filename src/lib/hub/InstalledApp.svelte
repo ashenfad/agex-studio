@@ -15,8 +15,8 @@
     let launch = $state(0)
     /** @type {HTMLIFrameElement | undefined} */
     let frame = $state()
-    /** @type {(() => void) | undefined} */
-    let dispose
+    /** @type {Awaited<ReturnType<Installation['play']>> | undefined} */
+    let dispose = $state.raw()
     let closed = false
 
     /** Read this device only. The shell owns connections and reconnect sync. */
@@ -62,17 +62,28 @@
         launch = 0
     }
 
+    $effect(() => {
+        const player = dispose
+        if (!player || !connected || !callsPort) return
+        let port
+        try {
+            port = callsPort()
+            if (port) player.connect(port)
+        } catch (e) {
+            port?.close()
+            error = errorText(e)
+        }
+        return () => player.disconnect()
+    })
+
     async function open() {
         dispose?.()
         dispose = undefined
         launch++
         await tick()
         if (closed || !frame) return
-        let port
         try {
-            port = connected ? callsPort?.() : undefined
             const stop = await app.play(frame, {
-                callsPort: port,
                 // onWrite runs inside the database lock. Don't wait for
                 // status, which takes that same lock.
                 onWrite: () => { void readStatus() },
@@ -81,7 +92,6 @@
             if (closed) stop()
             else dispose = stop
         } catch (e) {
-            port?.close()
             launch = 0
             throw e
         }
