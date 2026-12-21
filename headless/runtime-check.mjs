@@ -27,7 +27,7 @@ async function fixture(t, model) {
         runtime.serve(port1);
         const spoke = new RemoteHub();
         await spoke.connect(port2);
-        assert.deepEqual(spoke.capabilities, ["sessions", "turns", "files", "recovery", "schedules", "background"]);
+        assert.deepEqual(spoke.capabilities, ["sessions", "turns", "files", "recovery", "schedules", "background", "replicas"]);
         await spoke.openSession("home");
         return spoke;
     };
@@ -61,4 +61,42 @@ test("the host keeps a turn and its admission across disconnected Spokes", { tim
     assert.equal((await second.listSessions())[0].title, "Test");
     await assert.rejects(second.abandon("home", run.runId), /interrupted/);
     second.disconnect();
+});
+
+test("replicas keep the installation identity and the committed head across Hub restarts", async t => {
+    const root = await mkdtemp(join(tmpdir(), "replica-"));
+    const directory = join(root, "hub");
+    t.after(() => rm(root, { recursive: true }));
+    async function inspect(init) {
+        const storage = await openHubStore(directory, { init, name: init ? "Home Studio" : undefined });
+        if (init) {
+            const ws = await storage.store.open("home");
+            await ws.files.write("calendar.txt", "Friday");
+            await ws.close();
+        }
+        const runtime = await openRuntime({ ...storage, model: new ScriptedProvider([]), runner });
+        const spoke = new RemoteHub();
+        try {
+            const { port1, port2 } = new MessageChannel();
+            runtime.serve(port1);
+            await spoke.connect(port2);
+            const roster = await spoke.replicaRoster();
+            assert.equal(roster.id, storage.identity.id);
+            assert.equal(roster.name, "Home Studio");
+            const [row] = roster.sessions;
+            assert.equal(row.name, "home");
+            const commits = await Array.fromAsync(spoke.replicaCommits("home", row.head));
+            assert.equal(commits.at(-1).hash, row.head);
+            return { roster, connection: spoke.hubId };
+        } finally {
+            spoke.disconnect();
+            await runtime.close();
+            storage.close();
+        }
+    }
+
+    const before = await inspect(true);
+    const after = await inspect(false);
+    assert.deepEqual(before.roster, after.roster);
+    assert.notEqual(before.connection, after.connection);
 });

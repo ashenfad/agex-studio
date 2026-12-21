@@ -1,3 +1,5 @@
+import { cborCodec } from "@agex-ts/kvgit";
+import { decodePack } from "@agex-ts/kvgit/github";
 import { sendFailure } from "./contract.js";
 import { VERSION, checkCall, negotiate } from "./protocol.js";
 
@@ -183,6 +185,64 @@ export class RemoteHub {
             // no reply and must never overwrite a pending watch request.
             this.#port?.postMessage({ type: "call", id, hubId: this.#hubId, method: "unwatch", name, args: [] });
         };
+    }
+
+    /** A pull belongs to this connection only. No replay on reconnect.
+     * @param {string} method @param {string} name @param {string[]} args */
+    async *#replicaBlocks(method, name, args) {
+        const port = this.#port;
+        const cursor = await this.#call(method, name, args);
+        let complete = false;
+        try {
+            const parts = [];
+            let length = 0;
+            while (port === this.#port) {
+                const page = await this.#call("replicaRead", "", [cursor]);
+                if (page === null) {
+                    complete = true;
+                    if (length) throw new Error("Incomplete replica transfer");
+                    return;
+                }
+                const { bytes, last } = page;
+                if (!(bytes instanceof Uint8Array) || !bytes.length || typeof last !== "boolean") {
+                    throw new Error("Invalid replica page");
+                }
+                parts.push(bytes);
+                length += bytes.length;
+                if (!last) continue;
+                const block = new Uint8Array(length);
+                let offset = 0;
+                for (const part of parts) {
+                    block.set(part, offset);
+                    offset += part.length;
+                }
+                parts.length = 0;
+                length = 0;
+                yield block;
+            }
+            throw new Error("Hub disconnected");
+        } finally {
+            if (!complete && port === this.#port) {
+                await this.#call("replicaCancel", "", [cursor]).catch(() => {});
+            }
+        }
+    }
+
+    /** Durable installation identity and committed top-level sessions.
+     * @returns {Promise<import("./replica-source.js").ReplicaRoster>} */
+    async replicaRoster() {
+        for await (const bytes of this.#replicaBlocks("replicaRoster", "", [])) {
+            return /** @type {import("./replica-source.js").ReplicaRoster} */ (cborCodec.decode(bytes));
+        }
+        throw new Error("Missing replica roster");
+    }
+
+    /** @param {string} name @param {string} head @param {string | null} [have]
+     * @returns {AsyncGenerator<import("@agex-ts/kvgit").WireCommit>} */
+    async *replicaCommits(name, head, have = null) {
+        for await (const bytes of this.#replicaBlocks("replicaStart", name, [head, have ?? ""])) {
+            yield* (await decodePack(bytes)).commits;
+        }
     }
 
     /** @returns {ReturnType<Hub["listSessions"]>} */

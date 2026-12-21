@@ -1,10 +1,12 @@
 import { errorText } from "../errors.js";
 import { RequestLedger } from "./admission.js";
+import { replicaTransfers } from "./replica-source.js";
 import { TurnJournal } from "./journal.js";
 import { CAPABILITIES, checkCall, negotiate } from "./protocol.js";
 import { workspaceActions } from "./workspace.js";
 
 /** @typedef {import("./protocol.js").Call} Call */
+/** @typedef {ReturnType<typeof import("./replica-source.js").replicaSource>} Replicas */
 /** @typedef {import("../session.svelte.js").ChatSession} ChatSession */
 /** @typedef {ReturnType<typeof import("./controls.js").controlActions> & {pauseBackground(name: string, paused: boolean): Promise<null>}} Controls */
 /** @typedef {import("./contract.js").SendResult} SendResult */
@@ -31,6 +33,7 @@ export class PortHost {
     #studio;
     #workspace;
     #controls;
+    #replicas;
     #limit;
     #ledger;
     /** @type {Map<string, { chat: ChatSession, journal: TurnJournal }>} */
@@ -40,11 +43,12 @@ export class PortHost {
     #closed = false;
 
     /** @param {HostStudio} studio
-     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, replayLimit?: number }} [options] */
-    constructor(studio, { ledger = new RequestLedger(), controls = {}, replayLimit = 256 } = {}) {
+     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, replicas?: Replicas, replayLimit?: number }} [options] */
+    constructor(studio, { ledger = new RequestLedger(), controls = {}, replicas, replayLimit = 256 } = {}) {
         this.#studio = studio;
         this.#workspace = workspaceActions(studio);
         this.#controls = controls;
+        this.#replicas = replicas;
         this.#ledger = ledger;
         this.#limit = replayLimit;
     }
@@ -74,6 +78,7 @@ export class PortHost {
         const { hub } = this.#studio;
         const offered = capabilities.filter((capability) => {
             switch (capability) {
+                case "replicas": return !!this.#replicas;
                 case "approvals": return this.#controls.approvals && this.#controls.answer;
                 case "schedules": return this.#controls.schedules && this.#controls.controlSchedule;
                 case "background": return this.#controls.pauseBackground;
@@ -87,10 +92,12 @@ export class PortHost {
         const opened = new Map();
         /** @type {Map<string, () => void>} */
         const watches = new Map();
+        const transfers = this.#replicas && replicaTransfers(this.#replicas);
         const dispose = () => {
             if (!this.#links.delete(dispose)) return;
             for (const leave of watches.values()) leave();
             watches.clear();
+            transfers?.close();
             port.onmessage = null;
             port.removeEventListener("close", dispose);
             port.postMessage({ type: "disconnect" });
@@ -103,6 +110,7 @@ export class PortHost {
             if (!peer) throw new Error("handshake required");
             const { mutation } = checkCall(peer, call);
             const { method, args, name, id, requestId } = call;
+            if (method.startsWith("replica")) return transfers.dispatch(method, name, args);
             if (method === "listSessions") return this.#studio.hub.listSessions();
             if (method === "openSession") {
                 const { chat, row } = await this.#open(name);
