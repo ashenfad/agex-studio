@@ -98,6 +98,8 @@ still work across tabs.
 
 ### 2. Reconnect a second view to a running turn
 
+[Milestone plan and verification](hub-reconnect.md)
+
 Run the same interface over a test transport between two browser
 contexts with separate storage. Negotiate protocol version, Hub identity
 and capabilities. Scope session IDs and cursors to the Hub. Give each
