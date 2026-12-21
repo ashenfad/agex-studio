@@ -1,15 +1,12 @@
-import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { appDbs, hostDbClient, hostDbKey } from "../app-db-clients.js";
 import { openStore } from "../store.js";
-import { announceDbChange, watchDbChanges } from "./db-notices.js";
 import { withDbLock } from "./device-db.js";
-import { serveExchange } from "./exchange.js";
+import { serveGrantedDatabase } from "./db-port.js";
 import { hubIdentity } from "./identity.js";
 import { identifier } from "./protocol.js";
-import { DatabaseExchange } from "./replica.js";
 
 /** @typedef {{hubId: string, databaseId: string}} Grant */
-/** @typedef {Pick<ConstructorParameters<typeof DatabaseExchange>[0], "db" | "repo">} WorkerDb */
+/** @typedef {Pick<ConstructorParameters<typeof import("./replica.js").DatabaseExchange>[0], "db" | "repo">} WorkerDb */
 
 /**
  * One trusted port, one grant, one private staging area. Pass the raw
@@ -19,31 +16,10 @@ import { DatabaseExchange } from "./replica.js";
  * @param {Grant & WorkerDb & {onClose?: () => void}} options
  */
 export function serveAppDatabase(port, { hubId, databaseId, db, repo, onClose }) {
-    const kv = new Memory();
-    const exchange = new DatabaseExchange({ kv, db, repo, id: databaseId });
-    const key = hostDbKey(databaseId);
-    /** @type {string | undefined} */
-    let prepared;
-    const close = serveExchange(port, {
-        kv, hubId, dbId: databaseId,
-        prepare: async () => {
-            const tip = await withDbLock(key, exchange.prepare);
-            prepared = tip.head;
-            return tip;
-        },
-        accept: async (tip) => {
-            const accepted = await withDbLock(key, () => exchange.accept(tip));
-            if (accepted && tip.head !== prepared) announceDbChange(key, channel);
-            return accepted;
-        },
-        onClose() {
-            try { channel?.close(); } catch { /* best effort */ }
-            channel = undefined;
-            onClose?.();
-        },
+    return serveGrantedDatabase(port, {
+        hubId, databaseId, db, repo, onClose,
+        key: hostDbKey(databaseId), exclusive: withDbLock,
     });
-    let channel = watchDbChanges(key, port);
-    return close;
 }
 
 /**

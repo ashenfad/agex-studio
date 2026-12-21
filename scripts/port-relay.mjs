@@ -2,7 +2,7 @@
 // Playwright's binding can't carry all of kvgit's structured-clone values.
 let next = 0;
 
-async function attach({ id, bind }) {
+export async function attach({ id, bind }) {
     const { port1, port2 } = new MessageChannel();
     const dispose = await window[bind](port1);
     function pack(_, value) {

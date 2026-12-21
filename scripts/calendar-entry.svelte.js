@@ -30,11 +30,22 @@ const calendar = `<!doctype html><html><head><title>Calendar</title></head><body
     list();
 </script></body></html>`;
 
+window.calendarOffer = async (grant, schemaVersion, revision) => {
+    const { buildAppPackage } = await import("../src/lib/hub/app-package.js");
+    return {
+        schemaVersion,
+        ...await buildAppPackage({
+            ...grant, appId: "calendar", revision, title: "Calendar",
+        }, { files: { "app/index.html": revision === "v2"
+            ? calendar.replace("SELECT day, title FROM", "SELECT day, subject AS title FROM")
+            : calendar } }),
+    };
+};
+
 window.startHub = async () => {
     const { openStore } = await import("../src/lib/store.js");
     const { appDbs } = await import("../src/lib/app-db-clients.js");
     const { hubIdentity } = await import("../src/lib/hub/identity.js");
-    const { buildAppPackage } = await import("../src/lib/hub/app-package.js");
     const { hostSessionDatabase } = await import("../src/lib/hub/app-host.js");
     const session = "calendar";
     const store = await openStore();
@@ -44,14 +55,7 @@ window.startHub = async () => {
     const grant = { session, hubId: (await hubIdentity()).id, databaseId: await appDbs.idOf(session) };
     window.serveDb = port => hostSessionDatabase(port, grant);
     window.hostQuery = (...args) => db.query(...args);
-    window.publish = async revision => ({
-        schemaVersion: (await db.info()).schemaVersion,
-        ...await buildAppPackage({
-            ...grant, appId: "calendar", revision, title: "Calendar",
-        }, { files: { "app/index.html": revision === "v2"
-            ? calendar.replace("SELECT day, title FROM", "SELECT day, subject AS title FROM")
-            : calendar } }),
-    });
+    window.publish = async revision => window.calendarOffer(grant, (await db.info()).schemaVersion, revision);
     return window.publish("v1");
 };
 
