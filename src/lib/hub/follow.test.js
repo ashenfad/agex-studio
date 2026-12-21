@@ -54,3 +54,22 @@ it("preserves an outstanding recovery warning after reconnect", async () => {
     expect(app.sync).not.toHaveBeenCalled();
     stop();
 });
+
+it("compares again if another writer notified us before acceptance lost a race", async () => {
+    const port = new EventTarget();
+    const first = Promise.withResolvers();
+    const app = {
+        status: async () => ({ warning: "" }),
+        connect: () => () => {},
+        sync: vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue({ state: "synced" }),
+    };
+    const updated = vi.fn();
+    const stop = followDatabase(app, port, updated, vi.fn());
+    await Promise.resolve();
+    expect(app.sync).toHaveBeenCalledOnce();
+    port.dispatchEvent(new MessageEvent("message", { data: { type: "changed" } }));
+    first.resolve({ state: "waiting" });
+    await vi.waitFor(() => expect(updated).toHaveBeenLastCalledWith({ state: "synced" }));
+    expect(app.sync).toHaveBeenCalledTimes(2);
+    stop();
+});
