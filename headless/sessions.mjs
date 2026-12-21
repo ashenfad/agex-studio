@@ -1,0 +1,238 @@
+// The same world, conversation format and turn events as Local Studio.
+// No DOM, Spoke lifetime, schedule clock or ambient Node execution.
+import { Agent, RunStream, Session, readRuns } from "agex-ts";
+import { sessionSummary } from "../src/lib/hub/contract.js";
+import { metaOf, PLANE } from "../src/lib/store.js";
+
+const prefix = "studio/checkpoints/";
+const encode = value => new TextEncoder().encode(JSON.stringify(value));
+const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
+
+async function read(store, name, inspect) {
+    const view = await store.resolve(name);
+    try { return await inspect(view); }
+    finally { await view.close(); }
+}
+
+function assertCurrent(last, runId) {
+    if (last?.status !== "interrupted" || last.runId !== runId) {
+        throw new Error("Expected the latest interrupted run");
+    }
+}
+
+// Each entry has at most one writer. Capture admission before releasing
+// the caller, but let the agent finish even if every viewer disconnects.
+class Chat {
+    #listeners = new Set();
+    #active;
+    #blocked = false;
+    #closing = false;
+
+    constructor(ws, session, calls, ledger) {
+        this.ws = ws;
+        this.session = session;
+        this.calls = calls;
+        this.ledger = ledger;
+        this.key = prefix + ws.session;
+        this.kv = ws.store.repo.store;
+    }
+
+    watch(listener) {
+        listener({ type: "snapshot", live: structuredClone(this.#active?.live ?? null) });
+        this.#listeners.add(listener);
+        return () => this.#listeners.delete(listener);
+    }
+
+    #emit(update) {
+        for (const listener of this.#listeners) {
+            try { listener(structuredClone(update)); }
+            catch { this.#listeners.delete(listener); }
+        }
+    }
+
+    async checkpoint(snapshot) {
+        const turn = this.#active;
+        if (!turn || turn.runId && turn.runId !== snapshot.runId) throw new Error("unexpected run checkpoint");
+        await this.kv.set(this.key, encode({ requestId: turn.requestId, snapshot }));
+        if (!turn.runId) {
+            this.ledger.bindRun(turn.requestId, snapshot.runId);
+            turn.runId = snapshot.runId;
+            turn.admitted.resolve({ type: "started", runId: snapshot.runId });
+        }
+    }
+
+    async recover({ requestId, snapshot }) {
+        const pending = this.ledger.pending().find(entry => entry.requestId === requestId);
+        if (pending && (pending.payload.name !== this.ws.session || pending.runId && pending.runId !== snapshot.runId)) {
+            throw new Error("Mismatched request for interrupted run");
+        }
+        const run = await this.session.recover(snapshot);
+        if (pending) {
+            this.ledger.recover(requestId, { value: { type: "started", runId: run.runId } });
+        }
+        await this.kv.remove(this.key);
+    }
+
+    async abandon(runId) {
+        if (this.#active || this.#blocked) throw new Error("Session unavailable");
+        const action = {};
+        this.#active = action;
+        try {
+            action.done = (async () => {
+                assertCurrent((await this.session.runs()).at(-1), runId);
+                await this.session.abandon("set aside by the owner");
+            })();
+            await action.done;
+            this.#emit({ type: "ended", status: "failed", reply: "", error: null });
+        } finally {
+            this.#active = null;
+        }
+    }
+
+    start(requestId, prompt, resumeId) {
+        if (this.#blocked) throw new Error("Restart the Hub to reconcile the last turn");
+        if (this.#active) return { type: "not-sent", message: "Session busy" };
+        const turn = { requestId, prompt, resumeId, admitted: Promise.withResolvers() };
+        this.#active = turn;
+        turn.done = this.#run(turn);
+        return turn.admitted.promise;
+    }
+
+    async #run(turn) {
+        const { prompt, resumeId, admitted } = turn;
+        try {
+            const last = (await this.session.runs()).at(-1);
+            if (resumeId !== undefined) assertCurrent(last, resumeId);
+            else if (last?.status === "interrupted") throw new Error("Resume or abandon the interrupted turn first");
+            if (this.#closing) throw new Error("Hub closing");
+            turn.live = { prompt, events: [] };
+            this.#emit({ type: "started", prompt });
+            const meta = await metaOf(this.ws);
+            if (this.#closing) throw new Error("Hub closing");
+            const onEvent = event => {
+                if (event.kind === "RunStarted" && resumeId === undefined) {
+                    const plane = this.ws.plane(PLANE);
+                    const now = Date.now();
+                    plane.set("turns/" + event.runId, { before: this.ws.head, at: now });
+                    plane.set("meta", { ...meta, updatedAt: now, createdAt: meta.createdAt || now,
+                        title: meta.title || prompt.slice(0, 80) });
+                }
+                turn.live.events.push(event);
+                this.#emit({ type: "event", event });
+            };
+            const stream = new RunStream(this.session, resumeId === undefined ? { prompt, onEvent } : { resume: true, onEvent });
+            const result = await stream.wait();
+            // The final workspace commit wins if we die before cleanup.
+            await this.kv.remove(this.key);
+            admitted.resolve({ type: "error", message: result.message ?? "Turn ended before checkpoint" });
+            this.#emit({ type: "ended", status: result.status, reply: result.text, error: result.message });
+        } catch (error) {
+            admitted.reject(error);
+            if (turn.live) {
+                // Don't advance past a possibly uncommitted result.
+                this.#blocked = true;
+                this.#emit({ type: "ended", status: "failed", reply: "", error: "Turn failed. Restart to reconcile." });
+            }
+        } finally {
+            this.#active = null;
+        }
+    }
+
+    async close() {
+        this.#closing = true;
+        this.session.cancel();
+        await this.#active?.done?.catch(() => {});
+        await this.session.close();
+        this.calls.close();
+        await this.ws.close();
+    }
+}
+
+export async function openSessions({ store, model, ledger, runner, browser, allowedSites = [], apps }) {
+    if (typeof Session.prototype.recover !== "function") throw new Error("Build the M4 agex-ts packages first");
+    const worker = runner?.worker;
+    if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
+    const agent = new Agent({ model, settings: { maxTokens: 16000 } });
+    const chats = new Map();
+    const opening = new Map();
+    let closed = false;
+
+    async function create(name) {
+        if (name.includes(".") || !await store.exists(name)) throw new Error("No such session");
+        const ws = await store.open(name, { profile: {
+            code: { worker },
+            hostObjects: apps ? { db: apps.dbHost(name) } : {},
+        } });
+        const calls = store.calls(name);
+        try {
+            ws.attachCalls(calls);
+            await calls.reconcile();
+            const tools = browser?.tools({ ws, allowedSites: () => allowedSites }) ?? [];
+            const session = agent.session(ws, {
+                tools, toolOptions: { vision: true, detach: false },
+                checkpoint: snapshot => chat.checkpoint(snapshot),
+            });
+            const chat = new Chat(ws, session, calls, ledger);
+            chats.set(name, chat);
+            return chat;
+        } catch (error) {
+            calls.close();
+            await ws.close();
+            throw error;
+        }
+    }
+
+    async function open(name) {
+        if (closed) throw new Error("Hub closed");
+        if (chats.has(name)) return chats.get(name);
+        if (!opening.has(name)) opening.set(name, create(name).finally(() => opening.delete(name)));
+        return opening.get(name);
+    }
+
+    function chat(name) {
+        if (closed || !chats.has(name)) throw new Error("Session unavailable");
+        return chats.get(name);
+    }
+
+    const summary = name => read(store, name, async ws => sessionSummary(await metaOf(ws)));
+    const hub = {
+        async listSessions() {
+            const names = (await store.sessions()).filter(name => !name.includes("."));
+            const rows = await Promise.all(names.map(summary));
+            return rows.sort((a, b) => b.updatedAt - a.updatedAt);
+        },
+        async openSession(name) {
+            await open(name);
+            return summary(name);
+        },
+        getRuns: name => read(store, chat(name).ws.session, readRuns),
+        watch: (name, listener) => chat(name).watch(listener),
+        sendTracked: (name, prompt, id) => chat(name).start(id, prompt),
+        resume: (name, runId, id) => chat(name).start(id, "(resuming)", runId),
+        abandon: (name, runId) => chat(name).abandon(runId),
+        stop(name) { chat(name).session.cancel(); },
+    };
+
+    async function close() {
+        closed = true;
+        await Promise.allSettled(opening.values());
+        await Promise.all([...chats.values()].map(c => c.close()));
+    }
+
+    // Reconcile all unfinished runs under the exclusive store lock
+    // before accepting any new connection. Never infer a retry from
+    // an admission without a checkpoint.
+    try {
+        const records = [];
+        for await (const [key, bytes] of store.repo.store.items(prefix)) {
+            const record = decode(bytes);
+            if (key !== prefix + record.snapshot.session) throw new Error("Invalid checkpoint key");
+            records.push(record);
+        }
+        for (const record of records) await (await open(record.snapshot.session)).recover(record);
+    } catch (error) {
+        await close();
+        throw error;
+    }
+    return { hub, opened: name => chats.get(name), beingDeleted: () => false, close };
+}
