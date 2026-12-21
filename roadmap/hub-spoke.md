@@ -231,12 +231,12 @@ Today `SessionClock` in `schedules.js` uses Web Locks across tabs for
 open chats. Retain that best-effort behavior in embedded Local Studio.
 Never start that clock for a connected workspace or installed replica.
 
-On the resident Hub, explicitly enroll sessions for background work.
-Persist claims, holds, history and wake limits across restarts. Reuse the
-world's schedule definitions, occurrence keys and turn admission rules.
-Move browser-local controls deliberately. Reauthorize scheduled delegation
-on the new host and preserve the definition digest check. A command can
-finish quietly, leave a note or request a turn under host policy.
+On the resident Hub, run committed schedules for all top-level sessions.
+Persist claims, holds and history across restarts. Reuse the world's
+schedule definitions, occurrence keys and turn admission rules. A command
+can finish quietly, leave a note or request a turn. Scheduled delegation
+is implicit. Charge delegate starts and automatic turns to one replenishing
+session allowance. See the [M5 plan](hub-schedules.md).
 
 Treat published app jobs as a separate milestone. Studio currently has
 no published app clock. Follow nontainer's [deployment model](https://github.com/ashenfad/nontainer/blob/main/docs/app-schedule-clock.md)
@@ -246,7 +246,7 @@ idempotent external writes. A claim cannot undo an external effect.
 
 **Exit test.** With two Spokes open, then neither, admit a due occurrence
 only once. Restart across a deadline and check catch-up, a paused job,
-a revoked grant and an uncertain external write. Confirm no Spoke runs
+a depleted allowance and an uncertain external write. Confirm no Spoke runs
 a second copy.
 
 ### 6. Pair devices and package the desktop
