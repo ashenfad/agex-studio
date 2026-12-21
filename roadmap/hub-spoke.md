@@ -53,6 +53,19 @@ The owner's private GitHub sync repo can serve two independent purposes.
 | Discovery and WebRTC signaling | Hub and connecting Spoke exchange connection details | A new handshake may have to wait. An established connection keeps working. |
 | Incremental kvgit backup | Hub writes recovery points. The owner restores to a Hub. | The Hub reports the last successful backup and retries later. Sync continues. |
 
+Configure the repo location on the Hub, for example in `.env`. Reuse
+the Hub service account's existing GitHub login. It needs no separate
+personal access token (PAT) when that login covers the required operations.
+Git fetch and push can use SSH. For API polling and the existing
+GitHub pack uploader, use an authenticated `gh` session or equivalent
+API credentials. SSH alone cannot authorize those API calls. Confine
+this access to the configured repo in trusted Hub code. Keep credentials
+out of generated code, signaling records and backups.
+
+For GitHub signaling in a browser, give each Spoke its own fine-grained
+PAT scoped to the private repo with Contents read/write access. A Spoke
+connecting directly without GitHub needs no GitHub credentials.
+
 Neither job requires the other. A private connection and local exports
 can work without GitHub or an agex-operated service. A Spoke never pulls
 from backup, uploads pending edits there or uses it to decide which
@@ -349,11 +362,11 @@ records. Unsent edits on a Spoke are outside the backup.
 **One private repo is enough for a single owner.** Keep signaling and
 backup on separate refs for organization. Explain at setup that a token
 with Contents read/write access can read and change both, including old
-history, even before pairing or after Hub revocation. Use a separate
-fine-grained token per device. When removing a lost phone, prompt the
-owner to revoke its GitHub token too. Offer a separate backup repo if
-the owner wants to restrict backup access to the Hub. Keep local exports
-on separate storage so the owner can recover if the repo is damaged.
+history, even before pairing or after Hub revocation. When removing a
+lost phone, prompt the owner to revoke its GitHub token too. Offer a
+separate backup repo if the owner wants to restrict backup access to
+the Hub. Keep local exports on separate storage so the owner can recover
+if the repo is damaged.
 Document retention, encryption and key recovery before enabling automatic
 uploads. Keep gist publishing independent.
 
