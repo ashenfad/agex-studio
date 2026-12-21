@@ -91,13 +91,24 @@ export class LocalHub {
     }
 
     /** @param {string} name @param {string} prompt */
-    async send(name, prompt) {
+    send(name, prompt) {
+        return this.#submit(name, prompt, false);
+    }
+
+    /** A remote admission that starts a turn must include its runtime ID.
+     *  @param {string} name @param {string} prompt */
+    sendTracked(name, prompt) {
+        return this.#submit(name, prompt, true);
+    }
+
+    /** @param {string} name @param {string} prompt @param {boolean} tracked */
+    async #submit(name, prompt, tracked) {
         try {
             this.#check(name);
         } catch (error) {
             return sendFailure("not-sent", error);
         }
-        return this.#track(name, this.#commands.send(name, prompt));
+        return this.#track(name, this.#commands.send(name, prompt, tracked));
     }
 
     /** Stop stays available while a close waits for a running turn.
