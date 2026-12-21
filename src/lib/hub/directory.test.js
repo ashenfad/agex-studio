@@ -58,6 +58,7 @@ describe("the Hub session directory", () => {
         expect(localStorage.getItem("agex-studio-current")).toBe("first");
         expect(seen).not.toHaveBeenCalled();
         expect(studio.opened("second").ws.session).toBe("second");
+        expect(studio.opened("second").ws.autocommit).toBe(true);
     });
 
     it("reads detached committed history without opening a chat", async () => {
@@ -87,6 +88,18 @@ describe("the Hub session directory", () => {
         await expect(directory.openSession("calendar")).rejects.toThrow("unavailable");
         expect(studio.opened("calendar")).toBeUndefined();
         expect((await directory.openSession("calendar")).name).toBe("calendar");
+    });
+
+    it("doesn't recreate a session another tab deletes as the worktree opens", async () => {
+        await seed("calendar");
+        const worktree = store.repo.worktree.bind(store.repo);
+        vi.spyOn(store.repo, "worktree").mockImplementationOnce(async (name, options) => {
+            await store.delete(name);
+            return worktree(name, options);
+        });
+        await expect(directory.openSession("calendar")).rejects.toThrow();
+        expect(await store.exists("calendar")).toBe(false);
+        expect(studio.opened("calendar")).toBeUndefined();
     });
 
     it("rejects missing names, delegates and revision refs without creating branches", async () => {

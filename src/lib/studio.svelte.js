@@ -198,7 +198,7 @@ export class Studio {
     /** @type {(name: string) => void} */
     onChanged = () => {};
 
-    /** @param {string} name @param {Workspace} [ws] */
+    /** @param {string} name @param {Workspace | Promise<Workspace>} [ws] */
     async #start(name, ws) {
         const session = new ChatSession(name, this);
         session.onMeta = () => {
@@ -209,7 +209,7 @@ export class Studio {
         };
         this.#open.set(session.name, session);
         this.#hold(session.name);
-        const ready = session.open(ws);
+        const ready = ws instanceof Promise ? ws.then((workspace) => session.open(workspace)) : session.open(ws);
         this.#opening.set(session, ready);
         try {
             await ready;
@@ -343,8 +343,10 @@ export class Studio {
     }
 
     /** Keep a session open without selecting it or marking it seen.
-     *  @param {string} name */
-    async ensureOpen(name) {
+     *  Only the first reader needs to supply a workspace.
+     *  @param {string} name
+     *  @param {() => Promise<Workspace>} [openWorkspace] */
+    async ensureOpen(name, openWorkspace) {
         // a session being deleted isn't looked at again, however asked for
         if (this.beingDeleted(name)) throw new Error("that session is being deleted");
         let session = this.#open.get(name);
@@ -364,7 +366,7 @@ export class Studio {
             session = this.#open.get(name);
         }
         if (session === undefined) {
-            session = await this.#start(name);
+            session = await this.#start(name, openWorkspace?.());
             if (!session.readonly) void this.shares.remind(session);
         } else {
             const opening = this.#opening.get(session);
