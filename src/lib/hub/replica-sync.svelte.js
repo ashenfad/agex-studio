@@ -131,10 +131,11 @@ export class ReplicaSync {
                     this.disconnect();
                     throw new Error("Hub changed. Reload Studio.");
                 }
-                if (JSON.stringify(this.roster) !== JSON.stringify(roster)) {
-                    await library.saveRoster(roster);
-                    this.roster = roster;
-                }
+                // Another tab may have written an older roster while
+                // this page was hidden. Reconcile the shared record too.
+                const next = JSON.stringify(roster);
+                if (JSON.stringify(await library.roster()) !== next) await library.saveRoster(roster);
+                if (JSON.stringify(this.roster) !== next) this.roster = roster;
                 await this.#update(library, remote, roster);
             } catch (error) {
                 this.problem = errorText(error);
@@ -158,7 +159,10 @@ export class ReplicaSync {
                 problem ||= (row.title || row.name) + " · " + errorText(error);
             }
         }
-        this.copies = await library.downloads();
+        // A chat subscribes and refreshes when first opened. Preserve
+        // its selection on a no-op refresh to avoid re-subscribing.
+        const updated = await library.downloads();
+        if (JSON.stringify(updated) !== JSON.stringify(this.copies)) this.copies = updated;
         if (remote === this.#connection) this.problem = problem;
     }
 
