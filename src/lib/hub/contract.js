@@ -42,13 +42,14 @@ import { errorText } from "../errors.js";
 /**
  * Opening keeps a session available independently of which view is selected.
  * A watch is scoped to that session. Its disposer only removes this observer.
+ * On reconnect, resume requests fresh history after replay or a snapshot.
  * Stop requests cancellation. Wait for "ended" to see how the turn settled.
  *
  * @typedef {object} Hub
  * @property {() => Promise<readonly SessionSummary[]>} listSessions
  * @property {(name: string) => Promise<SessionSummary>} openSession
  * @property {(name: string) => Promise<readonly StoredRun[]>} getRuns
- * @property {(name: string, listener: (update: Observation) => void) => () => void} watch
+ * @property {(name: string, listener: (update: Observation) => void, resume?: () => void) => () => void} watch
  * @property {(name: string, prompt: string) => Promise<SendResult>} send
  * @property {(name: string) => Promise<void>} stop
  */
