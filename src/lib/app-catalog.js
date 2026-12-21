@@ -13,6 +13,7 @@ const id = z.string().min(1).refine((value) => value === value.trim());
 const summary = z.object({
     hubId: id, appId: id, databaseId: id, revision: id,
     title: z.string(),
+    schemaVersion: z.number().int().nonnegative().optional(),
     liveDependencies: z.array(z.string()),
 });
 
@@ -47,6 +48,15 @@ function checked(value) {
     return bag;
 }
 
+/** Check the whole offer before touching a device database.
+ * @param {AppPackage} pkg */
+export function validateAppPackage(pkg) {
+    const row = summary.parse(pkg);
+    const page = built.parse(pkg.page);
+    if (!page.html.includes(page.storageShim)) throw new Error("App page is missing its storage shim");
+    return { row, page };
+}
+
 /** @param {() => Promise<KVStore>} connect */
 export function appCatalog(connect) {
     return {
@@ -60,9 +70,7 @@ export function appCatalog(connect) {
          * @returns {Promise<AppSummary>}
          */
         async install(pkg, { expectedRevision, seed = {} } = {}) {
-            const row = summary.parse(pkg);
-            const page = built.parse(pkg.page);
-            if (!page.html.includes(page.storageShim)) throw new Error("App page is missing its storage shim");
+            const { row, page } = validateAppPackage(pkg);
             const k = key(row.hubId, row.appId);
             const pin = "app:" + k;
             // Keep a tiny marker for each revision. Reusing an old revision
