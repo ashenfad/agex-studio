@@ -1,6 +1,23 @@
+import { Workspace } from "@agex-ts/world";
 import { readRuns } from "agex-ts";
+import { profileFor } from "../profile.js";
 import { metaOf, openStore } from "../store.js";
 import { sessionSummary } from "./contract.js";
+
+/**
+ * Store.open always creates missing branches. Until world exposes an
+ * existing-only open, use its validated settings and open the worktree
+ * without creation, even if another tab deleted it after the lookup.
+ * @param {import("@agex-ts/world").Store} store
+ * @param {string} name
+ */
+async function openExisting(store, name) {
+    const view = await store.resolve(name, { profile: profileFor(name) });
+    const settings = { ...view.settings, autocommit: true };
+    await view.close();
+    const worktree = await store.repo.worktree(name, { create: false });
+    return Workspace._live(store, name, settings, worktree);
+}
 
 /**
  * The person's sessions, in Studio's order. Only openSession starts a
@@ -28,8 +45,8 @@ export function sessionDirectory(studio) {
             return studio.sessions.map(sessionSummary);
         },
         async openSession(name) {
-            await existing(name);
-            const session = await studio.ensureOpen(name);
+            const store = await existing(name);
+            const session = await studio.ensureOpen(name, () => openExisting(store, name));
             if (!session.ws) throw new Error("Session closed: " + name);
             return sessionSummary(await metaOf(session.ws));
         },
