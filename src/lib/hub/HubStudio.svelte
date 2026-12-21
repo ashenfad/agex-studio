@@ -1,6 +1,6 @@
 <script>
     import { onMount } from 'svelte'
-    import { connectHub } from '../../../headless/transport/client.js'
+    import HubConnection from './HubConnection.svelte'
     import { readLocal, writeLocal } from '../local.js'
     import { errorText } from '../errors.js'
     import { formatDate } from '../format-time.js'
@@ -8,22 +8,16 @@
     import HostPicker from './HostPicker.svelte'
     import HubSession from './HubSession.svelte'
     import { ReplicaSync, rememberedHub } from './replica-sync.svelte.js'
-    import { RemoteHub } from './remote.js'
 
     const sync = new ReplicaSync()
     const drafts = new HubDrafts()
     let ready = $state(false)
-    let url = $state('')
-    let token = $state('')
     let problem = $state('')
     let busy = $state('')
     let drawer = $state(false)
     let selected = $state('')
     let removing = $state('')
     let offline = $state('Preparing offline access…')
-    let closed = false
-    /** @type {RemoteHub | null} */
-    let connection = null
     const sessions = $derived(sync.roster?.sessions ?? [])
     const current = $derived(sync.copies.find(c => c.name === selected))
     const info = $derived(sessions.find(s => s.name === selected))
@@ -51,44 +45,6 @@
     function restoreSelection() {
         const last = readLocal(lastKey)
         if (!current && sync.copies.length) select(sync.copies.find(c => c.name === last)?.name ?? sync.copies[0].name)
-    }
-
-    function disconnect() {
-        const old = connection
-        connection = null
-        sync.disconnect()
-        old?.disconnect()
-        token = ''
-    }
-
-    async function connect() {
-        const secret = token
-        token = ''
-        const remote = new RemoteHub()
-        connection = remote
-        try {
-            const port = await connectHub({ url: url.trim(), token: secret.trim() })
-            if (closed || connection !== remote) {
-                port.close()
-                return
-            }
-            const lost = () => {
-                if (connection !== remote) return
-                disconnect()
-                problem = 'Connection lost. Check the saved conversation before repeating an action.'
-            }
-            port.addEventListener('close', lost, { once: true })
-            port.addEventListener('message', ({ data }) => {
-                if (data?.type === 'disconnect') lost()
-            })
-            await remote.connect(port, { requires: ['replicas', 'sessions', 'turns'] })
-            if (connection !== remote) return
-            await sync.attach(remote)
-            restoreSelection()
-        } catch (error) {
-            if (connection === remote) disconnect()
-            throw error
-        }
     }
 
     /** @param {string} name */
@@ -131,7 +87,6 @@
         const timer = setInterval(poll, 10000)
         const changed = () => {
             if (sync.roster && rememberedHub() !== sync.roster.id) {
-                disconnect()
                 location.reload()
             }
         }
@@ -139,18 +94,16 @@
         window.addEventListener('focus', poll)
         document.addEventListener('visibilitychange', poll)
         return () => {
-            closed = true
             clearInterval(timer)
             window.removeEventListener('storage', changed)
             window.removeEventListener('focus', poll)
             document.removeEventListener('visibilitychange', poll)
-            disconnect()
             void sync.close()
         }
     })
 </script>
 
-<svelte:window onpagehide={disconnect} onkeydown={e => { if (e.key === 'Escape') drawer = false }} />
+<svelte:window onkeydown={e => { if (e.key === 'Escape') drawer = false }} />
 
 <div class="shell">
     <header>
@@ -173,21 +126,7 @@
         <aside class:drawer class:landing={!current}>
             <HostPicker connected name={sync.roster?.name} />
             {#if ready}
-                {#if sync.remote}
-                    <div class="tools">
-                        <button class="btn secondary" disabled={sync.syncing} onclick={() => sync.refresh()}>Sync now</button>
-                        <button class="btn secondary" onclick={disconnect}>Disconnect</button>
-                    </div>
-                {:else}
-                    <form autocomplete="off" onsubmit={e => { e.preventDefault(); void act('Connecting', connect) }}>
-                        <label>Hub URL<input class="input" placeholder="ws://127.0.0.1:8877/hub" bind:value={url} required spellcheck="false" /></label>
-                        <label>Token<input class="input" type="password" bind:value={token} required autocomplete="off" /></label>
-                        <button class="btn" disabled={!!busy}>{busy === 'Connecting' ? 'Connecting…' : 'Connect'}</button>
-                    </form>
-                    {#if sync.roster && !sync.copies.length}
-                        <button class="quiet" disabled={!!busy} onclick={() => act('Forgetting', () => sync.forget())}>Forget Hub</button>
-                    {/if}
-                {/if}
+                <HubConnection {sync} {busy} restored={restoreSelection} warn={text => problem = text} />
                 {#if sync.roster}
                     <h2>Downloaded</h2>
                     {#each sync.copies as copy (copy.name)}
@@ -221,8 +160,6 @@
                         {/each}
                         {#if !sync.remote}<p>Reconnect to download these sessions.</p>{/if}
                     {/if}
-                {:else}
-                    <p>Use the URL and token from a trusted Hub on this computer. The token stays in memory.</p>
                 {/if}
             {/if}
             {#if busy}<p role="status">{busy}…</p>{/if}
@@ -245,7 +182,7 @@
 </div>
 
 <style>
-    .shell, main, aside, form { display:flex; flex-direction:column; min-height:0; min-width:0; }
+    .shell, main, aside { display:flex; flex-direction:column; min-height:0; min-width:0; }
     .shell { height:100%; }
     header, .row, .tools, .status { display:flex; align-items:center; gap:.5rem; }
     header { border-bottom:1px solid var(--border); padding:.55rem 1rem; gap:1rem; }
@@ -263,13 +200,11 @@
     .row:hover { background:var(--surface-hover); }
     .row.selected { background:var(--input-bg); }
     .tools { justify-content:space-between; }
-    form { gap:.6rem; }
-    input { margin-top:.25rem; }
     button { font:inherit; }
     button:not(.btn) { color:inherit; border:none; background:none; cursor:pointer; padding:.45rem; }
     button:disabled { cursor:default; opacity:.6; }
     button.btn { padding:.5rem .7rem; }
-    button, label { font-size:.88rem; }
+    button { font-size:.88rem; }
     .session, .download { text-align:left; }
     h2 { font:600 .8rem var(--font-body); color:#afb8cf; margin-top:.75rem; }
     small { display:block; color:#aeb5ca; }

@@ -1,5 +1,6 @@
 // Loopback-only deployment fixture for a Spoke and its separate apps
 // origin. Both are static sites. No routes or workers in Studio's build.
+import { readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { resolve } from "node:path";
@@ -101,9 +102,26 @@ async function shellSite(entry, appsOrigin) {
     return files;
 }
 
-export async function offlineFixture({ entry }) {
+// Optional production shell for the paired Spoke. Serve only build files
+// from a fixed list on the same origin as the installed app's parent.
+async function hubSite() {
+    const files = new Map([
+        ["/hub/", ["text/html", await readFile("dist/hub/index.html")]],
+        ["/hub/worker.js", ["text/javascript", await readFile("dist/hub/worker.js")]],
+        ["/favicon.svg", ["image/svg+xml", await readFile("dist/favicon.svg")]],
+    ]);
+    for (const name of await readdir("dist/assets")) {
+        if (!/\.(js|css|wasm)$/.test(name)) continue;
+        const mime = name.endsWith(".wasm") ? "application/wasm" :
+            name.endsWith(".css") ? "text/css" : "text/javascript";
+        files.set("/assets/" + name, [mime, await readFile("dist/assets/" + name)]);
+    }
+    return files;
+}
+
+export async function offlineFixture({ entry, hub = false }) {
     const servers = [];
-    const launch = { headless: true, executablePath: process.env.CHROME };
+    const launch = { headless: true, executablePath: process.env.CHROME, chromiumSandbox: hub };
     let browser;
     async function site() {
         const files = new Map();
@@ -129,6 +147,7 @@ export async function offlineFixture({ entry }) {
         const apps = await site();
         apps.serve(appsSite(studio.origin));
         studio.serve(await shellSite(entry, apps.origin));
+        if (hub) studio.serve(await hubSite());
         browser = await chromium.launch(launch);
         const context = await browser.newContext();
         async function open(ctx = context) {

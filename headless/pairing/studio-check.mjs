@@ -1,0 +1,152 @@
+// Run after a production build. A browser and the real Hub share a fake
+// private GitHub mailbox. No provider, public STUN or GitHub access.
+import assert from "node:assert/strict";
+import { PassThrough } from "node:stream";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import test from "node:test";
+import { ScriptedProvider } from "agex-ts";
+import { githubFixture } from "../../scripts/github-fixture.mjs";
+import { githubMailbox } from "../../src/lib/hub/pairing/github.js";
+import { pairedCalendar } from "../apps/paired-calendar.mjs";
+import { openHubStore } from "../store.mjs";
+import { openRuntime } from "../runtime.mjs";
+import { createResponder } from "./rtc.mjs";
+import { openPairing } from "./owner.mjs";
+import { databaseGrants, listenOffers } from "./listener.mjs";
+
+async function until(check, label) {
+    for (let i = 0; i < 150; i++) {
+        if (await check()) return;
+        await delay(200);
+    }
+    throw new Error("Timed out waiting for " + label);
+}
+
+test("approve once, work without GitHub, reconnect and revoke", { timeout: 240000 }, async () => {
+    const resources = new AsyncDisposableStack();
+    let page;
+    try {
+        const root = await mkdtemp(join(tmpdir(), "studio-paired-"));
+        resources.defer(() => rm(root, { recursive: true, force: true }));
+        const hub = await openHubStore(join(root, "home"), { init: true, name: "Desktop" });
+        resources.defer(() => hub.close());
+        const session = "calendar";
+        await (await hub.store.open(session)).close();
+        const model = new ScriptedProvider([{
+            kind: "model", text: "Direct reply", thinking: "", tool_calls: [], fail: "", input_tokens: 0,
+        }]);
+        const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
+        const runtime = await openRuntime({ ...hub, model, runner });
+        resources.defer(() => runtime.close());
+        const db = await runtime.apps.database(session);
+        await db.query("CREATE TABLE events(id TEXT PRIMARY KEY NOT NULL, day TEXT NOT NULL, title TEXT NOT NULL)");
+        const grants = await databaseGrants(hub, [session]);
+        const calendar = await pairedCalendar({ runtime, grant: grants.get(db.databaseId) });
+        resources.defer(calendar.close);
+        const fixture = githubFixture();
+        const mailbox = githubMailbox({ repo: "owner/pairing", token: "server", fetch: fixture.fetch });
+        const responder = await createResponder({ executablePath: process.env.CHROME });
+        resources.defer(() => responder.close());
+        const owner = await openPairing(hub.directory);
+        resources.defer(() => owner.close());
+        const input = new PassThrough();
+        const output = new PassThrough();
+        let terminal = "";
+        output.on("data", bytes => { terminal += bytes; });
+        owner.terminal(input, output);
+        let admitted = 0;
+        const start = authority => listenOffers({
+            mailbox, responder, owner: authority, identity: hub.identity, grants, stun: [], interval: 250,
+            runtime: { apps: runtime.apps, serve(port) { admitted++; return runtime.serve(port); } },
+        });
+        let stop = start(owner);
+        resources.defer(() => stop());
+        await until(() => fixture.requests.some(r => r.method === "PUT"), "discovery");
+
+        page = await calendar.context.newPage();
+        page.setDefaultTimeout(30000);
+        page.on("pageerror", error => console.error(error.message));
+        await page.route("https://**/*", route => route.abort());
+        await page.route("https://api.github.com/**", fixture.route);
+        await page.route("https://api.github.com/graphql", route => route.fulfill({
+            headers: { "access-control-allow-origin": "*" },
+            json: { data: { viewer: { repositories: { nodes: [{
+                nameWithOwner: "owner/pairing", isPrivate: true, viewerPermission: "WRITE", defaultBranchRef: { name: "main" },
+            }] } } } },
+        }));
+        await page.addInitScript(() => {
+            window.RTCPeerConnection = class extends RTCPeerConnection {
+                constructor() {
+                    super({ iceServers: [] });
+                }
+                createDataChannel(...args) {
+                    const channel = super.createDataChannel(...args);
+                    window.dropTransport = () => channel.close();
+                    return channel;
+                }
+            };
+        });
+        const button = name => page.getByRole("button", { name, exact: true });
+        const connected = page.getByText("Connected", { exact: true });
+        await page.goto(calendar.origin + "/hub/");
+        await button("Pair with GitHub").click();
+        await page.getByLabel("Device name").fill("Phone");
+        await page.getByLabel("GitHub token").fill("phone-test-token");
+        const before = fixture.requests.length;
+        const began = Date.now();
+        await button("Request pairing").click();
+        const code = await page.getByLabel("Pairing code").innerText();
+        await until(() => terminal.includes("approve 1 " + code), "matching terminal code");
+        console.log("Loopback to code with 250 ms Hub polling:", Date.now() - began, "ms,", fixture.requests.length - before, "mock REST calls");
+        assert.equal(admitted, 0);
+        assert.equal(model.seen.length, 0);
+        assert.equal(await button("Download calendar").count(), 0);
+        input.write("approve 1 " + code + "\n");
+        await button("Codes match").click();
+        await connected.waitFor();
+        assert.equal(admitted, 1);
+        fixture.offline = true;
+        await button("Download calendar").click();
+        await page.getByLabel("Message", { exact: true }).fill("Can we talk?");
+        await button("Send").click();
+        await page.getByText("Direct reply", { exact: true }).waitFor();
+        await calendar.edit();
+        await until(async () => (await db.query("SELECT title FROM events")).rows[0]?.title === "Dentist", "Calendar sync");
+        fixture.offline = false;
+        await page.evaluate(() => window.dropTransport());
+        await until(() => admitted === 2, "automatic reconnection");
+        await connected.waitFor();
+        assert.equal(model.seen.length, 1);
+        assert.equal(terminal.match(/Pair request/g)?.length, 1);
+
+        // Keep the UUID and mailbox. A different Hub key must fail before
+        // a new approval request or access to the downloaded library.
+        await stop();
+        const replacement = await openPairing(root);
+        resources.defer(() => replacement.close());
+        stop = start(replacement);
+        await page.getByText(/Hub key changed/).waitFor();
+        assert.equal(admitted, 2);
+        await stop();
+        stop = start(owner);
+        await button("Reconnect").click();
+        await connected.waitFor();
+        assert.equal(admitted, 3);
+        const atRevoke = fixture.requests.length;
+        input.write("revoke 1\n");
+        await connected.waitFor({ state: "hidden" });
+        await until(() => fixture.requests.slice(atRevoke).filter(r => r.method === "PUT").length >= 2, "fresh signaling");
+        await page.getByText("Waiting to reconnect…", { exact: true }).waitFor();
+        assert.equal(admitted, 3);
+        assert.equal(terminal.match(/Pair request/g)?.length, 1);
+        assert.ok(await button("Send").isDisabled());
+    } catch (error) {
+        if (page && !page.isClosed()) console.error((await page.locator("body").innerText()).slice(0, 800));
+        throw error;
+    } finally {
+        await resources.disposeAsync();
+    }
+});
