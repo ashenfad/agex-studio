@@ -6,6 +6,10 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { ScriptedProvider } from "agex-ts";
 import { isDomain } from "../src/lib/site-grants.js";
 import { HUB_NAME_LIMIT } from "../src/lib/hub/identity.js";
+import { createChromiumRunner } from "./chromium/index.js";
+import { createManagedBrowser } from "./browser/index.js";
+import { listenHub } from "./transport/server.mjs";
+import { openRuntime } from "./runtime.mjs";
 import { openHubStore, readConfig } from "./store.mjs";
 
 const usage = `init NAME [--dir PATH]
@@ -70,11 +74,8 @@ export async function main(argv) {
             return;
         }
 
+        if (typeof AsyncDisposableStack === "undefined") throw new Error("Serve requires Node 24 or newer");
         const model = opts.scripted ? new ScriptedProvider(demo) : configuredModel(await readConfig(hub.directory));
-        const { createChromiumRunner } = await import("./chromium/index.js");
-        const { createManagedBrowser } = await import("./browser/index.js");
-        const { listenHub } = await import("./transport/server.mjs");
-        const { openRuntime } = await import("./runtime.mjs");
         const executablePath = process.env.CHROME;
         // Serve requires Node 24. Release resources in reverse startup
         // order even if a later step fails, or a client stays connected.
