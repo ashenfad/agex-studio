@@ -196,6 +196,12 @@ export class RemoteHub {
         }
     }
 
+    /** @param {string} name @param {string} runId @param {string} [id]
+     * @returns {Promise<import("./contract.js").SendResult>} */
+    resume(name, runId, id = crypto.randomUUID()) { return this.#call("resume", name, [runId], id); }
+    /** @param {string} name @param {string} runId @param {string} [id] @returns {Promise<void>} */
+    abandon(name, runId, id = crypto.randomUUID()) { return this.#call("abandon", name, [runId], id); }
+
     /** @param {string} name @param {string} [runId] @param {string} [requestId] @returns {ReturnType<Hub["stop"]>} */
     async stop(name, runId = this.#runs.get(name), requestId = crypto.randomUUID()) {
         if (!runId) throw new Error("no observed turn");
