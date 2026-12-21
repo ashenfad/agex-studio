@@ -1,0 +1,118 @@
+import { Memory } from "@agex-ts/kvgit/backends/memory";
+import { Store, runFire, scheduleCommands } from "@agex-ts/world";
+import { ScriptedProvider } from "agex-ts";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { Allowance, scheduledRunner } from "./delegates.mjs";
+
+const due = 1767225600;
+const answer = (text = "", tool_calls = []) => ({ kind: "model", text, thinking: "", tool_calls, fail: "", input_tokens: 0 });
+const factory = vi.fn(() => { throw new Error("Managed worker unavailable"); });
+
+async function fixture(command, steps, capacity = 1, worker = { target: "browser", factory }) {
+    const store = await Store.open(new Memory());
+    const home = await store.open("home", { profile: {
+        code: { worker }, commands: scheduleCommands({ timezone: "UTC" }),
+    } });
+    onTestFinished(() => home.close());
+    await home.files.write("cron/check.cron", `# home=home since=2020-01-01T00:00Z\n@hourly ${command}\n`);
+    const model = new ScriptedProvider(steps);
+    const budget = new Allowance({ capacity });
+    const runner = scheduledRunner({ model, allowance(name) {
+        expect(name).toBe("home");
+        return budget;
+    } });
+    const fire = (options) => runFire(home, "check", { now: due, scheduledRunner: runner, ...options });
+    return { home, budget, model, fire, runner: runner(home, { name: "check" }) };
+}
+
+it("replenishes hourly, keeps fractional progress, caps idle time and refills on owner input", () => {
+    let now = 100;
+    const hour = 3_600_000;
+    const budget = new Allowance({ now: () => now });
+    expect(budget.status()).toEqual({ capacity: 10, left: 10, nextAt: null });
+    for (let i = 0; i < 10; i++) expect(budget.take()).toBe(true);
+    now += hour - 1;
+    expect(budget.take()).toBe(false);
+    expect(budget.status().nextAt).toBe(100 + hour);
+    now += 1 + hour / 2;
+    expect(budget.take()).toBe(true);
+    expect(budget.status()).toEqual({ capacity: 10, left: 0, nextAt: 100 + 2 * hour });
+    now += 20 * hour;
+    expect(budget.status().left).toBe(10);
+    expect(budget.take()).toBe(true);
+    expect(budget.status().nextAt).toBe(now + hour);
+    budget.heard();
+    expect(budget.status()).toEqual({ capacity: 10, left: 10, nextAt: null });
+});
+
+it("charges a quiet reply, rejects an exhausted delegate and still runs ordinary checks", async () => {
+    const { home, fire, budget, model } = await fixture(
+        "ws-sessions ask --wait --allow-nothing --raw check", [answer("NOTHING\nFine")],
+    );
+    expect((await home.terminal("ws-cron run check")).stderr).toContain("command not found");
+    expect(budget.status().left).toBe(1);
+    expect(await fire()).toMatchObject({ state: "ok", wake: false });
+    expect(budget.take()).toBe(false);
+    const retry = await fire({ now: due + 3600 });
+    expect(retry.state).toBe("failed");
+    expect(retry.outputTail).toContain("allowance exhausted");
+    expect(model.seen).toHaveLength(1);
+    await home.files.write("cron/check.cron", "# home=home since=2020-01-01T00:00Z\n@hourly echo ok\n");
+    expect((await fire({ now: due + 7200 })).state).toBe("ok");
+});
+
+it("charges every delegate start in a manual fire including resume", async () => {
+    const { fire, budget, model } = await fixture(
+        "ws-sessions ask --name scout --wait first && ws-sessions ask --wait --resume scout second",
+        [answer("One"), answer("Two")], 2,
+    );
+    const result = await fire({ manual: true });
+    expect(result.state, result.outputTail).toBe("ok");
+    expect(model.seen).toHaveLength(2);
+    expect(budget.take()).toBe(false);
+});
+
+it("shares the last start with concurrent delegates and wakes, even on cancellation", async () => {
+    const started = Promise.withResolvers();
+    const { budget, runner, model } = await fixture("true", () => {
+        started.resolve();
+        return new Promise(() => {});
+    });
+    const stop = new AbortController();
+    const options = { signal: stop.signal };
+    const first = runner.run("home.first", "one", options);
+    await expect(runner.run("home.second", "two", options)).rejects.toThrow("allowance exhausted");
+    expect(budget.take()).toBe(false);
+    await started.promise;
+    stop.abort();
+    await expect(first).resolves.toMatchObject({ status: "failed" });
+    expect(budget.take()).toBe(false);
+    expect(model.seen).toHaveLength(1);
+});
+
+it("refuses an unmanaged worker before admission", async () => {
+    const { fire, budget, model } = await fixture("ws-sessions ask --wait work", [], 1, { target: "node" });
+    const result = await fire();
+    expect(result.state).toBe("failed");
+    expect(result.outputTail).toContain("managed Chromium");
+    expect(budget.status().left).toBe(1);
+    expect(model.seen).toHaveLength(0);
+});
+
+it("keeps the managed worker without carrying over schedule commands or nested delegation", async () => {
+    const { fire, model } = await fixture("ws-sessions ask --wait check", [
+        answer("", [
+            { name: "terminal", args: { command: "ws-sessions ask nested" } },
+            { name: "terminal", args: { command: "ws-cron ls" } },
+            { name: "run_ts", args: { code: "return 1" } },
+        ]),
+        answer("Done"),
+    ]);
+    const result = await fire();
+    expect(result.state, result.outputTail).toBe("ok");
+    expect(factory).toHaveBeenCalledOnce();
+    const messages = model.seen[1].flatMap(m => m.parts).filter(p => p.kind === "tool_result");
+    expect(messages[0].content).toContain("command not found");
+    expect(messages[1].content).toContain("command not found");
+    expect(messages[2].content).toContain("Managed worker unavailable");
+});
