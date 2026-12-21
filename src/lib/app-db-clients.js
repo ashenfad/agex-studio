@@ -19,6 +19,7 @@ import { hasSyncHead } from "@agex-ts/kvgit";
 import { connect } from "@agex-ts/kvsql/client";
 import { DB_BRANCHES, REGISTRY, dbBranch, dbOf, dropDbRecord, ensureDb, nameDb, newDbId, sessionsNaming, shareDb, unlinkDb, unnamedDbs } from "./app-db.js";
 import { dbRestores } from "./db-restore.svelte.js";
+import { withDbLock } from "./hub/device-db.js";
 import { askPersist } from "./persist.js";
 import { openStore } from "./store.js";
 import { sweepTestDbs } from "./test-dbs.js";
@@ -38,6 +39,43 @@ export const DB_LABEL = "agex.db";
  * @param {string} name
  */
 export const dbOwner = (name) => name.split(".")[0] ?? name;
+
+/** @param {string} id */
+export const hostDbKey = (id) => "host:" + id;
+
+/** @type {WeakMap<DatabaseClient, {id: string, raw: DatabaseClient}>} */
+const clients = new WeakMap();
+
+/**
+ * kvsql elects a worker across tabs. A Hub operation makes several
+ * calls to that worker, so ordinary clients have to take the same Web
+ * Lock for each call. Keep detached test copies independent.
+ * @type {typeof connect}
+ */
+function connectStudio(worker, config, options) {
+    const raw = connect(worker, config, options);
+    if (config.detached) return raw;
+    const key = hostDbKey(config.id);
+    const client = new Proxy(raw, {
+        get(target, property) {
+            const member = Reflect.get(target, property);
+            if (typeof member !== "function" || Object.hasOwn(Object.prototype, property)) return member;
+            return (/** @type {unknown[]} */ ...args) => withDbLock(key, () => Reflect.apply(member, target, args));
+        },
+    });
+    clients.set(client, { id: config.id, raw });
+    return client;
+}
+
+/** Use only inside a host operation taking hostDbKey(id) itself.
+ *  Check the actual worker binding too: a registry change in another
+ *  tab can leave this page holding an older client.
+ *  @param {DatabaseClient} client @param {string} id */
+export function hostDbClient(client, id) {
+    const binding = clients.get(client);
+    if (!binding || binding.id !== id) throw new Error("Wrong database client");
+    return binding.raw;
+}
 
 /** The OPFS directory every database's directory is in (`db-worker.js`). */
 const DB_ROOT = "agex-db";
@@ -119,7 +157,7 @@ export class AppDbs {
     constructor({
         store = openStore,
         start = startWorker,
-        connect: connectTo = connect,
+        connect: connectTo = connectStudio,
         persist = askPersist,
         sweep = sweepTestDbs,
         restored = (id) => dbRestores.announce(id),
