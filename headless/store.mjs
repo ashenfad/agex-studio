@@ -1,0 +1,66 @@
+import { lstat, mkdir, readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { parseEnv } from "node:util";
+import { Sqlite } from "@agex-ts/kvgit/backends/sqlite";
+import { Store } from "@agex-ts/world";
+import { storeIdentity } from "../src/lib/hub/identity.js";
+
+// A separate database holds the writer lock. SQLite releases it even
+// after SIGKILL, without stale PID files or a timer that can expire.
+function lock(directory) {
+    const db = new DatabaseSync(join(directory, "owner.sqlite"));
+    try {
+        db.exec("BEGIN IMMEDIATE");
+        return db;
+    } catch (error) {
+        db.close();
+        if (error.errcode === 5) throw new Error("Hub directory is already in use");
+        throw error;
+    }
+}
+
+export async function readConfig(directory) {
+    // Do not load arbitrary .env values into the process, browsers or workers.
+    let env;
+    try {
+        env = parseEnv(await readFile(join(directory, ".env"), "utf8"));
+    } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        env = {};
+    }
+    return {
+        model: env.HUB_MODEL,
+        apiKey: env.OPENAI_API_KEY,
+        baseURL: env.OPENAI_BASE_URL,
+        repo: env.HUB_REPO,
+    };
+}
+
+// Init creates a new, private directory. Serve must never silently start
+// with an empty store on a typo or a missing volume.
+export async function openHubStore(path, { init = false, name } = {}) {
+    const directory = resolve(path);
+    const file = join(directory, "workspace.sqlite");
+    if (init) await mkdir(directory, { mode: 0o700 });
+    const stat = await lstat(directory);
+    if (!stat.isDirectory() || (process.getuid && (stat.uid !== process.getuid() || stat.mode & 0o077))) {
+        throw new Error("Expected a private Hub directory owned by this user (0700)");
+    }
+    if (!init && !(await lstat(file)).isFile()) throw new Error("Invalid Hub database");
+    const owner = lock(directory);
+    let kv;
+    function close() {
+        try { kv?.close(); } finally { owner.close(); }
+    }
+    try {
+        kv = await Sqlite.open({ path: file });
+        const store = await Store.open(kv);
+        if (!init && !await kv.has("studio/hub-identity")) throw new Error("Missing Hub identity");
+        const identity = await storeIdentity(store, name);
+        return { directory, store, identity, close };
+    } catch (error) {
+        close();
+        throw error;
+    }
+}
