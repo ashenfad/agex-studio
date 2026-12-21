@@ -8,12 +8,13 @@ import { isDomain } from "../src/lib/site-grants.js";
 import { HUB_NAME_LIMIT } from "../src/lib/hub/identity.js";
 import { createChromiumRunner } from "./chromium/index.js";
 import { createManagedBrowser } from "./browser/index.js";
+import { startPairing } from "./pairing/listener.mjs";
 import { listenHub } from "./transport/server.mjs";
 import { openRuntime } from "./runtime.mjs";
 import { openHubStore, readConfig } from "./store.mjs";
 
 const usage = `init NAME [--dir PATH]
-serve --origin ORIGIN [--dir PATH] [--port PORT] [--site DOMAIN ...] [--scripted]`;
+serve --origin ORIGIN [--dir PATH] [--port PORT] [--site DOMAIN ...] [--share-db SESSION ...] [--scripted]`;
 
 export function options([command, ...args]) {
     const dir = { type: "string", default: join(homedir(), ".studio-hub") };
@@ -29,6 +30,7 @@ export function options([command, ...args]) {
         origin: { type: "string" },
         port: { type: "string", default: "0" },
         site: { type: "string", multiple: true, default: [] },
+        "share-db": { type: "string", multiple: true, default: [] },
         scripted: { type: "boolean", default: false },
     }});
     const { origin, port, site, scripted } = values;
@@ -37,7 +39,7 @@ export function options([command, ...args]) {
     if (!parsed || !["http:", "https:"].includes(parsed.protocol) || parsed.origin !== origin) {
         throw new Error("Expected an exact HTTP(S) Studio origin");
     }
-    return { command, directory: values.dir, origin, port: Number(port), allowedSites: site, scripted };
+    return { command, directory: values.dir, origin, port: Number(port), allowedSites: site, shared: values["share-db"], scripted };
 }
 
 function demo(sent) {
@@ -82,7 +84,9 @@ export async function main(argv) {
         }
 
         if (typeof AsyncDisposableStack === "undefined") throw new Error("Serve requires Node 24 or newer");
-        const model = opts.scripted ? new ScriptedProvider(demo) : configuredModel(await readConfig(hub.directory));
+        const config = await readConfig(hub.directory);
+        if (opts.shared.length && !config.signalRepo) throw new Error("--share-db requires HUB_SIGNAL_REPO");
+        const model = opts.scripted ? new ScriptedProvider(demo) : configuredModel(config);
         const executablePath = process.env.CHROME;
         // Serve requires Node 24. Release resources in reverse startup
         // order even if a later step fails, or a client stays connected.
@@ -105,6 +109,9 @@ export async function main(argv) {
                 serve: (port) => runtime.serve(port), origin: opts.origin, token, port: opts.port,
             });
             resources.defer(() => server.close());
+            if (config.signalRepo) {
+                resources.defer(await startPairing({ hub, config, runtime, sessions: opts.shared, executablePath }));
+            }
             runtime.clock.start();
             console.log(JSON.stringify({ url: server.url, token }));
             await stop.promise;
