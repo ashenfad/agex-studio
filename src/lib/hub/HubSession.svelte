@@ -1,28 +1,15 @@
 <script>
-    import { untrack } from 'svelte'
     import { errorText } from '../errors.js'
     import HubChat from './HubChat.svelte'
     import HubFiles from './HubFiles.svelte'
 
     /** @type {{
      *   name: string, head: string, syncedAt: number, available: boolean,
+     *   draft: ReturnType<import('./drafts.svelte.js').HubDrafts['get']>,
      *   sync: import('./replica-sync.svelte.js').ReplicaSync,
      *   library: Awaited<ReturnType<typeof import('./session-replicas.js').openReplicas>>
      * }} */
-    let { name, head, syncedAt, available, sync, library } = $props()
-    // The parent keys this view by Hub and session. A draft lives in
-    // this tab across refreshes, independent of the connection.
-    const key = untrack(() => JSON.stringify(['hub-draft', sync.roster?.id, name]))
-    function initial() {
-        try { return sessionStorage.getItem(key) || '' } catch { return '' }
-    }
-    let draft = $state(initial())
-    $effect(() => {
-        try {
-            if (draft) sessionStorage.setItem(key, draft)
-            else sessionStorage.removeItem(key)
-        } catch { /* Remain usable if the browser has disabled session storage. */ }
-    })
+    let { name, head, syncedAt, available, draft, sync, library } = $props()
 
     let files = $state(false)
     let openError = $state('')
@@ -75,7 +62,7 @@
 </div>
 {#if openError || readError}<p role="alert">{openError || readError}</p>{/if}
 <div class="pane" hidden={files}>
-    <HubChat {name} hub={opened === sync.remote ? opened : null} {runs} bind:draft {refresh} />
+    <HubChat {name} hub={opened === sync.remote ? opened : null} {runs} {draft} {refresh} />
 </div>
 {#if files}
     <div class="pane"><HubFiles {name} {head} replica={library} /></div>

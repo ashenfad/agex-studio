@@ -140,8 +140,30 @@ try {
     await button("Toggle sessions").click();
     await file("second");
     assert.deepEqual([...new Set(transfers)], ["home"]);
+
+    // Hold the send acknowledgement until the original chat unmounts.
+    const refusal = Promise.withResolvers();
+    runtime.studio.hub.sendTracked = () => refusal.promise;
+    await button("Send").click();
+    await message().fill("Next thought");
     await button("Toggle sessions").click();
-    await page.getByRole("button", { name: /Remove download for/ }).click();
+    await button("Download other").click();
+    await page.waitForFunction(() => document.querySelector("textarea")?.value === "");
+    await message().fill("Other draft");
+    refusal.resolve({ type: "not-sent", message: "Session busy" });
+    const restored = "Offline idea\n\nNext thought";
+    await page.waitForFunction(value => Object.values(sessionStorage).includes(value), restored, { timeout: 5000 });
+    assert.equal(await message().inputValue(), "Other draft");
+    await button("Toggle sessions").click();
+    await button("Write a greeting").click();
+    assert.equal(await message().inputValue(), restored);
+    assert.equal(model.seen.length, 4);
+
+    await button("Toggle sessions").click();
+    await button("Remove download for other").click();
+    await button("Remove copy").click();
+    await button("Download other").waitFor();
+    await button("Remove download for Write a greeting").click();
     await button("Remove copy").click();
     await button("Download Write a greeting").waitFor();
     assert.equal((await runtime.studio.hub.getRuns("home")).length, 2);

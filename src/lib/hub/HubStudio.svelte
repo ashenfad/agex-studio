@@ -4,12 +4,14 @@
     import { readLocal, writeLocal } from '../local.js'
     import { errorText } from '../errors.js'
     import { formatDate } from '../format-time.js'
+    import { HubDrafts } from './drafts.svelte.js'
     import HostPicker from './HostPicker.svelte'
     import HubSession from './HubSession.svelte'
     import { ReplicaSync, rememberedHub } from './replica-sync.svelte.js'
     import { RemoteHub } from './remote.js'
 
     const sync = new ReplicaSync()
+    const drafts = new HubDrafts()
     let ready = $state(false)
     let url = $state('')
     let token = $state('')
@@ -230,7 +232,7 @@
             {#if current && sync.library && sync.roster}
                 {#key sync.roster.id + '/' + current.name}
                     <HubSession name={selected} head={current.head} syncedAt={current.syncedAt}
-                        available={!!info} {sync} library={sync.library} />
+                        draft={drafts.get(sync.roster.id, current.name)} available={!!info} {sync} library={sync.library} />
                 {/key}
             {:else}
                 <div class="welcome">
