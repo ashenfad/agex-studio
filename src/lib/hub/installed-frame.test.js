@@ -124,3 +124,21 @@ it("pins connected calls to the installation and drops DB replies to a replaced 
     await setImmediate();
     expect(posted.map((msg) => msg.type)).toEqual(["agex-host-init", "agex-host-init"]);
 });
+
+it("reconnects future calls on the same frame without retrying an uncertain request", async () => {
+    const { dispose, posted, send } = await setup();
+    const request = (id) => send({ type: "agex-task", id, inputs: { value: id } });
+    request("offline");
+    expect(posted.at(-1).error).toMatch(/offline/);
+    for (const id of ["first", "second"]) {
+        const { port1, port2 } = new MessageChannel();
+        onTestFinished(() => port1.close());
+        const received = new Promise(resolve => { port1.onmessage = ({ data }) => resolve(data); });
+        dispose.connect(port2);
+        request(id);
+        expect(await received).toMatchObject({ type: "agex-task", args: { inputs: { value: id } } });
+        dispose.disconnect();
+        expect(posted.at(-1)).toMatchObject({ id, error: expect.stringMatching(/may have run/) });
+    }
+    expect(posted.filter(m => m.type === "agex-host-init")).toHaveLength(1);
+});
