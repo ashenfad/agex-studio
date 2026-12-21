@@ -358,8 +358,8 @@ the page asks first (`Studio.working()`, a `beforeunload` handler in
 
 ## Schedules
 
-`SessionClock` in `schedules.js` drives the world's `Scheduler` for each
-open top-level chat. The terminal can write schedules on a fork.
+The resident Hub and Local Studio both use the world's `Scheduler`.
+The terminal can write schedules on a fork.
 Only definitions committed to the session's `cron/` take effect.
 
 ```sh
@@ -370,6 +370,47 @@ ws-cron log check
 ws-cron pause check
 ```
 
+### Resident Hub
+
+After checkpoint recovery and listener setup, one `HubClock` scans all
+top-level sessions on startup and every three seconds. The Hub owns the
+clock regardless of how many Spokes are connected. It uses the Hub's
+time zone by default. World handles claims, late runs, committed changes
+and history. After a crash a claimed command with an uncertain outcome
+can be recorded as lost. Inspect its effects before retrying. Use
+`$CRON_FIRE` for idempotency when writing to external services.
+
+A committed job can run commands and use `ws-sessions` automatically.
+Scheduled delegates use the managed Chromium worker and the session's
+live database. Their file edits stay on their branches. They cannot
+delegate further, schedule work, restore databases or use interactive
+tools. Previews cannot start scheduled delegates.
+
+Each session has ten starts. Automatic turns and scheduled delegate
+starts draw from the same allowance. This includes quiet delegates,
+resumed delegates and delegates started by **Run now**. A shell check
+alone uses none. Each start can make multiple model calls. One start
+returns each hour up to ten. A new owner prompt or Hub restart restores
+all ten. Reconnecting leaves the count unchanged.
+
+When the allowance is empty, new delegate requests fail and held notes
+wait for a later turn. The clock checks the inbox again after each scan.
+Automatic turns use the usual admission ledger, checkpoints and site
+approvals. A Spoke can reconnect to answer a pending question. An
+interrupted turn needs an explicit resume or abandon.
+
+The [Spoke controls](../../headless/spoke/README.md#schedules) store
+holds outside the workspace in `schedules.sqlite`. A job hold follows
+its session and name across edits. Both Hub-wide and job holds block
+automatic and manual runs and request cancellation of matching running
+commands. A file pause only blocks automatic runs. The Hub-wide pause
+also blocks new automatic turns. Use **Stop** for a turn already
+underway. Pausing cannot undo an external write. Published apps have
+no independent clock.
+
+### Local Studio
+
+`SessionClock` in `schedules.js` drives each open top-level chat.
 The clock needs Web Locks. One tab leads each open session under
 `agex-studio:clock:<session>`. It ticks on acquisition and every three
 seconds. Dispatch requires the session's turn lock. A tab holding that
@@ -397,7 +438,7 @@ the opening, including before a new prompt. Opening a chat disarms
 automatic turns until the person writes there. The wake budget and
 stop state are local to each open chat in each tab.
 
-### Scheduled delegation
+### Local scheduled delegation
 
 **Allow scheduled delegation** records a device-local grant keyed by
 session and schedule name. It matches the exact definition digest. A
@@ -421,7 +462,7 @@ note. Quiet replies stay in the job history. Inspect them with
 discards staged reports. A timeout still follows failure notification
 policy. [Budgeting](../../roadmap/scheduled-delegation.md) is future work.
 
-### Availability
+### Local availability
 
 This is local to open chats on one browser origin. Hidden tabs can
 run late. Closed chats wait until reopened. Sync can copy definitions

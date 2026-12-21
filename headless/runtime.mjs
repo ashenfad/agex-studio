@@ -3,42 +3,80 @@ import { PortHost } from "../src/lib/hub/port-host.js";
 import { DurableRequestLedger } from "./ledger.mjs";
 import { HubDatabases } from "./apps/databases.mjs";
 import { SiteApprovals } from "./approvals.mjs";
+import { HubClock } from "./clock.mjs";
+import { Allowance, scheduledRunner } from "./delegates.mjs";
+import { ScheduleHolds, scheduleControls } from "./schedule-controls.mjs";
 import { openSessions } from "./sessions.mjs";
 
-// Own the live sessions and ledger for one already locked store. The
-// caller owns the browser processes and closes the store last.
+// One controller for the lifetime of the locked installation. Recover
+// every checkpoint before the first poll. Drain accepted fires while
+// their session workspaces and databases are still open.
 export async function openRuntime(options) {
-    const ledger = new DurableRequestLedger(join(options.directory, "admissions.sqlite"));
-    const approvals = new SiteApprovals();
-    const apps = new HubDatabases(options);
-    let studio;
+    const { directory, model, scheduling = {} } = options;
+    const { now, interval, capacity } = scheduling;
+    const resources = new AsyncDisposableStack();
+    const budgets = new Map();
+    function allowance(name) {
+        if (!budgets.has(name)) budgets.set(name, new Allowance({ now, capacity }));
+        return budgets.get(name);
+    }
+    let closing = false;
     try {
-        studio = await openSessions({ ...options, ledger, apps, approvals });
+        const ledger = new DurableRequestLedger(join(directory, "admissions.sqlite"));
+        resources.defer(() => ledger.close());
+        const holds = new ScheduleHolds(directory);
+        resources.defer(() => holds.close());
+        const apps = new HubDatabases(options);
+        resources.defer(() => apps.close());
+        const approvals = new SiteApprovals();
+        const background = { allowance, now, hold: holds.hold, paused: () => closing || holds.paused };
+        const studio = await openSessions({ ...options, ledger, apps, approvals, background });
+        resources.defer(() => studio.close());
+        resources.defer(() => approvals.close());
+
+        let live = [];
+        const clock = new HubClock({
+            now, interval, hold: holds.hold,
+            async workspaces() {
+                live = await studio.workspaces();
+                return live;
+            },
+            scheduledRunner: scheduledRunner({ model, allowance, hold: holds.hold }),
+            onWake: name => studio.opened(name)?.checkWake(),
+            async afterTick() {
+                // Also look for alerts left by a previous process, a busy
+                // session or an exhausted budget. Wait only for admission.
+                for (const ws of live) {
+                    try { await studio.opened(ws.session).checkWake(); }
+                    catch (error) { console.warn("Hub inbox check failed", ws.session, error); }
+                }
+            },
+        });
+        resources.defer(() => clock.close());
+        const controls = {
+            ...scheduleControls({ holds, allowance, chat: studio.opened, clock }),
+            ...(options.browser ? approvals.controls : {}),
+        };
+        const host = new PortHost(studio, { ledger, controls });
+        resources.defer(() => host.close());
+        const { hub } = studio;
+        const command = (method, execute) => (name, arg, requestId) =>
+            ledger.run(requestId, { name, method, args: [arg] }, () => execute(name, arg, requestId));
+        if (!scheduling.deferStart) clock.start();
+        return {
+            studio, apps, clock,
+            send: command("send", hub.sendTracked),
+            resume: command("resume", hub.resume),
+            abandon: command("abandon", hub.abandon),
+            serve: port => host.serve(port, ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background"]),
+            close() {
+                closing = true;
+                return resources.disposeAsync();
+            },
+        };
     } catch (error) {
-        approvals.close();
-        try { await apps.close(); }
-        finally { ledger.close(); }
+        closing = true;
+        await resources.disposeAsync();
         throw error;
     }
-    const controls = options.browser ? approvals.controls : {};
-    const host = new PortHost(studio, { ledger, controls });
-    const { hub } = studio;
-    const command = (method, execute) => (name, arg, requestId) =>
-        ledger.run(requestId, { name, method, args: [arg] }, () => execute(name, arg, requestId));
-    return {
-        studio, apps,
-        send: command("send", hub.sendTracked),
-        resume: command("resume", hub.resume),
-        abandon: command("abandon", hub.abandon),
-        serve: port => host.serve(port, ["sessions", "turns", "files", "recovery", "approvals"]),
-        async close() {
-            host.close();
-            approvals.close();
-            try { await studio.close(); }
-            finally {
-                try { await apps.close(); }
-                finally { ledger.close(); }
-            }
-        },
-    };
 }

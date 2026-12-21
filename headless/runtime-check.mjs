@@ -27,7 +27,7 @@ async function fixture(t, model) {
         runtime.serve(port1);
         const spoke = new RemoteHub();
         await spoke.connect(port2);
-        assert.deepEqual(spoke.capabilities, ["sessions", "turns", "files", "recovery"]);
+        assert.deepEqual(spoke.capabilities, ["sessions", "turns", "files", "recovery", "schedules", "background"]);
         await spoke.openSession("home");
         return spoke;
     };

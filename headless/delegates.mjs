@@ -48,7 +48,7 @@ export class Allowance {
 
 // World owns the child branch, the per-occurrence scope and quiet answers.
 // Each new ask or resume enters run once. There are no child wake loops.
-export function scheduledRunner({ model, allowance }) {
+export function scheduledRunner({ model, allowance, hold }) {
     const agent = new Agent({
         model, settings: { maxTokens: 16000 }, maxToolCalls: 60,
         primer: "You are running an unattended check. Report findings in your reply. File changes stay on your branch. Database writes are live. You have no browser, approval tools, scheduling or further delegation.",
@@ -63,6 +63,10 @@ export function scheduledRunner({ model, allowance }) {
                 throw new Error("Scheduled delegation requires a managed Chromium worker");
             }
             const db = hostObjects?.db;
+            // A long command may reach its first ask after the owner
+            // paused the job, before cancellation reaches the command.
+            const reason = hold?.(home.session, spec);
+            if (reason) throw new Error(reason);
             if (!allowance(home.session).take()) throw new Error("Background start allowance exhausted");
             const child = await home.store.open(name, {
                 ...home.settings,
