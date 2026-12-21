@@ -1738,6 +1738,19 @@ export class ChatSession {
         this.onMeta();
     }
 
+    /** Final teardown, unlike a sync's temporary close and reopen. Wait
+     *  through the turn's last inbox writes, even after "ended", and
+     *  exclude new wakes while the clock and delegates are closing. */
+    async retire() {
+        const release = await this.#gate.take("edit", []);
+        try {
+            await this.close();
+            this.#watchers.clear();
+        } finally {
+            release?.();
+        }
+    }
+
     async close() {
         this.#watching?.abort();
         this.#watching = null;

@@ -7,6 +7,7 @@
 import { SvelteMap } from "svelte/reactivity";
 import { appDbs } from "./app-db-clients.js";
 import { appAgent } from "./app-tasks.svelte.js";
+import { LocalHub } from "./hub/local.js";
 import { copy as copyAppStorage, remove as removeAppStorage } from "./app-storage.js";
 import { readLocal, writeLocal } from "./local.js";
 import { PROFILE, profileFor } from "./profile.js";
@@ -63,6 +64,8 @@ async function forkSharing(from, make, { ownDb = false } = {}) {
 
 /** The sessions, and the one being looked at. */
 export class Studio {
+    /** One local host shared by all views of this Studio. */
+    hub = new LocalHub(this);
     /** @type {SessionInfo[]} */
     sessions = $state([]);
     /** @type {ChatSession | null} */
@@ -83,6 +86,8 @@ export class Studio {
     /** A concurrent reader must wait for the session's first reload.
      *  @type {WeakMap<ChatSession, Promise<void>>} */
     #opening = new WeakMap();
+    /** @type {Map<string, Promise<void>>} */
+    #retiring = new Map();
     /** For each session open here, or opening, the lock that keeps the
      *  retention sweep from it in every page (`retention.js`).
      *  @type {Map<string, import("./retention.js").Hold>} */
@@ -240,12 +245,33 @@ export class Studio {
     }
 
     /** Close session `name` if it's open here, and stop holding it open.
-     *  @param {string} name */
-    async #closeHere(name) {
+     *  @param {string} name @param {boolean} [drain] */
+    async #closeHere(name, drain = false) {
+        const retiring = this.#retiring.get(name);
+        if (retiring) return retiring;
         const session = this.#open.get(name);
-        await session?.close();
-        this.#open.delete(name);
-        this.#letGo(name);
+        if (!session) return this.#letGo(name);
+        const done = drain ? session.retire() : session.close();
+        this.#retiring.set(name, done);
+        try {
+            await done;
+            if (this.opened(name) === session) {
+                this.#open.delete(name);
+                this.#letGo(name);
+            }
+        } finally {
+            this.#retiring.delete(name);
+        }
+    }
+
+    /** Release an open chat without deleting its branch or selecting
+     *  another. A stale owner must never close its replacement.
+     *  @param {ChatSession} session */
+    async retire(session) {
+        const { name } = session;
+        if (this.opened(name) !== session) return;
+        await this.#closeHere(name, true);
+        if (this.current === session) this.current = null;
     }
 
     /** Whether work would be lost by leaving the page: a turn running,
@@ -347,6 +373,7 @@ export class Studio {
      *  @param {string} name
      *  @param {() => Promise<Workspace>} [openWorkspace] */
     async ensureOpen(name, openWorkspace) {
+        if (this.#retiring.has(name)) throw new Error("that session is closing");
         // a session being deleted isn't looked at again, however asked for
         if (this.beingDeleted(name)) throw new Error("that session is being deleted");
         let session = this.#open.get(name);
@@ -373,6 +400,7 @@ export class Studio {
             if (opening) await opening;
         }
         // nor one whose delete began, or that closed, while it opened
+        if (this.#retiring.has(name)) throw new Error("that session is closing");
         if (this.beingDeleted(name) || this.#open.get(name) !== session) throw new Error("that session was deleted while it opened");
         return session;
     }
