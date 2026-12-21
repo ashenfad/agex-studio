@@ -107,7 +107,9 @@ try {
     emit(interrupted);
     await page.getByText(/external actions may have completed/).waitFor();
     await click("Resume");
-    await page.getByText("Resuming").waitFor();
+    // The preceding warning also contains "before resuming". Wait for
+    // the new live turn before interrupting it a second time.
+    await page.locator("article").getByText("Resuming", { exact: true }).waitFor();
     emit(interrupted);
     await click("Abandon");
     await page.getByText("cancelled · r2").waitFor();
