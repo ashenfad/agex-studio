@@ -12,8 +12,11 @@ const runs = [];
 const session = { name: "home", title: "Home" };
 const chat = { ws: {} };
 const hub = {
-    listSessions: async () => [session],
-    openSession: async () => session,
+    listSessions: async () => [session, { name: "missing", title: "Removed" }],
+    openSession: async (name) => {
+        if (name !== session.name) throw new Error("Session removed");
+        return session;
+    },
     getRuns: async () => runs,
     watch(_name, listener) {
         emit = listener;
@@ -67,6 +70,9 @@ try {
         assert.equal(await page.evaluate(secret => JSON.stringify([sessionStorage, localStorage]).includes(secret), token), false);
     };
     await connect();
+    await page.getByLabel("Session").selectOption("missing");
+    await page.getByText("Session removed").waitFor();
+    assert.equal(await page.getByLabel("Session").inputValue(), session.name);
     await page.getByLabel("Message").fill("Test prompt");
     await click("Send");
     await page.getByText("In progress").waitFor();

@@ -57,6 +57,15 @@
         }
     }
 
+    function choose(event) {
+        // Keep the visible target in step with the open view even if
+        // another client removed the selected session from the Hub.
+        const select = event.currentTarget;
+        const name = select.value;
+        select.value = selected;
+        void open(name);
+    }
+
     async function open(name) {
         if (pending) return;
         pending = "Opening";
@@ -127,7 +136,7 @@
     <p>Connected · {hub.hubId}</p>
     {#if sessions.length}
         <label>Session
-            <select value={selected} onchange={(e) => open(e.currentTarget.value)} disabled={!!pending || !!draft}>
+            <select value={selected} onchange={choose} disabled={!!pending || !!draft}>
                 {#each sessions as row}
                     <option value={row.name}>{row.title || row.name}</option>
                 {/each}
