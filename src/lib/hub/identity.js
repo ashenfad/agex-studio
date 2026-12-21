@@ -16,11 +16,13 @@ function validName(name) {
  * First use may race another tab's initialization or rename. Publish
  * the ID and its display name together, retrying with the winning ID.
  * Never silently replace a damaged identity and orphan its installations.
+ * @param {import("@agex-ts/world").Store} store
  * @param {string} [name]
  * @returns {Promise<HubIdentity>}
  */
-async function identity(name) {
-    const kv = (await openStore()).repo.store;
+export async function storeIdentity(store, name) {
+    if (name !== undefined && !validName(name)) throw new Error(`Enter a Hub name of 1 to ${HUB_NAME_LIMIT} characters on one line.`);
+    const kv = store.repo.store;
     for (;;) {
         const prior = await kv.get(KEY);
         let id;
@@ -34,18 +36,18 @@ async function identity(name) {
             id = saved.id;
             if (name === undefined || name === saved.name) return { id, name: saved.name };
         }
-        const next = { id, name: name ?? `Studio ${id.slice(0, 6)}` };
+        const next = { id, name: name?.trim() ?? `Studio ${id.slice(0, 6)}` };
         if (await kv.cas(KEY, new TextEncoder().encode(JSON.stringify(next)), prior)) return next;
     }
 }
 
 /** The durable identity for app installations. */
-export function hubIdentity() {
-    return identity();
+export async function hubIdentity() {
+    return storeIdentity(await openStore());
 }
 
 /** Change only the local Hub's display name. @param {string} name */
 export async function renameHub(name) {
     if (!validName(name)) throw new Error(`Enter a Hub name of 1 to ${HUB_NAME_LIMIT} characters on one line.`);
-    return identity(name.trim());
+    return storeIdentity(await openStore(), name);
 }
