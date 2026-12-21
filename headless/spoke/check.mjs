@@ -13,7 +13,40 @@ const decisions = [];
 const questions = ["first", "second"].map((id) => ({
     id, kind: "sites", hostOnly: false, domains: [id + ".example.org"], why: "Look up a page",
 }));
+const capabilities = ["sessions", "turns", "recovery", "approvals"];
+const actions = [];
+let globalPaused = false;
+let remaining = 0;
+let held = false;
+let revision = "v1";
+const running = Promise.withResolvers();
 const controls = {
+    schedules: async (name) => ({
+        globalPaused,
+        budget: { left: remaining, capacity: 10, nextAt: 1800000000000 },
+        schedules: [{
+            name: "report", revision, home: name, paused: true, state: "paused", held,
+            when: revision === "v1" ? "@daily" : "@weekly", tz: "UTC",
+            last: { state: "ok", due: 1799900000 },
+        }],
+        errors: [{ path: "cron/broken.cron" }],
+    }),
+    async controlSchedule(name, job, rev, action) {
+        actions.push([name, job, rev, action]);
+        if (rev === "v1") {
+            revision = "v2";
+            throw new Error("The schedule changed.");
+        }
+        if (action === "run") return running.promise;
+        held = action === "pause";
+        if (held) running.resolve({ state: "killed" });
+        return null;
+    },
+    async pauseBackground(name, paused) {
+        actions.push([name, paused]);
+        globalPaused = paused;
+        return null;
+    },
     approvals: async () => questions.slice(0, 1),
     answer: async (name, id, allowed) => {
         assert.equal(questions[0]?.id, id);
@@ -66,7 +99,7 @@ try {
     host = new PortHost({ hub, opened: () => chat, beingDeleted: () => false }, { controls });
     const origin = "http://127.0.0.1:" + vite.httpServer.address().port;
     const token = crypto.randomUUID();
-    server = await listenHub({ origin, token, serve: (port) => host.serve(port, ["sessions", "turns", "recovery", "approvals"]) });
+    server = await listenHub({ origin, token, serve: (port) => host.serve(port, capabilities) });
     browser = await chromium.launch({ chromiumSandbox: true, executablePath: process.env.CHROME });
     const page = await browser.newPage();
     page.on("pageerror", (error) => console.error(error));
@@ -89,7 +122,9 @@ try {
     await click("Send");
     await page.getByText("In progress").waitFor();
     await page.getByText("first.example.org").waitFor();
+    assert.equal(await page.getByText("Schedules", { exact: true }).count(), 0);
     await click("Disconnect");
+    capabilities.push("schedules", "background");
     await connect();
     await page.getByText("In progress").waitFor();
     await page.getByText("first.example.org").waitFor();
@@ -114,9 +149,48 @@ try {
     await click("Abandon");
     await page.getByText("cancelled · r2").waitFor();
     assert.equal(sends, 1);
+    await page.getByText("Schedules", { exact: true }).click();
+    await page.getByText("0/10 starts left").waitFor();
+    await page.getByText("cron/broken.cron").waitFor();
+    const report = page.getByRole("group", { name: "report" });
+    await report.getByText("Paused in the schedule file").waitFor();
+    await report.getByText(/Last run · ok/).waitFor();
+    const run = report.getByRole("button", { name: "Run now" });
+    await run.click();
+    await page.getByText(/The schedule changed/).waitFor();
+    await report.getByText("@weekly").waitFor();
+    // A depleted allowance and a file pause still permit a manual check.
+    await run.click();
+    await report.getByText("Running…").waitFor();
+    await click("Pause on Hub");
+    await report.getByText("Paused by the owner").waitFor();
+    await page.getByText(/Manual run killed/).waitFor();
+    assert.ok(await run.isDisabled());
+    await click("Resume on Hub");
+    await report.getByText("Paused by the owner").waitFor({ state: "hidden" });
+    await click("Pause all background work");
+    await page.getByText("Hub paused").waitFor();
+    assert.ok(await run.isDisabled());
+    await click("Disconnect");
+    await connect();
+    await page.getByText("Hub paused").waitFor();
+    await page.getByText("Schedules", { exact: true }).click();
+    await click("Resume all background work");
+    await page.getByText("Hub paused").waitFor({ state: "hidden" });
+    await report.getByText("Paused in the schedule file").waitFor();
+    await run.click({ trial: true });
+    // An allowance change from elsewhere reaches an idle Spoke with
+    // no new commands or turns.
+    remaining = 3;
+    await page.getByText("3/10 starts left").waitFor();
+    assert.deepEqual(actions, [
+        ["home", "report", "v1", "run"], ["home", "report", "v2", "run"],
+        ["home", "report", "v2", "pause"], ["home", "report", "v2", "resume"],
+        ["home", true], ["home", false],
+    ]);
     await server.close();
     await page.getByText(/Connection lost/).waitFor();
-    console.log("Development Spoke connected, watched, reattached, stopped, resumed and abandoned.");
+    console.log("Development Spoke connected, watched, reattached, stopped, recovered and controlled Hub schedules.");
 } finally {
     await browser?.close();
     await server?.close();
