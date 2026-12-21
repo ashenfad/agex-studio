@@ -1,6 +1,7 @@
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { appDbs, hostDbClient, hostDbKey } from "../app-db-clients.js";
 import { openStore } from "../store.js";
+import { announceDbChange, watchDbChanges } from "./db-notices.js";
 import { withDbLock } from "./device-db.js";
 import { serveExchange } from "./exchange.js";
 import { hubIdentity } from "./identity.js";
@@ -21,11 +22,28 @@ export function serveAppDatabase(port, { hubId, databaseId, db, repo, onClose })
     const kv = new Memory();
     const exchange = new DatabaseExchange({ kv, db, repo, id: databaseId });
     const key = hostDbKey(databaseId);
-    return serveExchange(port, {
-        kv, hubId, dbId: databaseId, onClose,
-        prepare: () => withDbLock(key, exchange.prepare),
-        accept: (tip) => withDbLock(key, () => exchange.accept(tip)),
+    /** @type {string | undefined} */
+    let prepared;
+    const close = serveExchange(port, {
+        kv, hubId, dbId: databaseId,
+        prepare: async () => {
+            const tip = await withDbLock(key, exchange.prepare);
+            prepared = tip.head;
+            return tip;
+        },
+        accept: async (tip) => {
+            const accepted = await withDbLock(key, () => exchange.accept(tip));
+            if (accepted && tip.head !== prepared) announceDbChange(key, channel);
+            return accepted;
+        },
+        onClose() {
+            try { channel?.close(); } catch { /* best effort */ }
+            channel = undefined;
+            onClose?.();
+        },
     });
+    let channel = watchDbChanges(key, port);
+    return close;
 }
 
 /**
