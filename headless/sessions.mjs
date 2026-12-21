@@ -148,7 +148,7 @@ class Chat {
     }
 }
 
-export async function openSessions({ store, model, ledger, runner, browser, allowedSites = [], apps }) {
+export async function openSessions({ store, model, ledger, runner, browser, allowedSites = [], apps, approvals }) {
     if (typeof Session.prototype.recover !== "function") throw new Error("Build the M4 agex-ts packages first");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
@@ -167,7 +167,8 @@ export async function openSessions({ store, model, ledger, runner, browser, allo
         try {
             ws.attachCalls(calls);
             await calls.reconcile();
-            const tools = browser?.tools({ ws, allowedSites: () => allowedSites }) ?? [];
+            const sites = () => [...allowedSites, ...approvals.sites(name)];
+            const tools = browser ? [...browser.tools({ ws, allowedSites: sites }), approvals.tool(name)] : [];
             const session = agent.session(ws, {
                 tools, toolOptions: { vision: true, detach: false },
                 checkpoint: snapshot => chat.checkpoint(snapshot),
@@ -210,7 +211,10 @@ export async function openSessions({ store, model, ledger, runner, browser, allo
         sendTracked: (name, prompt, id) => chat(name).start(id, prompt),
         resume: (name, runId, id) => chat(name).start(id, "(resuming)", runId),
         abandon: (name, runId) => chat(name).abandon(runId),
-        stop(name) { chat(name).session.cancel(); },
+        stop(name) {
+            chat(name).session.cancel();
+            approvals.cancel(name);
+        },
     };
 
     async function close() {
