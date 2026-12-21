@@ -90,6 +90,19 @@ async function file(word) {
 try {
     await start("desktop", true);
     await launch(false);
+    // A fresh installation starts pairing in Settings. A saved Hub
+    // later appears in the host switcher, verified below.
+    const local = await context.browser().newPage();
+    await local.route("https://**/*", route => route.abort());
+    await local.goto(origin + "/", { waitUntil: "domcontentloaded" });
+    await local.getByRole("button", { name: "Settings", exact: true }).click();
+    assert.equal(await local.getByLabel("Studio host").count(), 0);
+    await local.getByRole("tab", { name: "Sync & sharing" }).click();
+    await local.getByRole("button", { name: "Pair a Hub" }).click();
+    await local.getByLabel("Device name", { exact: true }).fill("Phone");
+    await local.getByLabel("GitHub token", { exact: true }).fill("test-only");
+    assert.ok(await local.getByRole("button", { name: "Request pairing" }).isEnabled());
+    await local.close();
     await connect();
     await button("Download home").waitFor();
     await button("Download other").waitFor();

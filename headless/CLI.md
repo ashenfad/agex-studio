@@ -26,7 +26,7 @@ Use [connected Studio](REPLICAS.md) to download selected chats and
 files for offline reading. The [development Spoke](spoke/README.md)
 is also available for testing a connection without retaining sessions.
 
-With `--scripted` the model is a local fixture and ignores the Hub's
+With `--scripted` the model is a local fixture. Pairing still reads the Hub's
 `.env`. Sending `demo` exercises the Chromium worker through `run_ts`.
 It creates `hello.txt` if missing and returns 42.
 
@@ -56,6 +56,8 @@ Repeat `--site example.org` to allow anonymous reads on specified domains
 and their subdomains for sessions on this Hub. See the [browser
 limits](browser/README.md) and [execution policy](chromium/README.md)
 before trying tools. Use only trusted test workspaces.
+
+For remote devices, see [pairing a Hub](pairing/README.md).
 
 ## Unattended work
 
