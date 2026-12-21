@@ -9,6 +9,18 @@ import { listenHub } from "../transport/server.mjs";
 let emit;
 let sends = 0;
 const runs = [];
+const decisions = [];
+const questions = ["first", "second"].map((id) => ({
+    id, kind: "sites", hostOnly: false, domains: [id + ".example.org"], why: "Look up a page",
+}));
+const controls = {
+    approvals: async () => questions.slice(0, 1),
+    answer: async (name, id, allowed) => {
+        assert.equal(questions[0]?.id, id);
+        decisions.push([name, id, allowed]);
+        questions.shift();
+    },
+};
 const session = { name: "home", title: "Home" };
 const chat = { ws: {} };
 const hub = {
@@ -51,10 +63,10 @@ const vite = await createServer({ logLevel: "error", server: { host: "127.0.0.1"
 let browser, server, host;
 try {
     await vite.listen();
-    host = new PortHost({ hub, opened: () => chat, beingDeleted: () => false });
+    host = new PortHost({ hub, opened: () => chat, beingDeleted: () => false }, { controls });
     const origin = "http://127.0.0.1:" + vite.httpServer.address().port;
     const token = crypto.randomUUID();
-    server = await listenHub({ origin, token, serve: (port) => host.serve(port, ["sessions", "turns", "recovery"]) });
+    server = await listenHub({ origin, token, serve: (port) => host.serve(port, ["sessions", "turns", "recovery", "approvals"]) });
     browser = await chromium.launch({ chromiumSandbox: true, executablePath: process.env.CHROME });
     const page = await browser.newPage();
     page.on("pageerror", (error) => console.error(error));
@@ -76,9 +88,17 @@ try {
     await page.getByLabel("Message").fill("Test prompt");
     await click("Send");
     await page.getByText("In progress").waitFor();
+    await page.getByText("first.example.org").waitFor();
     await click("Disconnect");
     await connect();
     await page.getByText("In progress").waitFor();
+    await page.getByText("first.example.org").waitFor();
+    assert.deepEqual(decisions, []);
+    await click("Deny sites");
+    await page.getByText("second.example.org").waitFor();
+    await click("Allow sites");
+    await page.getByText("second.example.org").waitFor({ state: "hidden" });
+    assert.deepEqual(decisions, [["home", "first", false], ["home", "second", true]]);
     await click("Stop");
     await page.getByText("Stopped and saved").waitFor();
     assert.equal(sends, 1);
