@@ -17,7 +17,7 @@
     import ToolGroup from './ToolGroup.svelte'
     import UserBubble from './UserBubble.svelte'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession, items: import('./activity.js').Item[], streaming?: boolean, at?: string | null }} */
+    /** @type {{ session: import('./session.svelte.js').ChatSession | null, items: import('./activity.js').Item[], streaming?: boolean, at?: string | null }} */
     let { session, items, streaming = false, at = null } = $props()
 
     const groups = $derived(groupWork(items, { streaming }))
@@ -33,10 +33,14 @@
         <ToolGroup entries={g.entries} live={streaming} />
     {:else if g.kind === 'thinking'}
         {#if g.text.trim() !== ''}
-            <ThinkingBlock text={g.text} live={streaming && i === groups.length - 1} />
+            <ThinkingBlock replica={!session} text={g.text} live={streaming && i === groups.length - 1} />
         {/if}
     {:else if g.kind === 'text'}
-        <ReplyText {session} {at} text={g.text} live={streaming && i === groups.length - 1} />
+        {#if session}
+            <ReplyText {session} {at} text={g.text} live={streaming && i === groups.length - 1} />
+        {:else}
+            <div class="markdown">{@html renderMarkdown(g.text, { replica: true })}</div>
+        {/if}
     {:else if g.kind === 'note' && g.from === 'principal'}
         <div class="mine"><UserBubble {session} text={g.text} label="Sent mid-turn" /></div>
     {:else if g.kind === 'note' && g.label === CALLS_LABEL && callEnd(g.text) !== null}
@@ -48,7 +52,7 @@
     {:else if g.kind === 'folded'}
         <details class="folded">
             <summary>The conversation up to here is folded into a summary for the model</summary>
-            <div class="markdown">{@html renderMarkdown(g.summary)}</div>
+            <div class="markdown">{@html renderMarkdown(g.summary, { replica: !session })}</div>
         </details>
     {/if}
 {/each}

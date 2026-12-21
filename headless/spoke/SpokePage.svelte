@@ -1,8 +1,8 @@
 <script>
     import { RemoteHub } from "../../src/lib/hub/remote.js";
     import { Spoke } from "../../src/lib/hub/spoke.svelte.js";
-    import HubSchedules from "./HubSchedules.svelte";
-    import SiteApproval from "./SiteApproval.svelte";
+    import HubSchedules from "../../src/lib/hub/HubSchedules.svelte";
+    import SiteApproval from "../../src/lib/hub/SiteApproval.svelte";
     import { connectHub } from "../transport/client.js";
 
     let url = $state("");
