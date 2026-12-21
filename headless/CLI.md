@@ -1,14 +1,13 @@
 # Running a development Hub
 
-Use Node 24 and the M4 branches of agex-studio and agex-ts side by
-side. In agex-ts run `pnpm install --frozen-lockfile` and `pnpm build`.
-In agex-studio run the following in a private terminal.
+Use Node 24. From the Studio checkout, run these commands in a private
+terminal.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm exec playwright install chromium
 node headless/cli.mjs init "Home Studio"
-node scripts/with-headless-libs.mjs ../agex-ts headless/cli.mjs serve --origin http://127.0.0.1:5173 --scripted
+node headless/cli.mjs serve --origin http://127.0.0.1:5173 --scripted
 ```
 
 The first command after installation creates `~/.studio-hub/` with one
@@ -49,12 +48,8 @@ limits](browser/README.md) and [execution policy](chromium/README.md)
 before trying tools. Use only trusted test workspaces.
 
 Stop with Ctrl+C. This ends the development Hub. Closing a connected
-Spoke leaves the Hub running. Check initialization and configuration
-with `node --test headless/cli-check.mjs`.
+Spoke leaves the Hub running.
 
-For an end-to-end check with the scripted model, loopback transport and
-sandboxed worker, run the same test with the M4 packages loaded.
-
-```sh
-node scripts/with-headless-libs.mjs ../agex-ts --test headless/cli-check.mjs
-```
+To check initialization, model configuration and a scripted turn through
+the authenticated loopback transport and sandboxed Chromium worker, run
+`node --test headless/cli-check.mjs`.

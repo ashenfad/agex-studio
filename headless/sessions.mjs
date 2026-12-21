@@ -149,7 +149,7 @@ class Chat {
 }
 
 export async function openSessions({ store, model, ledger, runner, browser, allowedSites = [], apps, approvals }) {
-    if (typeof Session.prototype.recover !== "function") throw new Error("Build the M4 agex-ts packages first");
+    if (typeof Session.prototype.recover !== "function") throw new Error("Session recovery requires agex-ts 0.15.2 or newer");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
     const agent = new Agent({ model, settings: { maxTokens: 16000 } });
