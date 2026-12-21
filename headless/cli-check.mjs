@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createInterface } from "node:readline";
+import { execFile, spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { WebSocket } from "ws";
+import { RemoteHub } from "../src/lib/hub/remote.js";
+import { bridge } from "./transport/bridge.js";
+import { test } from "node:test";
+import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
+import { configuredModel, options } from "./cli.mjs";
+import { openHubStore } from "./store.mjs";
+
+const cli = fileURLToPath(new URL("./cli.mjs", import.meta.url));
+
+test("init creates a private named Hub with one home session", async (t) => {
+    const base = await mkdtemp(join(tmpdir(), "hub-cli-"));
+    t.after(() => rm(base, { recursive: true, force: true }));
+    const directory = join(base, "demo");
+    const init = () => promisify(execFile)(process.execPath, [cli, "init", "Demo", "--dir", directory]);
+    const { stdout } = await init();
+    assert.equal(JSON.parse(stdout).name, "Demo");
+    await assert.rejects(init(), /EEXIST/);
+    const handle = await openHubStore(directory);
+    try {
+        assert.deepEqual(handle.identity, JSON.parse(stdout));
+        assert.deepEqual(await handle.store.sessions(), ["home"]);
+    } finally {
+        handle.close();
+    }
+});
+
+test("the owner must pick a trusted origin, a model or explicit scripted mode", () => {
+    assert.throws(() => options(["serve"]));
+    assert.throws(() => options(["serve", "--origin", "*"]));
+    assert.throws(() => options(["serve", "--origin", "https://localhost/path"]));
+    assert.throws(() => options(["serve", "--origin", "https://localhost", "--port", "99999"]));
+    assert.throws(() => options(["serve", "--origin", "https://localhost", "--site", "*.example.org"]));
+    const opts = options(["serve", "--origin", "https://localhost", "--scripted", "--site", "example.org"]);
+    assert.equal(opts.scripted, true);
+    assert.deepEqual(opts.allowedSites, ["example.org"]);
+    assert.throws(() => configuredModel({}), /HUB_MODEL/);
+    assert.throws(() => configuredModel({ model: "demo" }), /OPENAI_API_KEY/);
+    assert.throws(() => configuredModel({ model: "demo", baseURL: "http://example.org" }), /HTTPS/);
+    assert.equal(configuredModel({ model: "demo", baseURL: "http://127.0.0.1:8000/v1" }).modelId, "demo");
+});
+
+// Run with scripts/with-headless-libs.mjs, the M4 packages and Chromium.
+test("the scripted CLI accepts an authenticated turn and releases its directory", {
+    skip: !process.env.HUB_LIB_ROOT,
+    timeout: 60000,
+}, async (t) => {
+    const base = await mkdtemp(join(tmpdir(), "hub-demo-"));
+    t.after(() => rm(base, { recursive: true, force: true }));
+    const directory = join(base, "demo");
+    await promisify(execFile)(process.execPath, [cli, "init", "Demo", "--dir", directory]);
+    const origin = "http://127.0.0.1:5173";
+    const loader = new URL("../scripts/with-headless-libs.mjs", import.meta.url).href;
+    const child = spawn(process.execPath, [
+        "--import", loader, cli, "serve", "--dir", directory, "--origin", origin, "--scripted",
+    ], { stdio: ["ignore", "pipe", "inherit"] });
+    const exit = once(child, "exit");
+    const remote = new RemoteHub();
+    let socket;
+    try {
+        const lines = createInterface({ input: child.stdout });
+        const [line] = await Promise.race([once(lines, "line"), exit]);
+        assert.equal(typeof line, "string", "CLI exited before it printed its connection details");
+        const { url, token } = JSON.parse(line);
+        socket = new WebSocket(url, { origin });
+        await once(socket, "open");
+        socket.send(token);
+        const [reply] = await once(socket, "message");
+        assert.equal(String(reply), "connected");
+        const { port1, port2 } = new MessageChannel();
+        bridge(socket, port1);
+        await remote.connect(port2);
+        await remote.openSession("home");
+        const done = Promise.withResolvers();
+        remote.watch("home", update => {
+            if (update.type === "ended") done.resolve(update.status);
+        });
+        assert.equal((await remote.send("home", "demo")).type, "started");
+        assert.equal(await done.promise, "completed");
+        const [run] = await remote.getRuns("home");
+        assert.match(run.messages.at(-1).parts[0].text, /42/);
+        assert.equal(new TextDecoder().decode(await remote.readFile("home", "hello.txt")), "hello from Chromium");
+    } finally {
+        remote.disconnect();
+        socket?.terminate();
+        child.kill("SIGTERM");
+        await exit;
+    }
+    assert.equal(child.exitCode, 0);
+    (await openHubStore(directory)).close();
+});

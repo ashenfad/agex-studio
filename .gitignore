@@ -31,3 +31,6 @@ public/wheels/
 # The outline bench: sites' own pages, and what was read of them
 extension/bench/pages/
 extension/bench/out/
+
+# Private development Hub (SQLite, credentials, local state)
+.studio-hub/
