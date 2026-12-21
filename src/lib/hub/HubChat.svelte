@@ -13,10 +13,10 @@
      *  name: string,
      *  hub: import('./remote.js').RemoteHub | null,
      *  runs: readonly import('./contract.js').StoredRun[],
-     *  draft: string,
+     *  draft: ReturnType<import('./drafts.svelte.js').HubDrafts['get']>,
      *  refresh: () => Promise<void>
      * }} */
-    let { name, hub, runs, draft = $bindable(), refresh } = $props()
+    let { name, hub, runs, draft, refresh } = $props()
     const view = $derived(hub?.capabilities.includes('turns') ? new Spoke(hub, name, () => refresh()) : null)
     const visible = $derived(view?.visible(runs) ?? runs)
     const last = $derived(runs.at(-1))
@@ -54,14 +54,9 @@
                 }
                 return
             }
-            if (interrupted || !draft.trim()) return
-            // Only a confirmed refusal can safely return a sent prompt
-            // to the composer. No command is replayed on reconnect.
-            const sent = draft
-            draft = ''
-            const result = await current.send(sent.trim())
+            if (interrupted || !draft.text.trim() || draft.sending) return
+            const result = await draft.send(current)
             if (result.type === 'not-sent') {
-                draft = draft ? sent + '\n\n' + draft : sent
                 problem = result.message
             } else if (result.type === 'error') {
                 problem = result.message + ' Check the history before sending again.'
@@ -124,7 +119,7 @@
         {#if !hub}<small>Offline · Your draft stays here until you send it.</small>{/if}
         <div class="composer">
             <textarea class="input" aria-label="Message" placeholder={hub ? 'Message the Hub' : 'Write a draft'}
-                bind:value={draft} rows="2" onkeydown={e => {
+                bind:value={draft.text} rows="2" onkeydown={e => {
                     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && hub) {
                         e.preventDefault()
                         void command('send')
@@ -133,7 +128,7 @@
             {#if view?.busy}
                 <button type="button" class="btn secondary" disabled={pending} onclick={() => command('stop')}>Stop</button>
             {:else}
-                <button class="btn" disabled={!view?.ready || pending || interrupted || !draft.trim()}>Send</button>
+                <button class="btn" disabled={!view?.ready || pending || interrupted || !draft.text.trim() || draft.sending}>Send</button>
             {/if}
         </div>
     </form>
