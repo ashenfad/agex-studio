@@ -31,6 +31,13 @@ vi.mock("./store.js", () => {
         },
     };
 });
+// This store double has no worktrees. Exercise the real Studio opening
+// and deletion races under the directory's top-level entry point.
+vi.mock("./hub/directory.js", () => ({
+    sessionDirectory: (studio) => ({
+        openSession: (name) => studio.ensureOpen(name),
+    }),
+}));
 vi.mock("./app-db-clients.js", () => ({
     appDbs: { share: async () => {}, copyTo: async () => false, forget: async () => {}, release: async () => {} },
 }));

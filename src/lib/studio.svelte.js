@@ -139,13 +139,13 @@ export class Studio {
      *  at; with none, a new one, unless `empty` (a published session is
      *  about to open, and is the first). */
     async init({ empty = false } = {}) {
-        await this.refresh();
+        const sessions = await this.hub.listSessions();
         // the agents' sites, kept given to the browser extension
         this.#sites ??= watchSites({ vault, extension: browserExtension, titleOf: (name) => this.sessions.find((s) => s.name === name)?.title || "Your agent" });
         // and the tabs the person shares from its toolbar, taken as they come
         this.#watchingShares ??= this.#watchShares();
         const last = readLocal(CURRENT_KEY);
-        const target = this.sessions.find((s) => s.name === last) ?? this.sessions[0];
+        const target = sessions.find((s) => s.name === last) ?? sessions[0];
         if (target) await this.switchTo(target.name);
         else if (!empty) await this.create();
         // what turns in earlier visits left to let go
@@ -405,9 +405,19 @@ export class Studio {
         return session;
     }
 
+    #selection = 0;
+
     /** @param {string} name */
     async switchTo(name) {
-        const session = await this.ensureOpen(name);
+        if (this.beingDeleted(name)) throw new Error("that session is being deleted");
+        const choice = ++this.#selection;
+        // Read-only delegate views belong to their runner. For a person's
+        // chat the Hub owns opening. Studio still supplies local UI state.
+        if (name.includes(".")) await this.ensureOpen(name);
+        else await this.hub.openSession(name);
+        const session = this.opened(name);
+        if (!session || this.beingDeleted(name) || this.#retiring.has(name)) throw new Error("that session was deleted while it opened");
+        if (choice !== this.#selection) throw new Error("another session was selected");
         this.current = session;
         if (onScreen()) session.seen();
         writeLocal(CURRENT_KEY, name);
