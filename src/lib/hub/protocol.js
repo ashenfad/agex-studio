@@ -1,0 +1,81 @@
+/**
+ * A trusted test connection to one live Hub. Capabilities narrow the
+ * operations the host offers on this port. They do not authenticate a
+ * peer. Never accept a port from an arbitrary page or app preview.
+ */
+export const VERSION = 1;
+export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules"]);
+
+/** @param {unknown} value @returns {value is string} */
+export function identifier(value) {
+    return typeof value === "string" && value.length > 0 && value.length <= 256 && value.trim() === value;
+}
+
+/** @param {unknown} value @returns {value is string[]} */
+function features(value) {
+    return Array.isArray(value) && value.every((item) => CAPABILITIES.includes(item));
+}
+
+/**
+ * Both ends check the version, identity and required operations. The
+ * caller may pin a known host on first connect, and must on reconnect.
+ * @param {string} hubId
+ * @param {readonly string[]} offered
+ * @param {{version: number, hubId?: string, requires: readonly string[]}} hello
+ */
+export function negotiate(hubId, offered, hello) {
+    if (hello.version !== VERSION) throw new Error("unsupported Hub protocol version");
+    if (!identifier(hubId) || (hello.hubId !== undefined && hello.hubId !== hubId)) throw new Error("wrong Hub");
+    if (!features(offered) || !features(hello.requires) || !hello.requires.every((name) => offered.includes(name))) {
+        throw new Error("required Hub capability unavailable");
+    }
+    return { version: VERSION, hubId, capabilities: [...new Set(offered)] };
+}
+
+/** Explicit allowlist. No lookup of arbitrary methods on host objects.
+ *  @type {Record<string, [capability: string, argumentsAfterName: number, mutation: boolean]>} */
+const operations = {
+    listSessions: ["sessions", 0, false],
+    openSession: ["sessions", 0, false],
+    getRuns: ["sessions", 0, false],
+    watch: ["turns", 1, false],
+    unwatch: ["turns", 0, false],
+    send: ["turns", 1, true],
+    stop: ["turns", 1, true],
+    head: ["sessions", 0, false],
+    files: ["files", 0, false],
+    readFile: ["files", 1, false],
+    fork: ["fork", 2, true],
+    undo: ["undo", 2, true],
+    approvals: ["approvals", 0, false],
+    answer: ["approvals", 2, true],
+    schedules: ["schedules", 0, false],
+    controlSchedule: ["schedules", 3, true],
+};
+
+/** A call ID routes a reply on this port. A request ID names a single
+ *  mutation across ports. The session is scoped to the negotiated Hub.
+ *  @typedef {{type: "call", id: string, hubId: string, method: string, name: string, args: any[], requestId?: string}} Call */
+
+/** @param {ReturnType<typeof negotiate>} peer @param {Call} call */
+export function checkCall(peer, call) {
+    if (call.type !== "call" || !identifier(call.id) || call.hubId !== peer.hubId) throw new Error("invalid Hub call");
+    const { method, name, args, requestId } = call;
+    if (typeof method !== "string" || !Object.hasOwn(operations, method)) throw new Error("unknown Hub operation");
+    const [capability, count, mutation] = operations[method];
+    if (!peer.capabilities.includes(capability)) throw new Error("Hub capability unavailable");
+    if (method === "listSessions" ? name !== "" : !identifier(name) || /[.@/]/.test(name)) throw new Error("invalid session name");
+    if (mutation ? !identifier(requestId) : requestId !== undefined) throw new Error("invalid mutation ID");
+    if (!Array.isArray(args) || args.length !== count) throw new Error("invalid arguments");
+    if (method === "watch") {
+        const cursor = args[0];
+        if (cursor !== null && (cursor?.hubId !== peer.hubId || cursor.name !== name || !identifier(cursor.runId)
+            || !Number.isSafeInteger(cursor.sequence) || cursor.sequence < 0)) throw new Error("invalid event cursor");
+    } else {
+        for (const [i, arg] of args.entries()) {
+            const valid = method === "answer" && i === 1 ? typeof arg === "boolean" : typeof arg === "string";
+            if (!valid) throw new Error("invalid arguments");
+        }
+    }
+    return { mutation };
+}
