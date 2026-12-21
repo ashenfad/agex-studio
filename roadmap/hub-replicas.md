@@ -57,3 +57,6 @@ device copy, and isolation from Local Studio.
 
 Discovery, pairing keys, a network reachability trial and revocation
 belong to M6b. Electron belongs to M6c. Migration and backup remain M7.
+
+See the [connected Studio guide](../headless/REPLICAS.md) for the
+loopback setup, offline test and limits of the M6a reader.

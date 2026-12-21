@@ -135,3 +135,10 @@ jobs:
         node headless/apps/calendar.mjs
         node headless/spoke/check.mjs
         node headless/integration.mjs
+    - name: Reopen the production Studio offline and reconnect to the Hub
+      run: |
+        export CHROME="$(command -v google-chrome)"
+        test -x "$CHROME"
+        pnpm build
+        node scripts/check-hub-shell.mjs
+        node headless/replicas-check.mjs
