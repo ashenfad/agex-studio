@@ -268,14 +268,27 @@ the handshake if a network change requires it. Honor API backoff and
 expire stale requests. Account for addresses and other metadata retained
 in Git history even after deletion.
 
-Treat signaling as untrusted. Repository access lets a device request
-pairing. Compare a code bound to the pending keys on both screens and
-approve on the Hub, including from a headless terminal. Authenticate
-each connection against the paired keys. A paired Spoke acts for the
-same owner. The Hub still enforces agent and app grants, approvals and
-file boundaries. Isolate the Spoke's keys from generated code, including
-workers on the same origin. Revocation closes live connections and
-rejects future ones. It cannot erase offline copies or revoke a GitHub token.
+**Approve each Spoke once on the Hub.** Treat signaling as untrusted.
+A GitHub token lets a device discover the Hub and request pairing.
+It grants no access to a running Hub.
+
+1. On first connection, Studio generates a key pair for the Spoke.
+   Show a short code bound to both pending keys on both devices. The
+   owner compares the codes and approves that specific Spoke in the
+   Hub's local UI or headless terminal. Until approval, deny all Studio
+   operations. No QR scan or manual key exchange is required.
+2. Save the Spoke's public key in the Hub's trusted device list and
+   pin the Hub's key on the Spoke. Authenticate both ends on every
+   connection. Reconnect automatically with the same keys, including
+   after a network change. A new installation or replacement key needs
+   fresh approval.
+3. Revoking a device on the Hub closes its live connections and rejects
+   reconnects. Revoking its GitHub token separately stops repository
+   access. Neither action erases offline copies.
+
+A paired Spoke acts for the same owner. The Hub still enforces agent
+and app grants, approvals and file boundaries. Isolate the Spoke's keys
+from generated code, including workers on the same origin.
 
 Measure cold connection time, polling cost and success across Wi-Fi
 and cellular with STUN and no relay. Report unreachable peers clearly.
@@ -283,10 +296,12 @@ Keep direct HTTPS/WebSocket access over a private network such as
 Tailscale as an independent option. Test certificate trust, origin checks
 and local network prompts from the hosted site on a phone.
 
-**Exit test.** Pair, then block GitHub. Run a turn and sync a Calendar
-edit over the existing connection. Restore signaling, switch networks
-and reconnect without a new pairing. Reject a substituted key and a
-revoked device even if it can still write to the repository.
+**Exit test.** With a valid GitHub token, verify that an unapproved
+phone cannot read a session or start a turn on the Hub. Approve once,
+then block GitHub. Run a turn and sync a Calendar edit over the existing
+connection. Restore signaling, switch networks and reconnect without
+another prompt. Reject a substituted key and a revoked device even if
+it can still write to the repository.
 
 #### 6c. Package the desktop
 
