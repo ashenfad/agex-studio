@@ -17,7 +17,8 @@
     /** @type {import('../sync-connect.js').RepoChoice[]} */
     let choices = $state.raw([])
     /** @type {AbortController | null} */
-    let attempt = $state.raw(null)
+    let attempt = null
+    let working = $state(false)
     /** @type {{name: string, code: string, resolve: (ok: boolean) => void} | null} */
     let comparison = $state.raw(null)
     let status = $state('')
@@ -31,6 +32,7 @@
         attempt?.abort()
         comparison?.resolve(false)
         attempt = comparison = null
+        working = false
         token = status = ''
     }
     onDestroy(stop)
@@ -39,6 +41,7 @@
         if (attempt) return
         const controller = new AbortController()
         attempt = controller
+        working = true
         const { signal } = controller
         const access = reuse ? syncToken : token.trim()
         problem = ''
@@ -70,6 +73,8 @@
                 }),
             })
             showPaired(result.name)
+            // Hand off ownership before the form unmounts. A Svelte
+            // teardown can see the prior snapshot of reactive state.
             attempt = null
             if (connected && !signal.aborted) connected(result, controller)
             else {
@@ -84,6 +89,7 @@
             status = ''
         } finally {
             if (attempt === controller) attempt = null
+            working = false
             comparison = null
         }
     }
@@ -96,7 +102,7 @@
         <p>Compare this code with the terminal on <bdi>{comparison.name}</bdi>. Approve there only if both codes match.</p>
         <output aria-label="Pairing code">{comparison.code}</output>
         <button type="button" class="btn" onclick={() => { comparison?.resolve(true); comparison = null; status = 'Waiting for approval…' }}>Codes match</button>
-    {:else if !attempt}
+    {:else if !working}
         <label>Device name<input class="input" placeholder="My phone" bind:value={name} required maxlength="64" /></label>
         {#if syncRepo && syncToken}
             <label><input type="checkbox" bind:checked={reuse} onchange={reset} /> Use the saved sync token for {syncRepo}</label>
