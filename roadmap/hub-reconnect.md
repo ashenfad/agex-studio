@@ -51,3 +51,23 @@ scripted send, close that Spoke, finish the run with a second attached
 and reconnect the first. Check the returned run ID, ordered history,
 one answer and one file edit. Exercise stale undo against the newer
 head. Run without model credentials or GitHub sync.
+
+## Running the check
+
+With dependencies installed, run `pnpm exec playwright install chromium`
+once, then `node scripts/reconnect.mjs`. Set `CHROME` to use a local
+Chromium executable. The script starts and stops a loopback Vite server.
+It relays ordered messages between isolated contexts through Playwright.
+
+The test constructs one `ReconnectHost(studio)` and calls `serve(port)`
+per connection. Each `RemoteHub` connects with the expected Hub ID,
+opens the session and supplies the existing `Spoke` interface. Reusing a
+client resumes active watches. A fresh page reopens the session and reads
+its history. Persist the Hub ID, session, request ID and original arguments
+before dispatch to recover a mutation after closing the page. The test
+driver holds them for the returning page. This milestone keeps the ledger
+in memory, so a replacement host must be treated as a different Hub.
+
+The normal website still uses LocalHub. Files, forks, undo, approvals and
+schedule controls are available on the test client. Their existing panels
+still use the local Studio. No pairing service or network listener ships.

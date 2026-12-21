@@ -95,7 +95,7 @@ function ecosystemPackages() {
 /** The directory of the SQLite build kvsql runs, wherever kvsql's own
  *  dependencies are installed (outside this checkout, for a linked one). */
 function sqliteDir() {
-  const fromKvsql = createRequire(resolve('node_modules/@agex-ts/kvsql/package.json'))
+  const fromKvsql = createRequire(realpathSync(resolve('node_modules/@agex-ts/kvsql/package.json')))
   return realpathSync(dirname(fromKvsql.resolve('@sqlite.org/sqlite-wasm/package.json')))
 }
 

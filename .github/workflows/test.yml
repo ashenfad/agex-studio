@@ -76,6 +76,9 @@ jobs:
       if: steps.chromium.outputs.cache-hit == 'true'
       run: pnpm exec playwright install-deps chromium
 
+    - name: Reconnect isolated Spokes to a running Studio turn
+      run: node scripts/reconnect.mjs
+
     - name: Run the extension's tests
       run: pnpm extension:test
 
