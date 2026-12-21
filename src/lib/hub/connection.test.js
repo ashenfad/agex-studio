@@ -147,7 +147,7 @@ it("recovers an uncertain admission on another port without sending the prompt t
     expect(await retry).toEqual(result);
     expect(await next.send("chat", "write", "attempt-1")).toEqual(result);
     expect(await next.send("chat", "different", "attempt-1")).toMatchObject({ type: "error" });
-    expect(hub.sendTracked).toHaveBeenCalledExactlyOnceWith("chat", "write");
+    expect(hub.sendTracked).toHaveBeenCalledExactlyOnceWith("chat", "write", "attempt-1");
 });
 
 it("retires only the watch for a session deleted while disconnected", async () => {

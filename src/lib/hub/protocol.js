@@ -4,7 +4,7 @@
  * peer. Never accept a port from an arbitrary page or app preview.
  */
 export const VERSION = 1;
-export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules"]);
+export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery"]);
 
 /** @param {unknown} value @returns {value is string} */
 export function identifier(value) {
@@ -42,6 +42,8 @@ const operations = {
     unwatch: ["turns", 0, false],
     send: ["turns", 1, true],
     stop: ["turns", 1, true],
+    resume: ["recovery", 1, true],
+    abandon: ["recovery", 1, true],
     head: ["sessions", 0, false],
     files: ["files", 0, false],
     readFile: ["files", 1, false],
@@ -67,6 +69,7 @@ export function checkCall(peer, call) {
     if (method === "listSessions" ? name !== "" : !identifier(name) || /[.@/]/.test(name)) throw new Error("invalid session name");
     if (mutation ? !identifier(requestId) : requestId !== undefined) throw new Error("invalid mutation ID");
     if (!Array.isArray(args) || args.length !== count) throw new Error("invalid arguments");
+    if (capability === "recovery" && !identifier(args[0])) throw new Error("invalid interrupted run ID");
     if (method === "watch") {
         const cursor = args[0];
         if (cursor !== null && (cursor?.hubId !== peer.hubId || cursor.name !== name || !identifier(cursor.runId)

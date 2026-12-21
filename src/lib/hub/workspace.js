@@ -5,7 +5,7 @@ import { newName, settleFork } from "../store.js";
 /**
  * Workspace operations for a Spoke that has opened a top-level session.
  * Reads see committed files, independently of a running turn or selection.
- * @param {import("../studio.svelte.js").Studio} studio
+ * @param {Pick<import("../studio.svelte.js").Studio, "opened" | "beingDeleted" | "refresh">} studio
  */
 export function workspaceActions(studio) {
     /** @param {string} name */
