@@ -24,6 +24,14 @@ function canonical(value, parents = new Set()) {
     return result;
 }
 
+/** Canonical input used by both the in-memory and durable ledgers.
+ * @param {string} requestId
+ * @param {unknown} payload */
+export function requestKey(requestId, payload) {
+    if (typeof requestId !== "string" || !requestId.trim()) throw new Error("missing request ID");
+    return JSON.stringify(canonical(payload));
+}
+
 /**
  * Share one ledger across connections to the same Hub incarnation. Include
  * the operation, target and arguments in the payload. A retry must still
@@ -41,8 +49,7 @@ export class RequestLedger {
      * @returns {Promise<T>}
      */
     async run(requestId, payload, execute) {
-        if (typeof requestId !== "string" || !requestId.trim()) throw new Error("missing request ID");
-        const key = JSON.stringify(canonical(payload));
+        const key = requestKey(requestId, payload);
         let entry = this.#requests.get(requestId);
         if (entry) {
             if (entry.key !== key) throw new Error("request ID reused with a different payload");
