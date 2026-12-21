@@ -119,6 +119,8 @@ Test a stale undo request against a newer head.
 
 ### 3. Install the calendar and sync it without GitHub
 
+[Milestone plan and verification](hub-apps.md)
+
 Split the [preview bridge](../docs/architecture/app-preview.md) by where
 an operation must run. Keep rendering and `agex.db` on the Spoke.
 Route `agex.task` and model calls to the Hub with its approvals and
