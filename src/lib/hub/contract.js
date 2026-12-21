@@ -34,7 +34,7 @@ import { errorText } from "../errors.js";
  * @typedef {(
  *   | { type: "snapshot", live: LiveTurn | null }
  *   | { type: "started", prompt: string }
- *   | { type: "event", event: TurnEvent }
+ *   | { type: "event", event: TurnEvent, prompt?: string }
  *   | { type: "ended", status: RunStatus, reply: string, error: string | null }
  * )} Observation
  */

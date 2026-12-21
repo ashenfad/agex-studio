@@ -16,7 +16,15 @@ export function turnEvents(opened) {
             // its own copy, including nested tool arguments. watchTurns
             // isolates exceptions in subsequent callbacks.
             const live = session.turnSnapshot();
-            const dispose = session.watchTurns((update) => listener(structuredClone(update)));
+            let prompt = live?.prompt ?? "";
+            const dispose = session.watchTurns((update) => {
+                if (update.type === "started") prompt = update.prompt;
+                // A wake learns its opening from the inbox after "started".
+                if (update.type === "event" && session.prompt !== prompt) {
+                    prompt = session.prompt;
+                    listener({ ...structuredClone(update), prompt });
+                } else listener(structuredClone(update));
+            });
             try {
                 listener({ type: "snapshot", live });
             } catch (error) {

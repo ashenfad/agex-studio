@@ -24,6 +24,7 @@ import { requestSecretTool } from "./request-secret.js";
 import { requestSitesTool } from "./request-sites.js";
 import { browserTool } from "./browser-tool.js";
 import { setVariablesTool } from "./set-variables.js";
+import { appendPart } from "./live-parts.js";
 import { keepUnchanged } from "./runs.js";
 import { SessionClock, scheduleHold } from "./schedules.js";
 import { scriptedNow } from "./scripted.js";
@@ -46,20 +47,7 @@ import { fullImages } from "./media-read.js";
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
 /** @typedef {import("@agex-ts/world").Fold} Fold */
 
-/**
- * A turn's live view: its parts in the order they streamed, a text or
- * a thinking part growing as its deltas arrive, and each tool call with
- * its result once it ends.
- *
- * @typedef {(
- *   | { kind: "text", text: string }
- *   | { kind: "thinking", text: string }
- *   | { kind: "tool", callId: string, name: string, args: Record<string, unknown>,
- *       result: string | null, isError: boolean }
- *   | { kind: "notes", notes: { kind: "principal" | "mechanism" | "event", label: string, text: string }[] }
- *   | { kind: "folded", summary: string }
- * )} LivePart
- */
+/** @typedef {import("./live-parts.js").LivePart} LivePart */
 
 /**
  * What a watcher of a session's turns is told: a turn started (with the
@@ -201,6 +189,8 @@ export class ChatSession {
     #variablesSet = 0;
     /** @type {Run[]} */
     runs = $state([]);
+    /** Undo, redo, fold and sync can change history without a turn event. */
+    historyStamp = $state(0);
     /** @type {Fold[]} */
     folds = $state([]);
     /** @type {LivePart[]} */
@@ -614,6 +604,7 @@ export class ChatSession {
         if (ws === null) return;
         const reader = new Agent({ model: new ScriptedProvider([]) }).session(ws);
         this.runs = keepUnchanged(this.runs, await reader.runs());
+        if (this.#turnEvents === null) this.historyStamp += 1;
         landed?.();
         /** @type {Record<string, string>} */
         const starts = {};
@@ -1781,31 +1772,14 @@ export class ChatSession {
 
     /** @param {TurnEvent} event */
     #apply(event) {
-        const last = this.live.at(-1);
+        const tool = appendPart(this.live, event);
         switch (event.kind) {
-            case "TextDelta":
-            case "ThinkingDelta": {
-                const kind = event.kind === "TextDelta" ? "text" : "thinking";
-                if (last?.kind === kind) last.text += event.text;
-                else this.live.push({ kind, text: event.text });
-                break;
-            }
-            case "ToolStarted":
-                this.live.push({ kind: "tool", callId: event.callId, name: event.name, args: { ...event.args }, result: null, isError: false });
-                break;
-            case "ToolEnded": {
+            case "ToolEnded":
                 // a call may have written the app; the preview looks again
                 this.appStamp += 1;
-                const part = this.live.find((p) => p.kind === "tool" && p.callId === event.callId);
-                if (part?.kind === "tool") {
-                    if (event.name === "sessions" || (event.name === "terminal" && String(part.args.command).includes("ws-sessions"))) void this.syncJobs();
-                    part.result = event.result;
-                    part.isError = event.isError;
-                }
+                if (event.name === "sessions" || (event.name === "terminal" && String(tool?.args.command).includes("ws-sessions"))) void this.syncJobs();
                 break;
-            }
             case "Delivered": {
-                this.live.push({ kind: "notes", notes: event.notes.map((n) => ({ kind: n.kind, label: n.label, text: n.text })) });
                 const gone = new Set(event.notes.map((n) => n.id));
                 this.#queuedChanged += 1;
                 this.queued = this.queued.filter((q) => !gone.has(q.id));
@@ -1815,7 +1789,6 @@ export class ChatSession {
                 this.context = event.inputTokens;
                 break;
             case "Compacted":
-                this.live.push({ kind: "folded", summary: event.summary ?? "" });
                 if (typeof event.tokensAfter === "number") this.context = event.tokensAfter;
                 break;
             case "RunEnded":

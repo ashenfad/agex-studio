@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeLocks, installLocks } from "../fake-locks.js";
 import { lastWords } from "../notify.js";
 import { openAnywhere } from "../retention.js";
+import { statusOf } from "../status.js";
+import { Spoke } from "./spoke.svelte.js";
 import { Studio } from "../studio.svelte.js";
 
 let store, studio, hub, uninstall;
@@ -169,15 +171,63 @@ describe("LocalHub", () => {
         expect(await store.sessions()).toEqual(["one", "two"]);
     });
 
-    it("leaves unrelated Studio sessions alone and retries failed opens", async () => {
+    it("keeps drafts and activity with their own chat when the Spoke switches away and back", async () => {
+        const open = vi.spyOn(hub, "openSession");
+        await studio.switchTo("one");
+        expect(open).toHaveBeenCalledWith("one");
+        const first = studio.current;
+        const chat = new Spoke(hub, "one");
+        const leave = chat.watch();
+        const model = request();
+        await chat.send("hello");
+        await model.asked;
+        first.draft = "next thought";
+        leave();
         await studio.switchTo("two");
+        const other = studio.current;
+        other.draft = "second draft";
+        expect(statusOf(first)).toBe("working");
+        expect(statusOf(other)).toBeNull();
+
+        model.reply({ text: "Welcome" });
+        await first.settled();
+        expect(statusOf(first)).toBe("unseen");
+        expect(statusOf(other)).toBeNull();
+        expect(other.draft).toBe("second draft");
+        await studio.switchTo("one");
+        expect(studio.current).toBe(first);
+        expect(first.draft).toBe("next thought");
+        expect(statusOf(first)).toBeNull();
+        const back = new Spoke(hub, "one");
+        const detach = back.watch();
+        await back.refresh();
+        expect(back.busy).toBe(false);
+        expect(lastWords(back.runs[0])).toBe("Welcome");
+        detach();
+    });
+
+    it("does not let a slow selection replace a more recent one", async () => {
+        const ready = Promise.withResolvers();
+        const open = hub.openSession.bind(hub);
+        vi.spyOn(hub, "openSession").mockImplementationOnce(async (name) => {
+            await ready.promise;
+            return open(name);
+        });
+        const slow = studio.switchTo("one");
+        await studio.switchTo("two");
+        ready.resolve();
+        await expect(slow).rejects.toThrow("another session was selected");
+        expect(studio.current.name).toBe("two");
+    });
+
+    it("leaves unrelated Studio sessions alone and retries failed opens", async () => {
+        const other = await studio.ensureOpen("two");
         await expect(hub.openSession("missing")).rejects.toThrow("No such session");
         expect(await hub.send("two", "unopened")).toMatchObject({ type: "not-sent" });
         const ws = await store.open("missing");
         await ws.close();
         await hub.openSession("missing");
         await hub.shutdown();
-        expect(studio.openSessions()).toEqual([studio.current]);
-        expect(studio.current.name).toBe("two");
+        expect(studio.openSessions()).toEqual([other]);
     });
 });
