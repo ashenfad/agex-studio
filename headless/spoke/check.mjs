@@ -1,0 +1,97 @@
+// Exercise the actual development UI, Hub protocol and loopback bridge.
+// A deterministic session makes stop and reattachment observable.
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { createServer } from "vite";
+import { PortHost } from "../../src/lib/hub/port-host.js";
+import { listenHub } from "../transport/server.mjs";
+
+let emit;
+let sends = 0;
+const runs = [];
+const session = { name: "home", title: "Home" };
+const chat = { ws: {} };
+const hub = {
+    listSessions: async () => [session],
+    openSession: async () => session,
+    getRuns: async () => runs,
+    watch(_name, listener) {
+        emit = listener;
+        return () => {};
+    },
+    async sendTracked(_name, prompt) {
+        ++sends;
+        emit({ type: "started", prompt });
+        emit({ type: "event", event: { kind: "RunStarted", runId: "r1" } });
+        emit({ type: "event", event: { kind: "TextDelta", text: "In progress" } });
+        return { type: "started", runId: "r1" };
+    },
+    async resume(name, id) {
+        assert.deepEqual([name, id], ["home", "r2"]);
+        emit({ type: "started", prompt: "Resuming" });
+        emit({ type: "event", event: { kind: "RunStarted", runId: id } });
+        return { type: "started", runId: id };
+    },
+    async abandon(name, id) {
+        assert.deepEqual([name, id], ["home", "r2"]);
+        runs.at(-1).status = "cancelled";
+        emit({ type: "ended", status: "cancelled", reply: "", error: null });
+    },
+    async stop() {
+        const message = { id: "m", role: "assistant", parts: [{ kind: "text", text: "Stopped and saved" }] };
+        runs.push({ runId: "r1", status: "cancelled", messages: [message] });
+        emit({ type: "ended", status: "cancelled", reply: "", error: null });
+    },
+};
+
+const vite = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+let browser, server, host;
+try {
+    await vite.listen();
+    host = new PortHost({ hub, opened: () => chat, beingDeleted: () => false });
+    const origin = "http://127.0.0.1:" + vite.httpServer.address().port;
+    const token = crypto.randomUUID();
+    server = await listenHub({ origin, token, serve: (port) => host.serve(port, ["sessions", "turns", "recovery"]) });
+    browser = await chromium.launch({ chromiumSandbox: true, executablePath: process.env.CHROME });
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => console.error(error));
+    page.setDefaultTimeout(10000);
+    await page.goto(origin + "/headless/spoke/");
+    const click = (name) => page.getByRole("button", { name, exact: true }).click();
+    const connect = async () => {
+        await page.getByLabel("Hub URL").fill(server.url);
+        await page.getByLabel("Token").fill(token);
+        await click("Connect");
+        await page.getByLabel("Session").waitFor();
+        assert.equal(page.url(), origin + "/headless/spoke/");
+        assert.equal(await page.evaluate(secret => JSON.stringify([sessionStorage, localStorage]).includes(secret), token), false);
+    };
+    await connect();
+    await page.getByLabel("Message").fill("Test prompt");
+    await click("Send");
+    await page.getByText("In progress").waitFor();
+    await click("Disconnect");
+    await connect();
+    await page.getByText("In progress").waitFor();
+    await click("Stop");
+    await page.getByText("Stopped and saved").waitFor();
+    assert.equal(sends, 1);
+    runs.push({ runId: "r2", status: "interrupted", messages: [] });
+    const interrupted = { type: "ended", status: "interrupted", reply: "", error: null };
+    emit(interrupted);
+    await page.getByText(/external actions may have completed/).waitFor();
+    await click("Resume");
+    await page.getByText("Resuming").waitFor();
+    emit(interrupted);
+    await click("Abandon");
+    await page.getByText("cancelled · r2").waitFor();
+    assert.equal(sends, 1);
+    await server.close();
+    await page.getByText(/Connection lost/).waitFor();
+    console.log("Development Spoke connected, watched, reattached, stopped, resumed and abandoned.");
+} finally {
+    await browser?.close();
+    await server?.close();
+    host?.close();
+    await vite.close();
+}
