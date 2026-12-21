@@ -63,7 +63,9 @@ async function shellSite(entry, appsOrigin) {
         files.set("/" + item.fileName, [mime, item.type === "chunk" ? item.code : item.source]);
     }
     const main = output.find((item) => item.isEntry).fileName;
-    files.set("/", ["text/html", `<!doctype html><meta charset="utf-8">
+    const styles = [...files.keys()].filter(path => path.endsWith(".css"))
+        .map(path => `<link rel="stylesheet" href="${path}">`).join("");
+    files.set("/", ["text/html", `<!doctype html><meta charset="utf-8">${styles}
         <link rel="icon" href="data:,"><iframe id="app"></iframe>
         <script>
         window.__shellReady = (async () => {

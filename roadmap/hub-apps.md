@@ -79,3 +79,46 @@ Keep current Local Studio and GitHub sync usable during the rollout.
 Use trusted test connections as in M2. Real pairing and discovery,
 desktop packaging, durable agent admission after restart and automatic
 conflict resolution are outside this milestone.
+
+## Running and interpreting the browser checks
+
+Install the locked dependencies and Playwright Chromium. Set `CHROME`
+to use a local browser executable. Run these from the repository root.
+
+| Command | What it proves |
+| --- | --- |
+| `node scripts/check-offline.mjs` | A fresh browser process starts the app and its database worker from a persistent profile with both loopback sites stopped. |
+| `node scripts/calendar.mjs` | Three isolated stores exercise the install and update buttons, offline edits, lost acceptance, tablet catch-up, change notices, conflicts, checkpoint download and incompatible schema recovery. |
+
+The harness builds a Spoke shell and a separate apps origin. Playwright
+carries messages between explicitly connected ports. The Hub selects the
+session, exposes only the approved app package and lends its own database
+worker to the connection. The driver supplies the offer to each device.
+The test Calendar is a small, self-contained app with no model, CDN or
+GitHub dependency.
+
+### Ownership and limits
+
+- `hubIdentity()` names the persistent Studio store. Edit the display
+  name in **Settings → Sync & sharing**. A host publishes an approved
+  revision with the schema version of its database. `installedApps.list()`
+  reads the catalog without a connection. Open a replica with
+  `installation(row)` and dispose it with `close()`.
+- Only attach a trusted, host-granted port. Use `followDatabase` to compare
+  heads on reconnect and on change notices. The host's notice carries no
+  database rows. A missed notice is harmless at the next comparison.
+  A Spoke can also request a manual sync. Refresh the view after a changed
+  head. Reopen a running app to read the new rows.
+- A stale frame cannot write after a schema change. Review the Hub's
+  replacement revision and choose **Update**. Rejected edits are available
+  as a separate SQLite download. If checkpointing fails, export the local
+  database before replacing anything.
+- Treat live dependency labels as hints. Only a cold test establishes that
+  a specific app can run offline. The offline loader requires the versioned
+  boot document and service worker on the separate apps origin. The
+  production site keeps its existing preview. Deploying both origins and
+  authenticating remote connections are separate release work.
+- The prototype buffers deltas and verifies proposed history in memory.
+  Checkpoint export also uses a temporary in-memory copy. Measure memory
+  on real phones before enabling large databases. Browser storage may
+  still be evicted. Scheduled work remains on the Hub.

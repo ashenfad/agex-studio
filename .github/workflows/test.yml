@@ -79,6 +79,14 @@ jobs:
     - name: Reconnect isolated Spokes to a running Studio turn
       run: node scripts/reconnect.mjs
 
+    - name: Cold start an installed app with both sites offline
+      timeout-minutes: 5
+      run: node scripts/check-offline.mjs
+
+    - name: Sync Calendar across three isolated device stores
+      timeout-minutes: 5
+      run: node scripts/calendar.mjs
+
     - name: Run the extension's tests
       run: pnpm extension:test
 
