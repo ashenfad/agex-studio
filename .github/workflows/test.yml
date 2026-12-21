@@ -27,7 +27,7 @@ jobs:
       run: pnpm install --frozen-lockfile
 
     - name: Reopen the headless Hub store
-      run: node --test headless/store-check.mjs
+      run: node --test headless/store-check.mjs headless/cli-check.mjs
 
     - name: Typecheck
       run: pnpm typecheck
