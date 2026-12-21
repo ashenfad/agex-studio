@@ -261,8 +261,10 @@ Local Studio, keyed by the Hub's durable UUID and session ID. Keep host
 secrets and device trust outside every reachable commit. An installed
 app still receives only its package and granted data.
 
-Save the roster locally. Pull opened or pinned sessions and mark
-other sessions as available online. Compare heads on
+Support one connected Hub per Studio installation alongside This device.
+Save the roster locally. Reuse the Cloud list for sessions available on
+the Hub. Pull selected sessions and keep the downloaded copies current.
+See the [M6a plan](hub-replicas.md). Compare heads on
 reconnect and after change notices. Publish a new local head only after
 the pull completes. Live events can show progress before a commit.
 Send prompts, file edits and undo requests to the Hub. Never push a
