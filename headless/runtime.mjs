@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { replicaSource } from "../src/lib/hub/replica-source.js";
 import { PortHost } from "../src/lib/hub/port-host.js";
 import { DurableRequestLedger } from "./ledger.mjs";
 import { HubDatabases } from "./apps/databases.mjs";
@@ -57,7 +58,8 @@ export async function openRuntime(options) {
             ...scheduleControls({ holds, allowance, chat: studio.opened, clock }),
             ...(options.browser ? approvals.controls : {}),
         };
-        const host = new PortHost(studio, { ledger, controls });
+        const replicas = replicaSource(options.store, options.identity);
+        const host = new PortHost(studio, { ledger, controls, replicas });
         resources.defer(() => host.close());
         const { hub } = studio;
         const command = (method, execute) => (name, arg, requestId) =>
@@ -68,7 +70,7 @@ export async function openRuntime(options) {
             send: command("send", hub.sendTracked),
             resume: command("resume", hub.resume),
             abandon: command("abandon", hub.abandon),
-            serve: port => host.serve(port, ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background"]),
+            serve: port => host.serve(port, ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas"]),
             close() {
                 closing = true;
                 return resources.disposeAsync();
