@@ -6,6 +6,7 @@
     import CallSettings from './CallSettings.svelte'
     import ModelSettings from './ModelSettings.svelte'
     import { getSettings, updateSettings } from './settings.js'
+    import { HUB_NAME_LIMIT, hubIdentity, renameHub } from './hub/identity.js'
     import { GIST_TOKEN_URL } from './gist.js'
     import { IMAGES_BY_REFERENCE } from './image-compact.js'
     import { notificationPermission, requestNotificationPermission } from './notify.js'
@@ -65,10 +66,37 @@
             ? JSON.stringify(value) !== JSON.stringify(saved.routerRouting)
             : value !== saved[key]
     })))
-    const dirty = $derived(Object.keys(changes).length > 0)
+    let hubName = $state('')
+    let originalHubName = $state('')
+    let hubError = $state('')
+    let savingHub = $state(false)
+    const hubChanged = $derived(hubName.trim() !== originalHubName)
+    const dirty = $derived(hubChanged || Object.keys(changes).length > 0)
 
-    function save() {
-        if (dirty) updateSettings($state.snapshot(changes))
+    // Load once, on first visit. Switching tabs keeps unsaved edits.
+    let requestedHub = false
+    $effect(() => {
+        if (tab !== 'sync' || requestedHub) return
+        requestedHub = true
+        hubIdentity().then(({ name }) => {
+            originalHubName = hubName = name
+        }).catch((e) => { hubError = errorText(e) })
+    })
+
+    async function save() {
+        if (hubChanged) {
+            savingHub = true
+            try {
+                await renameHub(hubName)
+            } catch (e) {
+                tab = 'sync'
+                hubError = errorText(e)
+                return
+            } finally {
+                savingHub = false
+            }
+        }
+        if (Object.keys(changes).length) updateSettings($state.snapshot(changes))
         onClose()
     }
 
@@ -283,7 +311,7 @@
     }
 </script>
 
-<Dialog label={title} {onClose}>
+<Dialog label={title} onClose={() => { if (!savingHub) onClose() }}>
     {#snippet heading()}
         <h2 bind:this={viewHeading} tabindex="-1">{title}</h2>
     {/snippet}
@@ -438,6 +466,16 @@
             {/if}
         {:else}
             <section class="group">
+                <h3>This Hub</h3>
+                <label class="row">
+                    <span>Hub name</span>
+                    <input class="input" bind:value={hubName} maxlength={HUB_NAME_LIMIT} autocomplete="off"
+                        disabled={!originalHubName || savingHub} oninput={() => (hubError = '')} />
+                </label>
+                <p class="hint under">Renaming this Hub keeps its ID and app data.</p>
+                {#if hubError}<p class="hint warn" role="alert">{hubError}</p>{/if}
+            </section>
+            <section class="group">
                 <h3>GitHub sync</h3>
                 {#if s.syncRepo}
                     <div class="action-row">
@@ -515,8 +553,8 @@
                 <button class="btn" onclick={removeKey}>Delete key</button>
             {/if}
         {:else if dirty}
-            <button class="btn secondary" onclick={onClose}>Cancel</button>
-            <button class="btn" onclick={save} disabled={requestingNotifications}>Save changes</button>
+            <button class="btn secondary" onclick={onClose} disabled={savingHub}>Cancel</button>
+            <button class="btn" onclick={save} disabled={requestingNotifications || savingHub}>Save changes</button>
         {:else}
             <button class="btn" onclick={onClose}>Done</button>
         {/if}
