@@ -1,8 +1,12 @@
 <script>
     import { onMount } from "svelte";
+    import { errorText } from "../errors.js";
     import { SvelteSet } from "svelte/reactivity";
 
+    /** @type {{ hub: import("./remote.js").RemoteHub, name: string }} */
     let { hub, name } = $props();
+    /** @typedef {Awaited<ReturnType<import("./remote.js").RemoteHub["schedules"]>>} Report */
+    /** @type {Report | null} */
     let snapshot = $state.raw(null);
     let budget = $derived(snapshot?.budget);
     let changing = $state(false);
@@ -27,7 +31,7 @@
         } catch (error) {
             if (version !== read) return;
             snapshot = null;
-            readError = error.message;
+            readError = errorText(error);
         } finally {
             if (version === read) reading = false;
         }
@@ -45,7 +49,9 @@
 
     // Keep Pause available during a manual run. Never resend a mutation
     // on a lost reply. The Hub validates the revision we actually showed.
+    /** @param {"run" | "resume" | "pause"} action @param {Report["schedules"][number]} [row] */
     async function control(action, row) {
+        if (action === "run" && !row) return;
         const manual = action === "run";
         if (stopped || changing || (manual && running.has(row.name))) return;
         if (manual) running.add(row.name);
@@ -57,7 +63,7 @@
                 if (result && result.state !== "ok" && !stopped) problem = `${row.name} · Manual run ${result.state}`;
             } else await hub.pauseBackground(name, action === "pause");
         } catch (error) {
-            if (!stopped) problem = (row ? row.name : "Hub") + " · " + error.message;
+            if (!stopped) problem = (row ? row.name : "Hub") + " · " + errorText(error);
         } finally {
             await refresh();
             if (manual) running.delete(row.name);
@@ -65,6 +71,7 @@
         }
     }
 
+    /** @param {number} ms @param {string} [timeZone] */
     function time(ms, timeZone) {
         const date = new Date(ms);
         try {

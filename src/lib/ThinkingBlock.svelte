@@ -7,8 +7,8 @@
      */
     import { renderMarkdown } from './markdown.js'
 
-    /** @type {{ text: string, live?: boolean }} */
-    let { text, live = false } = $props()
+    /** @type {{ text: string, live?: boolean, replica?: boolean }} */
+    let { text, live = false, replica = false } = $props()
 
     /** The person's choice, once they make one; till then it follows `live`. */
     /** @type {boolean | null} */
@@ -23,7 +23,7 @@
         <span class="act-chev">⌄</span>
     </button>
     {#if open}
-        <div class="act-body think markdown">{@html renderMarkdown(text)}</div>
+        <div class="act-body think markdown">{@html renderMarkdown(text, { replica })}</div>
     {/if}
 </div>
 

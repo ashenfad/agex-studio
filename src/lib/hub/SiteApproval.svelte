@@ -1,9 +1,12 @@
 <script>
     import { onMount } from "svelte";
+    import { errorText } from "../errors.js";
 
     // A fresh component per live view. The Hub owns the question and
     // checks its ID again when another Spoke might already have answered.
+    /** @type {{ hub: import("./remote.js").RemoteHub, name: string }} */
     let { hub, name } = $props();
+    /** @type {{id: string, kind: string, hostOnly: boolean, domains?: string[], why?: string} | null} */
     let question = $state.raw(null);
     let pending = $state(false);
     let problem = $state("");
@@ -25,7 +28,7 @@
                 } catch (error) {
                     if (!stopped && decision === version) {
                         question = null;
-                        problem = error.message;
+                        problem = errorText(error);
                     }
                 }
             }
@@ -38,6 +41,7 @@
         };
     });
 
+    /** @param {string} id @param {boolean} allowed */
     async function answer(id, allowed) {
         if (pending || !id || id !== question?.id) return;
         decision++;
@@ -47,7 +51,7 @@
             question = null;
         } catch (error) {
             question = null;
-            problem = error.message;
+            problem = errorText(error);
         } finally {
             pending = false;
         }
@@ -74,6 +78,6 @@
 <style>
     section { border-block: 1px solid #656e92; margin-block: 1rem; padding-bottom: 1rem; }
     code, [role="alert"] { color: #ffdfad; }
-    button { font: inherit; padding: .65rem; border-radius: .45rem; border: 1px solid #656e92; background: #34456d; cursor: pointer; }
+    button { color: #eeeef5; font: inherit; padding: .65rem; border-radius: .45rem; border: 1px solid #656e92; background: #34456d; cursor: pointer; }
     button:disabled { opacity: .55; cursor: default; }
 </style>

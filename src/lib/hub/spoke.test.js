@@ -117,3 +117,33 @@ describe("the chat Spoke", () => {
         expect(hub.stop).toHaveBeenCalledWith("one");
     });
 });
+
+it("refreshes a replica in place and hides any record still being streamed", async () => {
+    const live = { prompt: "Resume", events: [{ kind: "RunStarted", runId: "r1" }] };
+    let tell;
+    const leave = vi.fn();
+    const hub = {
+        getRuns: vi.fn(),
+        watch(name, listener) {
+            tell = listener;
+            listener({ type: "snapshot", live });
+            return leave;
+        },
+    };
+    const sync = vi.fn();
+    const view = new Spoke(hub, "one", sync);
+    const detach = view.watch();
+    await view.refresh();
+    expect(view.ready).toBe(true);
+    expect(view.visible([run])).toEqual([]);
+    const pull = Promise.withResolvers();
+    sync.mockReturnValueOnce(pull.promise);
+    tell(ended);
+    expect(view.visible([run])).toEqual([]);
+    pull.resolve();
+    await vi.waitFor(() => expect(view.visible([run])).toEqual([run]));
+    expect(sync).toHaveBeenCalledTimes(2);
+    expect(hub.getRuns).not.toHaveBeenCalled();
+    detach();
+    expect(leave).toHaveBeenCalledOnce();
+});
