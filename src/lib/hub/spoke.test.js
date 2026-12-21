@@ -102,7 +102,7 @@ describe("the chat Spoke", () => {
         expect(source.attached).toEqual(["uploads/a.txt"]);
         expect(source.sharedTabs).toEqual([tab]);
         expect(shares.untell).toHaveBeenCalledWith("one", [tab]);
-        expect(source.error).toBe("offline");
+        expect(source.composerProblem).toBe("offline");
     });
 
     it("leaves uncertain input sent and stops only the named turn", async () => {
@@ -112,7 +112,7 @@ describe("the chat Spoke", () => {
         hub.send.mockResolvedValueOnce({ type: "error", message: "lost reply" });
         await sendDraft(view, source, { told: vi.fn() });
         expect(source.draft).toBe("");
-        expect(source.error).toBe("lost reply");
+        expect(source.composerProblem).toBe("lost reply");
         await view.stop();
         expect(hub.stop).toHaveBeenCalledWith("one");
     });

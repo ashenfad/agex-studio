@@ -197,6 +197,8 @@ export class ChatSession {
     live = $state([]);
     /** What the person is writing, kept while they look elsewhere. */
     draft = $state("");
+    /** A failed send belongs to the draft, even during another turn. */
+    composerProblem = $state("");
     /** Files attached to the next message: added under uploads/ already,
      *  named to the agent with it. @type {string[]} */
     attached = $state([]);
