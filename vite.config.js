@@ -1,4 +1,5 @@
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
@@ -9,17 +10,42 @@ import { EXTENSION_DOWNLOAD } from './extension/src/protocol.js'
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'))
 const extension = JSON.parse(readFileSync('./extension/manifest.json', 'utf-8'))
 
-/** `/run/` (a published session's link) and `/docs/` (the help pages)
- *  are the studio's page too: a static host serves each from its own
- *  `index.html`, the same page, which looks at its path. */
+// Only the connected page uses the authenticated development socket.
+// Match the literal loopback address accepted by connectHub.
+const hubPage = html => html.replace("connect-src 'self'", "connect-src 'self' ws://127.0.0.1:*")
+const digest = bytes => createHash('sha256').update(bytes).digest('base64')
+
+/** Keep the worker's manifest closed over this build's assets. Never
+ *  include gallery data, downloads or URLs observed at runtime. */
+function hubShell(dir, files) {
+  const html = hubPage(readFileSync(resolve(dir, 'index.html'), 'utf8'))
+  const assets = files.filter(file => /^assets\/[^/]+\.(js|css|wasm)$/.test(file)).sort()
+  const manifest = { '/hub/': digest(html) }
+  for (const file of [...assets, 'favicon.svg']) {
+    manifest['/' + file] = digest(readFileSync(resolve(dir, file)))
+  }
+  const worker = readFileSync('scripts/hub-worker.js', 'utf8')
+  const version = digest(JSON.stringify(manifest) + worker)
+  mkdirSync(resolve(dir, 'hub'), { recursive: true })
+  writeFileSync(resolve(dir, 'hub/index.html'), html)
+  writeFileSync(resolve(dir, 'hub/worker.js'),
+    `const version = ${JSON.stringify(version)}, manifest = ${JSON.stringify(manifest)};\n${worker}`)
+}
+
+/** Static aliases of the Studio page. Only /hub/ installs a worker. */
 function entryPoints() {
   return {
     name: 'entry-points',
-    closeBundle() {
-      for (const dir of ['run', 'docs']) {
-        mkdirSync(resolve('dist', dir), { recursive: true })
-        copyFileSync(resolve('dist', 'index.html'), resolve('dist', dir, 'index.html'))
+    transformIndexHtml(html, { originalUrl }) {
+      if (originalUrl?.split('?')[0] === '/hub/') return hubPage(html)
+    },
+    writeBundle({ dir }, bundle) {
+      if (!dir || !bundle['index.html']) return
+      for (const alias of ['run', 'docs']) {
+        mkdirSync(resolve(dir, alias), { recursive: true })
+        copyFileSync(resolve(dir, 'index.html'), resolve(dir, alias, 'index.html'))
       }
+      hubShell(dir, Object.keys(bundle))
     },
   }
 }
