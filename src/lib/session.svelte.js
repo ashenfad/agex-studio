@@ -10,7 +10,7 @@
 import { Policy, Sessions, Wake, noteParts, renderAnswer } from "@agex-ts/world";
 import { Agent, RunStream, ScriptedProvider } from "agex-ts";
 import { dbRestores } from "./db-restore.svelte.js";
-import { CollectingSessions, DELEGATE_TOOL_CALLS, StudioRunner, WAKES, cancelRunning, delegationOptions, openings, turnSoFar } from "./delegation.svelte.js";
+import { CollectingSessions, DELEGATE_TOOL_CALLS, StudioRunner, WAKES, cancelRunning, delegationOptions, keepEvent, openings, turnSoFar } from "./delegation.svelte.js";
 import { buildModel, foldBudgetOf, thinkingOf } from "./model.js";
 import { attachmentsOf, notesIn, notesOf, sharesOf, wordsOf } from "./notes.js";
 import { lastReply, lastWords, notifyTurnEnded } from "./notify.js";
@@ -70,7 +70,7 @@ import { fullImages } from "./media-read.js";
  * @typedef {(
  *   | { type: "started", prompt: string }
  *   | { type: "event", event: TurnEvent }
- *   | { type: "ended", status: string, reply: string, error: string | null }
+ *   | { type: "ended", status: import("@agex-ts/world").RunStatus, reply: string, error: string | null }
  * )} TurnHappening
  */
 
@@ -323,7 +323,7 @@ export class ChatSession {
      *  meanwhile. @type {Promise<void> | null} */
     #syncing = null;
     #syncAgain = false;
-    /** How the last turn ended. */
+    /** How the last turn ended. @type {import("@agex-ts/world").RunStatus} */
     #lastStatus = "completed";
     /** The answers the turn running has collected through `sessions`
      *  (taken back from the inbox, to be read in the call's result).
@@ -354,6 +354,10 @@ export class ChatSession {
     /** What follows this session's turns from outside it.
      *  @type {Set<(happening: TurnHappening) => void>} */
     #watchers = new Set();
+    /** Kept through gaps with no viewers. Only this top-level turn,
+     *  with adjacent text and thinking deltas joined as for delegates.
+     *  @type {TurnEvent[] | null} */
+    #turnEvents = null;
 
     /** The studio the session is open in: what the person is looking at,
      *  the sessions open beside it, and whether this one is being deleted.
@@ -927,9 +931,21 @@ export class ChatSession {
         };
     }
 
+    /** Detached state for a viewer joining this session's own turn. */
+    turnSnapshot() {
+        return this.#turnEvents === null ? null : { prompt: this.prompt, events: structuredClone(this.#turnEvents) };
+    }
+
     /** @param {TurnHappening} happening */
     #tell(happening) {
-        for (const watcher of this.#watchers) {
+        if (happening.type === "started") this.#turnEvents = [];
+        else if (happening.type === "ended") this.#turnEvents = null;
+        else if (this.#turnEvents) keepEvent(this.#turnEvents, happening.event);
+
+        // A watcher joining from another watcher sees this update in
+        // its snapshot. Only deliver it to those already listening.
+        for (const watcher of [...this.#watchers]) {
+            if (!this.#watchers.has(watcher)) continue;
             try {
                 watcher(happening);
             } catch (e) {
@@ -979,7 +995,8 @@ export class ChatSession {
         await this.#runTurn(session, async () => {
             const out = await session.resume();
             // how it ended decides waking, as RunEnded does for a streamed turn
-            this.#lastStatus = out.status;
+            // Ordinary chat cannot return either of the task-only outcomes.
+            this.#lastStatus = /** @type {import("@agex-ts/world").RunStatus} */ (out.status);
             if (out.status !== "completed" && out.status !== "cancelled") this.error = `the turn ended ${out.status}${out.message ? `: ${out.message}` : ""}`;
         }, "(resuming)", release);
     }
@@ -1051,7 +1068,7 @@ export class ChatSession {
                 const missed = await this.#takeQueued();
                 // A failed wake backs off. Stop waits for the person.
                 try {
-                    await this.#wake.ended(/** @type {import("@agex-ts/world").RunStatus} */ (this.#lastStatus));
+                    await this.#wake.ended(this.#lastStatus);
                 } catch (error) {
                     this.error = `couldn't settle the turn's notes: ${errorText(error)}`;
                 } finally {
