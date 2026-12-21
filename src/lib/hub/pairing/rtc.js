@@ -1,0 +1,213 @@
+// One negotiated channel, no media. Signaling carries the complete SDP
+// (including candidates), never individual ICE events. Authentication
+// belongs above this layer and must bind these exact offer/answer strings.
+const PACKET = 16 * 1024;
+const WINDOW = 32;
+
+/**
+ * @typedef {{ stun: string[], signal: AbortSignal }} PeerOptions
+ * @typedef {{ send(data: Uint8Array): Promise<void>, receive(): Promise<Uint8Array>,
+ *   close(): void, closed: Promise<void> }} Link
+ */
+
+/** @param {string} sdp */
+function checkDataOnly(sdp) {
+    if (typeof sdp !== "string" || sdp.length > 64 * 1024 || sdp.includes("\0")) throw new Error("Invalid SDP");
+    const media = sdp.split(/[\r\n]/).filter(line => /^m=/i.test(line));
+    if (media.length !== 1 || !/^m=application \d+ UDP\/DTLS\/SCTP webrtc-datachannel$/.test(media[0])) {
+        throw new Error("Expected a WebRTC data channel");
+    }
+}
+
+/**
+ * Acknowledge each packet on consumption. SCTP bufferedAmount alone
+ * cannot bound a slow receiver's queue, especially across Playwright.
+ * Use text for credit and binary for payload so every byte is usable.
+ * @param {RTCDataChannel} channel
+ * @param {() => void} close
+ * @param {Promise<void>} closed
+ * @returns {Link}
+ */
+function packets(channel, close, closed) {
+    /** @type {Uint8Array[]} */
+    const incoming = [];
+    /** @type {PromiseWithResolvers<Uint8Array>[]} */
+    const readers = [];
+    /** @type {PromiseWithResolvers<void>[]} */
+    const writers = [];
+    let outstanding = 0;
+
+    closed.then(() => {
+        incoming.length = 0;
+        for (const pending of [...readers, ...writers]) pending.reject(new Error("WebRTC disconnected"));
+        readers.length = writers.length = 0;
+    });
+
+    channel.onmessage = ({ data }) => {
+        if (data === "ack" && outstanding > 0) {
+            outstanding--;
+            writers.shift()?.resolve();
+        } else if (data instanceof ArrayBuffer && data.byteLength <= PACKET && incoming.length < WINDOW) {
+            const packet = new Uint8Array(data);
+            const reader = readers.shift();
+            if (reader) reader.resolve(packet);
+            else incoming.push(packet);
+        } else {
+            close();
+        }
+    };
+
+    function check() {
+        if (channel.readyState !== "open" || channel.bufferedAmount > 2 * WINDOW * PACKET) {
+            throw new Error("WebRTC disconnected or overloaded");
+        }
+    }
+    return {
+        closed, close,
+        async send(data) {
+            try {
+                check();
+                if (!(data instanceof Uint8Array) || data.byteLength > PACKET || writers.length >= WINDOW) {
+                    throw new Error("WebRTC packet or queue too large");
+                }
+                if (outstanding >= WINDOW) {
+                    /** @type {PromiseWithResolvers<void>} */
+                    const credit = Promise.withResolvers();
+                    writers.push(credit);
+                    const timer = setTimeout(close, 25000);
+                    try {
+                        await credit.promise;
+                    } finally {
+                        clearTimeout(timer);
+                    }
+                    check();
+                }
+                channel.send(data.slice());
+                outstanding++;
+            } catch (error) {
+                close();
+                throw error;
+            }
+        },
+        async receive() {
+            try {
+                check();
+                if (readers.length >= WINDOW) throw new Error("Too many WebRTC readers");
+                let next = incoming.shift();
+                if (!next) {
+                    /** @type {PromiseWithResolvers<Uint8Array>} */
+                    const pending = Promise.withResolvers();
+                    readers.push(pending);
+                    next = await pending.promise;
+                    check();
+                }
+                channel.send("ack");
+                return next;
+            } catch (error) {
+                close();
+                throw error;
+            }
+        },
+    };
+}
+
+/** @param {PeerOptions} options */
+function peer({ stun, signal }) {
+    signal.throwIfAborted();
+    if (!stun.every(url => /^stun:/i.test(url))) throw new Error("Expected STUN URLs");
+    const pc = new RTCPeerConnection({ iceServers: stun.map(url => ({ urls: url })) });
+    const channel = pc.createDataChannel("studio", { negotiated: true, id: 0, ordered: true });
+    channel.binaryType = "arraybuffer";
+    /** @type {PromiseWithResolvers<void>} */
+    const ended = Promise.withResolvers();
+    /** @type {PromiseWithResolvers<void>} */
+    const opened = Promise.withResolvers();
+    /** @type {PromiseWithResolvers<void>} */
+    const gathered = Promise.withResolvers();
+    let done = false;
+
+    function close() {
+        if (done) return;
+        done = true;
+        signal.removeEventListener("abort", close);
+        ended.resolve();
+        channel.close();
+        pc.close();
+    }
+    signal.addEventListener("abort", close, { once: true });
+    pc.onconnectionstatechange = () => {
+        if (["closed", "failed", "disconnected"].includes(pc.connectionState)) close();
+    };
+    pc.ondatachannel = close;
+    pc.onicegatheringstatechange = () => {
+        if (pc.iceGatheringState === "complete") gathered.resolve();
+    };
+    channel.onopen = () => opened.resolve();
+    channel.onerror = channel.onclose = close;
+    const link = packets(channel, close, ended.promise);
+
+    /** @param {Promise<unknown>} event @param {number} ms */
+    async function wait(event, ms) {
+        /** @type {PromiseWithResolvers<void>} */
+        const timeout = Promise.withResolvers();
+        const timer = setTimeout(timeout.resolve, ms);
+        try {
+            await Promise.race([event, timeout.promise, ended.promise]);
+            if (done) throw new Error("WebRTC disconnected");
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    return {
+        close,
+        /** @param {string} [offer] */
+        async describe(offer) {
+            try {
+                if (offer !== undefined) {
+                    checkDataOnly(offer);
+                    await pc.setRemoteDescription({ type: "offer", sdp: offer });
+                }
+                await pc.setLocalDescription();
+                // Use gathered candidates if an optional STUN server stalls.
+                await wait(gathered.promise, 10000);
+                const sdp = pc.localDescription.sdp;
+                if (!/^a=candidate:/m.test(sdp)) throw new Error("No WebRTC candidates available");
+                return sdp;
+            } catch (error) {
+                close();
+                throw error;
+            }
+        },
+        /** @param {string} [answer] */
+        async connect(answer) {
+            try {
+                if (answer !== undefined) {
+                    checkDataOnly(answer);
+                    await pc.setRemoteDescription({ type: "answer", sdp: answer });
+                }
+                await wait(opened.promise, 25000);
+                if (channel.readyState !== "open") {
+                    throw new Error("No direct WebRTC connection. Try another network.");
+                }
+                return link;
+            } catch (error) {
+                close();
+                throw error;
+            }
+        },
+    };
+}
+
+/** @param {PeerOptions} options */
+export async function offerPeer(options) {
+    const p = peer(options);
+    return { offer: await p.describe(), connect: (/** @type {string} */ answer) => p.connect(answer), close: p.close };
+}
+
+/** @param {string} offer @param {PeerOptions} options */
+export async function answerPeer(offer, options) {
+    checkDataOnly(offer);
+    const p = peer(options);
+    return { answer: await p.describe(offer), connect: () => p.connect(), close: p.close };
+}
