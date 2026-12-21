@@ -43,6 +43,13 @@ export function options([command, ...args]) {
 function demo(sent) {
     const [role, input] = sent.at(-1) ?? [];
     const step = { kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0 };
+    if (role === "user" && input === "schedule demo") {
+        const command = `ws-at --late 1m +15s 'ws-wake "Studio reminder"'`;
+        return { ...step, tool_calls: [{ name: "terminal", args: { command } }] };
+    }
+    if (role === "user" && input.includes("Studio reminder")) {
+        return { ...step, text: "The Hub delivered your scheduled reminder." };
+    }
     if (role === "user" && input === "demo") {
         const code = 'if (!await fs.exists("hello.txt")) await fs.write("hello.txt", "hello from Chromium"); return 42';
         return { ...step, tool_calls: [{ name: "run_ts", args: { code } }] };
@@ -88,13 +95,17 @@ export async function main(argv) {
             resources.defer(() => runner.close());
             const browser = createManagedBrowser({ executablePath });
             resources.defer(() => browser.close());
-            const runtime = await openRuntime({ ...hub, model, runner, browser, allowedSites: opts.allowedSites });
+            // A port or origin error must not launch unattended work.
+            const runtime = await openRuntime({
+                ...hub, model, runner, browser, allowedSites: opts.allowedSites, scheduling: { deferStart: true },
+            });
             resources.defer(() => runtime.close());
             const token = randomBytes(32).toString("base64url");
             const server = await listenHub({
                 serve: (port) => runtime.serve(port), origin: opts.origin, token, port: opts.port,
             });
             resources.defer(() => server.close());
+            runtime.clock.start();
             console.log(JSON.stringify({ url: server.url, token }));
             await stop.promise;
         } finally {

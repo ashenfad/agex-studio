@@ -48,7 +48,11 @@ try {
     const origin = "http://127.0.0.1:" + vite.httpServer.address().port;
     const token = crypto.randomUUID();
     storage = await openHubStore(join(root, "hub"), { init: true, name: "Home" });
-    await (await storage.store.open("home")).close();
+    const home = await storage.store.open("home");
+    await home.files.write("cron/probe.cron", `# home=home since=2020-01-01T00:00Z
+@at 2099-01-01T00:00:00Z run-ts -e 'console.log(6 * 7)' > scheduled.txt
+`);
+    await home.close();
     runtime = await openRuntime({ ...storage, model, runner, browser });
     server = await listenHub({ origin, token, serve: runtime.serve });
     client = await chromium.launch({ ...launch, chromiumSandbox: true });
@@ -90,7 +94,19 @@ try {
     await reopened.getByText(final, { exact: true }).waitFor();
     assert.equal(await reopened.locator("article").count(), 1);
     assert.equal(calls, 4);
-    console.log("One turn, approval across disconnect, Chromium worker, SQLite, app screenshot and reload passed.");
+    await reopened.getByText("Schedules", { exact: true }).click();
+    const probe = reopened.getByRole("group", { name: "probe" });
+    const button = name => probe.getByRole("button", { name, exact: true });
+    await button("Pause on Hub").click();
+    await button("Resume on Hub").waitFor();
+    assert.ok(await button("Run now").isDisabled());
+    await button("Resume on Hub").click();
+    await button("Run now").click();
+    await probe.getByText(/Last run · ok/).waitFor();
+    const output = await runtime.studio.opened("home").ws.files.readText("scheduled.txt");
+    assert.equal(output.trim(), "42");
+    assert.equal(calls, 4);
+    console.log("Approval across disconnect, worker, SQLite, app screenshot, reload and scheduled TypeScript passed.");
 } finally {
     release.resolve();
     await client?.close();

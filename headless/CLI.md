@@ -25,8 +25,15 @@ local test connection, with no device pairing or public listener.
 
 With `--scripted` the model is a local fixture and ignores the Hub's
 `.env`. Sending `demo` exercises the Chromium worker through `run_ts`.
-It creates `hello.txt` if missing and returns 42. Other prompts get a
-fixed greeting. Set `CHROME` in the shell to use an installed Chromium
+It creates `hello.txt` if missing and returns 42.
+
+Send `schedule demo` for a one-shot reminder.
+Once the schedule appears in the [development Spoke](spoke/README.md),
+close the page. Leave the Hub running. Reconnect after about 20 seconds
+to see the reminder in the saved conversation and nine starts left in
+**Schedules**. Other prompts get a fixed greeting.
+
+Set `CHROME` in the shell to use an installed Chromium
 executable instead of Playwright's. Its sandbox must work.
 
 For an OpenAI-compatible chat model, omit `--scripted` and set these
@@ -47,9 +54,24 @@ and their subdomains for sessions on this Hub. See the [browser
 limits](browser/README.md) and [execution policy](chromium/README.md)
 before trying tools. Use only trusted test workspaces.
 
+## Unattended work
+
+Serving a directory enables committed schedules in **every top-level
+session**, including sessions you haven't opened. No extra grant is
+required. Schedules can change files and databases and start paid model
+work while all Spokes are closed. Catch-up after a restart uses the model
+selected for that launch. Use a separate `--dir` for scripted experiments.
+
+Open **Schedules** to inspect the next run, pause a job or pause background
+work across the Hub. Holds survive restart. The shared allowance of ten
+starts per session refills gradually and resets on restart. It limits
+how often agents start, with no limit on total charges. See
+[resident Hub scheduling](../docs/architecture/agent-loop.md#resident-hub)
+for the exact rules.
+
 Stop with Ctrl+C. This ends the development Hub. Closing a connected
 Spoke leaves the Hub running.
 
-To check initialization, model configuration and a scripted turn through
+To check initialization, model configuration and a scripted reminder through
 the authenticated loopback transport and sandboxed Chromium worker, run
 `node --test headless/cli-check.mjs`.
