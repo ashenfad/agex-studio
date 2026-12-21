@@ -1,0 +1,127 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Memory } from "@agex-ts/kvgit/backends/memory";
+import { Store } from "@agex-ts/world";
+import { ScriptedProvider } from "agex-ts";
+import { expect, it, onTestFinished } from "vitest";
+import { DurableRequestLedger } from "./ledger.mjs";
+import { openSessions } from "./sessions.mjs";
+
+const step = (text, fail = "") => ({ kind: "model", text, thinking: "", fail, tool_calls: [], input_tokens: 0 });
+const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
+
+async function fixture(steps) {
+    const root = mkdtempSync(join(tmpdir(), "hub-wake-"));
+    const ledger = new DurableRequestLedger(join(root, "admissions.sqlite"));
+    const store = await Store.open(new Memory());
+    for (const name of ["home", "home.child"]) await (await store.open(name)).close();
+    const model = new ScriptedProvider(steps);
+    let now = Date.now(), paused = false, left = 1;
+    const background = {
+        paused: () => paused, now: () => now,
+        allowance: () => ({
+            status: () => ({ left }),
+            take() { if (!left) return false; left--; return true; },
+            heard() { left = 10; },
+        }),
+    };
+    const studio = await openSessions({ store, model, runner, ledger, background });
+    onTestFinished(async () => {
+        await studio.close();
+        ledger.close();
+        rmSync(root, { recursive: true, force: true });
+    });
+    const workspaces = await studio.workspaces();
+    expect(workspaces.map(ws => ws.session)).toEqual(["home"]);
+    const chat = studio.opened("home");
+    const inbox = chat.session.inbox;
+    const note = text => inbox.putSchedule(text, { origin: "check", fire: crypto.randomUUID(), final: true });
+    const send = id => ledger.run(id, { method: "send", name: "home", args: ["hello"] },
+        () => studio.hub.sendTracked("home", "hello", id));
+    function ended() {
+        const done = Promise.withResolvers();
+        const leave = chat.watch(update => {
+            if (update.type === "ended") {
+                leave();
+                done.resolve(update.status);
+            }
+        });
+        return done.promise;
+    }
+    return {
+        model, chat, studio, ledger, note, inbox, ended, send, wake: () => chat.checkWake(),
+        pause(value) { paused = value; }, left: () => left,
+        credit() { left++; }, advance(ms) { now += ms; },
+    };
+}
+
+it("uses one admission for concurrent nudges, holds notes on pause and defers at zero", async () => {
+    const f = await fixture([step("OK"), step("again")]);
+    await f.note("Time for a briefing");
+    f.pause(true);
+    await f.wake();
+    expect(f.left()).toBe(1);
+    expect(f.model.seen).toHaveLength(0);
+    f.pause(false);
+    const done = f.ended();
+    const [a, b] = await Promise.all([f.wake(), f.wake()]);
+    expect(a.type).toBe("started");
+    expect(b.runId).toBe(a.runId);
+    expect(await done).toBe("completed");
+    expect(f.left()).toBe(0);
+    expect(f.ledger.pending()).toEqual([]);
+    const [first] = await f.chat.session.runs();
+    expect(first.runId).toBe(a.runId);
+    expect(first.messages[0].parts[0].text).toContain("Time for a briefing");
+    await f.note("second");
+    await f.studio.hub.openSession("home");
+    await f.wake();
+    expect(f.model.seen).toHaveLength(1);
+    expect(await f.inbox.pending()).toHaveLength(1);
+    f.credit();
+    const again = f.ended();
+    await f.wake();
+    expect(await again).toBe("completed");
+    expect(await f.inbox.pending()).toEqual([]);
+});
+
+it("leaves the active turn alone and refills only on a new owner admission", async () => {
+    const blocked = Promise.withResolvers();
+    const f = await fixture(() => blocked.promise);
+    const done = f.ended();
+    const admission = await f.send("owner");
+    expect(f.left()).toBe(10);
+    await f.note("queued");
+    expect(await f.wake()).toBeUndefined();
+    blocked.resolve(step("done"));
+    await done;
+    const delivered = f.ended();
+    await f.wake();
+    await delivered;
+    expect(f.left()).toBe(9);
+    expect(await f.send("owner")).toEqual(admission);
+    expect(f.left()).toBe(9);
+    expect(f.model.seen).toHaveLength(2);
+});
+
+it("applies World's failed-wake backoff and never resumes an interrupted turn automatically", async () => {
+    const f = await fixture([step("", "error"), step("", "provider")]);
+    await f.note("check");
+    const first = f.ended();
+    await f.wake();
+    expect(await first).toBe("failed");
+    f.credit();
+    await f.wake();
+    expect(f.model.seen).toHaveLength(1);
+    f.advance(60000);
+    const second = f.ended();
+    await f.wake();
+    expect(await second).toBe("interrupted");
+    await f.note("must wait");
+    f.advance(3600000);
+    f.credit();
+    await f.wake();
+    expect(f.left()).toBe(1);
+    expect(f.model.seen).toHaveLength(2);
+});
