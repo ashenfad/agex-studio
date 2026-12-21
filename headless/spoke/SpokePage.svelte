@@ -1,6 +1,7 @@
 <script>
     import { RemoteHub } from "../../src/lib/hub/remote.js";
     import { Spoke } from "../../src/lib/hub/spoke.svelte.js";
+    import SiteApproval from "./SiteApproval.svelte";
     import { connectHub } from "../transport/client.js";
 
     let url = $state("");
@@ -176,6 +177,9 @@
                 {#if part.kind === "text"}<p>{part.text}</p>
                 {:else if part.kind === "tool"}<p>{part.name} · {part.result ?? "Working…"}</p>{/if}
             {/each}
+            {#if hub.capabilities.includes("approvals")}
+                {#key view}<SiteApproval {hub} name={selected} />{/key}
+            {/if}
             <button onclick={() => command("Stop")} disabled={!!pending}>Stop</button>
         </article>
     {:else if interrupted}

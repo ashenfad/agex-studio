@@ -18,6 +18,11 @@ Disconnecting leaves the turn on the Hub. Review the saved history before
 repeating an action whose acknowledgement was lost. The page never resends
 a request on reconnect.
 
+If a turn requests sites, check the exact domains and the reason. Allow
+or deny the listed domains together. A grant covers their subdomains.
+Closing this page leaves the question with the Hub. A new connection
+can pick up the pending question while the turn is running.
+
 When the latest run was interrupted and the Hub offers recovery, inspect
 its tool calls and results. Resume only after checking for external effects.
 Abandon ends the interrupted turn and keeps its changes.
@@ -29,5 +34,5 @@ point is unchanged.
 Run `node headless/spoke/check.mjs` with Playwright Chromium installed, or
 set `CHROME` to a sandbox-capable Chromium binary. The check drives the UI
 against a real authenticated loopback port with a deterministic session.
-It verifies disconnection, reattachment, one send, stop, saved history,
+It verifies disconnection, reattachment, one send, explicit site approval and denial, stop, saved history,
 explicit resume and abandon, and a lost connection.
