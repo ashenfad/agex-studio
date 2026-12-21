@@ -10,13 +10,14 @@ function setup(options) {
     const runs = [];
     let emit;
     const hub = {
+        listSessions: async () => [{ name: "chat" }],
         openSession: vi.fn(async (name) => ({ name })),
         getRuns: async () => runs,
         sendTracked: vi.fn(),
         stop: vi.fn(),
         watch: vi.fn((name, listener) => {
-            emit = listener;
-            emit({ type: "snapshot", live: null });
+            if (name === "chat") emit = listener;
+            listener({ type: "snapshot", live: null });
             return () => {};
         }),
     };
@@ -147,4 +148,29 @@ it("recovers an uncertain admission on another port without sending the prompt t
     expect(await next.send("chat", "write", "attempt-1")).toEqual(result);
     expect(await next.send("chat", "different", "attempt-1")).toMatchObject({ type: "error" });
     expect(hub.sendTracked).toHaveBeenCalledExactlyOnceWith("chat", "write");
+});
+
+it("retires only the watch for a session deleted while disconnected", async () => {
+    const { hub, client, link, start } = setup();
+    const { remote } = await client();
+    await remote.openSession("gone");
+    const missing = new Spoke(remote, "gone");
+    missing.watch();
+    const seen = [];
+    remote.watch("chat", (event) => seen.push(event));
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    remote.disconnect();
+    hub.openSession.mockImplementation(async (name) => {
+        if (name === "gone") throw new Error("No such session: gone");
+        return { name };
+    });
+    await remote.connect(link().port);
+    expect(missing.problem).toMatch(/No such session/);
+    expect(await remote.listSessions()).toEqual([{ name: "chat" }]);
+    start("r2");
+    await vi.waitFor(() => expect(seen.at(-1).event.runId).toBe("r2"));
+    remote.disconnect();
+    hub.openSession.mockClear();
+    await remote.connect(link().port);
+    expect(hub.openSession).toHaveBeenCalledExactlyOnceWith("chat");
 });
