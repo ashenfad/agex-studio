@@ -25,9 +25,10 @@ async function openExisting(store, name) {
  * it can't include live events or hand out a chat's reactive records.
  *
  * @param {import("../studio.svelte.js").Studio} studio
+ * @param {(session: import("../session.svelte.js").ChatSession) => void} [onOpen]
  * @returns {Pick<import("./contract.js").Hub, "listSessions" | "openSession" | "getRuns">}
  */
-export function sessionDirectory(studio) {
+export function sessionDirectory(studio, onOpen) {
     // Store.open creates a missing branch. Store.resolve also accepts
     // revisions. Neither is a valid way to address a directory entry.
     /** @param {string} name */
@@ -48,6 +49,7 @@ export function sessionDirectory(studio) {
             const store = await existing(name);
             const session = await studio.ensureOpen(name, () => openExisting(store, name));
             if (!session.ws) throw new Error("Session closed: " + name);
+            onOpen?.(session);
             return sessionSummary(await metaOf(session.ws));
         },
         async getRuns(name) {
