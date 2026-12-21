@@ -104,7 +104,7 @@ export const SYNC_CAP_BYTES = 1 << 30;
 export const dbLog = (id) => `${DB_BRANCHES}${id}`;
 
 /** The epoch number of `branch` of log `log`, or null if it isn't one. @param {string} log @param {string} branch */
-function epochOf(log, branch) {
+export function epochOf(log, branch) {
     const m = /^(0|[1-9][0-9]*)$/.exec(branch.startsWith(`${log}/`) ? branch.slice(log.length + 1) : "");
     return m === null ? null : Number(m[1]);
 }
@@ -127,7 +127,7 @@ async function finished(repo, commit) {
  * @param {import("@agex-ts/kvgit").Repo<unknown>} repo @param {string} commit
  * @returns {Promise<{ branch: string, base: string } | null>}
  */
-async function takenAt(repo, commit) {
+export async function takenAt(repo, commit) {
     const snapshot = await repo.snapshot({ commit });
     const bytes = await snapshot.raw.get("epoch");
     if (bytes === undefined) return null;
