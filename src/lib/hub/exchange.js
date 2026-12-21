@@ -43,9 +43,9 @@ function hash(value) {
  * separately accept the exact tip through the owning database worker.
  *
  * @param {MessagePort} port
- * @param {Grant & {kv: import("@agex-ts/kvgit").KVStore} & Partial<Acceptance>} options
+ * @param {Grant & {kv: import("@agex-ts/kvgit").KVStore, onClose?: () => void} & Partial<Acceptance>} options
  */
-export function serveExchange(port, { kv, hubId, dbId, prepare, accept }) {
+export function serveExchange(port, { kv, hubId, dbId, prepare, accept, onClose }) {
     const id = scope({ hubId, dbId });
     const remote = new MemoryRemote(kv);
     const prefix = `${DB_BRANCHES}${dbId}/`;
@@ -102,6 +102,7 @@ export function serveExchange(port, { kv, hubId, dbId, prepare, accept }) {
         port.onmessage = port.onmessageerror = null;
         port.postMessage({ closed: true });
         port.close();
+        onClose?.();
     }
     port.addEventListener("close", close, { once: true });
     port.onmessageerror = close;
