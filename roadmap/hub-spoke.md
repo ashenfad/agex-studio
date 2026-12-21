@@ -12,8 +12,9 @@ They can still open Calendar and add an appointment. When the devices
 meet again, the appointment reaches the desktop and the phone can pick
 up the new week view. The desktop runs the turn once.
 
-That is the test for this roadmap. **Connect to a workspace. Install an
-app. Sync its data.** Each operation has a different lifetime.
+The phone can also reopen the chat offline and read previously synced
+messages. If the desktop finishes the turn and backs it up while the phone
+is away, the phone sees the answer when it next reaches the Hub.
 
 ## Two roles, three ways to run them
 
@@ -38,11 +39,32 @@ An explicit copy creates a separate workspace with automations disarmed.
 List installed apps independently so opening Calendar requires no
 connection attempt.
 
+## Where sync happens
+
+**A Spoke syncs a hosted workspace only with its Hub.** The Hub owns the
+kvgit repository. A Spoke keeps read-only replicas of selected sessions
+and can edit installed app data offline. Each device catches up directly
+with the Hub, even when another Spoke has a newer copy.
+
+The owner's private GitHub sync repo can serve two independent purposes.
+
+| Job | Who uses GitHub | When GitHub is unavailable |
+| --- | --- | --- |
+| Discovery and WebRTC signaling | Hub and connecting Spoke exchange connection details | A new handshake may have to wait. An established connection keeps working. |
+| Incremental kvgit backup | Hub writes recovery points. The owner restores to a Hub. | The Hub reports the last successful backup and retries later. Sync continues. |
+
+Neither job requires the other. A private connection and local exports
+can work without GitHub or an agex-operated service. A Spoke never pulls
+from backup, uploads pending edits there or uses it to decide which
+device runs a turn. If the Hub is asleep, show the last local sync time
+and keep pending app edits on the device.
+
 ## What crosses the connection
 
 ```text
 Spoke                                     Hub
-chat, files, schedule controls    <---->   session, tools, history, clock
+commands and live events         <---->   agent, tools, approvals, clock
+read-only session replicas       <-----   committed chat and workspace files
 app preview, installed revisions  <-----   approved app files and assets
 app calls requiring a model      ----->   grants, meter, agent runtime
 local agex.db replica            <---->   accepted database history
@@ -214,18 +236,59 @@ a second copy.
 
 ### 6. Pair devices and package the desktop
 
-Keep the protocol independent of transport. Test authenticated HTTPS
-and WebSocket access on a private network first. Test from the actual
-hosted site on a phone, including certificate trust, origin checks and
-local network prompts. Evaluate WebRTC for direct connections across
-networks. Measure pairing time and failure rates before choosing
-signaling or a relay. Keep GitHub out of discovery and live operations.
+#### 6a. Read synchronized sessions offline
 
-Pair with explicit confirmation on the Hub. Bind credentials to a device,
-check grants on every request and support revocation. Separate viewing,
-running code, managing automations and accessing files or tabs. A copied
-session confers no host grants. Revocation stops future access. Explain
-that it cannot erase data already copied to an offline device.
+Prove replication over the trusted test connection before adding
+discovery. Reuse the [session branch model](../docs/architecture/sessions-and-storage.md#sync)
+and kvgit's incremental pulls. Give the trusted Studio UI a read-only
+remote scoped to the selected sessions. Keep replicas separate from
+Local Studio, keyed by the Hub's durable UUID and session ID. Keep host
+secrets and device trust outside every reachable commit. An installed
+app still receives only its package and granted data.
+
+Save the roster locally. Pull opened or pinned sessions and mark
+other sessions as available online. Compare heads on
+reconnect and after change notices. Publish a new local head only after
+the pull completes. Live events can show progress before a commit.
+Send prompts, file edits and undo requests to the Hub. Never push a
+session branch from a Spoke. App database writes still use step 3.
+
+**Exit test.** Sync a chat and its files, close the browser, then reopen
+offline. Read both while the Hub finishes another turn. Interrupt the
+next pull. Verify the old revision still opens, then reconnect to the
+Hub and see the completed turn exactly once. Run without GitHub.
+
+#### 6b. Discover and pair a Hub
+
+Try a private GitHub repository for signaling first. The Hub publishes
+its name and identity and polls for connection requests. A Spoke posts
+a short-lived WebRTC offer and polls for the answer only while connecting.
+Exchange network candidates and establish a direct data channel. Repeat
+the handshake if a network change requires it. Honor API backoff and
+expire stale requests. Account for addresses and other metadata retained
+in Git history even after deletion.
+
+Treat signaling as untrusted. Repository access lets a device request
+pairing. Compare a code bound to the pending keys on both screens and
+approve on the Hub, including from a headless terminal. Authenticate
+each connection against the paired keys. A paired Spoke acts for the
+same owner. The Hub still enforces agent and app grants, approvals and
+file boundaries. Isolate the Spoke's keys from generated code, including
+workers on the same origin. Revocation closes live connections and
+rejects future ones. It cannot erase offline copies or revoke a GitHub token.
+
+Measure cold connection time, polling cost and success across Wi-Fi
+and cellular with STUN and no relay. Report unreachable peers clearly.
+Keep direct HTTPS/WebSocket access over a private network such as
+Tailscale as an independent option. Test certificate trust, origin checks
+and local network prompts from the hosted site on a phone.
+
+**Exit test.** Pair, then block GitHub. Run a turn and sync a Calendar
+edit over the existing connection. Restore signaling, switch networks
+and reconnect without a new pairing. Reject a substituted key and a
+revoked device even if it can still write to the repository.
+
+#### 6c. Package the desktop
 
 Try Electron as a resident Hub plus a bundled Spoke. Closing the window
 leaves the Hub running. Quitting stops it. Keep native filesystem access
@@ -261,16 +324,31 @@ they choose to move. Keep Local Studio usable without a Hub.
    the original. After new writes, preserve and reconcile them before
    switching back. Never run both clocks during recovery.
 
-For hosted workspaces GitHub becomes an **optional, single-writer backup**
-alongside local exports. Keep gist publishing independent. Record a
-consistent manifest of session heads, app revisions, media and database
-checkpoints. Exclude credentials and device trust. Decide encryption,
-key recovery and retention before enabling automatic uploads.
+For hosted workspaces, offer automatic incremental kvgit backup alongside
+local exports. Only the Hub publishes backups. Reuse pack uploads after
+changes and publish a restore point only when its session heads, app
+revisions, media and accepted database checkpoints are complete. Keep
+previous restore points. Exclude credentials, pairings and signaling
+records. Unsent edits on a Spoke are outside the backup.
 
-**Exit test.** Restore onto an empty machine without the original Hub.
-Open Calendar, inspect history, reconnect a stale replica safely and
-verify nothing runs until the owner explicitly activates the replacement.
-Re-pair devices and re-grant capabilities.
+**One private repo is enough for a single owner.** Keep signaling and
+backup on separate refs for organization. Explain at setup that a token
+with Contents read/write access can read and change both, including old
+history, even before pairing or after Hub revocation. Use a separate
+fine-grained token per device. When removing a lost phone, prompt the
+owner to revoke its GitHub token too. Offer a separate backup repo if
+the owner wants to restrict backup access to the Hub. Keep local exports
+on separate storage so the owner can recover if the repo is damaged.
+Document retention, encryption and key recovery before enabling automatic
+uploads. Keep gist publishing independent.
+
+**Exit test.** Back up a new turn while the phone is offline. With
+GitHub reachable and the Hub off, the phone still shows its last synced
+revision. Verify it catches up only from the Hub. Interrupt an upload
+and recover the previous restore point on an empty machine without the
+original Hub. Open Calendar and inspect history. Re-pair devices before
+reconnecting a stale replica. Verify nothing runs until the owner
+re-grants capabilities and explicitly activates the replacement.
 
 ## What can wait
 
