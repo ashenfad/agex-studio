@@ -122,7 +122,9 @@ export async function playInstalled(frame, { hubId, appId }, handle, { onWrite, 
         if (callsPort) calls.connect(callsPort);
         window.addEventListener("message", receive);
         unmount = mountApp(frame, page);
-        return dispose;
+        // A new link only restores future calls. The live document and
+        // its unsaved form state stay mounted across network changes.
+        return Object.assign(dispose, { connect: calls.connect, disconnect: calls.disconnect });
     } catch (error) {
         dispose();
         throw error;
