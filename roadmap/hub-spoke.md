@@ -204,6 +204,8 @@ token.
 
 ### 4. Run a headless Hub before adding a desktop window
 
+[Milestone plan and verification](hub-headless.md)
+
 Boot the same Hub without Svelte or a DOM. Start with Node and a
 loopback-only test endpoint. Inventory browser dependencies before
 promising parity. Replace IndexedDB and OPFS on the Hub with durable

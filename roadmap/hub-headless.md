@@ -57,3 +57,47 @@ Build the software needed for a headless installation first. A visible
 browser login window, streaming browser handoff to a phone, extension
 bridging and platform installers can follow. No account, relay, GitHub
 signaling or backup job is needed to exercise this milestone.
+
+## Running the prototype
+
+Use Node 24 with the two feature branches checked out side by side.
+Follow the [CLI instructions](../headless/CLI.md) to create a private
+directory and start a scripted Hub. Open the [development Spoke](../headless/spoke/README.md)
+on the same machine. Send `demo`, close the page, reconnect and inspect
+the stored reply. Local Studio's regular website entry point is unchanged.
+
+The Hub holds an exclusive SQLite lock. The repository UUID survives
+a restart. The loopback token, live connections, outstanding approval
+cards and interactive site grants expire with the process. The Hub can
+wait for a site decision with all clients closed. A new Spoke sees the
+same question when it connects.
+
+Admission replies and run outcomes have different lifetimes. Retrying
+a request ID with the same arguments returns its recorded admission.
+Read the run to find how it ended. An admission without enough durable
+evidence stays uncertain. Reopening the Hub never resubmits it.
+Inspect the workspace and any external system before choosing **Resume**
+or **Abandon**. Either choice preserves committed edits.
+
+## Verification and limits
+
+- `headless/cli-check.mjs` drives a separate CLI process through the
+  authenticated loopback transport. `headless/integration.mjs` drives
+  the browser UI through an approval, a disconnection, a worker writing
+  to SQLite and the workspace, an app screenshot and a cold page load.
+- `headless/recovery-test/check.mjs` kills the process at five points,
+  including after an external write and after the final commit.
+- [Calendar](../headless/apps/README.md) uses the scoped M3 test port
+  for device sync. The development chat UI has no app catalog yet.
+- The managed [browser](../headless/browser/README.md) reads anonymous
+  static pages. Site grants cover a domain and its subdomains. The
+  [code worker](../headless/chromium/README.md) has no direct network
+  access or esm.sh imports. App tests render self-contained assets.
+  Use trusted test workspaces until resource limits and the security
+  review of the execution boundary are complete.
+
+The headless CI job builds a pinned agex-ts revision alongside Studio.
+Use the same import helper locally, for example
+`node scripts/with-headless-libs.mjs ../agex-ts headless/integration.mjs`.
+After package releases, update the Studio dependencies and remove the
+temporary checkout and loader.
