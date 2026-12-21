@@ -76,6 +76,11 @@ jobs:
       if: steps.chromium.outputs.cache-hit == 'true'
       run: pnpm exec playwright install-deps chromium
 
+    # The system Chrome installation has a sandbox approved by the
+    # runner's AppArmor policy. Never fall back to --no-sandbox.
+    - name: Run the world worker in sandboxed Chromium
+      run: CHROME="$(command -v google-chrome)" node --test headless/chromium/check.mjs
+
     - name: Reconnect isolated Spokes to a running Studio turn
       run: node scripts/reconnect.mjs
 

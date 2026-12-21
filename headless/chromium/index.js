@@ -1,0 +1,191 @@
+// WorkerHandle for @agex-ts/world. Only the browser process is shared.
+// A new context for each run keeps even storage and outstanding timers
+// from crossing calls on the same (reused) kernel handle.
+import { readFile } from "node:fs/promises";
+import { chromium } from "playwright";
+import { z } from "zod";
+
+const entry = import.meta.resolve("@agex-ts/world/worker");
+const origin = "https://run-ts.invalid";
+const policy = {
+    page: "default-src 'none'; worker-src 'self'",
+    // The world constructs an AsyncFunction from the prepared TS body.
+    worker: "default-src 'none'; script-src 'self' 'unsafe-eval'; worker-src 'none'; connect-src 'none'",
+};
+
+// No real listener. Only the bootstrap document and the installed worker
+// package's JS chunks can be loaded, including from dynamic imports.
+async function routeWorker(route) {
+    const url = route.request().url();
+    if (url === origin + "/") {
+        return route.fulfill({ contentType: "text/html", body: "<!doctype html>", headers: { "Content-Security-Policy": policy.page } });
+    }
+    const match = /^https:\/\/run-ts\.invalid\/(worker|chunk-[A-Za-z0-9_-]+)\.js$/.exec(url);
+    if (!match) return route.abort();
+    const file = new URL(match[1] + ".js", entry);
+    const body = await readFile(file).catch(() => null);
+    if (!body) return route.abort();
+    return route.fulfill({ contentType: "text/javascript", body, headers: { "Content-Security-Policy": policy.worker } });
+}
+
+// Code can call postMessage itself. Accept only the world's protocol for
+// the active run. The kernel checks methods, arguments and capabilities.
+const id = z.number().int();
+const str = z.string();
+const error = z.object({ name: str, message: str, stack: str.optional(), code: str.optional() });
+const ui = z.object({
+    notes: z.array(str),
+    entries: z.array(z.union([
+        z.object({ name: str, pointer: str }),
+        z.object({ name: str, ext: str, data: z.union([str, z.instanceof(Uint8Array)]) }),
+    ])),
+});
+const envelope = z.discriminatedUnion("type", [
+    z.object({
+        type: z.literal("call"), runId: id, callId: id,
+        target: z.enum(["fs", "cache", "host", "resolve", "import"]),
+        subject: str.optional(), method: str, args: z.array(z.unknown()),
+    }),
+    z.object({
+        type: z.literal("output"), runId: id,
+        part: z.discriminatedUnion("type", [
+            z.object({ type: z.literal("text"), stream: z.enum(["stdout", "stderr"]), text: str }),
+            z.object({ type: z.literal("image"), format: z.enum(["jpeg", "webp", "png"]), data: str }),
+        ]),
+    }),
+    z.object({ type: z.literal("done"), runId: id, value: str.nullable(), error: error.nullable(), ui: ui.optional() }),
+]);
+
+// This is the only script in the trusted page. Never evaluate a worker
+// message or expose a Playwright object in the worker.
+function boot(run) {
+    const worker = new Worker("/worker.js", { type: "module" });
+    window.reply = (message) => worker.postMessage(message);
+    worker.onerror = worker.onmessageerror = () => window.failWorker();
+    worker.onmessage = ({ data }) => {
+        if (data?.type !== "ready") return window.failWorker();
+        worker.onmessage = ({ data }) => window.fromWorker(data);
+        worker.postMessage(run);
+    };
+}
+
+function handle(browser) {
+    const messages = new Set();
+    const errors = new Set();
+    let stopped = false;
+    let ready = false;
+    let current;
+
+    function dispose() {
+        const prior = current;
+        current = undefined;
+        if (prior) void prior.context?.close().catch(() => {});
+    }
+
+    function terminate() {
+        stopped = true;
+        dispose();
+    }
+
+    function fail(reason) {
+        if (stopped) return;
+        terminate();
+        for (const listener of errors) listener({ message: reason });
+    }
+
+    async function start(call, run) {
+        const context = await browser.newContext({ offline: true, serviceWorkers: "block", acceptDownloads: false });
+        if (current !== call) return context.close();
+        call.context = context;
+        const lost = () => {
+            if (current === call) fail("Chromium worker stopped");
+        };
+        context.on("close", lost);
+        await context.route("**/*", routeWorker);
+        const page = await context.newPage();
+        page.on("crash", lost);
+        page.on("close", lost);
+        page.on("pageerror", lost);
+        await page.exposeFunction("failWorker", lost);
+        await page.exposeFunction("fromWorker", (data) => {
+            if (current !== call) return;
+            const parsed = envelope.safeParse(data);
+            if (!parsed.success || parsed.data.runId !== call.id) return fail("invalid Chromium worker message");
+            const message = parsed.data;
+            if (message.type === "call" && message.target === "host" &&
+                !run.hostObjects.some(({ name, methods }) => name === message.subject && methods.includes(message.method))) {
+                return fail("undeclared host capability");
+            }
+            if (message.type === "done") dispose();
+            for (const listener of messages) listener(message);
+        });
+        await page.goto(origin);
+        call.page = page;
+        await page.evaluate(boot, run);
+    }
+
+    return {
+        addMessageListener(callback) {
+            messages.add(callback);
+            // The transport is ready. Each real worker's ready message
+            // gates delivery of its run inside boot().
+            if (!ready) {
+                ready = true;
+                queueMicrotask(() => {
+                    if (!stopped) callback({ type: "ready" });
+                });
+            }
+            return () => messages.delete(callback);
+        },
+        addErrorListener(callback) {
+            errors.add(callback);
+            return () => errors.delete(callback);
+        },
+        postMessage(message) {
+            if (stopped) return;
+            if (message.type === "run") {
+                if (current) throw new Error("Chromium worker is busy");
+                const call = { id: message.runId };
+                current = call;
+                start(call, message).catch(() => {
+                    if (current === call) fail("Chromium worker launch failed");
+                });
+            } else if (message.type === "reply" && current?.id === message.runId) {
+                const call = current;
+                call.page.evaluate((reply) => window.reply(reply), message).catch(() => {
+                    if (current === call) fail("Chromium worker reply failed");
+                });
+            }
+        },
+        terminate,
+    };
+}
+
+export function createChromiumRunner({ executablePath } = {}) {
+    let opening;
+    let closed = false;
+
+    async function factory(url, target) {
+        if (target !== "browser" || String(url) !== entry) throw new Error("expected the world browser worker");
+        if (closed) throw new Error("Chromium runner closed");
+        opening ??= chromium.launch({ executablePath, chromiumSandbox: true, headless: true, env: {} }).then((browser) => {
+            browser.once("disconnected", () => { opening = undefined; });
+            return browser;
+        }, (error) => {
+            opening = undefined;
+            throw error;
+        });
+        const browser = await opening;
+        if (closed) throw new Error("Chromium runner closed");
+        return handle(browser);
+    }
+
+    return {
+        worker: { target: "browser", url: entry, factory },
+        async close() {
+            closed = true;
+            const browser = await opening;
+            await browser?.close();
+        },
+    };
+}
