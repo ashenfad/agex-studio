@@ -1490,17 +1490,20 @@ export class ChatSession {
      * conversation and the folds go back to where that turn started.
      * History is kept, so `redo` brings it all back.
      *
+     * A remote request also checks its precondition under the gate and
+     * cross-tab turn lock. A refused request must not look successful.
+     *
      * @param {string} runId
+     * @param {(ws: Workspace) => Promise<void>} [check]
      */
-    async undo(runId) {
-        const release = await this.#gate.take("edit", ["turn", "fold"], () => this.ws !== null);
-        if (release === null) return;
-        try {
-            const ws = this.ws;
-            if (ws === null) return;
+    async undo(runId, check) {
+        /** @param {Workspace} ws */
+        const rewind = async (ws) => {
+            if (check) await check(ws);
+            const at = this.runs.findIndex((run) => run.runId === runId);
+            if (check && at < 0) throw new Error("Unknown run");
             const turn = /** @type {{ before?: string } | null} */ (await ws.plane(PLANE).get(`turns/${runId}`));
             if (!turn?.before) throw new Error("this turn's starting point isn't recorded, so it can't be undone");
-            const at = this.runs.findIndex((run) => run.runId === runId);
             // the turns undone are unsaid before the checkout, so nothing they
             // started lands a change on the files it puts back
             this.#givenBack = await this.#unsay(at < 0 ? [] : this.runs.slice(at));
@@ -1511,11 +1514,16 @@ export class ChatSession {
             // what follows is the person's: they're editing the conversation,
             // and the answers given back wait for their next message
             await this.#wake.ended("cancelled");
-        } finally {
-            release();
-        }
+            return ws.head;
+        };
+        const result = check ? await this.hold(async () => {
+            if (!this.ws) throw new Error("Session closed");
+            return rewind(this.ws);
+        }) : await this.edit(rewind);
+        if (result === null) return;
         void this.syncJobs();
         this.onMeta();
+        return result;
     }
 
     /**
