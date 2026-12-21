@@ -190,6 +190,16 @@ try {
     ]);
     await server.close();
     await page.getByText(/Connection lost/).waitFor();
+    // The replica also renders thinking nested inside groups of tool
+    // calls. Only formatting can cross from its Markdown into Studio.
+    await page.evaluate(async () => (await import("./replica-fixture.js")).mountReplica());
+    const replica = page.locator("aside");
+    await replica.getByText(/Stored reply/).waitFor();
+    await replica.getByRole("button", { name: "Thought" }).click();
+    await replica.getByText(/Grouped thought/).waitFor();
+    assert.equal(await replica.locator(".markdown :is(img, style, button)").count(), 0);
+    assert.equal(await replica.getByLabel("Message").inputValue(), "Unsent");
+    assert.ok(await replica.getByRole("button", { name: "Send" }).isDisabled());
     console.log("Development Spoke connected, watched, reattached, stopped, recovered and controlled Hub schedules.");
 } finally {
     await browser?.close();
