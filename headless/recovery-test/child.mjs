@@ -50,6 +50,10 @@ const model = new ScriptedProvider(async () => {
     return reply({ tool_calls: [call] });
 });
 const runtime = await start(handle, model, hold);
+if (phase === "generation") {
+    const chat = runtime.studio.opened(name);
+    await chat.session.inbox.putSchedule("Opening alert", { origin: "report", fire: "before-crash", final: true });
+}
 const admission = await runtime.send(name, prompt, requestId);
 await blocked.promise;
 process.send(admission);
