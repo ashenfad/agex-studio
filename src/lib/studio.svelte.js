@@ -80,6 +80,9 @@ export class Studio {
      *  what reads every open session's status follows new ones. */
     /** @type {SvelteMap<string, ChatSession>} */
     #open = new SvelteMap();
+    /** A concurrent reader must wait for the session's first reload.
+     *  @type {WeakMap<ChatSession, Promise<void>>} */
+    #opening = new WeakMap();
     /** For each session open here, or opening, the lock that keeps the
      *  retention sweep from it in every page (`retention.js`).
      *  @type {Map<string, import("./retention.js").Hold>} */
@@ -195,8 +198,9 @@ export class Studio {
     /** @type {(name: string) => void} */
     onChanged = () => {};
 
-    /** @param {ChatSession} session */
-    #watch(session) {
+    /** @param {string} name @param {Workspace} [ws] */
+    async #start(name, ws) {
+        const session = new ChatSession(name, this);
         session.onMeta = () => {
             void this.refresh();
             this.onChanged(session.name);
@@ -205,7 +209,17 @@ export class Studio {
         };
         this.#open.set(session.name, session);
         this.#hold(session.name);
-        return session;
+        const ready = session.open(ws);
+        this.#opening.set(session, ready);
+        try {
+            await ready;
+            return session;
+        } catch (e) {
+            if (this.opened(name) === session) await this.#closeHere(name);
+            throw e;
+        } finally {
+            this.#opening.delete(session);
+        }
     }
 
     /** Hold session `name` open from the sweep, once; the hold.
@@ -328,29 +342,42 @@ export class Studio {
         }
     }
 
-    /** @param {string} name */
-    async switchTo(name) {
+    /** Keep a session open without selecting it or marking it seen.
+     *  @param {string} name */
+    async ensureOpen(name) {
         // a session being deleted isn't looked at again, however asked for
         if (this.beingDeleted(name)) throw new Error("that session is being deleted");
         let session = this.#open.get(name);
         if (session === undefined) {
             // held first, so a sweep can't take it between the look and the open
-            await this.#hold(name).ready;
+            const hold = this.#hold(name);
+            await hold.ready;
             // opening a name makes the session: a delegate's or a call's
             // that is gone (swept, or deleted with its parent) stays gone
             if (name.includes(".") && !(await (await openStore()).exists(name))) {
                 if (!this.#open.has(name)) this.#letGo(name);
                 throw new Error(`${name} was deleted, so there's nothing to open`);
             }
+            // A delete can release this hold while we wait, even before
+            // a ChatSession exists. Don't recreate the branch on its way out.
+            if (this.#held.get(name) !== hold || this.beingDeleted(name)) throw new Error("that session was deleted while it opened");
             session = this.#open.get(name);
         }
         if (session === undefined) {
-            session = this.#watch(new ChatSession(name, this));
-            await session.open();
+            session = await this.#start(name);
             if (!session.readonly) void this.shares.remind(session);
+        } else {
+            const opening = this.#opening.get(session);
+            if (opening) await opening;
         }
         // nor one whose delete began, or that closed, while it opened
         if (this.beingDeleted(name) || this.#open.get(name) !== session) throw new Error("that session was deleted while it opened");
+        return session;
+    }
+
+    /** @param {string} name */
+    async switchTo(name) {
+        const session = await this.ensureOpen(name);
         this.current = session;
         if (onScreen()) session.seen();
         writeLocal(CURRENT_KEY, name);
@@ -364,8 +391,7 @@ export class Studio {
         const now = Date.now();
         ws.plane(PLANE).set("meta", { title: "", createdAt: now, updatedAt: now });
         await ws.autoCommit({ tool: "studio.create" });
-        const session = this.#watch(new ChatSession(ws.session, this));
-        await session.open(ws);
+        const session = await this.#start(ws.session, ws);
         await this.refresh();
         await this.switchTo(session.name);
     }
@@ -415,8 +441,7 @@ export class Studio {
         this.#copyApp(from.name, child.session);
         // opened again with its own profile: a fork opens with its parent's
         await child.close();
-        const session = this.#watch(new ChatSession(child.session, this));
-        await session.open();
+        const session = await this.#start(child.session);
         await this.refresh();
         await this.switchTo(session.name);
     }
@@ -447,8 +472,7 @@ export class Studio {
         await settleFork(child, { title: "", createdAt: now, updatedAt: now, ...rest }, /** @type {SessionSource | undefined} */ (source), "studio.adopt");
         // opened again with its own profile: a fork opens with its parent's
         await child.close();
-        const session = this.#watch(new ChatSession(child.session, this));
-        await session.open();
+        await this.#start(child.session);
         await this.refresh();
         return child.session;
     }
