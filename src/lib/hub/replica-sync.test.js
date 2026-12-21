@@ -41,7 +41,11 @@ it("remembers a roster, follows only downloaded sessions and reopens without a c
     expect(device.roster.sessions).toHaveLength(2);
     expect(library.pull).not.toHaveBeenCalled();
     await device.download("b");
+    const copies = device.copies;
+    await library.saveRoster({ id: "desktop", name: "Older", sessions: [] });
     await device.refresh();
+    expect(await library.roster()).toEqual(device.roster);
+    expect(device.copies).toBe(copies);
     expect(library.pull).toHaveBeenCalledTimes(1);
     await device.close();
 
