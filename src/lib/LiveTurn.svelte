@@ -7,7 +7,7 @@
     import { notesIn } from './notes.js'
     import TurnOpening from './TurnOpening.svelte'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession, prompt: string, parts: import('./session.svelte.js').LivePart[] }} */
+    /** @type {{ session: import('./session.svelte.js').ChatSession | null, prompt: string, parts: import('./session.svelte.js').LivePart[] }} */
     let { session, prompt, parts } = $props()
 
     const items = $derived(

@@ -10,10 +10,11 @@ import { keepUnchanged } from "../runs.js";
 export class Spoke {
     #hub;
     #name;
+    #sync;
     #read = 0;
     #finishing = false;
     /** @type {string | null} */
-    #runId = null;
+    #runId = $state(null);
     /** @type {import("./contract.js").StoredRun[]} */
     runs = $state.raw([]);
     ready = $state(false);
@@ -23,10 +24,19 @@ export class Spoke {
     /** @type {import("../live-parts.js").LivePart[]} */
     live = $state([]);
 
-    /** @param {import("./contract.js").Hub} hub @param {string} name */
-    constructor(hub, name) {
+    /** @param {import("./contract.js").Hub} hub @param {string} name
+     *  @param {() => Promise<void>} [sync] Refresh a parent-owned replica instead of fetching the full history. */
+    constructor(hub, name, sync) {
         this.#hub = hub;
         this.#name = name;
+        this.#sync = sync;
+    }
+
+    // A pull can finish before the last streaming event reaches us.
+    // Render each turn once, even while replacing an interrupted run.
+    /** @param {readonly import("./contract.js").StoredRun[]} stored */
+    visible(stored) {
+        return this.#runId ? stored.filter(run => run.runId !== this.#runId) : stored;
     }
 
     watch() {
@@ -83,10 +93,15 @@ export class Spoke {
     async refresh() {
         const read = ++this.#read;
         try {
-            const runs = await this.#hub.getRuns(this.#name);
-            if (read !== this.#read) return;
-            const showing = this.#finishing ? null : this.#runId;
-            this.runs = keepUnchanged(this.runs, runs.filter((r) => r.runId !== showing));
+            if (this.#sync) {
+                await this.#sync();
+                if (read !== this.#read) return;
+            } else {
+                const runs = await this.#hub.getRuns(this.#name);
+                if (read !== this.#read) return;
+                const showing = this.#finishing ? null : this.#runId;
+                this.runs = keepUnchanged(this.runs, runs.filter((r) => r.runId !== showing));
+            }
             this.ready = true;
             this.problem = "";
         } catch (e) {
