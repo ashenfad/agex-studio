@@ -18,7 +18,9 @@
 import { hasSyncHead } from "@agex-ts/kvgit";
 import { connect } from "@agex-ts/kvsql/client";
 import { DB_BRANCHES, REGISTRY, dbBranch, dbOf, dropDbRecord, ensureDb, nameDb, newDbId, sessionsNaming, shareDb, unlinkDb, unnamedDbs } from "./app-db.js";
+import { mayHaveWritten } from "./app-db-bridge.js";
 import { dbRestores } from "./db-restore.svelte.js";
+import { announceDbChange } from "./hub/db-notices.js";
 import { withDbLock } from "./hub/device-db.js";
 import { askPersist } from "./persist.js";
 import { openStore } from "./store.js";
@@ -46,6 +48,17 @@ export const hostDbKey = (id) => "host:" + id;
 /** @type {WeakMap<DatabaseClient, {id: string, raw: DatabaseClient}>} */
 const clients = new WeakMap();
 
+/** @param {PropertyKey} op @param {unknown[]} args @param {any} value */
+function changed(op, args, value) {
+    if (op === "query" || op === "transaction") return mayHaveWritten({ op, args }, { value, error: null });
+    if (op === "call" && typeof args[0] === "string" && args[0].startsWith("kv.")) {
+        return mayHaveWritten({ op: "kv", args: [args[0].slice(3)] }, { value, error: null });
+    }
+    if (op === "restore") return value.how !== "none";
+    if (op === "rebase" || op === "adopt") return value.status !== "up-to-date" && value.status !== "conflict";
+    return op === "newEpoch";
+}
+
 /**
  * kvsql elects a worker across tabs. A Hub operation makes several
  * calls to that worker, so ordinary clients have to take the same Web
@@ -60,7 +73,13 @@ function connectStudio(worker, config, options) {
         get(target, property) {
             const member = Reflect.get(target, property);
             if (typeof member !== "function" || Object.hasOwn(Object.prototype, property)) return member;
-            return (/** @type {unknown[]} */ ...args) => withDbLock(key, () => Reflect.apply(member, target, args));
+            return (/** @type {unknown[]} */ ...args) => withDbLock(key, async () => {
+                const value = await Reflect.apply(member, target, args);
+                try {
+                    if (changed(property, args, value)) announceDbChange(key);
+                } catch { /* Never turn a successful write into an error. */ }
+                return value;
+            });
         },
     });
     clients.set(client, { id: config.id, raw });
