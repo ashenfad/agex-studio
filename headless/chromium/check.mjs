@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createChromiumRunner } from "./index.js";
+
+function run(handle, code, runId = 1, receive = assert.fail) {
+    return new Promise((resolve, reject) => {
+        const stop = handle.addErrorListener(({ message }) => reject(new Error(message)));
+        const remove = handle.addMessageListener((message) => {
+            if (message.type === "done") {
+                stop();
+                remove();
+                resolve(message);
+            } else if (message.type === "call") {
+                try {
+                    const value = receive(message);
+                    handle.postMessage({ type: "reply", runId, callId: message.callId, ok: true, value });
+                } catch (error) {
+                    reject(error);
+                }
+            }
+        });
+        handle.postMessage({
+            type: "run", runId, code, modules: [], hostObjects: [], values: {}, env: {}, secrets: [],
+            hasCache: false, hasResolver: false, routeFetch: false, ui: false,
+        });
+    });
+}
+
+test("real world Web Worker", { timeout: 30000 }, async (t) => {
+    const runner = createChromiumRunner({ executablePath: process.env.CHROME });
+    t.after(() => runner.close());
+    const { factory, url, target } = runner.worker;
+    const handle = await factory(url, target);
+    await new Promise((resolve) => handle.addMessageListener(({ type }) => type === "ready" && resolve()));
+
+    const result = await run(handle, `
+        await fs.write("a", new Uint8Array([1, 2, 3]));
+        return (await fs.read("a"))[2];
+    `, 1, (message) => {
+        assert.equal(message.target, "fs");
+        if (message.method === "write") assert.deepEqual(message.args[1], new Uint8Array([1, 2, 3]));
+        else return new Uint8Array([1, 2, 7]);
+    });
+    assert.equal(result.error, null);
+    assert.equal(result.value, "7");
+
+    const first = await run(handle, `
+        await caches.open("prior-run");
+        return [typeof process, typeof require, typeof fromWorker, typeof document].join(",");
+    `, 2);
+    assert.equal(first.error, null);
+    assert.equal(first.value, "undefined,undefined,undefined,undefined");
+    const second = await run(handle, `
+        if (await caches.has("prior-run")) throw new Error("previous run retained");
+        // This resource exists at the runner origin. Even that fetch is forbidden.
+        return await fetch("/worker.js").then(() => "connected", () => "blocked");
+    `, 3);
+    assert.equal(second.error, null);
+    assert.equal(second.value, "blocked");
+
+    // The sandbox sees no binding to invoke host methods except the
+    // world's. Reject forged envelopes before the kernel receives them.
+    await assert.rejects(run(handle, `
+        self.postMessage({ type: "call", runId: 4, callId: 1,
+            target: "host", subject: "browser", method: "read", args: [] });
+    `, 4), /undeclared host capability/);
+
+    const another = await factory(url, target);
+    await assert.rejects(run(another, 'self.postMessage({type:"done",runId:17,value:null,error:null})', 5), /invalid Chromium worker message/);
+    await assert.rejects(factory("https://example.org/other.js", target), /expected the world browser worker/);
+
+    // Closing while busy must stop code and report one transport error.
+    const busy = await factory(url, target);
+    let started;
+    const running = new Promise(resolve => { started = resolve; });
+    const interrupted = assert.rejects(run(busy, 'await fs.read("started"); while (true) {}', 6, started), /Chromium worker stopped/);
+    await running;
+    await runner.close();
+    await interrupted;
+    busy.terminate();
+    await assert.rejects(factory(url, target), /Chromium runner closed/);
+});
