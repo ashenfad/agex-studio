@@ -6,6 +6,8 @@
     import CallSettings from './CallSettings.svelte'
     import ModelSettings from './ModelSettings.svelte'
     import { getSettings, updateSettings } from './settings.js'
+    import HubEnrollment from './hub/HubEnrollment.svelte'
+    import { paired } from './hub/pairing/label.svelte.js'
     import { HUB_NAME_LIMIT, hubIdentity, renameHub } from './hub/identity.js'
     import { GIST_TOKEN_URL } from './gist.js'
     import { IMAGES_BY_REFERENCE } from './image-compact.js'
@@ -66,6 +68,7 @@
             ? JSON.stringify(value) !== JSON.stringify(saved.routerRouting)
             : value !== saved[key]
     })))
+    let enrolling = $state(false)
     let hubName = $state('')
     let originalHubName = $state('')
     let hubError = $state('')
@@ -474,6 +477,23 @@
                 </label>
                 <p class="hint under">Renaming this Hub keeps its ID and app data.</p>
                 {#if hubError}<p class="hint warn" role="alert">{hubError}</p>{/if}
+            </section>
+            <section class="group">
+                <h3>Remote Hub</h3>
+                {#if paired.name}
+                    <div class="action-row">
+                        <span class="connection">{paired.name}</span>
+                        <a class="btn secondary" href="/hub/">Open Hub</a>
+                    </div>
+                {:else if enrolling}
+                    <HubEnrollment syncRepo={s.syncRepo} syncToken={s.syncToken} cancel={() => enrolling = false} />
+                {:else}
+                    <p class="hint">Your Hub runs agents and schedules. GitHub helps the devices connect. Sessions travel directly between them.</p>
+                    <div class="action-row">
+                        <button class="btn secondary" onclick={() => enrolling = true}>Pair a Hub</button>
+                        <a href="/hub/">Open Hub view</a>
+                    </div>
+                {/if}
             </section>
             <section class="group">
                 <h3>GitHub sync</h3>

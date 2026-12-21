@@ -1,8 +1,8 @@
 # Read Hub conversations offline
 
-The Studio host picker sits above the session list. **This device** opens
-Local Studio. **Connect to Hub…** opens the connected Studio page at
-`/hub/`. Bookmark that page for offline use. It keeps a separate list
+Open **Settings → Sync & sharing → Remote Hub**. After pairing,
+switch between **This device** and the saved Hub above the session
+list. **Open Hub** leads to the connected Studio page at `/hub/`. Bookmark that page for offline use. It keeps a separate list
 of downloaded chats and files for one Hub per browser profile.
 
 ## Try it locally
@@ -26,8 +26,8 @@ node headless/cli.mjs init "My desktop" --dir "$HOME/.studio-replica-demo"
 node headless/cli.mjs serve --scripted --dir "$HOME/.studio-replica-demo" --origin http://127.0.0.1:4173
 ```
 
-1. Open [Studio](http://127.0.0.1:4173/). On a narrow screen open the
-   session drawer. Choose **Connect to Hub…** and enter the URL and
+1. Open [Studio](http://127.0.0.1:4173/). Choose **Settings → Sync & sharing
+   → Open Hub view** and enter the URL and
    token printed by the Hub. Keep the token private. The current test
    connection requires both processes on the same computer.
 2. Choose **home** under **On Hub**. Send `demo`, wait for the saved
@@ -59,7 +59,7 @@ credentials, remove installed apps or erase their pending database edits.
 Browser storage can be cleared or evicted. Keep the Hub's own backups.
 
 The loopback token stays in memory. Enter it again on a fresh connection.
-Device pairing and network discovery are planned for M6b. This reader
+For paired access, see [Hub pairing](pairing/README.md). This reader
 supports hosted chat, schedule controls and read-only file previews.
 It does not run hosted workspaces in the local agent or install apps
 from the session cache. Existing installed apps keep their separate

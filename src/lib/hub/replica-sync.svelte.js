@@ -80,8 +80,8 @@ export class ReplicaSync {
     }
 
     /** Pass a freshly authenticated port, including on reconnect.
-     * @param {Remote} remote */
-    attach(remote) {
+     * @param {Remote} remote @param {string} [expected] */
+    attach(remote, expected) {
         if (this.#closed || this.#connection) throw new Error("Hub already connected or closed");
         this.#connection = remote;
         return this.#queue(async () => {
@@ -90,7 +90,7 @@ export class ReplicaSync {
                 const roster = await remote.replicaRoster();
                 if (remote !== this.#connection) return;
                 const prior = rememberedHub();
-                if ((prior && prior !== roster.id) || (this.#id && this.#id !== roster.id)) {
+                if ((expected && expected !== roster.id) || (prior && prior !== roster.id) || (this.#id && this.#id !== roster.id)) {
                     throw new Error("Different Hub. Connect to the saved Hub or forget it first.");
                 }
                 const library = this.library ?? await this.#open(roster.id);

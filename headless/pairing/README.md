@@ -44,3 +44,34 @@ The Hub checks about every five seconds (at most 720 idle checks/hour).
 Unchanged responses use conditional requests. The Spoke polls every
 1.5 seconds only while waiting for an answer, up to 90 seconds. GitHub
 rate limits and retries can add delay. Avoid frequent manual reconnects.
+
+## Connect from Studio
+
+Choose **Settings → Sync & sharing → Remote Hub → Pair a Hub**.
+Name this device. Use the existing sync token only if that repository
+is also the Hub's private signaling repo. Otherwise enter a fine-grained
+token scoped to the signaling repository with Contents read and write.
+Studio checks writable repositories and offers a choice if needed.
+Choose **Request pairing**, compare both codes and confirm on both
+devices. Use **Open Hub**. You can also pair from `/hub/` directly.
+
+Pairing saves a separate credential. It never enables GitHub session
+sync. If already enabled, that feature continues working independently
+for Local Studio. The Hub view connects directly and caches only the
+roster and requested sessions. Bookmark `/hub/` for offline access.
+The host switcher above the session list appears after connecting.
+
+The Spoke reconnects in the foreground with the saved device key.
+Disconnect pauses retries in this view. Choose **Update token** while
+disconnected to replace the pairing token. If a Hub key changes, check
+with the owner before removing downloads, forgetting and pairing again.
+The Studio window and browser profile are trusted. Keep generated apps
+on their isolated origin. The private key and token are encrypted in
+IndexedDB with a separate window-only secret. A same-origin worker can
+disrupt storage. Code running in the Studio window can access the keys.
+
+A matching installed app database syncs on connection and on Hub
+notifications. While the Hub view stays visible, it checks for local
+edits every ten seconds. Keep that view open to send offline changes.
+A blocked edit needs attention in the app. This milestone adds no new
+app installer or automatic repair of conflicting schemas.

@@ -142,3 +142,11 @@ it("ignores a pending roster after disconnect and arbitrates simultaneous first 
     expect((first.roster ?? second.roster).id).toBe(rememberedHub());
     await Promise.all([first.close(), second.close()]);
 });
+
+it("rejects a roster outside the paired Hub before opening storage", async () => {
+    const open = vi.fn();
+    const sync = new ReplicaSync(open);
+    await expect(sync.attach(hub("substitute"), "expected")).rejects.toThrow(/Different Hub/);
+    expect(open).not.toHaveBeenCalled();
+    expect(rememberedHub()).toBeNull();
+});
