@@ -19,19 +19,15 @@
 
 import { hostFactory, typedHost } from "@agex-ts/world";
 import { z } from "zod";
+import { DatabaseTools, dbMethods, shown } from "./agent-db-core.js";
 import { appDbs as defaultDbs, dbOwner } from "./app-db-clients.js";
 import { dbRestores } from "./db-restore.svelte.js";
 import { openStore } from "./store.js";
 
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
 /** @typedef {import("@agex-ts/kvsql/client").DatabaseClient} DatabaseClient */
-/** @typedef {import("@agex-ts/kvsql/client").Checkpoint} Checkpoint */
-
-/** A checkpoint as the agent's code sees it: its time as an ISO string. @param {Checkpoint} c */
-const shown = (c) => ({ id: c.id, label: c.label, auto: c.auto, time: new Date(c.time).toISOString(), seq: c.seq });
-
 /** One session's app database, as the agent's code reaches it. */
-export class AgentDb {
+export class AgentDb extends DatabaseTools {
     /** @type {Promise<DatabaseClient> | null} */
     #client = null;
 
@@ -40,6 +36,7 @@ export class AgentDb {
      * @param {{ allowRestore?: boolean, dbs?: Pick<import("./app-db-clients.js").AppDbs, "dbFor" | "idOf" | "restore">, store?: () => Promise<import("@agex-ts/world").Store>, ask?: typeof dbRestores.ask }} [deps]
      */
     constructor(ws, { allowRestore = true, dbs = defaultDbs, store = openStore, ask = (id, asker, cp) => dbRestores.ask(id, asker, cp) } = {}) {
+        super(() => this._db());
         this._ws = ws;
         this._allowRestore = allowRestore;
         this._dbs = dbs;
@@ -63,51 +60,6 @@ export class AgentDb {
         });
         return opening;
     }
-
-    /**
-     * Run one statement as a transaction: `{ rows, changes,
-     * lastInsertRowid }`.
-     *
-     * @param {string} sql
-     * @param {unknown[] | Record<string, unknown> | null} [params]
-     */
-    query = async (sql, params = null) => (await this._db()).query(sql, /** @type {any} */ (params ?? null));
-
-    /**
-     * Run statements as one transaction, all or none: each one's result.
-     * A statement is `[sql, params?]`, or its SQL alone.
-     *
-     * @param {(string | [string, (unknown[] | Record<string, unknown> | null)?])[]} statements
-     */
-    transaction = async (statements) =>
-        (await this._db()).transaction(/** @type {any} */ (statements.map((s) => (typeof s === "string" ? [s] : s))));
-
-    /**
-     * The app's tables, views, indexes and triggers, each with its SQL:
-     * `sqlite_schema` without SQLite's own (`sqlite_*`) and the log's
-     * (`_kvsql_*`), which can't be queried.
-     */
-    tables = async () => {
-        const { rows } = await (await this._db()).query(
-            "SELECT type, name, tbl_name AS \"table\", sql FROM sqlite_schema WHERE substr(name, 1, 7) NOT IN ('sqlite_', '_kvsql_') ORDER BY tbl_name, type = 'table' DESC, name",
-        );
-        return rows;
-    };
-
-    /**
-     * Name the database's state now, to `restore` to later: `{ id,
-     * label, auto, time, seq }`.
-     *
-     * @param {string} [label] what it's before, say
-     */
-    checkpoint = async (label = "") => shown(await (await this._db()).checkpoint(label));
-
-    /**
-     * The database's checkpoints, oldest first: those taken with
-     * `checkpoint`, and the last ten the database took itself before
-     * schema changes (`auto`, labelled with the change).
-     */
-    checkpoints = async () => (await (await this._db()).checkpoints()).map(shown);
 
     /**
      * Bring the database back to checkpoint `id`, discarding everything
@@ -143,19 +95,11 @@ export class AgentDb {
     };
 }
 
-const params = z.union([z.array(z.unknown()), z.record(z.string(), z.unknown())]).nullish();
-
 /** `db` as the profile grants it: one per session, its arguments
  *  checked (the database checks the rest). */
 export function dbHost({ allowRestore = true } = {}) {
     return typedHost(hostFactory((ws) => new AgentDb(ws, { allowRestore })), {
-        query: { args: { sql: z.string(), params } },
-        transaction: {
-            args: { statements: z.array(z.union([z.string(), z.tuple([z.string()]).rest(z.unknown())])) },
-        },
-        tables: {},
-        checkpoint: { args: { label: z.string().optional() } },
-        checkpoints: {},
+        ...dbMethods,
         restore: { args: { id: z.string() } },
     });
 }
