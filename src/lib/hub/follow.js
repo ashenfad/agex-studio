@@ -36,7 +36,7 @@ export function followDatabase(app, port, updated, failed) {
                 if (!closed) updated(result);
                 // A refusal or a conflict must stay visible. Don't retry
                 // that batch automatically when other notices are waiting.
-                if (result.state !== "synced") break;
+                if (paused) break;
             } while (!closed && again);
         } catch (error) {
             if (!closed) failed(error);
