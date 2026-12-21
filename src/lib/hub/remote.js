@@ -1,0 +1,199 @@
+import { sendFailure } from "./contract.js";
+import { VERSION, checkCall, negotiate } from "./protocol.js";
+
+/** @typedef {import("./journal.js").Frame} Frame */
+/** @typedef {import("./contract.js").Observation} Observation */
+/** @typedef {{name: string, listener: (update: Observation) => void, resume?: () => void, cursor: import("./journal.js").Cursor | null}} Watch */
+/** @typedef {import("./contract.js").Hub} Hub */
+/** @typedef {ReturnType<typeof import("./workspace.js").workspaceActions>} Workspace */
+/** @typedef {ReturnType<typeof import("./controls.js").controlActions>} Controls */
+
+/**
+ * A Spoke-side Hub on a trusted, ordered MessagePort. Only subscriptions
+ * resume automatically. Keep the request ID with the original intent
+ * across page reloads if an explicit retry must survive a closed tab.
+ * @implements {Hub}
+ */
+export class RemoteHub {
+    /** @type {string | undefined} */
+    #hubId;
+    /** @type {ReturnType<typeof negotiate> | undefined} */
+    #peer;
+    /** @type {MessagePort | undefined} */
+    #port;
+    /** @type {Map<string, {resolve: (value: any) => void, reject: (error: Error) => void}>} */
+    #pending = new Map();
+    /** @type {Map<string, Watch>} */
+    #watches = new Map();
+    /** @type {Map<string, string>} */
+    #runs = new Map();
+
+    get hubId() { return this.#hubId; }
+    get capabilities() { return this.#peer?.capabilities.slice() ?? []; }
+
+    /** @param {MessagePort} port @param {{hubId?: string, requires?: string[]}} [options] */
+    async connect(port, { hubId = this.#hubId, requires = ["sessions", "turns"] } = {}) {
+        if (this.#port) throw new Error("already connected");
+        if (this.#hubId && hubId !== this.#hubId) throw new Error("wrong Hub");
+        this.#port = port;
+        const lost = () => {
+            if (this.#port === port) this.disconnect();
+        };
+        port.addEventListener("close", lost, { once: true });
+        port.onmessageerror = lost;
+        port.onmessage = ({ data }) => {
+            if (this.#port !== port) return;
+            if (data.type === "disconnect") return lost();
+            if (data.type === "frame") return this.#deliver(data.id, data.frame);
+            const id = data.id ?? "";
+            const pending = this.#pending.get(id);
+            if (!pending) return;
+            this.#pending.delete(id);
+            if (data.type === "failure") pending.reject(new Error(data.message));
+            else if (!id && data.type === "welcome") pending.resolve(data);
+            else if (id && data.type === "reply") pending.resolve(data.value);
+            else pending.reject(new Error("invalid Hub reply"));
+        };
+
+        try {
+            const hello = { type: "hello", version: VERSION, hubId, requires };
+            const welcome = await this.#request("", hello);
+            if (port !== this.#port) throw new Error("disconnected");
+            this.#peer = negotiate(welcome.hubId, welcome.capabilities, { ...hello, version: welcome.version });
+            this.#hubId = this.#peer.hubId;
+            const watches = [...this.#watches];
+            const names = new Set(watches.map(([, view]) => view.name));
+            await Promise.all([...names].map((name) => this.openSession(name)));
+            if (port !== this.#port) throw new Error("disconnected");
+            await Promise.all(watches.map(async ([id, view]) => {
+                if (!this.#watches.has(id)) return;
+                await this.#subscribe(id, view);
+                // Even a zero-length replay may follow an interrupted history read.
+                if (this.#port === port && this.#watches.has(id)) view.resume?.();
+            }));
+        } catch (error) {
+            lost();
+            throw error;
+        }
+    }
+
+    disconnect() {
+        const port = this.#port;
+        if (!port) return;
+        this.#port = this.#peer = undefined;
+        port.onmessage = port.onmessageerror = null;
+        for (const pending of this.#pending.values()) pending.reject(new Error("Hub disconnected"));
+        this.#pending.clear();
+        port.postMessage({ type: "disconnect" });
+        port.close();
+    }
+
+    /** @param {string} id @param {object} message @returns {Promise<any>} */
+    #request(id, message) {
+        return new Promise((resolve, reject) => {
+            if (!this.#port) throw new Error("Hub disconnected");
+            this.#port.postMessage(message);
+            this.#pending.set(id, { resolve, reject });
+        });
+    }
+
+    /** @param {string} method @param {string} name @param {any[]} [args]
+     *  @param {string} [requestId] @param {string} [id] */
+    async #call(method, name, args = [], requestId, id = crypto.randomUUID()) {
+        if (!this.#peer) throw new Error("Hub disconnected");
+        /** @type {import("./protocol.js").Call} */
+        const call = { type: "call", id, hubId: this.#peer.hubId, method, name, args, requestId };
+        checkCall(this.#peer, call);
+        try {
+            return await this.#request(id, call);
+        } catch (error) {
+            // A caller can recover a generated mutation ID on a lost reply.
+            if (requestId) throw Object.assign(new Error(error.message), { requestId });
+            throw error;
+        }
+    }
+
+    /** @param {string} id @param {Frame} frame */
+    #deliver(id, frame) {
+        const view = this.#watches.get(id);
+        if (!view) return;
+        const runId = frame.cursor?.runId;
+        const active = frame.type === "reset" ? frame.live : frame.update.type !== "ended";
+        if (runId && active) this.#runs.set(view.name, runId);
+        else this.#runs.delete(view.name);
+        try {
+            view.listener(frame.type === "reset" ? { type: "snapshot", live: frame.live } : frame.update);
+            view.cursor = frame.cursor;
+        } catch (error) {
+            view.cursor = null;
+            console.warn("a remote observer failed", error);
+        }
+    }
+
+    /** @param {string} id @param {Watch} view */
+    #subscribe(id, view) {
+        return this.#call("watch", view.name, [view.cursor], undefined, id);
+    }
+
+    /** @param {string} name @param {(update: Observation) => void} listener @param {() => void} [resume] */
+    watch(name, listener, resume) {
+        if (!this.#peer?.capabilities.includes("turns")) throw new Error("turns unavailable");
+        const id = crypto.randomUUID();
+        const view = { name, listener, resume, cursor: null };
+        this.#watches.set(id, view);
+        const port = this.#port;
+        this.#subscribe(id, view).catch((error) => {
+            if (port === this.#port && this.#watches.has(id)) console.warn("watch failed", error);
+        });
+        return () => {
+            if (!this.#watches.delete(id) || !this.#peer) return;
+            // The subscription and unwatch share an ID. The latter needs
+            // no reply and must never overwrite a pending watch request.
+            this.#port?.postMessage({ type: "call", id, hubId: this.#hubId, method: "unwatch", name, args: [] });
+        };
+    }
+
+    /** @returns {ReturnType<Hub["listSessions"]>} */
+    listSessions() { return this.#call("listSessions", ""); }
+    /** @param {string} name @returns {ReturnType<Hub["openSession"]>} */
+    openSession(name) { return this.#call("openSession", name); }
+    /** @param {string} name @returns {ReturnType<Hub["getRuns"]>} */
+    getRuns(name) { return this.#call("getRuns", name); }
+
+    /** @param {string} name @param {string} prompt @param {string} [requestId]
+     * @returns {Promise<import("./contract.js").SendResult & {requestId?: string}>} */
+    async send(name, prompt, requestId = crypto.randomUUID()) {
+        if (!this.#peer) return sendFailure("not-sent", "Hub disconnected");
+        try {
+            return await this.#call("send", name, [prompt], requestId);
+        } catch (error) {
+            return { ...sendFailure("error", error), requestId };
+        }
+    }
+
+    /** @param {string} name @param {string} [runId] @param {string} [requestId] @returns {ReturnType<Hub["stop"]>} */
+    async stop(name, runId = this.#runs.get(name), requestId = crypto.randomUUID()) {
+        if (!runId) throw new Error("no observed turn");
+        return this.#call("stop", name, [runId], requestId);
+    }
+    /** @param {string} name @returns {ReturnType<Workspace["head"]>} */
+    head(name) { return this.#call("head", name); }
+    /** @param {string} name @returns {ReturnType<Workspace["files"]>} */
+    files(name) { return this.#call("files", name); }
+    /** @param {string} name @param {string} path @returns {ReturnType<Workspace["readFile"]>} */
+    readFile(name, path) { return this.#call("readFile", name, [path]); }
+    /** @param {string} name @param {string} title @param {string} head @param {string} [id] @returns {ReturnType<Workspace["fork"]>} */
+    fork(name, title, head, id = crypto.randomUUID()) { return this.#call("fork", name, [title, head], id); }
+    /** @param {string} name @param {string} runId @param {string} head @param {string} [id] @returns {ReturnType<Workspace["undo"]>} */
+    undo(name, runId, head, id = crypto.randomUUID()) { return this.#call("undo", name, [runId, head], id); }
+    /** @param {string} name @returns {ReturnType<Controls["approvals"]>} */
+    approvals(name) { return this.#call("approvals", name); }
+    /** @param {string} name @param {string} key @param {boolean} allowed @param {string} [id] @returns {ReturnType<Controls["answer"]>} */
+    answer(name, key, allowed, id = crypto.randomUUID()) { return this.#call("answer", name, [key, allowed], id); }
+    /** @param {string} name @returns {ReturnType<Controls["schedules"]>} */
+    schedules(name) { return this.#call("schedules", name); }
+    /** @param {string} name @param {string} job @param {string} revision @param {"pause" | "resume" | "run"} action @param {string} [id] @returns {ReturnType<Controls["controlSchedule"]>} */
+    controlSchedule(name, job, revision, action, id = crypto.randomUUID()) {
+        return this.#call("controlSchedule", name, [job, revision, action], id);
+    }
+}

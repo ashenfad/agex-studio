@@ -50,7 +50,7 @@ export class Spoke {
                     void this.refresh();
                     break;
             }
-        });
+        }, () => { void this.refresh(); });
         return () => {
             leave();
             this.#read++;
