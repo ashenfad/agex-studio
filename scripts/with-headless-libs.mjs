@@ -18,6 +18,8 @@ if (import.meta.main) {
     const packages = new Map(["agex-ts", "@agex-ts/world", "@agex-ts/kvsql"].map(name => [
         name, pathToFileURL(resolve(process.env.HUB_LIB_ROOT, "packages", name.split("/").at(-1), "package.json")).href,
     ]));
+    // Share one kvgit instance across both builds, including error classes.
+    packages.set("@agex-ts/kvgit", new URL("../package.json", import.meta.url).href);
     registerHooks({
         resolve(specifier, context, nextResolve) {
             for (const [name, parentURL] of packages) {
