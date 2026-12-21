@@ -4,7 +4,7 @@
  * peer. Never accept a port from an arbitrary page or app preview.
  */
 export const VERSION = 1;
-export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery"]);
+export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background"]);
 
 /** @param {unknown} value @returns {value is string} */
 export function identifier(value) {
@@ -53,6 +53,7 @@ const operations = {
     answer: ["approvals", 2, true],
     schedules: ["schedules", 0, false],
     controlSchedule: ["schedules", 3, true],
+    pauseBackground: ["background", 1, true],
 };
 
 /** A call ID routes a reply on this port. A request ID names a single
@@ -76,7 +77,8 @@ export function checkCall(peer, call) {
             || !Number.isSafeInteger(cursor.sequence) || cursor.sequence < 0)) throw new Error("invalid event cursor");
     } else {
         for (const [i, arg] of args.entries()) {
-            const valid = method === "answer" && i === 1 ? typeof arg === "boolean" : typeof arg === "string";
+            const boolean = method === "pauseBackground" || (method === "answer" && i === 1);
+            const valid = typeof arg === (boolean ? "boolean" : "string");
             if (!valid) throw new Error("invalid arguments");
         }
     }

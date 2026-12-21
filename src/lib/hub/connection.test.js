@@ -53,6 +53,8 @@ it("pins the Hub on reconnect and checks capabilities before opening a session",
     const first = setup();
     const other = setup();
     const { remote } = await first.client();
+    expect(remote.capabilities).not.toContain("background");
+    await expect(remote.pauseBackground("chat", true)).rejects.toThrow("capability");
     remote.disconnect();
     await expect(remote.connect(other.link().port)).rejects.toThrow(/wrong Hub/i);
     expect(other.hub.openSession).not.toHaveBeenCalled();
