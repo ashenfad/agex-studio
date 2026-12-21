@@ -70,7 +70,13 @@ for (const phase of ["unbound", "generation", "round", "effect", "committed"]) {
         const [turn] = recovered;
         assert.equal(turn.runId, admission.runId);
         assert.equal(turn.status, phase === "committed" ? "completed" : "interrupted");
-        assert.equal(turn.messages[0].parts[0].text, prompt);
+        if (phase === "generation") {
+            assert.match(turn.messages[0].parts[0].text, /Opening alert/);
+            assert.equal(turn.messages[1].parts[0].text, prompt);
+            const inbox = runtime.studio.opened(name).session.inbox;
+            assert.deepEqual(await inbox.delivered(), []);
+            assert.deepEqual(await inbox.pending(), []);
+        } else assert.equal(turn.messages[0].parts[0].text, prompt);
         assert.deepEqual(await runtime.send(name, prompt, requestId), admission);
         await assert.rejects(runtime.send(name, "different prompt", requestId), /different payload/);
         assert.equal(model.seen.length, 0);
