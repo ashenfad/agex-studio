@@ -299,7 +299,7 @@ export function renderMarkdown(text, { breaks = true, linkBase: base = null, rep
     // parsing is synchronous: the base holds for this text alone
     linkBase = base;
     try {
-        const html = marked.parse(prepare(text), { breaks });
+        const html = marked.parse(prepare(text), { breaks, async: false });
         if (replica) return DOMPurify.sanitize(html, {
             ALLOWED_TAGS: ["a", "b", "strong", "em", "i", "s", "del", "br", "hr", "p", "pre", "code", "kbd", "blockquote",
                 "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "thead", "tbody", "tr", "th", "td"],
