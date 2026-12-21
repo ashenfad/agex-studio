@@ -128,6 +128,8 @@ jobs:
         pnpm vitest run headless/browser
         node headless/runtime-check.mjs
         node headless/recovery-test/check.mjs
+        node headless/schedule-check.mjs
+        node headless/schedule-recovery/check.mjs
         node --test headless/cli-check.mjs
         node headless/apps/test.mjs
         node headless/apps/calendar.mjs

@@ -90,6 +90,19 @@ it("shares the last start with concurrent delegates and wakes, even on cancellat
     expect(model.seen).toHaveLength(1);
 });
 
+it("checks a new hold before a running command can start another delegate", async () => {
+    const { home, model, budget } = await fixture("true", []);
+    let paused = false;
+    const runner = scheduledRunner({
+        model, allowance: () => budget, hold: () => paused ? "Paused on Hub" : null,
+    })(home, { name: "check" });
+    paused = true;
+    await expect(runner.run("home.first", "check", { signal: new AbortController().signal }))
+        .rejects.toThrow("Paused on Hub");
+    expect(budget.status().left).toBe(1);
+    expect(model.seen).toHaveLength(0);
+});
+
 it("refuses an unmanaged worker before admission", async () => {
     const { fire, budget, model } = await fixture("ws-sessions ask --wait work", [], 1, { target: "node" });
     const result = await fire();

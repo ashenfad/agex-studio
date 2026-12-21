@@ -1,6 +1,10 @@
 # Budgeting for scheduled delegation
 
-Today, a person can authorize a schedule to use `ws-sessions` on one
+This proposal covers browser-local Studio. On a [resident
+Hub](../docs/architecture/agent-loop.md#resident-hub), scheduled delegates
+already share the session's replenishing allowance with automatic turns.
+
+In Local Studio, a person can authorize a schedule to use `ws-sessions` on one
 device. The schedule has a timeout and each delegate has the ordinary
 tool-call limit. A command can still fan out, run frequently and generate
 model requests even if every delegate answers quietly. The chat's wake

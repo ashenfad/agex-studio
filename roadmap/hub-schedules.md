@@ -56,3 +56,24 @@ repeat. Confirm that a quiet delegate and a woken parent contend for
 the last start, time replenishes it and a quiet shell check still runs.
 Cover stale controls, a global pause across restart, an interrupted
 turn, reconnection and existing browser-local behavior.
+
+## Verification
+
+Use [Node 24 and sandboxed Chromium](../headless/CLI.md). The headless
+CI job exercises the Hub with a scripted provider. Run these checks
+individually to isolate a failure.
+
+```sh
+pnpm vitest run headless
+node headless/schedule-check.mjs
+node headless/schedule-recovery/check.mjs
+node headless/recovery-test/check.mjs
+node --test headless/cli-check.mjs
+node headless/spoke/check.mjs
+node headless/integration.mjs
+```
+
+For a manual check, send `schedule demo` to a fresh scripted Hub and
+disconnect after the job appears. Reconnect after the deadline to check
+the saved reply, last outcome and shared allowance. See the
+[Spoke guide](../headless/spoke/README.md#schedules) for pause controls.

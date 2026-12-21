@@ -48,7 +48,7 @@ test("the owner must pick a trusted origin, a model or explicit scripted mode", 
     assert.equal(configuredModel({ model: "demo", baseURL: "http://127.0.0.1:8000/v1" }).modelId, "demo");
 });
 
-test("the scripted CLI accepts an authenticated turn and releases its directory", {
+test("the authenticated CLI runs a worker and delivers a scheduled reminder", {
     timeout: 60000,
 }, async (t) => {
     const base = await mkdtemp(join(tmpdir(), "hub-demo-"));
@@ -76,15 +76,26 @@ test("the scripted CLI accepts an authenticated turn and releases its directory"
         bridge(socket, port1);
         await remote.connect(port2);
         await remote.openSession("home");
-        const done = Promise.withResolvers();
+        const done = [0, 1, 2].map(() => Promise.withResolvers());
+        let finished = 0;
         remote.watch("home", update => {
-            if (update.type === "ended") done.resolve(update.status);
+            if (update.type === "ended") done[finished++]?.resolve(update.status);
         });
         assert.equal((await remote.send("home", "demo")).type, "started");
-        assert.equal(await done.promise, "completed");
+        assert.equal(await done[0].promise, "completed");
         const [run] = await remote.getRuns("home");
         assert.match(run.messages.at(-1).parts[0].text, /42/);
         assert.equal(new TextDecoder().decode(await remote.readFile("home", "hello.txt")), "hello from Chromium");
+
+        assert.equal((await remote.send("home", "schedule demo")).type, "started");
+        assert.equal(await done[1].promise, "completed");
+        const [scheduled] = (await remote.schedules("home")).schedules;
+        assert.match(scheduled.name, /^at-/);
+        assert.equal(await done[2].promise, "completed");
+        const history = await remote.getRuns("home");
+        assert.equal(history.length, 3);
+        assert.match(history[2].messages.at(-1).parts[0].text, /delivered your scheduled reminder/);
+        assert.equal((await remote.schedules("home")).budget.left, 9);
     } finally {
         remote.disconnect();
         socket?.terminate();
