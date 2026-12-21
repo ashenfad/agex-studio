@@ -1,9 +1,8 @@
 # Chromium execution worker
 
 Use one runner per Hub. Pass `runner.worker` as the world's
-`profile.code.worker` and await `runner.close()` during shutdown. This
-requires the world's injectable worker factory. The standalone check
-below also works against the worker shipped in world 0.10.1.
+`profile.code.worker` and await `runner.close()` during shutdown. Studio uses
+the worker factory in `@agex-ts/world` to start the Chromium transport.
 
 ```sh
 pnpm exec playwright install chromium

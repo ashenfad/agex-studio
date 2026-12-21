@@ -1,4 +1,4 @@
-// node scripts/with-headless-libs.mjs /path/to/agex-ts headless/recovery-test/check.mjs
+// node headless/recovery-test/check.mjs
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";

@@ -1,15 +1,13 @@
 import { join } from "node:path";
 import { PortHost } from "../src/lib/hub/port-host.js";
 import { DurableRequestLedger } from "./ledger.mjs";
+import { HubDatabases } from "./apps/databases.mjs";
 import { SiteApprovals } from "./approvals.mjs";
 import { openSessions } from "./sessions.mjs";
 
 // Own the live sessions and ledger for one already locked store. The
 // caller owns the browser processes and closes the store last.
 export async function openRuntime(options) {
-    // Initialization can run on the published browser packages. Only
-    // serving requires the Node kvsql backend from the matching build.
-    const { HubDatabases } = await import("./apps/databases.mjs");
     const ledger = new DurableRequestLedger(join(options.directory, "admissions.sqlite"));
     const approvals = new SiteApprovals();
     const apps = new HubDatabases(options);

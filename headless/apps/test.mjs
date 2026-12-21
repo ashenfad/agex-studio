@@ -76,7 +76,7 @@ test("a process exit before close leaves committed rows and releases ownership",
     const root = await mkdtemp(join(tmpdir(), "calendar-exit-"));
     t.after(() => rm(root, { force: true, recursive: true }));
     const home = join(root, "home");
-    const child = spawnSync(process.execPath, [...process.execArgv, "--input-type=module", "-e", `
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
         import { openHub } from "./fixture.mjs";
         const host = await openHub(process.argv[1], true);
         await (await host.store.open("calendar")).close();

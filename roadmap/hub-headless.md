@@ -5,17 +5,14 @@ and see one answer and the files the turn wrote. Kill the process during
 another turn and recover the last safe state without silently repeating
 a model call, a browser action or an external write.
 
-Use `feat/hub-headless` in both repositories. Review each change against
-the feature branch and check the combined result before integration.
+The Hub uses [published packages](https://github.com/ashenfad/agex-ts/releases/tag/v0.12.2)
+for session recovery, the worker factory and Node storage.
 Keep the browser as the default for Local Studio. Defer resident schedules
 to M5 and device discovery, pairing and desktop packaging to M6.
 
-[Roadmap](hub-spoke.md) · [Library work](https://github.com/ashenfad/agex-ts/blob/feat/hub-headless/docs/hub-headless.md)
+[Roadmap](hub-spoke.md) · [Library work](https://github.com/ashenfad/agex-ts/blob/v0.12.2/docs/hub-headless.md)
 
 ## Landing order
-
-The first four tracks can proceed together. Integrate against the
-matching builds of agex-ts, world and kvsql before relying on a new API.
 
 1. **Host.** Start Node without a DOM or Svelte. One private directory
    holds one named Hub, its stable UUID, kvgit SQLite store, app databases
@@ -60,7 +57,7 @@ signaling or backup job is needed to exercise this milestone.
 
 ## Running the prototype
 
-Use Node 24 with the two feature branches checked out side by side.
+Use Node 24 from the Studio checkout.
 Follow the [CLI instructions](../headless/CLI.md) to create a private
 directory and start a scripted Hub. Open the [development Spoke](../headless/spoke/README.md)
 on the same machine. Send `demo`, close the page, reconnect and inspect
@@ -96,8 +93,6 @@ or **Abandon**. Either choice preserves committed edits.
   Use trusted test workspaces until resource limits and the security
   review of the execution boundary are complete.
 
-The headless CI job builds a pinned agex-ts revision alongside Studio.
-Use the same import helper locally, for example
-`node scripts/with-headless-libs.mjs ../agex-ts headless/integration.mjs`.
-After package releases, update the Studio dependencies and remove the
-temporary checkout and loader.
+The headless CI job installs the same locked dependencies as Studio.
+After [setting up the CLI](../headless/CLI.md), run the full browser
+turn locally with `node headless/integration.mjs`.

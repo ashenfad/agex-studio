@@ -27,7 +27,7 @@ jobs:
       run: pnpm install --frozen-lockfile
 
     - name: Reopen the headless Hub store
-      run: node --test headless/store-check.mjs headless/cli-check.mjs
+      run: node --test headless/store-check.mjs
 
     - name: Typecheck
       run: pnpm typecheck
@@ -110,14 +110,6 @@ jobs:
     - uses: actions/checkout@v4
       with:
         persist-credentials: false
-    # Use the reviewed library commit while M4 is under development.
-    # Remove this checkout and the import hook after package releases.
-    - uses: actions/checkout@v4
-      with:
-        repository: ashenfad/agex-ts
-        ref: 41927cf64d56f4bcd707c06055514822e99c4cda
-        path: .hub-libs
-        persist-credentials: false
     - uses: pnpm/action-setup@v4
       with:
         version: 11.0.4
@@ -125,11 +117,6 @@ jobs:
       with:
         node-version: 24
         cache: pnpm
-    - name: Build the matching world, agent and kvsql
-      working-directory: .hub-libs
-      run: |
-        pnpm install --frozen-lockfile
-        pnpm build
     - name: Install Studio and Chromium
       run: |
         pnpm install --frozen-lockfile
@@ -139,10 +126,10 @@ jobs:
         export CHROME="$(command -v google-chrome)"
         test -x "$CHROME"
         pnpm vitest run headless/browser
-        node scripts/with-headless-libs.mjs .hub-libs headless/runtime-check.mjs
-        node scripts/with-headless-libs.mjs .hub-libs headless/recovery-test/check.mjs
-        node scripts/with-headless-libs.mjs .hub-libs headless/cli-check.mjs
-        node scripts/with-headless-libs.mjs .hub-libs headless/apps/test.mjs
-        node scripts/with-headless-libs.mjs .hub-libs headless/apps/calendar.mjs
+        node headless/runtime-check.mjs
+        node headless/recovery-test/check.mjs
+        node --test headless/cli-check.mjs
+        node headless/apps/test.mjs
+        node headless/apps/calendar.mjs
         node headless/spoke/check.mjs
-        node scripts/with-headless-libs.mjs .hub-libs headless/integration.mjs
+        node headless/integration.mjs

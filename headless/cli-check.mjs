@@ -48,9 +48,7 @@ test("the owner must pick a trusted origin, a model or explicit scripted mode", 
     assert.equal(configuredModel({ model: "demo", baseURL: "http://127.0.0.1:8000/v1" }).modelId, "demo");
 });
 
-// Run with scripts/with-headless-libs.mjs, the M4 packages and Chromium.
 test("the scripted CLI accepts an authenticated turn and releases its directory", {
-    skip: !process.env.HUB_LIB_ROOT,
     timeout: 60000,
 }, async (t) => {
     const base = await mkdtemp(join(tmpdir(), "hub-demo-"));
@@ -58,9 +56,8 @@ test("the scripted CLI accepts an authenticated turn and releases its directory"
     const directory = join(base, "demo");
     await promisify(execFile)(process.execPath, [cli, "init", "Demo", "--dir", directory]);
     const origin = "http://127.0.0.1:5173";
-    const loader = new URL("../scripts/with-headless-libs.mjs", import.meta.url).href;
     const child = spawn(process.execPath, [
-        "--import", loader, cli, "serve", "--dir", directory, "--origin", origin, "--scripted",
+        cli, "serve", "--dir", directory, "--origin", origin, "--scripted",
     ], { stdio: ["ignore", "pipe", "inherit"] });
     const exit = once(child, "exit");
     const remote = new RemoteHub();
