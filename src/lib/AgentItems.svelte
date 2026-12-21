@@ -30,7 +30,7 @@
 
 {#each groups as g, i (i)}
     {#if g.kind === 'work'}
-        <ToolGroup entries={g.entries} live={streaming} />
+        <ToolGroup replica={!session} entries={g.entries} live={streaming} />
     {:else if g.kind === 'thinking'}
         {#if g.text.trim() !== ''}
             <ThinkingBlock replica={!session} text={g.text} live={streaming && i === groups.length - 1} />
