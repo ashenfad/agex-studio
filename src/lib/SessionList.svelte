@@ -16,6 +16,7 @@
     import { errorText } from './errors.js'
     import { formatDate } from './format-time.js'
     import { personaCall } from './persona-call.svelte.js'
+    import HostPicker from './hub/HostPicker.svelte'
     import PhoneIcon from './PhoneIcon.svelte'
     import { STATUS_TITLES, statusOf } from './status.js'
     import SessionDialog from './SessionDialog.svelte'
@@ -123,6 +124,7 @@
 </script>
 
 <nav class="sessions">
+    <HostPicker />
     <button class="new" onclick={() => act(() => studio.create()).then(onPicked)}>+ New session</button>
     {#if failed}<p class="failed">{failed}</p>{/if}
     {#each studio.deleteFailures as f (f.id)}

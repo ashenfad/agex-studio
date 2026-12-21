@@ -172,6 +172,24 @@ carry a bundle is format 1, which every studio opens; format 2 keeps
 the first line, so a studio from before it refuses the bundle naming
 its format. A gist holds the bundle, so it carries them too.
 
+## Connected Studio
+
+The [connected page](../../headless/REPLICAS.md) reads sessions from
+one Hub. It keeps the list of sessions locally and pulls selected branches
+into a separate IndexedDB database scoped by the Hub's durable UUID.
+The trusted port exposes a roster and paged commit deltas. Each pull
+requests the Hub's advertised head and the last local head. kvgit
+verifies incoming history before the reader publishes its new head.
+The UI reads committed runs and files from that copy. A live subscription
+adds in-progress events and requests a pull at turn end. Reconnection,
+foregrounding, manual sync and a periodic check also reconcile downloaded
+sessions, including work finished with no Spoke connected.
+
+The Hub accepts turns and owns scheduling. Browser replicas never start
+a clock, push, edit branches or enter Local Studio's GitHub sweep. The
+production worker scoped to `/hub/` caches the built UI. Session data
+lives in IndexedDB and the connection token stays in memory.
+
 ## Sync
 
 With a repo and a token in the settings, sessions sync through a

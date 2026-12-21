@@ -22,6 +22,9 @@ Use `--port 8877` for a fixed port. Each launch prints one JSON line
 with the WebSocket URL and a new secret token. Enter them separately
 in the Spoke. Keep the token out of URLs and shared logs. This is a
 local test connection, with no device pairing or public listener.
+Use [connected Studio](REPLICAS.md) to download selected chats and
+files for offline reading. The [development Spoke](spoke/README.md)
+is also available for testing a connection without retaining sessions.
 
 With `--scripted` the model is a local fixture and ignores the Hub's
 `.env`. Sending `demo` exercises the Chromium worker through `run_ts`.
