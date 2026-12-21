@@ -6,15 +6,17 @@ it("checks heads even on a quiet reconnect and coalesces notices arriving during
     const leave = vi.fn();
     const first = Promise.withResolvers();
     const last = Promise.withResolvers();
-    const app = { connect: () => leave, sync: vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(last.promise) };
+    const app = { status: async () => ({ warning: "" }), connect: () => leave, sync: vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(last.promise) };
     const updated = vi.fn();
     const stop = followDatabase(app, port, updated, vi.fn());
     const notice = () => port.dispatchEvent(new MessageEvent("message", { data: { type: "changed" } }));
+    await Promise.resolve();
     notice();
     notice();
     expect(app.sync).toHaveBeenCalledOnce();
     first.resolve({ state: "synced" });
     await first.promise;
+    await Promise.resolve();
     expect(app.sync).toHaveBeenCalledTimes(2);
     stop();
     notice();
@@ -26,12 +28,29 @@ it("checks heads even on a quiet reconnect and coalesces notices arriving during
 
 it("does not let queued notices cover up a rejected edit", async () => {
     const port = new EventTarget();
-    const app = { connect: () => () => {}, sync: vi.fn(async () => ({ state: "rejected" })) };
+    const app = { status: async () => ({ warning: "" }), connect: () => () => {}, sync: vi.fn(async () => ({ state: "rejected" })) };
     const updated = vi.fn();
     const stop = followDatabase(app, port, updated, vi.fn());
+    port.dispatchEvent(new MessageEvent("message", { data: { type: "changed" } }));
+    await vi.waitFor(() => expect(updated).toHaveBeenCalledOnce());
     port.dispatchEvent(new MessageEvent("message", { data: { type: "changed" } }));
     await Promise.resolve();
     expect(updated).toHaveBeenCalledWith({ state: "rejected" });
     expect(app.sync).toHaveBeenCalledOnce();
+    stop();
+});
+
+it("preserves an outstanding recovery warning after reconnect", async () => {
+    const port = new EventTarget();
+    const app = {
+        status: async () => ({ warning: "Recover rejected edits" }),
+        connect: () => () => {},
+        sync: vi.fn(),
+    };
+    const stop = followDatabase(app, port, vi.fn(), vi.fn());
+    await Promise.resolve();
+    port.dispatchEvent(new MessageEvent("message", { data: { type: "changed" } }));
+    await Promise.resolve();
+    expect(app.sync).not.toHaveBeenCalled();
     stop();
 });
