@@ -170,6 +170,29 @@ The page that holds an app comes from the apps origin. Its
 online, later ones open with no network. Where that page is missing,
 previews use the origin's root page, which needs the network.
 
+## Files and the context meter
+
+Behind the `edits` and `context` capabilities. With an earlier Hub, or
+offline, their controls aren't there.
+
+- **Adding files.** By the button, a drop or a paste, and from the Files
+  tab, under `uploads/` by local Studio's rules (`importFiles` in
+  `src/lib/ws-paths.js`): one of the same name is replaced. The browser
+  sends parts of 1 MB, each once the Hub has the last. The Hub keeps them
+  in memory with the connection, and commits them together at the end. So
+  a connection that drops leaves no part of a file, and the draft stays.
+- **Limits.** 50 MB and 500 files at a time. The Hub holds that in memory
+  and every device with the session downloads it. The browser refuses
+  more before it reads the files, and the Hub checks again.
+- **Deleting a file.** Any the Files tab shows. The Hub refuses `skills/`
+  and paths outside the workspace.
+- **During a turn** neither works, as in local Studio, whose commits would
+  take the change in as the agent's.
+- **Context meter.** The Hub measures the next request between turns, and
+  a turn's own requests say theirs. It reads against `HUB_FOLD_BUDGET`,
+  the size the Hub folds at. With folding off nothing shows. The Hub
+  doesn't know how much each model holds, so the meter doesn't say.
+
 ## What the agent can't do on the Hub yet
 
 Both agents are put together from one list, `src/lib/abilities.js`. Its
@@ -195,7 +218,7 @@ These aren't on the list, since they aren't tools: restoring a database
 checkpoint, `test_app` with `live`, a thinking level, and models that take no images (every model is taken
 to see them).
 
-In the chat, a Hub session also lacks attachments, deleting files, the context meter, voice calls, workspace file links and
+In the chat, a Hub session also lacks voice calls, folding on request, workspace file links and
 diagrams in replies, and an earlier reply's chart once a later one reuses
 its name. Keys can't be edited, or given to every session at once.
 
@@ -220,8 +243,8 @@ Each is useful alone and can land separately.
    and `TrashSection`. Export and publish stay in local Studio.
 4. **App preview (built).** Pages with their database, model and tasks,
    behind the `apps` capability. See above.
-5. **Composer parity.** Attachments, context meter,
-   editing files.
+5. **Composer parity (built).** Attachments, the context meter and
+   deleting files. See above.
 
 Steps 3 and 4 don't depend on each other. Step 2 is the largest and the
 riskiest, because it touches Local Studio.

@@ -434,3 +434,77 @@ it("tells of a turn that ended in a session the person isn't looking at", async 
         stop();
     }
 });
+
+const EDITS = ["sessions", "turns", "recovery", "schedules", "edits", "context"];
+const file = (name, size = 3) => ({ name, bytes: new Uint8Array(size) });
+
+it("adds and deletes files on a Hub that takes them, while it's connected", async () => {
+    const older = await online();
+    expect(older.session.can).toMatchObject({ attach: false, deleteFiles: false });
+    older.stop();
+
+    const importFiles = vi.fn(async (_name, files) => files.map((f) => "/workspace/uploads/" + f.name));
+    const removeFile = vi.fn(async () => {});
+    const { sync, session, remote, stop } = await online(remoteHub({ capabilities: EDITS, importFiles, removeFile, context: async () => ({ tokens: null, budget: 0, folds: 0 }) }));
+    expect(session.can).toMatchObject({ attach: true, deleteFiles: true });
+    expect(await session.importFiles([file("a.csv")])).toEqual(["/workspace/uploads/a.csv"]);
+    expect(sync.bring).toHaveBeenCalled();
+    await session.removeFile("uploads/a.csv");
+    expect(removeFile).toHaveBeenCalledWith("one", "uploads/a.csv");
+
+    // Refused here, before anything is sent.
+    expect(session.refuses([{ name: "film.mp4", size: 72 * 1024 * 1024 }])).toBe("“film.mp4” is 72.0 MB. A Hub takes up to 50 MB at a time.");
+    await expect(session.importFiles([file("a", 30 * 1024 * 1024), file("b", 30 * 1024 * 1024)])).rejects.toThrow("These files come to 60.0 MB");
+    remote.emit({ type: "started", prompt: "go" });
+    await expect(session.importFiles([file("b")])).rejects.toThrow("A turn is running");
+    await expect(session.removeFile("b")).rejects.toThrow("A turn is running");
+    expect(importFiles).toHaveBeenCalledOnce();
+    expect(removeFile).toHaveBeenCalledOnce();
+
+    sync.remote = null;
+    await settle();
+    expect(session.can).toMatchObject({ attach: false, deleteFiles: false });
+    stop();
+});
+
+it("keeps the draft and what's attached when an upload is cut off", async () => {
+    const importFiles = async () => { throw new Error("Hub disconnected"); };
+    const { session, stop } = await online(remoteHub({ capabilities: EDITS, importFiles, context: async () => ({ tokens: null, budget: 0, folds: 0 }) }));
+    session.draft = "Compare these";
+    session.attached = ["/workspace/uploads/a.csv"];
+    await expect(session.importFiles([file("b.csv")])).rejects.toThrow("The connection to the Hub was lost.");
+    expect([session.draft, session.attached]).toEqual(["Compare these", ["/workspace/uploads/a.csv"]]);
+    stop();
+});
+
+it("puts a refused message's files back as files", () => {
+    const { session, stop } = open();
+    session.draft = "next";
+    session.attached = ["/workspace/uploads/b.csv"];
+    session.unsend('[attached: ["/workspace/uploads/a.csv"]]\nChart it');
+    expect(session.draft).toBe("Chart it\n\nnext");
+    expect(session.attached).toEqual(["/workspace/uploads/a.csv", "/workspace/uploads/b.csv"]);
+    stop();
+});
+
+it("reads how full the context is between turns, and from the turn while one runs", async () => {
+    let report = { tokens: 1000, budget: 150000, folds: 1 };
+    const { sync, session, remote, stop } = await online(remoteHub({ capabilities: EDITS, context: vi.fn(async () => report) }));
+    await settle();
+    expect([session.context, session.foldBudget, session.folded]).toEqual([1000, 150000, 1]);
+    report = { tokens: null, budget: 150000, folds: 1 };
+    remote.emit({ type: "started", prompt: "go" });
+    await settle();
+    expect(session.context).toBe(1000);
+    remote.emit({ type: "event", event: { kind: "Usage", inputTokens: 5000 } });
+    await settle();
+    expect(session.context).toBe(5000);
+    report = { tokens: 5200, budget: 150000, folds: 1 };
+    remote.emit({ type: "ended", status: "completed", reply: "", error: null });
+    await settle();
+    expect(session.context).toBe(5200);
+    sync.remote = null;
+    await settle();
+    expect(session.context).toBeNull();
+    stop();
+});

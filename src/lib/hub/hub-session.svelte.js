@@ -2,10 +2,12 @@ import { untrack } from "svelte";
 import { startsLeft } from "../allowance.js";
 import { Replaced, artifactsOf } from "../artifacts.js";
 import { errorText } from "../errors.js";
+import { gathered } from "../notes.js";
 import { sendFailure } from "./contract.js";
 import { HubApp } from "./hub-app.svelte.js";
 import { Spoke } from "./spoke.svelte.js";
 import { titleOf } from "./title.js";
+import { uploadProblem } from "./uploads.js";
 
 /** @typedef {import("../session-view.js").SessionView} SessionView */
 /** @typedef {import("../session-view.js").ChatView} ChatView */
@@ -25,7 +27,7 @@ const NO_ACTIVITY = { delegates: [], background: [], queued: [] };
 /** `now`, or `before` while they say the same, so nothing redraws.
  *  @param {Readonly<import("../session-view.js").Abilities>} before @param {import("../session-view.js").Abilities} now */
 function sameAbilities(before, now) {
-    return before.undo === now.undo && before.queue === now.queue ? before : Object.freeze(now);
+    return before.undo === now.undo && before.queue === now.queue && before.attach === now.attach ? before : Object.freeze(now);
 }
 
 /**
@@ -48,8 +50,8 @@ export class HubSession {
     /** @type {string | null} */
     notice = $state(null);
     composerProblem = $state("");
-    /** @type {string[]} */
-    attached = $state([]);
+    /** Uploads under way, which the next message waits for. */
+    attaching = $state(0);
     /** @type {import("../notes.js").SharedTab[]} */
     sharedTabs = $state([]);
     /** @type {readonly import("./contract.js").StoredRun[]} */
@@ -73,6 +75,11 @@ export class HubSession {
      *  @type {import("./port-host.js").ActivityReport} */
     #activity = $state.raw(NO_ACTIVITY);
     #reading = 0;
+    /** How big the next request is and when the Hub folds, once it says.
+     *  `live`: what the turn followed here had said by then.
+     *  @type {import("./port-host.js").ContextReport & { live: number | null } | null} */
+    #context = $state.raw(null);
+    #measuring = 0;
     /** The delegate looked at in its place. @type {HubDelegate | null} */
     delegate = $state.raw(null);
 
@@ -120,7 +127,8 @@ export class HubSession {
     get can() {
         const { remote } = this;
         const has = remote?.capabilities ?? [];
-        return this.#can = sameAbilities(this.#can, { ...CAN, undo: has.includes("undo") && has.includes("manage"), queue: has.includes("activity") });
+        return this.#can = sameAbilities(this.#can, { ...CAN, undo: has.includes("undo") && has.includes("manage"), queue: has.includes("activity"),
+            attach: has.includes("edits"), deleteFiles: has.includes("edits") });
     }
 
     /** An undo from here that nothing has followed yet. */
@@ -130,6 +138,17 @@ export class HubSession {
     get configured() { return !this.modelMissing; }
     get draft() { return this.#draft.text; }
     set draft(text) { this.#draft.text = text; }
+    get attached() { return this.#draft.attached; }
+    set attached(paths) { this.#draft.attached = paths; }
+
+    /** As last measured, or as the turn has said since. */
+    get context() {
+        if (!this.remote || !this.#context) return null;
+        const live = this.following?.context ?? null;
+        return live !== null && (this.busy || live !== this.#context.live) ? live : this.#context.tokens;
+    }
+    get foldBudget() { return this.#context?.budget ?? 0; }
+    get folded() { return this.#context?.folds ?? 0; }
 
     get jobs() { return this.#activity.delegates; }
     get unread() { return this.jobs.filter((job) => job.unread).map((job) => job.name); }
@@ -156,6 +175,23 @@ export class HubSession {
             if (reading === this.#reading && remote === this.remote) this.#activity = activity;
         } catch {
             // The next read tries again, or the connection says it's gone.
+        }
+    }
+
+    /** Measure the next request again. During a turn its own say theirs. */
+    async readContext() {
+        const { remote } = this;
+        const measuring = ++this.#measuring;
+        if (!remote?.capabilities.includes("context")) {
+            this.#context = null;
+            return;
+        }
+        try {
+            const read = await remote.context(this.name);
+            if (measuring !== this.#measuring) return;
+            this.#context = { ...read, tokens: read.tokens ?? (this.busy ? this.context : null), live: this.following?.context ?? null };
+        } catch {
+            // The next turn's end tries again.
         }
     }
 
@@ -190,7 +226,9 @@ export class HubSession {
     /** A message the Hub refused goes back before what was typed since.
      *  @param {string} message */
     unsend(message) {
-        this.draft = this.draft ? message + "\n\n" + this.draft : message;
+        const { words, paths } = gathered([message]);
+        this.draft = [...words, ...(this.draft ? [this.draft] : [])].join("\n\n");
+        this.attached = [...new Set([...paths, ...this.attached])];
     }
 
     /** Keep up with the copy and the connection. Call from an effect, for
@@ -228,6 +266,10 @@ export class HubSession {
                 if (!globalThis.document?.hidden) void this.readActivity();
             }, every);
             return () => clearInterval(timer);
+        });
+        $effect(() => {
+            void [watched, head, this.busy];
+            untrack(() => void this.readContext());
         });
     }
 
@@ -371,10 +413,39 @@ export class HubSession {
         });
     }
 
-    /** @returns {Promise<never>} */
-    async importFiles() { throw new Error("Files can’t be added to a Hub’s session yet."); }
-    /** @returns {Promise<never>} */
-    async removeFile() { throw new Error("Files can’t be deleted from a Hub’s session yet."); }
+    refuses = uploadProblem;
+
+    /** Add files under uploads/ on the Hub: all of them, or none.
+     *  @param {{ name: string, bytes: Uint8Array }[]} files */
+    async importFiles(files) {
+        if (files.length === 0) return [];
+        const problem = this.refuses(files.map(({ name, bytes }) => ({ name, size: bytes.length })));
+        if (problem) throw new Error(problem);
+        const paths = await this.#edit((remote) => remote.importFiles(this.name, files));
+        // The message can go before the copy here has them.
+        void this.refresh();
+        return paths;
+    }
+
+    /** @param {string} path  under /workspace */
+    async removeFile(path) {
+        await this.#edit((remote) => remote.removeFile(this.name, path));
+        await this.refresh();
+    }
+
+    /** @template T @param {(remote: RemoteHub) => Promise<T>} change */
+    async #edit(change) {
+        const { remote } = this;
+        if (!remote) throw new Error("Reconnect to the Hub first.");
+        // The Hub refuses it too, but only once it has the files.
+        if (this.busy) throw new Error("A turn is running. Change files once it ends.");
+        try {
+            return await change(remote);
+        } catch (error) {
+            if (/Hub disconnected/.test(errorText(error))) throw new Error("The connection to the Hub was lost. Try again once it’s back.");
+            throw error;
+        }
+    }
 
     /** @returns {Promise<ScheduleReport>} */
     async readSchedules() {
@@ -505,6 +576,7 @@ export class HubDelegate {
     composerProblem = "";
     /** @type {string[]} */
     attached = [];
+    attaching = 0;
     /** @type {import("../notes.js").SharedTab[]} */
     sharedTabs = [];
     /** @type {string[]} */

@@ -17,8 +17,8 @@
     import { errorText } from './errors.js'
     import ContextMeter from './ContextMeter.svelte'
     import { isDriveImportAvailable, pickFromDrive } from './drive-import.js'
+    import { readFiles } from './read-files.js'
     import { sendDraft } from './send-draft.js'
-    import { ChatSession } from './session.svelte.js'
     import { studio } from './studio.svelte.js'
     import { isConfigured, settingsStore } from './settings.js'
 
@@ -30,10 +30,7 @@
     /** @type {HTMLInputElement | undefined} */
     let picker = $state()
     let menuOpen = $state(false)
-    /** Attachments under way (read, fetched, or being added): the
-     *  message waits for them, so it goes with every file it was given. */
-    let pending = $state(0)
-    const attaching = $derived(pending > 0)
+    const attaching = $derived(session.attaching > 0)
     const drive = isDriveImportAvailable()
 
     const configured = $derived(session.configured ?? isConfigured($settingsStore))
@@ -51,44 +48,37 @@
 
     /**
      * Attach files: added under uploads/ now, named with the next message.
+     * Under way from the first step (a file's read included) to the last,
+     * and for the session it began in, whichever is shown by then.
      *
-     * @param {{ name: string, bytes: Uint8Array }[]} files @param {string[]} [errors]
+     * @param {() => Promise<{ files: { name: string, bytes: Uint8Array }[], errors?: string[] }>} read
      */
-    async function attachFiles(files, errors = []) {
-        session.composerProblem = errors.join('; ')
-        if (files.length === 0) return
-        const paths = await session.importFiles(files)
-        session.attached = [...new Set([...session.attached, ...paths])]
-    }
-
-    /** Run an attachment, counted as under way from its first step (a
-     *  file's read included) to its last. @param {() => Promise<void>} fn */
-    async function underway(fn) {
-        pending += 1
+    async function attachFiles(read) {
+        const to = session
+        to.attaching += 1
         try {
-            await fn()
+            const { files, errors = [] } = await read()
+            to.composerProblem = errors.join('; ')
+            if (files.length === 0) return
+            const paths = await to.importFiles(files)
+            to.attached = [...new Set([...to.attached, ...paths])]
         } catch (e) {
-            session.composerProblem = errorText(e)
+            to.composerProblem = errorText(e)
         } finally {
-            pending -= 1
+            to.attaching -= 1
         }
     }
 
     /** Attach files the browser handed over (picked, dropped, pasted).
      *  @param {Iterable<File>} list @param {(f: File, i: number) => string} [nameOf] */
     export function attach(list, nameOf = (f) => f.name) {
-        const files = [...list]
-        return underway(async () => {
-            await attachFiles(await Promise.all(files.map(async (f, i) => ({ name: nameOf(f, i), bytes: new Uint8Array(await f.arrayBuffer()) }))))
-        })
+        const chosen = [...list]
+        return attachFiles(async () => ({ files: await readFiles(session, chosen, nameOf) }))
     }
 
     function fromDrive() {
         menuOpen = false
-        return underway(async () => {
-            const { files, errors } = await pickFromDrive()
-            await attachFiles(files, errors)
-        })
+        return attachFiles(pickFromDrive)
     }
 
     function send() {
@@ -187,7 +177,7 @@
         {/if}
         {#if session.composerProblem}<span class="problem">{session.composerProblem}</span>{:else if spoke.hold}<span class="hold">{spoke.hold}</span>{/if}
         <span class="gap"></span>
-        {#if session instanceof ChatSession}<ContextMeter {session} />{/if}
+        <ContextMeter {session} />
         {#if (spoke.busy || session.folding) && (!written || waiting)}
             <button class="send stop" onclick={stop} title={session.folding ? 'Stop folding (nothing is folded)' : 'Stop this turn (the work so far is kept)'} aria-label="Stop">
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
@@ -329,9 +319,7 @@
     .problem {
         color: var(--error);
         font-size: 0.75rem;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        overflow-wrap: anywhere;
         min-width: 0;
     }
     .send {

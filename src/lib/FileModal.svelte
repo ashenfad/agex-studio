@@ -52,6 +52,9 @@
         if (rendered != null) void renderMermaidBlocks(rendered)
     })
     let confirmingDelete = $state(false)
+    let deleting = $state(false)
+    /** Why it couldn't be deleted. */
+    let problem = $state('')
 
     $effect(() => {
         const reading = session.readFile(shown)
@@ -103,8 +106,17 @@
     }
 
     async function remove() {
-        await session.removeFile(shown)
-        onClose()
+        deleting = true
+        problem = ''
+        try {
+            await session.removeFile(shown)
+            onClose()
+        } catch (e) {
+            problem = errorText(e)
+            confirmingDelete = false
+        } finally {
+            deleting = false
+        }
     }
 </script>
 
@@ -116,13 +128,14 @@
             {#if !session.can.deleteFiles}
                 <!-- read-only here -->
             {:else if confirmingDelete}
-                <button class="act danger" onclick={remove}>Delete it</button>
-                <button class="act" onclick={() => (confirmingDelete = false)}>Keep</button>
+                <button class="act danger" onclick={remove} disabled={deleting || session.busy} title={session.busy ? 'A turn is running' : undefined}>Delete it</button>
+                <button class="act" onclick={() => (confirmingDelete = false)} disabled={deleting}>Keep</button>
             {:else}
                 <button class="act danger" onclick={() => (confirmingDelete = true)} disabled={session.busy} title={session.busy ? 'A turn is running' : 'Delete this file'}>Delete…</button>
             {/if}
         {/if}
     {/snippet}
+    {#if problem}<p class="problem">{problem}</p>{/if}
     {#if content === null}
         <p class="empty">Reading…</p>
     {:else if content.failed}
@@ -178,6 +191,11 @@
     }
     img {
         max-width: 100%;
+    }
+    .problem {
+        color: var(--error);
+        font-size: 0.85rem;
+        margin: 0 0 0.6rem;
     }
     .empty {
         color: var(--text-muted);

@@ -102,7 +102,7 @@ export async function openRuntime(options) {
                 return studio.opened(name).changeModel(() => choices.chooseModel(name, spec, revision));
             },
         };
-        const capabilities = ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas", "undo", "manage", "apps", "activity", "config"];
+        const capabilities = ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas", "undo", "manage", "apps", "activity", "config", "edits", "context"];
         if (models) capabilities.push("models");
         const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, activity: studio.activity, config });
         resources.defer(() => host.close());

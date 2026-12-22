@@ -3,22 +3,32 @@
      * How much the next request carries: the session's context, against
      * the size past which earlier turns fold into a summary. A click
      * says what it means and offers to fold now.
+     *
+     * A Hub's session folds at the Hub's size, not this browser's, and
+     * only by itself. Nothing shows when the Hub doesn't say what that is.
      */
     import { planCatalogStore } from './chatgpt-plan.js'
     import { contextOf, foldBudgetOf } from './model.js'
     import { catalogStore } from './openrouter-models.js'
+    import { ChatSession } from './session.svelte.js'
     import { settingsStore } from './settings.js'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession }} */
+    /** @type {{ session: import('./session-view.js').SessionView }} */
     let { session } = $props()
+
+    /** The session when this page runs it. */
+    const local = $derived(session instanceof ChatSession ? session : null)
 
     let open = $state(false)
 
     // both read OpenRouter's catalog or the plan's model list: again when one arrives
-    const budget = $derived((void $catalogStore, void $planCatalogStore, foldBudgetOf($settingsStore)))
+    const budget = $derived((void $catalogStore, void $planCatalogStore, local ? foldBudgetOf($settingsStore) : session.foldBudget ?? 0))
     /** The model's context window, when its service's list says. */
-    const window = $derived((void $catalogStore, void $planCatalogStore, contextOf($settingsStore)))
-    const tokens = $derived(session.context)
+    const window = $derived((void $catalogStore, void $planCatalogStore, local && contextOf($settingsStore)))
+    const tokens = $derived(local || budget > 0 ? session.context ?? null : null)
+    const folds = $derived(local?.folds.length ?? session.folded ?? 0)
+    /** Where the size it folds at is set. */
+    const where = $derived(local ? ' (Settings)' : '')
     const share = $derived(budget > 0 && tokens !== null ? Math.min(1, tokens / budget) : 0)
     const level = $derived(share >= 0.9 ? 'high' : share >= 0.6 ? 'mid' : 'low')
 
@@ -29,7 +39,7 @@
 
     async function foldNow() {
         open = false
-        await session.foldNow()
+        await local?.foldNow()
     }
 </script>
 
@@ -61,26 +71,28 @@
                 </p>
                 <p class="muted">
                     {#if budget > 0 && tokens >= budget}
-                        That's past {k(budget)}, so the next turn folds earlier turns into a summary first (Settings).
+                        That's past {k(budget)}, so the next turn folds earlier turns into a summary first{where}.
                     {:else if budget > 0}
-                        Past {k(budget)}, earlier turns fold into a summary on their own (Settings).
+                        Past {k(budget)}, earlier turns fold into a summary on their own{where}.
                     {:else}
                         Folding is off (Settings): the conversation grows until the model's limit.
                     {/if}
                     {#if window !== null}The model's window holds {k(window)}.{/if}
-                    {#if session.folds.length}Folded {session.folds.length === 1 ? 'once' : `${session.folds.length} times`} so far.{/if}
+                    {#if folds}Folded {folds === 1 ? 'once' : `${folds} times`} so far.{/if}
                 </p>
-                <button class="fold" onclick={foldNow} disabled={session.busy || !session.foldable || session.interrupted}>Fold now</button>
-                <p class="muted small">
-                    {#if session.busy}
-                        Once the turn running ends.
-                    {:else if !session.foldable}
-                        Nothing new to fold since the last fold.
-                    {:else}
-                        The agent's model summarizes everything so far, and the next request starts from the summary. It
-                        keeps the gist, not every detail.
-                    {/if}
-                </p>
+                {#if local}
+                    <button class="fold" onclick={foldNow} disabled={local.busy || !local.foldable || local.interrupted}>Fold now</button>
+                    <p class="muted small">
+                        {#if local.busy}
+                            Once the turn running ends.
+                        {:else if !local.foldable}
+                            Nothing new to fold since the last fold.
+                        {:else}
+                            The agent's model summarizes everything so far, and the next request starts from the summary. It
+                            keeps the gist, not every detail.
+                        {/if}
+                    </p>
+                {/if}
             </div>
         {/if}
     </span>

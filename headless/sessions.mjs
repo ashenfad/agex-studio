@@ -5,6 +5,8 @@ import { AGEX_GUIDE, Agent, RunStream, ScriptedProvider, Session, readRuns } fro
 import { DelegateAnswers } from "../src/lib/delegate-answers.js";
 import { DELEGATE_TOOL_CALLS, WAKES, delegationOptions } from "../src/lib/delegates.js";
 import { sessionSummary } from "../src/lib/hub/contract.js";
+import { asOne, wordsOf } from "../src/lib/notes.js";
+import { importFiles } from "../src/lib/ws-paths.js";
 import { metaOf, newName, PLANE, settleFork } from "../src/lib/store.js";
 import { snapshotBranch } from "../src/lib/snapshot.js";
 import { VARIABLES_KEY, applyVariables, namesTaken, variablesOf, withoutKeys } from "../src/lib/variables.js";
@@ -219,6 +221,24 @@ class Chat {
         return next;
     }
 
+    /** Files the owner brought. Not while a turn runs, whose commits would
+     *  take them in as its own. Their paths. */
+    importFiles(files) { return this.hold(() => importFiles(this.ws, files)); }
+
+    /** @param {string} path  under /workspace */
+    async removeFile(path) { await this.hold(() => this.ws.files.remove("/workspace/" + path)); }
+
+    /** What the context meter shows (`port-host.js`). A turn's own
+     *  requests say their size as they go. */
+    async context() {
+        const measured = !this.#active && (await this.session.runs()).length > 0;
+        return {
+            tokens: measured ? (await this.session.context()).tokens : null,
+            budget: this.session.agent.compaction?.budget ?? 0,
+            folds: (await this.ws.compaction.folds()).length,
+        };
+    }
+
     // Beside a turn, whose commits take it in too. Not beside an undo,
     // which moves the workspace under it.
     async rename(title) {
@@ -397,7 +417,7 @@ class Chat {
             }
             if (!woken && !waiting && resumeId === undefined) {
                 waited = await this.#takeMessages();
-                prompt = [...waited, prompt].join("\n\n");
+                if (waited.length) prompt = asOne([...waited, prompt]);
             }
             turn.live = { prompt, events: [] };
             this.answers.begin();
@@ -409,7 +429,7 @@ class Chat {
                     const { meta } = turn;
                     plane.set("turns/" + event.runId, { before: this.ws.head, at: now });
                     plane.set("meta", { ...meta, updatedAt: now, createdAt: meta.createdAt || now,
-                        title: meta.title || prompt.slice(0, 80) });
+                        title: meta.title || wordsOf(prompt).trim().slice(0, 80) });
                 }
                 turn.live.events.push(event);
                 const { opening } = turn;
@@ -593,6 +613,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
         sendTracked: (name, prompt, id) => chat(name).start(id, prompt),
         resume: (name, runId, id) => chat(name).start(id, "(resuming)", runId),
         abandon: (name, runId) => chat(name).abandon(runId),
+        context: name => chat(name).context(),
         stop(name) {
             chat(name).session.cancel();
             approvals.cancel(name);

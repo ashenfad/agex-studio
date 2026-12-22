@@ -380,6 +380,10 @@ a device stops nothing and restarting the Hub does. Its differences:
   while any goes on. A delegate's transcript is read and followed from
   the Hub (`HubDelegate`). It isn't copied to the device, and its files
   and app aren't shown.
+- **Files** are added under `uploads/` and deleted on the Hub between
+  turns, behind the `edits` capability (`src/lib/hub/uploads.js`). The
+  **context meter** reads the Hub's own measure and fold budget, behind
+  `context`.
 - **Retention** is fixed at the `retentionHours` default. Sessions in
   the trash keep theirs.
 - **`agex.task` in code** is refused in a schedule's own command, which

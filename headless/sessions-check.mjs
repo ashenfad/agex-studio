@@ -1,6 +1,7 @@
 // Run after vite build. Two devices on one Hub: make a session, undo and
 // redo a turn, rename, fork, then delete it from one and restore it from the
-// other. A scripted model, loopback only. SHOT=dir keeps screenshots.
+// other. Attach files on one and delete them from the other, refuse one too
+// large, and cut an upload off. A scripted model, loopback only. SHOT=dir keeps screenshots.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,12 +13,14 @@ import { listenHub } from "./transport/server.mjs";
 import { openHubStore } from "./store.mjs";
 import { openRuntime } from "./runtime.mjs";
 
+/** What the agent was asked last. */
+let asked = "";
 const model = new ScriptedProvider(sent => {
-    const [, last] = sent.at(-1);
+    asked = sent.at(-1)[1];
     const step = { kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0 };
-    return last === "List the prices"
+    return asked === "List the prices"
         ? { ...step, tool_calls: [{ name: "request_secret", args: { name: "SHOP_KEY", origins: ["https://shop.example"], why: "to list its prices" } }] }
-        : { ...step, text: "Answer to " + (last.startsWith("The person granted SHOP_KEY") ? "the key" : last) };
+        : { ...step, text: "Answer to " + (asked.startsWith("The person granted SHOP_KEY") ? "the key" : asked.replace(/^\[attached: .*\]\n/, "")) };
 });
 const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
 const resources = new AsyncDisposableStack();
@@ -34,7 +37,14 @@ try {
     const runtime = await openRuntime({ ...storage, model, runner });
     resources.defer(() => runtime.close());
     const token = crypto.randomUUID();
-    const server = await listenHub({ origin, token, serve: port => runtime.serve(port) });
+    // Told of each part of an upload the Hub gets.
+    let onPart = () => {};
+    const server = await listenHub({ origin, token, serve(port) {
+        const leave = runtime.serve(port);
+        const { onmessage } = port;
+        port.onmessage = event => { if (event.data?.method === "uploadPart") onPart(); return onmessage(event); };
+        return leave;
+    } });
     let serving = true;
     resources.defer(() => serving && server.close());
     const browser = await chromium.launch({ chromiumSandbox: true, executablePath: process.env.CHROME });
@@ -167,6 +177,84 @@ try {
     await b.current("Lisbon in May");
     await b.answer("Add a museum").waitFor();
 
+    // Files picked, dropped and pasted go with the message, and the other
+    // device has them too.
+    const bytes = text => ({ mimeType: "text/plain", buffer: Buffer.from(text) });
+    const transfer = (page, name, text) => page.evaluateHandle(([name, text]) => {
+        const data = new DataTransfer();
+        data.items.add(new File([text], name, { type: "text/plain" }));
+        return data;
+    }, [name, text]);
+    const picker = page => page.locator(".card input[type=file]");
+    const chip = (page, name) => page.locator(".bubble").getByRole("button", { name });
+    const kept = async () => (await storage.store.resolve(lisbon)).files.list("/workspace", { recursive: true });
+    const { name: lisbon } = (await runtime.studio.hub.listSessions()).find(s => s.title === "Lisbon in May");
+    await a.row("Lisbon in May").locator("button.row").click();
+    await a.message.fill("Read these");
+    await a.button("Attach files").click();
+    const chooser = a.page.waitForEvent("filechooser");
+    await a.page.getByRole("menuitem", { name: "Upload from this device" }).click();
+    await (await chooser).setFiles([{ name: "trams.csv", ...bytes("line,stops\n28,34\n") }, { name: "notes.md", ...bytes("# Notes") }]);
+    await a.button("Don't attach trams.csv").waitFor();
+    const dropped = await transfer(a.page, "menu.txt", "sardines");
+    for (const type of ["dragover", "drop"]) await a.page.locator(".chat .messages").dispatchEvent(type, { dataTransfer: dropped });
+    await a.button("Don't attach menu.txt").waitFor();
+    const pasted = await transfer(a.page, "pasted.txt", "a clipping");
+    await a.message.evaluate((box, clipboardData) => box.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true })), pasted);
+    await a.button("Don't attach pasted.txt").waitFor();
+    await a.button("Don't attach notes.md").click();
+    await a.shot("attached");
+    await a.button("Send").click();
+    await a.answer("Read these").waitFor();
+    assert.equal(asked, '[attached: ["/workspace/uploads/trams.csv","/workspace/uploads/menu.txt","/workspace/uploads/pasted.txt"]]\nRead these');
+    assert.equal(new TextDecoder().decode(await runtime.studio.opened(lisbon).ws.files.read("/workspace/uploads/trams.csv")), "line,stops\n28,34\n");
+    // The turn's place in the chat goes to its saved run, with what was opened from it.
+    await a.button("Edit this message").nth(2).waitFor({ state: "attached" });
+    await chip(a.page, "trams.csv").click();
+    await a.dialog.getByText("line,stops").waitFor();
+    await a.shot("attachment-open");
+    await a.page.keyboard.press("Escape");
+    // How full the context is needs the size it folds at, which this Hub has none of.
+    assert.equal(await a.page.getByRole("button", { name: /^Context/ }).count(), 0);
+
+    // Too large is refused before it's sent, and the draft stays.
+    await a.message.fill("And this film");
+    await a.message.evaluate((box) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.items.add(new File([new Uint8Array(51 * 1024 * 1024)], "film.mp4"));
+        box.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await a.page.getByText("“film.mp4” is 51.0 MB. A Hub takes up to 50 MB at a time.").waitFor();
+    assert.equal(await a.message.inputValue(), "And this film");
+    await a.shot("too-large");
+    // One of several parts arrives whole.
+    await picker(a.page).setInputFiles({ name: "photo.bin", mimeType: "", buffer: Buffer.alloc(5 * 1024 * 1024 + 7, 3) });
+    await a.button("Don't attach photo.bin").click();
+    const photo = await runtime.studio.opened(lisbon).ws.files.read("/workspace/uploads/photo.bin");
+    assert.ok(photo.length === 5 * 1024 * 1024 + 7 && photo.every(byte => byte === 3));
+    await a.message.fill("");
+
+    // Deleted on one device, it goes from the other.
+    const files = d => d.page.getByRole("tab", { name: /^Files/ });
+    await b.look();
+    await chip(b.page, "trams.csv").waitFor();
+    for (const d of [a, b]) {
+        await files(d).click();
+        await d.page.locator(".files").getByText("trams.csv").waitFor();
+    }
+    await a.shot("files");
+    await b.page.locator(".files").getByText("trams.csv").click();
+    await b.button("Delete…").click();
+    await b.shot("delete-file");
+    await b.button("Delete it").click();
+    await b.dialog.waitFor({ state: "detached" });
+    await b.page.locator(".files").getByText("trams.csv").waitFor({ state: "detached" });
+    assert.ok(!(await kept()).includes("uploads/trams.csv"));
+    await a.look();
+    await a.page.locator(".files").getByText("trams.csv").waitFor({ state: "detached" });
+    await a.page.locator(".files").getByText("menu.txt").waitFor();
+    await a.row("Lisbon in May (fork)").locator("button.row").click();
+
     // A turn that ends in one the person isn't looking at marks its row,
     // and tells them once they've asked for that.
     await a.button("Settings").click();
@@ -232,17 +320,29 @@ try {
 
     // Offline, the copies stay readable and what needs the Hub is off.
     await b.look();
+    // An upload the Hub goes in the middle of leaves no file and the draft.
+    await b.message.fill("What’s in this?");
+    let parts = 0;
+    const midway = Promise.withResolvers();
+    onPart = () => { if (++parts === 3) midway.resolve(); };
+    const upload = picker(b.page).setInputFiles({ name: "cut-off.bin", mimeType: "", buffer: Buffer.alloc(40 * 1024 * 1024) });
+    await midway.promise;
     serving = false;
     await server.close();
+    await upload;
+    await b.page.getByText("The connection to the Hub was lost. Try again once it’s back.").waitFor();
+    assert.equal(await b.message.inputValue(), "What’s in this?");
+    assert.ok(!(await kept()).includes("uploads/cut-off.bin"));
     await b.page.waitForFunction(() => /** @type {HTMLButtonElement} */ (document.querySelector("button.new"))?.disabled);
     await b.answer("And a beach").waitFor();
     assert.equal(await b.button("Edit this message").count(), 0);
+    assert.equal(await b.button("Attach files").count(), 0);
     await b.tool("Lisbon in May", /^More/);
     assert.equal(await b.button("Fork…").count(), 0);
     await b.shot("offline");
 
     assert.deepEqual(errors, []);
-    console.log("New session, undo, redo, rename, forks, trash on two devices, restore, emptying and offline passed.");
+    console.log("New session, undo, redo, files, rename, forks, trash on two devices, restore, emptying and offline passed.");
 } catch (error) {
     for (const page of pages) if (!page.isClosed()) console.error("----\n" + (await page.locator("body").innerText()).slice(0, 700));
     console.error("page errors", errors);

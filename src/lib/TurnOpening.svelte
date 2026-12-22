@@ -65,9 +65,9 @@
     {#if asked !== null}
         <div class="user"><span class="from">Task from {from}:</span> {asked.task}</div>
     {:else if opened === null}
-        <UserBubble {session} {text} />
+        <UserBubble session={view} {text} />
     {:else if opened.said !== ''}
-        <UserBubble {session} text={opened.said} />
+        <UserBubble session={view} text={opened.said} />
     {/if}
 </div>
 {/if}

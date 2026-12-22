@@ -4,6 +4,7 @@ import { replicaTransfers } from "./replica-source.js";
 import { TurnJournal } from "./journal.js";
 import { portChannels } from "./port-channels.js";
 import { CAPABILITIES, checkCall, identifier, isModelRevision, isModelSpec, negotiate } from "./protocol.js";
+import { stagedUploads } from "./uploads.js";
 import { workspaceActions } from "./workspace.js";
 
 /** @typedef {import("./protocol.js").Call} Call */
@@ -59,6 +60,10 @@ import { workspaceActions } from "./workspace.js";
  *   delegateFile(name: string, child: string, path: string): Promise<Uint8Array>,
  *   watchDelegate(name: string, child: string, listener: (update: import("./contract.js").Observation) => void): () => void
  * }} Activity */
+/** The size of the next request in tokens, or null while a turn runs or
+ * before the first. Past `budget`, earlier turns fold into a summary (0:
+ * they never do). `folds` counts those so far.
+ * @typedef {{ tokens: number | null, budget: number, folds: number }} ContextReport */
 /**
  * The runtime must check the expected interrupted run under the session
  * lock when admitting resume or abandon. The port only checks the wire
@@ -67,7 +72,8 @@ import { workspaceActions } from "./workspace.js";
  * @typedef {Pick<import("./contract.js").Hub, "listSessions" | "openSession" | "getRuns" | "watch" | "stop"> & {
  *    sendTracked(name: string, prompt: string, requestId: string): Promise<SendResult>,
  *    resume?(name: string, runId: string, requestId: string): Promise<SendResult>,
- *    abandon?(name: string, runId: string, requestId: string): Promise<void>
+ *    abandon?(name: string, runId: string, requestId: string): Promise<void>,
+ *    context?(name: string): Promise<ContextReport>
  * }} PortHub
  * @typedef {Pick<import("../studio.svelte.js").Studio, "opened" | "beingDeleted" | "refresh"> & {hub: PortHub}} HostStudio
  */
@@ -175,6 +181,7 @@ export class PortHost {
                 case "approvals": return this.#controls.approvals && this.#controls.answer;
                 case "schedules": return this.#controls.schedules && this.#controls.controlSchedule;
                 case "background": return this.#controls.pauseBackground;
+                case "context": return capabilities.includes("sessions") && !!hub.context;
                 case "recovery": return capabilities.includes("turns") && hub.resume && hub.abandon;
                 default: return true;
             }
@@ -186,12 +193,14 @@ export class PortHost {
         /** @type {Map<string, () => void>} */
         const watches = new Map();
         const channels = portChannels((message) => port.postMessage(message));
+        const uploads = stagedUploads();
         const transfers = this.#replicas && replicaTransfers(this.#replicas);
         const dispose = () => {
             if (!this.#links.delete(dispose)) return;
             for (const leave of watches.values()) leave();
             watches.clear();
             transfers?.close();
+            uploads.close();
             channels.close();
             port.onmessage = null;
             port.removeEventListener("close", dispose);
@@ -251,7 +260,10 @@ export class PortHost {
                 turns.watch(null, (frame) => port.postMessage({ type: "frame", id, frame }));
                 return;
             }
-            const execute = () => this.#operate(call, journal);
+            if (method === "uploadPart") return uploads.add(name, args[0], args[1]);
+            const execute = method === "importFiles"
+                ? async () => this.#workspace.importFiles(name, await uploads.take(name, args[0], args[1]))
+                : () => this.#operate(call, journal);
             return mutation ? this.#ledger.run(/** @type {string} */ (requestId), { method, name, args }, execute) : execute();
         };
 
@@ -315,6 +327,8 @@ export class PortHost {
             case "head": return this.#workspace.head(name);
             case "files": return this.#workspace.files(name);
             case "readFile": return this.#workspace.readFile(name, a);
+            case "removeFile": return this.#workspace.removeFile(name, a);
+            case "context": return hub.context(name);
             case "fork": return this.#workspace.fork(name, a, b);
             case "undo": return this.#workspace.undo(name, a, b);
             case "redo": return this.#manage.redo(name, a);

@@ -50,3 +50,28 @@ export async function writeFile(fs, path, data) {
     await fs.mkdir(parentOf(path), { parents: true, existOk: true });
     await fs.write(path, data);
 }
+
+/**
+ * Put files the person brought under the workspace's uploads/, replacing
+ * any of the same name, as one commit: all of them or, if one can't be
+ * written, none. Their paths.
+ *
+ * @param {import("@agex-ts/world").Workspace} ws
+ * @param {readonly { name: string, bytes: Uint8Array }[]} files
+ */
+export async function importFiles(ws, files) {
+    // a name is one path segment: no separators, and not . or ..
+    const paths = files.map((f) => `${ws.root}/uploads/${f.name.replace(/[/\\]/g, "_").replace(/^\.*$/, (dots) => `${dots}file`)}`);
+    try {
+        await ws.exclusive(async () => {
+            // what was pending already isn't these files', to be dropped with them
+            await ws.autoCommit({ tool: "import" });
+            for (const [i, f] of files.entries()) await writeFile(ws.files.fs, /** @type {string} */ (paths[i]), f.bytes);
+            await ws.autoCommit({ tool: "import", paths });
+        });
+    } catch (e) {
+        await ws.discard();
+        throw e;
+    }
+    return paths;
+}
