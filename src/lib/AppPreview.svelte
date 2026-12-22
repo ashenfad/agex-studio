@@ -17,34 +17,41 @@
      * It is the iframe `test_app` acts on with `live: true`. Its bar is
      * the workbench's: it says whether it is loading and whether there is
      * an app, and rebuilds when asked.
+     *
+     * What the app reaches is its host's to say (`app-host.js`): local
+     * Studio's, or a Hub's, whose sessions' apps show from the copy on
+     * this device.
      */
     import { onDestroy, tick, untrack } from 'svelte'
     import { errorText } from './errors.js'
     import { callStarted, callsLost, cancelTasks, setLiveIframe, setLiveSettled, startTask } from './app-control.js'
-    import { appDbs } from './app-db-clients.js'
     import { dbRestores } from './db-restore.svelte.js'
     import { afterDbChange, busyCount, setLiveBusy } from './app-busy.js'
     import { formatDate } from './format-time.js'
-    import { answerDb, mayHaveWritten } from './app-db-bridge.js'
-    import { appDigest, hasApp, readApp } from './app-files.js'
+    import { appDigest, hasApp } from './app-files.js'
     import { buildAppPage, reseedAppPage } from './app-html.js'
     import { hostInit } from './app-assets.js'
     import { checkBag, read as readAppStorage, write as writeAppStorage } from './app-storage.js'
     import { pageGone, pageLoaded, pageUp } from './send-control.js'
-    import { appAgent } from './app-tasks.svelte.js'
     import { needsAsk } from './app-needs-ask.svelte.js'
     import { noNeeds } from './app-needs.js'
     import AppNeedsPanel from './AppNeedsPanel.svelte'
     import { cancelModel, cancelModels, relayModel } from './app-model.js'
-    import { answerFetch, cancelFetch, cancelFetches, relayFetch } from './app-fetch.js'
+    import { cancelFetch, cancelFetches, relayFetch } from './app-fetch.js'
     import { RATE } from './app-meter.js'
     import { APPS_ORIGIN, isFromAppFrame, replyToApp } from './apps-origin.js'
-    import { appNotify } from './notify.js'
-    import { sync } from './sync.svelte.js'
-    import { studio } from './studio.svelte.js'
+    import { LocalApp } from './local-app.svelte.js'
+    import { ChatSession } from './session.svelte.js'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession, loading?: boolean, empty?: boolean, asking?: boolean }} */
+    /** @type {{ session: import('./session-view.js').SessionView, loading?: boolean, empty?: boolean, asking?: boolean }} */
     let { session, loading = $bindable(false), empty = $bindable(false), asking = $bindable(false) } = $props()
+
+    /** Whoever answers this session's app. @type {import('./app-host.js').AppHost} */
+    const host = $derived(session instanceof ChatSession ? new LocalApp(session) : /** @type {NonNullable<typeof session.app>} */ (session.app)())
+    $effect(() => {
+        const shown = host
+        return untrack(() => shown.open?.())
+    })
 
     /** @type {HTMLIFrameElement | null} */
     let iframe = $state(null)
@@ -114,12 +121,20 @@
     }
 
     async function loadNow(force = false) {
-        const ws = session.ws
-        if (ws === null) return
         const ticket = ++loads
-        const app = await readApp(ws)
-        // the page has them as window.env: a change is a new page
-        const variables = untrack(() => $state.snapshot(session.variables))
+        const from = untrack(() => host)
+        let read
+        try {
+            read = await from.read()
+        } catch (e) {
+            if (ticket < latest || host !== from) return
+            dropPage()
+            failed = errorText(e)
+            return
+        }
+        if (read === null) return
+        // the page has the variables as window.env: a change is a new page
+        const { app, variables } = read
         // a later load already read the files and went on with them
         if (ticket < latest) return
         const digest = `${appDigest(app)}\n${JSON.stringify(variables)}`
@@ -136,7 +151,7 @@
         }
         empty = false
         loading = true
-        const name = session.name
+        const { name } = from
         try {
             const page = await buildAppPage(app.files, {
                 appBinaries: app.binaries,
@@ -168,8 +183,7 @@
     /** @type {ReturnType<typeof setTimeout> | null} */
     let timer = null
     $effect(() => {
-        void session.appStamp
-        void session.variables
+        host.watch()
         if (timer !== null) clearTimeout(timer)
         timer = setTimeout(() => {
             timer = null
@@ -189,7 +203,7 @@
 
     /** The app data stamp when the app was last built: past it, another
      *  device's data arrived, and the preview offers to reload. */
-    let seenAppData = $state(untrack(() => session.appDataStamp))
+    let seenAppData = $state(untrack(() => host.dataStamp))
 
     /** The app's work in flight, as its page last said (`agex.busy`). */
     let busy = 0
@@ -203,7 +217,7 @@
     })
 
     function reloadWithData() {
-        seenAppData = session.appDataStamp
+        seenAppData = host.dataStamp
         dbOffered = false
         void load(true)
     }
@@ -212,7 +226,7 @@
     // sync that brought another device's changes to it, leaves the app
     // holding data from before: it reloads, unless a sync finds it busy,
     // which offers the reload instead.
-    let seenRestores = untrack(() => dbRestores.restored.count)
+    let seenRestores = untrack(() => host.changes.count)
     /** Offers decided whose database lookup hasn't come back yet, for
      *  the page they were decided on. */
     let offering = 0
@@ -220,19 +234,20 @@
      *  decided on one is dropped once another took its place. */
     let pages = 0
     $effect(() => {
-        const { count, id, cause } = dbRestores.restored
+        const { count, id, cause } = host.changes
         if (count === seenRestores) return
         seenRestores = count
-        const name = session.name
+        const from = host
         // decided now, an offer still being looked up counting as made:
         // the work may settle, and another sync come, while it runs
         const after = afterDbChange(cause, busy, untrack(() => dbOffered) || offering > 0)
         if (after === 'offer') offering += 1
         const page = pages
-        void appDbs.idOf(name).then((mine) => {
+        void from.databaseId().then((mine) => {
             const samePage = page === pages
             if (after === 'offer' && samePage) offering -= 1
-            if (mine === null || mine !== id || session.name !== name) return
+            // a Hub's changes are always to its app's own
+            if (mine !== id || (mine === null && from instanceof LocalApp) || host !== from) return
             if (after === 'reload') void load(true)
             // a page since holds the database as it is now
             else if (samePage) dbOffered = true
@@ -244,16 +259,16 @@
     let dbId = $state(/** @type {string | null} */ (null))
     $effect(() => {
         void Object.keys(dbRestores.asking).length
-        const name = session.name
-        void appDbs.idOf(name).then((id) => {
-            if (session.name === name) dbId = id
+        const from = host
+        void from.databaseId().then((id) => {
+            if (host === from) dbId = id
         })
     })
 
     /** A restore of the app's database the agent asks about, waiting on the person. */
     const restoring = $derived(dbId === null ? null : (dbRestores.asking[dbId] ?? null))
     $effect(() => {
-        asking = restoring !== null || needsAsk.asking[session.name] !== undefined || appAgent.paused[session.name] !== undefined
+        asking = restoring !== null || needsAsk.asking[host.name] !== undefined || host.asking
     })
 
     /** The app's storage, the last bag it posted, and its session's name. */
@@ -271,21 +286,36 @@
         storageToWrite = null
         try {
             writeAppStorage(name, bag)
-            sync.appChanged(name)
+            host.saved(bag)
         } catch (e) {
             // the studio's storage is full: the app's saved data stays as it was
             console.warn('[app] storage not saved:', e)
         }
     }
 
-    /** Who session `name`'s app is, for asking about what it needs:
-     *  whether it is from elsewhere (it has a `source`: a bundle or a
-     *  published link), its key to the vault's grants, and its needs as
-     *  its built page has them. @param {string} name */
-    function asker(name) {
-        const ask = (studio.sessions.find((x) => x.name === name)?.source ?? null) !== null
-        const needs = current?.name === name ? current.page.needs : noNeeds()
-        return { ask, appKey: studio.appKey(name), needs }
+    /** What the app declares it needs, as its built page has it. */
+    const needs = () => (current?.name === host.name ? current.page.needs : noNeeds())
+
+    /** What the data's problem buttons last failed at. */
+    let dataFailed = $state('')
+
+    /** @param {() => Promise<void>} work */
+    async function onProblem(work) {
+        dataFailed = ''
+        try {
+            await work()
+        } catch (e) {
+            dataFailed = errorText(e)
+        }
+    }
+
+    /** @param {import('./app-host.js').DataProblem} problem */
+    async function saveData(problem) {
+        const link = document.createElement('a')
+        link.href = URL.createObjectURL(new Blob([new Uint8Array(await problem.save())], { type: 'application/vnd.sqlite3' }))
+        link.download = `${session.title || 'app'}.sqlite`
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000)
     }
 
     /** @param {MessageEvent} event */
@@ -337,7 +367,7 @@
             const frame = iframe
             const done = callStarted(frame)
             try {
-                const value = await session.ws?.cache.get(String(key))
+                const value = await host.cache(String(key))
                 replyToApp(frame, { type: 'agex-cache-get-result', id, data: value ?? null, error: null })
             } catch (e) {
                 replyToApp(frame, { type: 'agex-cache-get-result', id, data: null, error: errorText(e) })
@@ -352,7 +382,7 @@
             // its quota) isn't written at all
             const bag = checkBag(data.data)
             if (bag === null) return
-            storageToWrite = { name: session.name, bag }
+            storageToWrite = { name: host.name, bag }
             if (storageTimer === null) storageTimer = setTimeout(flushStorage, 300)
             return
         }
@@ -361,9 +391,8 @@
             const done = callStarted(frame)
             // stopped with the page: a task left running would spend the viewer's model for no one
             const task = startTask(frame)
-            // an app opened from elsewhere asks before spending the viewer's key
             try {
-                const value = await appAgent.call(session.name, { spec: data.spec, inputs: data.inputs }, { ...asker(session.name), signal: task.signal })
+                const value = await host.task({ spec: data.spec, inputs: data.inputs }, needs(), task.signal)
                 replyToApp(frame, { type: 'agex-task-result', id: data.id, value: value === undefined ? null : value, error: null })
             } catch (e) {
                 replyToApp(frame, { type: 'agex-task-result', id: data.id, value: null, error: errorText(e) })
@@ -376,11 +405,9 @@
         if (data.type === 'agex-model') {
             // one model call of the app's own agent, its events streamed back
             const frame = iframe
-            const name = session.name
             const done = callStarted(frame)
-            const who = asker(name)
             try {
-                await relayModel(frame, data, (call, opts) => appAgent.model(name, call, { ...who, ...opts }))
+                await relayModel(frame, data, host.model(needs()))
             } finally {
                 done()
             }
@@ -391,17 +418,11 @@
             return
         }
         if (data.type === 'agex-fetch') {
-            // a request with a secret, filled from this session's app's
-            // grants, for the secrets its built page declares; one with no
-            // grant asks the person (the "This app needs…" panel)
+            // a request with a secret, for one its built page declares
             const frame = iframe
-            const needs = current?.page.needs ?? null
-            const name = session.name
-            const appKey = studio.appKey(name)
             const done = callStarted(frame)
             try {
-                await relayFetch(frame, data, needs === null ? null : (call, signal) =>
-                    answerFetch(call, { needs, grantFor: (need) => needsAsk.secretFor(name, appKey, needs, need, { signal }), signal }))
+                await relayFetch(frame, data, host.fetch(current?.page.needs ?? null))
             } finally {
                 done()
             }
@@ -415,19 +436,16 @@
             // the database of the session this preview shows, never one
             // the message names
             const frame = iframe
-            const name = session.name
             const done = callStarted(frame)
             try {
-                const reply = await answerDb(data, () => appDbs.dbFor(name))
-                replyToApp(frame, reply)
-                if (mayHaveWritten(data, reply)) sync.dbChanged(name)
+                replyToApp(frame, await host.db(data))
             } finally {
                 done()
             }
             return
         }
         if (data.type === 'agex-notify') {
-            const { shown, reason } = appNotify({ session: session.name, title: String(data.title ?? ''), body: String(data.body ?? '') })
+            const { shown, reason } = host.notify(data)
             replyToApp(iframe, { type: 'agex-notify-result', id: data.id, shown, error: reason })
             return
         }
@@ -458,7 +476,7 @@
 <svelte:window onmessage={onMessage} />
 
 <div class="preview">
-    {#if session.appDataStamp > seenAppData && !empty}
+    {#if host.dataStamp > seenAppData && !empty}
         <div class="data-note">
             The app's data changed on another device.
             <button onclick={reloadWithData}>Reload the app</button>
@@ -479,17 +497,34 @@
             <button class="secondary" onclick={() => restoring.answer(false)}>Keep it as it is</button>
         </div>
     {/if}
-    {#if needsAsk.asking[session.name]}
+    {#if needsAsk.asking[host.name]}
         <div class="consent needs">
-            <AppNeedsPanel session={session.name} question={needsAsk.asking[session.name]} />
+            <AppNeedsPanel session={host.name} question={needsAsk.asking[host.name]} />
         </div>
     {/if}
-    {#if appAgent.paused[session.name]}
-        {@const paused = appAgent.paused[session.name]}
+    {#if host.problem}
+        {@const { problem } = host}
         <div class="consent">
-            <p>This app made {paused.calls} {paused.model ? 'model' : 'agent'} calls in the last minute, on your key, so its calls are paused: more than {paused.model ? RATE.modelCalls : RATE.calls} a minute can be a loop. Let it go on?</p>
-            <button onclick={() => appAgent.goOn(session.name)}>Keep going</button>
-            <button class="secondary" onclick={() => paused.answer(false)}>Stop its calls</button>
+            <p>The app’s data stopped syncing with the Hub. {problem.detail}{#if dataFailed}<br />{dataFailed}{/if}</p>
+            <button class="secondary" onclick={() => onProblem(() => saveData(problem))}>Download this device’s data</button>
+            <button onclick={() => onProblem(problem.resume)}>Go on with the Hub’s copy</button>
+        </div>
+    {/if}
+    {#if host.calls}
+        {@const { calls } = host}
+        <div class="consent">
+            {#if calls.kind === 'allow'}
+                <p>This app came from elsewhere, and asks to use the Hub’s model. Its calls are on your account. Let it?</p>
+                <button onclick={calls.goOn}>Allow it</button>
+                <button class="secondary" onclick={calls.stop}>Not now</button>
+            {:else if calls.kind === 'stopped'}
+                <p>This app’s model calls are stopped.</p>
+                <button class="secondary" onclick={calls.goOn}>Let them go on</button>
+            {:else}
+                <p>This app made {calls.calls} {calls.model ? 'model' : 'agent'} calls in the last minute, on your key, so its calls are paused: more than {calls.model ? RATE.modelCalls : RATE.calls} a minute can be a loop. Let it go on?</p>
+                <button onclick={calls.goOn}>Keep going</button>
+                <button class="secondary" onclick={calls.stop}>Stop its calls</button>
+            {/if}
         </div>
     {/if}
     {#if failed}

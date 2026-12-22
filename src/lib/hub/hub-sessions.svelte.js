@@ -1,9 +1,12 @@
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
+import { remove as removeAppStorage } from "../app-storage.js";
 import { errorText } from "../errors.js";
 import { readLocal, writeLocal } from "../local.js";
 import { HubDrafts } from "./drafts.svelte.js";
+import { appStorageName } from "./hub-app.svelte.js";
 import { HubSession } from "./hub-session.svelte.js";
-import { ReplicaSync } from "./replica-sync.svelte.js";
+import { ReplicaSync, rememberedHub } from "./replica-sync.svelte.js";
+import { SessionDb, knownDbs } from "./session-db.js";
 import { titleOf } from "./title.js";
 
 /**
@@ -75,8 +78,43 @@ export class HubSessions {
             const { name } = row;
             if (!this.#trashed.delete(name)) this.#tell(`“${titleOf(row)}” was deleted from another device.`);
             this.#leave(name);
+            // Edits it never sent stay, should the session be restored.
+            const db = new SessionDb(this.#id, name);
+            void db.sent().then((sent) => (sent ? this.#forgetApp(name, db) : db.close()))
+                .catch((error) => console.warn("dropping an app's data failed:", error));
         }
         this.restore();
+    }
+
+    get #id() { return this.sync.roster?.id ?? ""; }
+
+    /** What session `name`'s app kept on this device.
+     *  @param {string} name @param {SessionDb} db @param {string} [hubId] */
+    async #forgetApp(name, db, hubId = this.#id) {
+        removeAppStorage(appStorageName(hubId, name));
+        await db.remove();
+    }
+
+    /** How many sessions' apps have changes here that the Hub doesn't. */
+    unsent() { return knownDbs(this.#id).filter((row) => row.unsent).length; }
+
+    /** Send what apps wrote offline, but for the one showing, which does
+     *  its own. @param {import("./remote.js").RemoteHub} remote */
+    async sendUnsent(remote) {
+        if (!remote.capabilities.includes("apps")) return;
+        for (const { session, unsent } of knownDbs(this.#id)) {
+            if (!unsent || session === this.#selected) continue;
+            if (!this.sync.roster?.sessions.some((row) => row.name === session)) continue;
+            const db = new SessionDb(this.#id, session);
+            try {
+                await db.attach(remote);
+                await db.sync();
+            } catch (error) {
+                console.warn(`sending ${session}'s app data failed:`, error);
+            } finally {
+                await db.close();
+            }
+        }
     }
 
     /** @param {string} name */
@@ -236,18 +274,44 @@ export class HubSessions {
         return done === null ? "Waiting…" : `${Math.floor(done * 100)}%`;
     }
 
-    /** After the Hub is forgotten: another's session may share a name. */
-    clear() {
+    /** Forget the Hub, with everything of its sessions here. An installed
+     *  app keeps its own. @param {import("./link.svelte.js").HubLink} link */
+    async forget(link) {
+        const id = this.#id || rememberedHub() || "";
+        const names = new Set([...this.sync.copies.map((copy) => copy.name), ...knownDbs(id).map((row) => row.session)]);
+        await link.forget();
+        this.#clear();
+        for (const name of names) {
+            await this.#forgetApp(name, new SessionDb(id, name), id)
+                .catch((error) => console.warn("removing an app's data failed:", error));
+        }
+    }
+
+    /** Another Hub's session may share a name. */
+    #clear() {
         this.#open.clear();
         this.notices = [];
         this.#selected = this.#opening = "";
     }
 
-    /** Drop the copy here. The Hub keeps the session. @param {string} name */
+    /** Drop the copy here, once the Hub has what its app wrote. The Hub
+     *  keeps the session. @param {string} name */
     async remove(name) {
-        await this.sync.remove(name);
-        this.#leave(name);
-        this.restore();
+        const db = new SessionDb(this.#id, name);
+        const { remote } = this.sync;
+        const onHub = this.sync.roster?.sessions.some((row) => row.name === name);
+        try {
+            if (onHub) {
+                if (remote?.capabilities.includes("apps") && knownDbs(this.#id).some((row) => row.session === name)) await db.attach(remote);
+                if (!await db.sent()) throw new Error("Its app has changes here that the Hub doesn’t have. Reconnect so they can be sent, then try again.");
+            }
+            await this.sync.remove(name);
+            this.#leave(name);
+            this.restore();
+            await this.#forgetApp(name, db);
+        } finally {
+            await db.close();
+        }
     }
 
     /** The same, its row saying so meanwhile. @param {string} name */

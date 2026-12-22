@@ -8,10 +8,8 @@
      * own. On
      * a narrow screen, where the studio's header steps aside for it, the
      * bar starts with the way back to the chat; on a phone, adding files
-     * is two icons. A Hub's app has no preview here yet, so its session
-     * opens at the files.
+     * is two icons.
      */
-    import { untrack } from 'svelte'
     import AgentMeter from './AgentMeter.svelte'
     import AppPreview from './AppPreview.svelte'
     import { appAgent } from './app-tasks.svelte.js'
@@ -24,8 +22,8 @@
     let { session, fullscreen = false, onFullscreen, onChat, call } = $props()
 
     /** @type {'app' | 'files' | 'schedules'} */
-    let tab = $state(untrack(() => (session instanceof ChatSession ? 'app' : 'files')))
-    /** The session when this page runs it: only then does its app run here. */
+    let tab = $state('app')
+    /** The session when this page runs it: only then are its app's calls metered here. */
     const local = $derived(session instanceof ChatSession ? session : null)
     let loading = $state(false)
     let empty = $state(false)
@@ -71,9 +69,7 @@
         {/if}
         <span class="gap"></span>
         {#if call}{@render call()}{/if}
-        {#if local === null}
-            <!-- nothing to run or add here yet -->
-        {:else if tab === 'app' || fullscreen}
+        {#if tab === 'app' || fullscreen}
             {#if loading}<span class="muted">loading…</span>{/if}
             {#if meter || held}
                 <button
@@ -100,7 +96,7 @@
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>
                 {/if}
             </button>
-        {:else if tab === 'files'}
+        {:else if tab === 'files' && session.can.attach}
             <button class="add" onclick={() => files?.upload()} disabled={session.busy} title={session.busy ? 'A turn is running' : 'Add files from this device to uploads/'} aria-label="Upload">
                 <svg class="glyph" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
                 <span class="word">Upload</span>
@@ -114,17 +110,7 @@
         {/if}
     </div>
     <div class="panel" hidden={tab !== 'app' && !fullscreen}>
-        {#if local !== null}
-            <AppPreview bind:this={preview} bind:loading bind:empty bind:asking session={local} />
-        {:else}
-            <p class="none">
-                {#if session.files.some((f) => f.startsWith('app/'))}
-                    This session has an app. A Hub’s apps can’t be previewed here yet. Its source is in Files, under <code>app/</code>.
-                {:else}
-                    No app yet. Ask the agent to build one.
-                {/if}
-            </p>
-        {/if}
+        <AppPreview bind:this={preview} bind:loading bind:empty bind:asking {session} />
     </div>
     {#if tab === 'files' && !fullscreen}
         <FilesPanel bind:this={files} {session} />
@@ -156,12 +142,6 @@
     }
     .gap {
         flex: 1;
-    }
-    .none {
-        padding: 1rem;
-        color: var(--text-muted);
-        font-size: 0.9rem;
-        line-height: 1.5;
     }
     .tab {
         min-height: 2.3rem;

@@ -85,7 +85,10 @@ Browser storage can be cleared or evicted. Keep the Hub's own backups.
 
 The loopback token stays in memory. Enter it again on a fresh connection.
 For paired access, see [Hub pairing](pairing/README.md). This reader
-supports hosted chat, schedule controls and read-only file previews.
+supports hosted chat, schedule controls, read-only files and the session's
+app. The app has a copy of its database here, which syncs with the Hub.
+A download can't be removed while the Hub lacks the app's changes here.
+Forgetting the Hub drops them, and says so first.
 It does not run hosted workspaces in the local agent or install apps
 from the session cache. Existing installed apps keep their separate
 package and database paths.
@@ -93,12 +96,14 @@ package and database paths.
 ## Verification
 
 After building, run `node scripts/check-hub-shell.mjs`,
-`node headless/studio-check.mjs`, `node headless/sessions-check.mjs` and
+`node headless/studio-check.mjs`, `node headless/sessions-check.mjs`,
+`node headless/app-check.mjs` and
 `node headless/replicas-check.mjs`
 with a sandbox-capable Chromium (`CHROME` can point to an installed
 binary). The second drives a session's chat, schedules and settings
 against a scripted Hub. The third has two devices make, undo, fork,
-delete and restore sessions on one Hub. The last uses two real Hub
+delete and restore sessions on one Hub. The fourth uses a session's app,
+online and off. The last uses two real Hub
 directories, a scripted model and a persistent browser profile. It
 checks cold offline reads, a colliding session name on a different Hub,
 a connection cut during a pull, draft retention and removal.

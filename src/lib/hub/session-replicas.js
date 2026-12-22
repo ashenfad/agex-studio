@@ -2,7 +2,10 @@ import { Repo, jsonCodec, publishHead } from "@agex-ts/kvgit";
 import { IndexedDB } from "@agex-ts/kvgit/backends/idb";
 import { Store } from "@agex-ts/world";
 import { readRuns } from "agex-ts";
+import { readApp } from "../app-files.js";
 import { kept } from "../snapshot.js";
+import { PLANE } from "../store.js";
+import { VARIABLES_KEY, variablesOf } from "../variables.js";
 import { sessionSummary } from "./contract.js";
 import { identifier } from "./protocol.js";
 import { COPY_KEY, replicaState } from "./replica-state.js";
@@ -240,6 +243,11 @@ export async function openReplicas(id) {
         runs: name => read(name, readRuns),
         /** @param {string} name */
         files: name => read(name, view => view.files.list("/workspace", { recursive: true })),
+        /** Its app's files, and the variables the app is given.
+         *  @param {string} name */
+        app: name => read(name, async view => ({
+            app: await readApp(view), variables: variablesOf(await view.plane(PLANE).get(VARIABLES_KEY)),
+        })),
         /** @param {string} name @param {string} path */
         async readFile(name, path) {
             if (/[\\\0]/.test(path) || path.split("/").some(part => !part || part === "." || part === "..")) {

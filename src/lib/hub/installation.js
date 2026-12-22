@@ -1,14 +1,9 @@
-import { jsonCodec } from "@agex-ts/kvgit";
 import { installedApps, validateAppPackage } from "../app-catalog.js";
-import { openDeviceDb } from "./device-db.js";
-import { exchangeRemote } from "./exchange.js";
+import { openReplica } from "./device-replica.js";
 import { playInstalled } from "./installed-frame.js";
-import { exportCheckpoint } from "./recover.js";
-import { syncReplica } from "./replica.js";
 
 /** @typedef {import("../app-catalog.js").AppPackage} AppPackage */
 /** @typedef {Pick<AppPackage, "hubId" | "appId" | "databaseId">} Identity */
-/** @typedef {{ head?: string, time?: number, warning?: string }} Receipt */
 
 /**
  * A device can open the replica without a live Hub. Network connections
@@ -17,19 +12,8 @@ import { syncReplica } from "./replica.js";
  * @param {Identity} identity
  */
 export async function installation({ hubId, appId, databaseId }) {
-    const handle = await openDeviceDb({ hubId, databaseId });
-    const { repo, db, exclusive } = handle;
-    const store = repo.store;
-    const receiptKey = "studio/receipt";
-    /** @type {ReturnType<typeof exchangeRemote> | undefined} */
-    let remote;
-    let closed = false;
-
-    /** @returns {Promise<Receipt>} */
-    async function receipt() {
-        const bytes = await store.get(receiptKey);
-        return bytes ? jsonCodec.decode(bytes) : {};
-    }
+    const replica = await openReplica({ hubId, databaseId });
+    const { db, exclusive, connect, reconcile, exportDatabase, close } = replica;
 
     async function pin() {
         const row = (await installedApps.list()).find((p) => p.hubId === hubId && p.appId === appId);
@@ -37,32 +21,8 @@ export async function installation({ hubId, appId, databaseId }) {
         return row;
     }
 
-    // Run within the device lock, shared by all views and sync attempts.
-    async function reconcile() {
-        if (!remote) throw new Error("Hub unavailable");
-        const result = await syncReplica({ ...handle, remote });
-        const prior = await receipt();
-        if (result.state === "synced") {
-            await store.set(receiptKey, jsonCodec.encode({ head: result.head, time: Date.now() }));
-        } else if (result.state === "blocked" || result.state === "rejected") {
-            await store.set(receiptKey, jsonCodec.encode({ ...prior, warning: result.detail }));
-        }
-        return result;
-    }
-
     return {
-        /** Attach a host-granted port. Call sync on every reconnect.
-         * @param {MessagePort} port */
-        connect(port) {
-            if (closed) throw new Error("Installation closed");
-            remote?.close();
-            const link = exchangeRemote(port, { hubId, dbId: databaseId });
-            remote = link;
-            return () => {
-                if (remote === link) remote = undefined;
-                link.close();
-            };
-        },
+        connect,
 
         /** The caller confirms an install or chooses an upgrade explicitly.
          * @param {AppPackage} pkg
@@ -97,16 +57,8 @@ export async function installation({ hubId, appId, databaseId }) {
         status() {
             return exclusive(async () => {
                 const row = await pin();
-                const last = await receipt();
-                const info = await db.info();
-                return {
-                    installed: row,
-                    upgradeRequired: !!row && row.schemaVersion !== info.schemaVersion,
-                    confirmed: !!last.head && last.head === info.base && !info.pendingCount && !last.warning,
-                    lastSync: last.time ?? null,
-                    warning: last.warning ?? "",
-                    recoveries: (await db.checkpoints()).filter((c) => c.label.startsWith("Rejected local edits")),
-                };
+                const { schemaVersion, ...state } = await replica.state();
+                return { installed: row, upgradeRequired: !!row && row.schemaVersion !== schemaVersion, ...state };
             });
         },
 
@@ -124,19 +76,10 @@ export async function installation({ hubId, appId, databaseId }) {
                 }
                 return action();
             });
-            return checked(() => playInstalled(frame, row, { ...handle, exclusive: checked }, options));
+            return checked(() => playInstalled(frame, row, { ...replica, exclusive: checked }, options));
         },
 
-        /** @param {string} [checkpointId] */
-        exportDatabase(checkpointId) {
-            return checkpointId === undefined ? exclusive(() => db.export()) : exportCheckpoint(handle, checkpointId);
-        },
-
-        async close() {
-            closed = true;
-            remote?.close();
-            remote = undefined;
-            await handle.close();
-        },
+        exportDatabase,
+        close,
     };
 }
