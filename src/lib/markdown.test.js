@@ -32,6 +32,25 @@ describe("renderMarkdown", () => {
         expect(html).toContain("print(1)");
     });
 
+    it("keeps a Hub's transcript to formatting, links, callouts and diagrams", () => {
+        const html = renderMarkdown(
+            '**Saved** [web](https://example.org) [plan](/workspace/plan.md) [run](javascript:alert(1)) ![remote](https://example.org/img)\n\n' +
+            '<style>body{display:none}</style><img src="a"><button>Read</button><form><input></form><p class="modal" style="position:fixed">Over</p>\n\n' +
+            "> [!NOTE]\n> Mind this\n\n```mermaid\nflowchart LR; A-->B\n```\n\n```js\nrun()\n```",
+            { linkBase: "/workspace", replica: true },
+        );
+        const page = new DOMParser().parseFromString(html, "text/html");
+        expect(page.querySelector("strong")?.textContent).toBe("Saved");
+        expect([...page.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("data-ws-path")])).toEqual([
+            ["web", "https://example.org", null], ["plan", "#", "/workspace/plan.md"], ["run", null, null],
+        ]);
+        expect(page.querySelector("a.ws-file")).not.toBeNull();
+        expect(page.querySelector(".callout-note .callout-label")?.textContent).toBe("Note");
+        expect(page.querySelector("pre.mermaid")?.textContent).toBe("flowchart LR; A-->B");
+        expect(page.querySelector("code.language-js")).not.toBeNull();
+        expect(page.querySelectorAll("img, style, button, form, input, [style], .modal")).toHaveLength(0);
+    });
+
     it("renders links", () => {
         const html = renderMarkdown("[click](http://example.com)");
         expect(html).toContain('href="http://example.com"');

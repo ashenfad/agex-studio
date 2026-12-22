@@ -32,10 +32,10 @@
 
 {#each groups as g, i (i)}
     {#if g.kind === 'work'}
-        <ToolGroup entries={g.entries} live={streaming} />
+        <ToolGroup replica={!session} entries={g.entries} live={streaming} />
     {:else if g.kind === 'thinking'}
         {#if g.text.trim() !== ''}
-            <ThinkingBlock text={g.text} live={streaming && i === groups.length - 1} />
+            <ThinkingBlock replica={!session} text={g.text} live={streaming && i === groups.length - 1} />
         {/if}
     {:else if g.kind === 'text'}
         <ReplyText session={view} {at} text={g.text} live={streaming && i === groups.length - 1} />
@@ -50,7 +50,7 @@
     {:else if g.kind === 'folded'}
         <details class="folded">
             <summary>The conversation up to here is folded into a summary for the model</summary>
-            <div class="markdown">{@html renderMarkdown(g.summary)}</div>
+            <div class="markdown">{@html renderMarkdown(g.summary, { replica: !session })}</div>
         </details>
     {/if}
 {/each}
