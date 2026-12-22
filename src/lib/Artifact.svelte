@@ -12,8 +12,9 @@
     import DataTable from './DataTable.svelte'
     import Deferred from './Deferred.svelte'
     import PlotlyChart from './PlotlyChart.svelte'
+    import { Replaced } from './artifacts.js'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession, path: string, name?: string, at?: string | null }} */
+    /** @type {{ session: import('./session-view.js').SessionView, path: string, name?: string, at?: string | null }} */
     let { session, path, name = '', at = null } = $props()
 
     const IMAGE_TYPES = /** @type {Record<string, string>} */ ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' })
@@ -22,7 +23,7 @@
     const label = $derived(name || (path.split('/').at(-1) ?? path))
 
     /** The file's text, or for an image its object URL; null until read. */
-    /** @type {{ text?: string, url?: string, missing?: true } | null} */
+    /** @type {{ text?: string, url?: string, missing?: string } | null} */
     let file = $state(null)
     /** What was read last, so a re-read that finds the same leaves the
      *  rendering alone. */
@@ -37,15 +38,12 @@
     const PLACEHOLDER = /** @type {Record<string, number>} */ ({ plotly: 320, table: 400, image: 240, html: 322, cards: 140 })
 
     $effect(() => {
-        // an earlier reply's files are fixed at its commit; the latest's follow the files
-        if (at === null) void session.filesStamp
-        if (session.ws === null || !shown) return
-        let dead = false
         // as the reply's run left it: a name reused later shows its
         // newer version only in the replies after
-        const files = at === null ? Promise.resolve(session.ws) : session.viewAt(at)
-        files
-            .then((ws) => ws.files.read(path))
+        const reading = shown ? session.readPart(path, at) : null
+        if (reading === null) return
+        let dead = false
+        reading
             .then((bytes) => {
                 if (dead) return
                 const key = `${bytes.length}:${digest(bytes)}`
@@ -59,10 +57,10 @@
                     file = { text: new TextDecoder().decode(bytes) }
                 }
             })
-            .catch(() => {
+            .catch((e) => {
                 if (dead) return
                 lastKey = ''
-                file = { missing: true }
+                file = { missing: e instanceof Replaced ? e.message : `${path} isn't in the workspace now` }
             })
         return () => {
             dead = true
@@ -106,7 +104,7 @@
         {#if file === null}
             <div class="muted">loading {label}…</div>
         {:else if file.missing}
-            <div class="muted">{label}: {path} isn't in the workspace now</div>
+            <div class="muted">{label}: {file.missing}</div>
         {:else if kind === 'image'}
             <img src={file.url} alt={label} title={path} onload={() => (decoded = true)} onerror={() => (decoded = true)} />
         {:else if (kind === 'plotly' || kind === 'json') && looksLikePlotly(parsed)}

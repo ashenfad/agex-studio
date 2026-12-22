@@ -9,7 +9,7 @@ import { chromium } from "playwright";
 import { preview } from "vite";
 import { ScriptedProvider } from "agex-ts";
 import { settleFork } from "../src/lib/store.js";
-import { appsPage } from "./apps/apps-page.mjs";
+import { appsFile } from "./apps/apps-page.mjs";
 import { createChromiumRunner } from "./chromium/index.js";
 import { listenHub } from "./transport/server.mjs";
 import { openHubStore } from "./store.mjs";
@@ -45,7 +45,15 @@ on("cache", async () => "Cache: " + (await getCacheValue("total")).sum)
 on("keep", async () => { const kv = agex.kvStore(); await kv.set("k", new Uint8Array([7])); return "Kept " + (await kv.get("k"))[0] })
 </script>`;
 const step = fields => ({ kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0, ...fields });
-const model = new ScriptedProvider(messages => JSON.stringify(messages).includes("Double n.")
+// What an agent writes to show a chart and a table in its reply.
+const plot = `const months = ['Jan', 'Feb', 'Mar'];
+const s = { Northern: [-2, 0, 4], Southern: [23, 23, 21] };
+ui.temps = { data: Object.entries(s).map(([name, y]) => ({ type: 'scatter', mode: 'lines+markers', name, x: months, y })),
+    layout: { title: { text: 'Monthly temperature' } } };
+ui.rows = [{ month: 'Jan', degrees: -2 }, { month: 'Feb', degrees: 0 }];`;
+const model = new ScriptedProvider(messages => JSON.stringify(messages).includes("Plot it")
+    ? JSON.stringify(messages).includes("ui artifacts:") ? step({ text: "Here they are" }) : step({ tool_calls: [{ name: "run_ts", args: { code: plot } }] })
+    : JSON.stringify(messages).includes("Double n.")
     ? step({ tool_calls: [{ name: "run_ts", args: { code: "await task.success(n * 2)" } }] })
     : step({ text: "Hello from the Hub" }));
 const resources = new AsyncDisposableStack();
@@ -86,8 +94,22 @@ try {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     if (process.env.VERBOSE) page.on("console", line => console.log("·", line.text()));
-    await page.route("https://**/*", route => route.request().url().startsWith("https://apps.agex.studio/")
-        ? route.fulfill({ contentType: "text/html", body: appsPage }) : route.abort());
+    // The apps site as it was before it had a page that works offline,
+    // then with it. Service workers' own requests go through the context.
+    let offlinePage = false;
+    let internet = true;
+    const asked = [];
+    await page.context().route("https://**/*", async route => {
+        const url = new URL(route.request().url());
+        if (!internet || url.origin !== "https://apps.agex.studio") return route.abort();
+        asked.push(url.pathname);
+        const file = url.pathname === "/" || offlinePage ? await appsFile(url.pathname, origin) : null;
+        return route.fulfill(file ?? { status: 404, contentType: "text/html", body: "Not here" });
+    });
+    async function connected(yes) {
+        internet = yes;
+        await page.context().setOffline(!yes);
+    }
     const button = name => page.getByRole("button", { name, exact: true });
     const frame = page.frameLocator('iframe[title="App preview"]');
     const out = value => frame.locator("#out").getByText(value, { exact: true }).waitFor();
@@ -125,6 +147,7 @@ try {
     await frame.getByRole("heading", { name: "Notes" }).waitFor();
     await out("Ready");
     await note("From the Hub");
+    assert.deepEqual(asked, ["/installed/v1/", "/"]);
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 
     // Data goes both ways.
@@ -153,6 +176,15 @@ try {
     await click("task");
     await out("Task: 42");
 
+    // A chart and a table made in code show in the reply.
+    await page.getByLabel("Message", { exact: true }).fill("Plot it");
+    await button("Send").click();
+    await page.getByText("Here they are", { exact: true }).waitFor();
+    await page.locator(".artifact").getByRole("cell", { name: "Feb", exact: true }).waitFor();
+    assert.equal(await page.locator(".artifact").count(), 2);
+    assert.equal(await page.locator(".artifact").getByText(/isn't in the workspace/).count(), 0);
+    if (process.env.SHOT) await page.waitForTimeout(3000).then(() => page.screenshot({ path: process.env.SHOT.replace(".png", "-ui.png") }));
+
     // A new revision shows by itself. Its saved settings stay.
     await ws.files.write("app/index.html", app("Notes 2"));
     await ws.commit({});
@@ -161,8 +193,24 @@ try {
     await out("Ready");
     assert.notEqual(await frame.locator("#visits").innerText(), "Visit 1");
 
-    // Without the Hub, from a page opened anew.
+    // With no internet, and the apps site's page never saved here.
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+    await connected(false);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByText(/can’t open without a connection yet/).waitFor();
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace(".png", "-offline.png") });
+    // It opens by itself once there is, and is saved for the next time.
+    offlinePage = true;
+    await connected(true);
+    await out("Ready");
+    const saved = () => page.frames().find(f => f.url().startsWith("https://apps.agex.studio/"))
+        .evaluate(async () => (await navigator.serviceWorker.getRegistration("/installed/v1/"))?.active?.state);
+    await until(async () => await saved() === "activated", "The apps site's page was never saved");
+
+    // Without the Hub or any network, from a page opened anew.
     await server.close();
+    await connected(false);
+    asked.length = 0;
     await page.reload({ waitUntil: "domcontentloaded" });
     await out("Ready");
     await note("Later");
@@ -185,6 +233,9 @@ try {
     }
     await remove("home");
     await page.getByText(/changes here that the Hub doesn’t have/).waitFor();
+    // The app saw to its own data. Nothing came from the apps site.
+    assert.deepEqual(asked, []);
+    await connected(true);
     await listen();
     await connect();
     await until(async () => (await rows()).length === 4, "What was written offline never reached the Hub");
@@ -230,7 +281,7 @@ try {
     await button("Forget Hub").click();
     await until(async () => { const left = await kept(); return !left.databases && !left.saved; }, "Forgetting the Hub left its apps' data");
     assert.deepEqual(errors, []);
-    console.log("An app's data, tables, cache, model, tasks, new revisions, offline use and removal passed.");
+    console.log("An app's data, tables, cache, model, tasks, new revisions, removal, and use with no network passed.");
 } catch (error) {
     if (page && !page.isClosed()) {
         console.error((await page.locator("body").innerText()).slice(0, 900));

@@ -7,8 +7,8 @@
     import { notesIn } from './notes.js'
     import TurnOpening from './TurnOpening.svelte'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession | null, prompt: string, parts: import('./session.svelte.js').LivePart[] }} */
-    let { session, prompt, parts } = $props()
+    /** @type {{ session: import('./session.svelte.js').ChatSession | null, view: import('./session-view.js').SessionView, prompt: string, parts: import('./session.svelte.js').LivePart[] }} */
+    let { session, view, prompt, parts } = $props()
 
     const items = $derived(
         parts.flatMap((part) => {
@@ -27,6 +27,6 @@
 <!-- a woken turn's opening comes as it starts: until then, nothing -->
 {#if prompt !== ''}<TurnOpening {session} text={prompt} />{/if}
 <div class="agent">
-    <AgentItems {session} {items} streaming />
+    <AgentItems {session} {view} {items} streaming />
 </div>
 

@@ -320,7 +320,8 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
     async function create(name) {
         if (name.includes(".") || !await store.exists(name)) throw new Error("No such session");
         const ws = await store.open(name, { profile: {
-            code: { worker },
+            // `ui.chart = spec`: shown in the reply
+            code: { worker, ui: true },
             commands: background ? scheduleCommands({
                 timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                 hold: background.hold,
