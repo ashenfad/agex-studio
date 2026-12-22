@@ -109,6 +109,7 @@ describe("the file facts", () => {
         expect(out.text).toBe("[1.0:] la");
         expect(out.usage).toEqual({ cost: 0.04 });
         await expect(gatherStream("t", new Response(`data: ${JSON.stringify({ error: { message: "nope" } })}\n`))).rejects.toThrow("t: nope");
+        await expect(gatherStream("t", new Response(`data: ${JSON.stringify({ error: { message: "nope" } })}\n`), false)).rejects.toThrow("t: the provider failed it");
     });
 });
 
@@ -155,12 +156,9 @@ describe("media", () => {
         const pcm = () => new Response(new Uint8Array(48000), { headers: { "content-type": "audio/pcm;rate=24000;channels=1" } });
         /** @type {any[]} */
         const encoded = [];
-        const opus = {
-            can: async () => true,
-            encode: async (/** @type {Uint8Array} */ bytes, /** @type {number} */ rate, /** @type {number} */ channels) => {
-                encoded.push({ length: bytes.length, rate, channels });
-                return new Uint8Array([0x4f, 0x67, 0x67, 0x53]);
-            },
+        const opus = async (/** @type {Uint8Array} */ bytes, /** @type {number} */ rate, /** @type {number} */ channels) => {
+            encoded.push({ length: bytes.length, rate, channels });
+            return new Uint8Array([0x4f, 0x67, 0x67, 0x53]);
         };
         const { ws, files } = fakeWs();
         const out = await new Media(ws, { fetchImpl: stub(pcm).fetchImpl, opus }).speech({ text: "Hi", path: "vo/a.ogg" });
@@ -168,7 +166,7 @@ describe("media", () => {
         expect(encoded).toEqual([{ length: 48000, rate: 24000, channels: 1 }]);
         expect(files.get("/workspace/vo/a.ogg")).toEqual(new Uint8Array([0x4f, 0x67, 0x67, 0x53]));
 
-        const without = { ...opus, can: async () => false };
+        const without = async () => null;
         const fallback = await new Media(ws, { fetchImpl: stub(pcm).fetchImpl, opus: without }).speech({ text: "Hi", path: "vo/b.ogg" });
         expect(fallback).toEqual({ path: "/workspace/vo/b.wav", seconds: 1 });
         expect(files.get("/workspace/vo/b.wav")?.length).toBe(48044);

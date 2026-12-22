@@ -1,16 +1,24 @@
 ---
 name: browsing
-description: Search and compare many sites in the person's own browser (hotels, flights, products, listings) through the studio's browser extension — one sites card up front, one site learned by hand with the browser tool, the rest searched from run_ts code at once with each page read by an agex.task, delegates for sites that need driving step by step, a blocked site (a CAPTCHA, a login) handed to the person and rerun, and stopping before anything that books or pays. Read it before a task that visits more than one or two sites.
+description: Search and compare many sites <!--tab-->in the person's own browser <!--/tab--><!--hub-->in the Hub's own browser <!--/hub-->(hotels, flights, products, listings) <!--tab-->through the studio's browser extension <!--/tab-->— one sites card up front, one site learned by hand with the browser tool, the rest searched from run_ts code at once with each page read by an agex.task, delegates for sites that need driving step by step, a blocked site (a CAPTCHA, a login) <!--tab-->handed to the person and rerun<!--/tab--><!--hub-->left out and reported<!--/hub-->, and stopping before anything that books or pays. Read it before a task that visits more than one or two sites.
 ---
 
 # Browsing
 
+<!--tab-->
 The session's tabs are real tabs in the person's browser, in the
 background, signed in wherever they are. You reach them two ways, and
 both work in the same tabs:
+<!--/tab-->
+<!--hub-->
+Your tabs are in the Hub's own browser, on the person's computer, with
+nobody at it. They're signed out everywhere and open only https pages,
+and a page runs only while a call works in it. The person can't see or
+reach them. You reach them two ways, and both work in the same tabs:
+<!--/hub-->
 
 - **the `browser` tool**, for steps you take one at a time and look at:
-  learning a site, filling a form, handing a tab to the person;
+  learning a site, filling a form<!--tab-->, handing a tab to the person<!--/tab-->;
 - **`browser` in run_ts**, for many sites at once, from code, where each
   page stays in a variable instead of your context.
 
@@ -144,9 +152,18 @@ console.log(JSON.stringify({
   without prices may load them per card: open one hotel's own page, or
   look with the browser tool's screenshot. A screenshot costs far more
   than text: for what a page says, read it (`maxChars` for its start).
+<!--tab-->
 - **Keep the fan-out to the sites asked for**, a dozen or so at most at
   once. Close the tabs you're done with (`tab.close()`); leave open the
   ones you report, so the person can look.
+<!--/tab-->
+<!--hub-->
+- **Keep the fan-out to the sites asked for.** You can have eight tabs
+  open, and another is refused: for more sites, go eight at a time, and
+  close each tab once it's read (`tab.close()`). One unused for 15
+  minutes closes by itself. The person can't look at your tabs, so
+  report each page's link.
+<!--/hub-->
 - **Wait through the tab, not with a timer.** Code has about 30 seconds of
   its own time a run; a call on a tab (`waitFor`, `read`) is the
   browser's time, and doesn't count. `await new Promise((r) =>
@@ -156,21 +173,27 @@ console.log(JSON.stringify({
   yourself (sections 1 and 5). A page that went on to another domain
   reads with `blocked` (the load the browser stopped): ask for that
   domain, saying why. A sign-in wall comes back in the task's `note`:
-  hand that tab to the person (section 5).
+  <!--tab-->hand that tab to the person<!--/tab--><!--hub-->that site is blocked here<!--/hub--> (section 5).
 
 ## 4. Delegates, for sites driven step by step
 
 A site that takes no search in its URL, and needs several steps of form
 and date picker, is a delegate's: one site each, with its own context.
+<!--tab-->
 Brief it with the site, the search, what to report, and which tabs are
 its: the tabs it opens itself. Two agents working in one tab undo each
 other's steps.
+<!--/tab-->
+<!--hub-->
+Brief it with the site, the search and what to report. Its tabs are its
+own, apart from yours, and gone once it answers, so ask it for links.
+<!--/hub-->
 
 ```
 ws-sessions ask "On ihg.com, find hotels in Lisbon for December 3 to 6 2026, two adults: each hotel's
-nightly price and whether rooms are free. Open a tab of your own for it; don't use other tabs.
-Check the dates show on the results page. If a CAPTCHA, a login or a bot check stops you, stop and
-answer with the tab's id and what you had done. Don't book or reserve anything."
+nightly price and whether rooms are free. <!--tab-->Open a tab of your own for it; don't use other tabs. <!--/tab-->Check the
+dates show on the results page. If a CAPTCHA, a login or a bot check stops you, stop and answer
+with the <!--tab-->tab's id<!--/tab--><!--hub-->page's link<!--/hub--> and what you had done. Don't book or reserve anything."
 ```
 
 A delegate can't ask the person anything: it stops at a blocker, or at a
@@ -178,6 +201,15 @@ step that needs the person's yes, and says so in its answer.
 
 ## 5. A blocked site
 
+<!--hub-->
+From code, a blocked site is marked and the rest go on. A bot check may
+clear by itself: wait, and read the tab once more. Nobody can get past a
+CAPTCHA or a login in these tabs, so don't try, and don't look for a way
+round one. Get the same thing from another source if there is one, give
+the person the link to open themselves, and say in your report what you
+couldn't read.
+<!--/hub-->
+<!--tab-->
 From code, a blocked site is marked and the rest go on. Once the
 fan-out is done, hand each blocked tab to the person:
 
@@ -200,6 +232,7 @@ If the browser is stopped (the person cancelled Chrome's debugging bar,
 which stops your work in every tab, not one), every call fails saying
 so. Your next browser tool call asks them whether you may go on; from
 code, return it and make that call.
+<!--/tab-->
 
 ## 6. Stop before anything that commits
 
@@ -209,15 +242,20 @@ click Book or Reserve unless the person asked you to book. When they
 did, the browser tool asks them first ("Click button "Reserve"", on its
 page) and takes the step only on their yes; a no means don't, by any
 route. Code and delegates never take such a step.
+<!--hub-->
+Your tabs are signed out, so what needs an account is the person's to
+finish, from the link.
+<!--/hub-->
 
 ## 7. Report
 
 A table: each site, what it offered (hotel, price, per night or the
-stay, available), and the link or tab. Then what you couldn't get and
+stay, available), and the <!--tab-->link or tab<!--/tab--><!--hub-->link<!--/hub-->. Then what you couldn't get and
 why: a site blocked and skipped, a domain not allowed, rates that didn't
 load. Say where prices aren't comparable (per night against the whole
 stay, with or without taxes).
 
+<!--tab-->
 ## A tab the person shares
 
 The person can share a tab of their own with the session, from the
@@ -252,10 +290,19 @@ step says the tab moved: tell the person, who can take it back or share
 it again. Keep what you read there in the session: don't send it to
 another site, or put it in something published, unless the person asks.
 
+<!--/tab-->
 ## If you are a delegate
 
+<!--tab-->
 Work in tabs you opened, or one the agent that asked you named (a tab
 the person shared). Stop at a CAPTCHA, a login, a bot check, a step
 that would commit, or a page you need the person to share, and answer
-with the tab's id, what you had done and what you need. Your answer goes to the agent that asked you, which
+with the tab's id, what you had done and what you need.
+<!--/tab-->
+<!--hub-->
+Stop at a CAPTCHA, a login, a bot check or a step that would commit, and
+answer with the page's link, what you had done and what you need. The
+agent that asked you can't reach your tabs.
+<!--/hub-->
+Your answer goes to the agent that asked you, which
 asks the person and resumes you.

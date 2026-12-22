@@ -13,6 +13,7 @@ import { VARIABLES_KEY, applyVariables, namesTaken, variablesOf, withoutKeys } f
 import { DEFAULTS } from "../src/lib/settings.js";
 import { hubPrimer, hubProfile, hubTools } from "./agent.mjs";
 import { needsOf, testFetch } from "./apps/keys.mjs";
+import { browserOf } from "./browser/pages.js";
 import { createPublicFetch } from "./browser/public-fetch.js";
 import { Delegates, codeTasks } from "./delegation.mjs";
 
@@ -491,8 +492,10 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
         let variables = {};
         const secrets = () => keys.agentSecrets(name);
         const shown = () => withoutKeys(variables, secrets());
+        const tabs = new Map();
         const profile = hubProfile({
-            worker, db: apps?.dbHost(name), agex, hold: background?.hold, network, openPdf: runner.openPdf, router,
+            worker, db: apps?.dbHost(name), agex, hold: background?.hold, network, openPdf: runner.openPdf, opus: runner.opus,
+            bundle: runner.bundle, browser: browser && browserOf(tabs), router,
             secrets, variables: shown,
         });
         const ws = await store.open(name, { profile });
@@ -524,7 +527,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             // A delegate tests its own app and browses in tabs of its own,
             // on the sites its session may see. It can't ask the owner.
             const toolsFor = (ws, asks) => [
-                ...(browser ? [...browser.tools({ ws, allowedSites: sites, reach: reach(ws), asks }), approvals.tool(ws.session)] : []),
+                ...(browser ? [...browser.tools({ ws, allowedSites: sites, reach: reach(ws), asks, tabs }), approvals.tool(ws.session)] : []),
                 ...hubTools({ name: ws.session, delegate: !asks, keys, asks, variables: () => variables, setVariables }),
             ];
             const tools = toolsFor(ws, approvals);

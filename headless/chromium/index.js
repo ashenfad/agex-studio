@@ -4,6 +4,8 @@
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { z } from "zod";
+import { bundle } from "./esbuild.js";
+import { speechToOpus } from "./opus.js";
 import { ESM, createPackages } from "./packages.js";
 import { openPdf } from "./pdf.js";
 
@@ -198,6 +200,10 @@ export function createChromiumRunner({ executablePath, packages = createPackages
         worker: { target: "browser", url: entry, factory },
         /** For `pdfHost`. @param {Uint8Array} data */
         openPdf: async (data) => openPdf(await launched(), packages, data),
+        /** For `mediaHost`. @type {typeof import("../../src/lib/ogg-opus.js").speechToOpus} */
+        opus: async (pcm, rate, channels) => speechToOpus(await launched(), pcm, rate, channels),
+        /** For `esbuildCommand`. @type {typeof import("../../src/lib/esbuild-bridge.js").runEsbuild} */
+        bundle: async (args) => bundle(await launched(), packages, args),
         async close() {
             closed = true;
             const browser = await opening;

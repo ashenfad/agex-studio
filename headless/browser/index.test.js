@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { serveApps } from "../apps/apps-page.mjs";
+import { BrowserHost, STUB } from "../../src/lib/browser-host.js";
 import { createManagedBrowser } from "./index.js";
+import { browserOf } from "./pages.js";
 import { dialPublic } from "./proxy.js";
 
 it("rejects unsupported actions and missing grants before browser startup", async () => {
@@ -254,6 +256,65 @@ describe.runIf(process.env.CHROME)("real pages", () => {
         sites = ["example.org"];
         expect((await one.call({ tab: 1, actions: [{ read: true }] })).text).toContain("no such tab");
     }, 30000);
+
+    describe("from code", () => {
+        /** What code reaches as `browser`, in `session`'s tabs or its fork's. */
+        const code = (tabs, session) => {
+            const host = new BrowserHost(session, browserOf(tabs)({ session }));
+            const remote = new Proxy({}, { get: (_, method) => async (...args) => structuredClone(await host[method](...args)) });
+            return (0, eval)(STUB)(remote);
+        };
+
+        it("reads many pages at once and works in them, in the tool's own tabs", async () => {
+            const tabs = new Map();
+            const [, browser] = hub.tools({ ws: { session: "home" }, allowedSites: () => sites, asks: nobody, tabs });
+            const { open, tab } = code(tabs, "home.call-a1b2c3");
+            const read = await Promise.all(["/", "/form", "/lazy"].map(async (path) => {
+                const at = await open("https://example.org" + path);
+                await at.waitFor({ selector: "body" });
+                return [at, await at.read({ settle: true })];
+            }));
+            expect(read.map(([, page]) => page.title)).toEqual(["Scores", "Book a room", "Lazy"]);
+            expect(read[0][1].text).toContain("Blazers 112, Lakers 104");
+            const [form, page] = read[1];
+            await form.type(page.find("Where"), "Lisbon", { submit: true });
+            expect((await form.read()).text).toContain("Hotels in Lisbon");
+            // The tool sees the tab where code left it, and code's older read is stale after the tool's.
+            expect((await browser.call({ tab: form.id, actions: [{ read: true }] })).text).toContain("Hotels in Lisbon");
+            await expect(form.click(1)).rejects.toThrow("(stale)");
+            await tab(read[2][0].id).close();
+            expect((await browser.call({ actions: [{ tabs: true }] })).text).not.toContain("Lazy");
+        }, 40000);
+
+        it("asks nobody: a step that commits and a site that isn't allowed are refused", async () => {
+            const confirm = vi.fn(async () => true);
+            const tabs = new Map();
+            hub.tools({ ws: { session: "home" }, allowedSites: () => sites, asks: { confirm }, tabs });
+            const browser = code(tabs, "home");
+            const form = await browser.open("https://example.org/form");
+            const page = await form.read();
+            await expect(form.click(page.find("Reserve"))).rejects.toThrow(/\(confirm\): code never takes a step that commits/);
+            await expect(form.type(page.find("Card name"), "A", { submit: true })).rejects.toThrow("(confirm)");
+            await expect(form.goto("https://other.test/")).rejects.toThrow(/no grant for other\.test \(not-granted\): code can't ask/);
+            await expect(browser.open("https://example.org/away")).rejects.toThrow("(not-granted)");
+            await expect(browser.open("http://127.0.0.1/")).rejects.toThrow("only https sites");
+            expect((await form.read()).text).not.toContain("reserved");
+            expect(confirm).not.toHaveBeenCalled();
+        }, 30000);
+
+        it("gives each agent its own tabs, eight at most, and a task's helper none", async () => {
+            const tabs = new Map();
+            for (const session of ["home", "home.scout"]) hub.tools({ ws: { session }, allowedSites: () => sites, tabs });
+            const [home, scout] = ["home.call-a1b2c3", "home.scout.call-d4e5f6"].map((session) => code(tabs, session));
+            const opened = await Promise.allSettled(Array.from({ length: 10 }, () => home.open("https://example.org/results?new")));
+            expect(opened.filter(({ status }) => status === "fulfilled")).toHaveLength(8);
+            expect(opened.find(({ status }) => status === "rejected").reason.message).toContain("8 tabs are open");
+            expect(await home.tabs()).toHaveLength(8);
+            expect(await scout.tabs()).toEqual([]);
+            await expect(scout.tab(1).read()).rejects.toThrow("no such tab");
+            await expect(code(tabs, "pick-1a2b3c4d").tabs()).rejects.toThrow("has no browser tabs");
+        }, 40000);
+    });
 
     it("stops a page between calls", async () => {
         const browser = tab();

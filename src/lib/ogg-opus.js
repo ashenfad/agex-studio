@@ -1,7 +1,8 @@
 /**
  * Speech as Opus in an Ogg file (RFC 7845): the browser's own encoder
  * (WebCodecs `AudioEncoder`), wrapped in the pages every browser plays.
- * About a tenth the size of the same speech as 16-bit WAV.
+ * About a tenth the size of the same speech as 16-bit WAV. It imports
+ * nothing, so the Hub loads this file as it is in a page of its browser.
  */
 
 /** Opus's granule clock: positions count 48kHz samples, whatever the
@@ -28,6 +29,12 @@ export async function canEncodeOpus(rate, channels) {
 
 /** @param {number} rate @param {number} channels */
 const opusConfig = (rate, channels) => ({ codec: "opus", sampleRate: rate, numberOfChannels: channels, bitrate: SPEECH_BITRATE });
+
+/** `encodeOpus`, or null where this browser can't.
+ *  @param {Uint8Array} pcm @param {number} rate @param {number} channels */
+export async function speechToOpus(pcm, rate, channels) {
+    return (await canEncodeOpus(rate, channels)) ? encodeOpus(pcm, rate, channels) : null;
+}
 
 /**
  * 16-bit little-endian PCM as an Ogg Opus file, by the browser's encoder

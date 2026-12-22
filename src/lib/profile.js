@@ -5,9 +5,9 @@
  */
 
 import workerUrl from "@agex-ts/world/worker?worker&url";
-import { commandFactory, curlCommand, httpHost, scheduleCommands, wsGit, wsPs } from "@agex-ts/world";
+import { curlCommand, httpHost, scheduleCommands, wsGit, wsPs } from "@agex-ts/world";
 import { AGEX_GUIDE, Agent, AiSdkProvider, agentTasks } from "agex-ts";
-import { runEsbuildCommand } from "./esbuild-terminal.js";
+import { esbuildCommand } from "./esbuild-terminal.js";
 import { buildModel, thinkingOf, visionOf } from "./model.js";
 import { dbHost } from "./agent-db.js";
 import { mediaHost } from "./media.js";
@@ -19,16 +19,11 @@ import { SKILLS } from "./skills/index.js";
 import { liveVariables, withoutKeys } from "./variables.js";
 import { vault } from "./vault.svelte.js";
 import { webHost } from "./web.js";
+import { browser } from "./browser.js";
 import { browserHost } from "./browser-host.js";
 
-/** `esbuild`, a terminal command: bundles JSX/TSX under app/ (and
- *  helpers/) for the preview. esbuild-wasm loads on its first use. */
-const esbuild = commandFactory(
-    () => async (ctx) => {
-        await runEsbuildCommand(ctx, async (args) => (await import("./esbuild-bridge.js")).runEsbuild(args));
-    },
-    { description: "esbuild <entry> --outfile=<out>: bundle JSX/TSX under app/ into a module the preview loads (esbuild --help)" },
-);
+/** esbuild-wasm loads on its first use. */
+const esbuild = esbuildCommand(async (args) => (await import("./esbuild-bridge.js")).runEsbuild(args));
 
 /**
  * The model agent-defined tasks run on: whatever the settings say when
@@ -105,7 +100,7 @@ export const PROFILE = {
         // `ui.chart = spec`: shown in the reply
         ui: true,
     },
-    hostObjects: { web: webHost(), media: mediaHost(), pdf: pdfHost(), db: dbHost(), http: httpHost({ fetch: agentFetch }), browser: browserHost(), agex },
+    hostObjects: { web: webHost(), media: mediaHost(), pdf: pdfHost(), db: dbHost(), http: httpHost({ fetch: agentFetch }), browser: browserHost(() => browser), agex },
     // ws-git: the agent's own git, which brings a delegate's work back;
     // ws-ps: its calls still running (a test, a delegate), to list and kill
     commands: {

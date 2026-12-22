@@ -123,7 +123,7 @@ export const getDocument = ({ data }) => ({ promise: data[0] === 0x25 ? Promise.
     },
 }) : Promise.reject(new Error("Invalid PDF structure")) });`;
 
-test("PDFs, each in an offline browser of its own", { timeout: 30000 }, async (t) => {
+test("PDFs and speech, each in an offline browser of its own", { timeout: 30000 }, async (t) => {
     const packages = createPackages({ fetch: async () => new Response(pdfjs, { headers: { "content-type": "text/javascript" } }) });
     const runner = createChromiumRunner({ executablePath: process.env.CHROME, packages });
     t.after(() => runner.close());
@@ -136,6 +136,11 @@ test("PDFs, each in an offline browser of its own", { timeout: 30000 }, async (t
     await pdf.close();
     await assert.rejects(runner.openPdf(new Uint8Array([1])), { message: "Invalid PDF structure" });
 
+    // Speech, in one too: null where Chromium can't encode it.
+    const pcm = new Uint8Array(new Int16Array(24_000).buffer);
+    assert.equal(Buffer.from(await runner.opus(pcm, 24_000, 1)).toString("latin1", 0, 4), "OggS");
+    assert.equal(await runner.opus(pcm, 7, 1), null);
+
     const browser = await chromium.launch({ executablePath: process.env.CHROME, chromiumSandbox: true });
     t.after(() => browser.close());
     const stuck = await openPdf(browser, packages, new Uint8Array([0x25]), 500);
@@ -145,4 +150,5 @@ test("PDFs, each in an offline browser of its own", { timeout: 30000 }, async (t
     const away = createChromiumRunner({ executablePath: process.env.CHROME, packages: createPackages({ fetch: async () => { throw new Error("offline"); } }) });
     t.after(() => away.close());
     await assert.rejects(away.openPdf(new Uint8Array([0x25])), /couldn't download pdf\.js/);
+    await assert.rejects(away.bundle({ files: {}, entryPoint: "app/index.jsx" }), /couldn't download esbuild/);
 });

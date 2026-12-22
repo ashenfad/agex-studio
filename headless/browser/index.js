@@ -70,12 +70,13 @@ export function createManagedBrowser({ executablePath, dial, args = [], serveApp
     }
     return {
         /** `reach` is what an app under test may call (`test-app.mjs`), and
-         *  `asks` asks the session's owner (`../approvals.mjs`). */
-        tools({ ws, allowedSites = () => [], reach, asks }) {
-            return [
-                testAppTool({ newContext, ws, reach, serveApps }),
-                browsing(ws?.session ?? "", new Pages(newContext, allowedSites, options), asks),
-            ];
+         *  `asks` asks the session's owner (`../approvals.mjs`). `tabs`
+         *  keeps the session's, for its code (`browserOf` in `pages.js`). */
+        tools({ ws, allowedSites = () => [], reach, asks, tabs }) {
+            const name = ws?.session ?? "";
+            const pages = new Pages(newContext, allowedSites, options);
+            tabs?.set(name, pages);
+            return [testAppTool({ newContext, ws, reach, serveApps }), browsing(name, pages, asks)];
         },
         async close() {
             closed = true;

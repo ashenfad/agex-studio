@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { curlCommand, httpHost, scheduleCommands, wsGit, wsPs } from "@agex-ts/world";
 import { HUB_LACKS } from "../src/lib/abilities.js";
+import { browserHost } from "../src/lib/browser-host.js";
+import { esbuildCommand } from "../src/lib/esbuild-terminal.js";
+import { mediaHost } from "../src/lib/media.js";
 import { pdfHost } from "../src/lib/pdf.js";
 import { primerFor } from "../src/lib/primer-text.js";
 import { requestSecretTool } from "../src/lib/request-secret.js";
@@ -35,32 +38,34 @@ const NO_ROUTER = { options: { account: () => ({ key: null, missing: "this Hub h
 
 /** What a session's world opens with. `db` is its database's host
  *  object, `agex` its code's helpers, `hold` says why a schedule may not
- *  run, `network` is the public web's `fetch` and `openPdf` the Hub's own
- *  way to read a PDF. `router` is its OpenRouter account. `secrets` and
- *  `variables` give its keys and configuration as they are now. */
-export function hubProfile({ worker, db, agex, hold, network, openPdf, router = NO_ROUTER, secrets, variables }) {
+ *  run, `network` is the public web's `fetch`, and `openPdf`, `opus` and
+ *  `bundle` the Hub's own ways to read a PDF, encode speech and run
+ *  esbuild. `router` is its OpenRouter account, and `browser` gives the
+ *  tabs that a workspace's code works in. `secrets` and `variables` give
+ *  its keys and configuration as they are now. */
+export function hubProfile({ worker, db, agex, hold, network, openPdf, opus, bundle, browser, router = NO_ROUTER, secrets, variables }) {
     return {
         ...(secrets && { secrets }), ...(variables && { variables }),
         // `ui.chart = spec`: shown in the reply
         code: { worker, resolve: name => ESM + "/" + name, ui: true },
         commands: {
-            curl: curlCommand({ fetch: network }), "ws-git": wsGit, "ws-ps": wsPs,
+            esbuild: esbuildCommand(bundle), curl: curlCommand({ fetch: network }), "ws-git": wsGit, "ws-ps": wsPs,
             ...(hold && scheduleCommands({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, hold })),
         },
         hostObjects: {
-            web: webHost(router.options), pdf: pdfHost(openPdf), http: httpHost({ fetch: network }),
-            ...(db && { db }), ...(agex && { agex }),
+            web: webHost(router.options), media: mediaHost({ ...router.options, opus }), pdf: pdfHost(openPdf), http: httpHost({ fetch: network }),
+            ...(db && { db }), ...(browser && { browser: browserHost(browser) }), ...(agex && { agex }),
         },
         skills: skills ??= readSkills(),
     };
 }
 
 /** What its agent is told first. A delegate can't set schedules.
- *  `router`: `web` has an account to run on.
+ *  `router`: `web` and `media` have an account to run on.
  *  @param {ReturnType<typeof hubProfile>} profile */
 export function hubPrimer(profile, tools, { delegate = false, router = false } = {}) {
     return primerFor({
-        hub: true, router, hosts: Object.keys(profile.hostObjects), tools: tools.map(({ name }) => name),
+        hub: true, router, browser: true, hosts: Object.keys(profile.hostObjects), tools: tools.map(({ name }) => name),
         delegates: true, schedules: !delegate && Object.hasOwn(profile.commands, "ws-cron"),
     });
 }

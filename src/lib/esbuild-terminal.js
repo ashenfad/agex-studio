@@ -5,8 +5,9 @@
  * sources into runnable JS for the app preview.
  *
  * Exports are split into pure helpers + a single orchestrator for
- * testability. The actual `runEsbuild` import is injected into the
- * orchestrator rather than imported here, so tests can run end-to-end
+ * testability. The actual `runEsbuild` is injected into the
+ * orchestrator rather than imported here: local Studio's runs in its
+ * page, the Hub's in one of its browser's, and tests run end-to-end
  * against a stub without pulling in the ~10MB esbuild-wasm bundle.
  *
  * The orchestrator throws plain `Error` for usage / config / build
@@ -17,6 +18,7 @@
  * fill (a build is a single atomic call, with no incremental stdout).
  */
 
+import { commandFactory } from "@agex-ts/world";
 import { bytesToBase64 } from "./bytes.js";
 
 /** Source extensions esbuild understands as text. */
@@ -293,3 +295,14 @@ export async function runEsbuildCommand(ctx, runEsbuild) {
         `esbuild: bundled ${entry} → ${outfile} (${contents.length} bytes)\n`,
     );
 }
+
+/**
+ * `esbuild`, a terminal command: bundles JSX/TSX under app/ (and
+ * helpers/) for the preview, with `runEsbuild`.
+ *
+ * @param {Parameters<typeof runEsbuildCommand>[1]} runEsbuild
+ */
+export const esbuildCommand = (runEsbuild) => commandFactory(
+    () => (ctx) => runEsbuildCommand(ctx, runEsbuild),
+    { description: "esbuild <entry> --outfile=<out>: bundle JSX/TSX under app/ into a module the preview loads (esbuild --help)" },
+);

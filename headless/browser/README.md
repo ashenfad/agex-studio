@@ -35,6 +35,12 @@ extension's code for reading a page and taking a step in it (`outline.js`,
   context of its own. The person can't reach them, so there's no `handoff`.
   A CAPTCHA or a login ends the way there. Some sites turn away a headless
   browser, which doesn't hide that it is one.
+- **The agent's code reaches the same tabs** (`browser` in `run_ts`), as
+  local Studio's does (`src/lib/browser-host.js`), on the same grants. It
+  never asks the owner: a step that commits is refused, and so is a site
+  that isn't allowed. A delegate's code has the delegate's tabs, and an
+  `agex.task` helper has none. Give each `tools()` of a session the same
+  `tabs` map, and `browserHost(browserOf(tabs))` finds them.
 - **A step that commits** (book, pay, send, …) waits for the owner's yes on
   a card in `/hub/` (`../approvals.mjs`). It's the extension's guard rail, by
   the control's name, with the same gaps. The tab stays open and asleep

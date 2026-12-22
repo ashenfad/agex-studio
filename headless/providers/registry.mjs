@@ -89,12 +89,13 @@ function protectedModel(model) {
     return wrapped;
 }
 
-/** OpenRouter for the agent's own tools (`web`), on the Hub's key.
+/** OpenRouter for the agent's own tools (`web`, `media`), on the Hub's key.
  *  A refusal keeps its status, never its body, as a model's does. */
 function routerFor(key, send) {
     return {
         ready: key !== undefined,
         options: {
+            reasons: false,
             account: () => ({ key: key ?? null, missing: "the Hub has no OpenRouter key; the person can set OPENROUTER_API_KEY in the Hub's .env and restart it" }),
             async fetchImpl(url, init) {
                 const response = await send(url, init);
