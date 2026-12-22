@@ -6,14 +6,17 @@
     import { checkMinter, minterSetups } from './minter-client.js'
     import { PHONIC_VOICES, checkPhonic } from './phonic-service.js'
 
-    /** @type {{ settings: import('./settings.js').Settings }} */
-    let { settings: s = $bindable() } = $props()
+    /** `hub`: calls about a Hub's sessions, which run on Phonic with the
+     *  key it keeps.
+     *  @type {{ settings: import('./settings.js').Settings, hub?: import('./hub/hub-calls.svelte.js').HubCalls }} */
+    let { settings: s = $bindable(), hub } = $props()
 
-    const service = $derived(serviceOf(s).id)
+    const service = $derived(hub ? 'phonic' : serviceOf(s).id)
     /** @type {boolean | null} */
     let paired = $state(null)
     const config = $derived.by(() => {
         if (!s.personaCalls) return null
+        if (hub) return hub.why ? null : /** @type {const} */ ({ service: 'hub', voice: s.phonicVoice })
         if (service === 'gpt-live') {
             return /** @type {const} */ ({ service: 'gpt-live', key: s.openaiKey.trim(), model: s.liveModel || LIVE_MODEL, voice: s.liveVoice || LIVE_VOICES[0] })
         }
@@ -38,7 +41,8 @@
         /** @type {{ ok: boolean, text: string }} */
         let result
         try {
-            if (checked.service === 'gpt-live') result = await checkLive(checked)
+            if (checked.service === 'hub') result = await /** @type {NonNullable<typeof hub>} */ (hub).check()
+            else if (checked.service === 'gpt-live') result = await checkLive(checked)
             else if (checked.service === 'nuance') {
                 const [status, entries] = await Promise.all([
                     checkMinter(checked.url, fetch, checked.setup),
@@ -60,6 +64,9 @@
         Enable calls
     </label>
     {#if s.personaCalls}
+        {#if hub}
+            <p class="hint">Calls run on Phonic, with the PHONIC_API_KEY in the Hub’s .env. Your voice goes from this device to Phonic directly.</p>
+        {:else}
         <label class="row">
             <span>Call service</span>
             <select class="input" value={service} onchange={(e) => (s.callService = e.currentTarget.value)}>
@@ -73,6 +80,7 @@
             </label>
         {:else}
             <HelperPairing url={s.helperUrl} bind:paired />
+        {/if}
         {/if}
 
         {#if service === 'nuance' && setups.length > 0}
@@ -105,6 +113,7 @@
             </button>
             <a href={service === 'gpt-live' ? '/docs/#openai' : '/docs/#calls'} target="_blank" rel="noreferrer">Setup and billing</a>
         </div>
+        {#if hub?.why}<p class="hint">{hub.why}</p>{/if}
         {#if activeTest?.result}
             <p class="hint" class:warn={!activeTest.result.ok} role="status">{activeTest.result.text}</p>
         {/if}
@@ -117,7 +126,7 @@
                         <span>Model override</span>
                         <input class="input" bind:value={s.liveModel} placeholder={LIVE_MODEL} spellcheck="false" autocomplete="off" />
                     </label>
-                {:else}
+                {:else if !hub}
                     <label class="row">
                         <span>Helper URL</span>
                         <input class="input" bind:value={s.helperUrl} placeholder="http://127.0.0.1:8791" spellcheck="false" autocomplete="off" />
@@ -131,10 +140,12 @@
                     </span>
                 </label>
                 <p class="hint">Agent activity keeps the call on hold.</p>
-                <label class="check">
-                    <input type="checkbox" bind:checked={s.callVoiceApprovals} />
-                    Approve site access by voice
-                </label>
+                {#if !hub}
+                    <label class="check">
+                        <input type="checkbox" bind:checked={s.callVoiceApprovals} />
+                        Approve site access by voice
+                    </label>
+                {/if}
             </div>
         </details>
     {/if}

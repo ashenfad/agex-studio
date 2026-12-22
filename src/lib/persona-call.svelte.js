@@ -112,6 +112,47 @@ export const MOVED = (title) =>
 /** How often a call on hold looks whether it has waited long enough. */
 export const HOLD_CHECK_MS = 30_000;
 
+/**
+ * What a call needs of its page.
+ *
+ * @typedef {object} CallDeps
+ * @property {() => Channel} [open]  a channel for one call, on the service the settings choose
+ * @property {(name: string) => Promise<CallSession | null>} [find]  a session open in this page, by name
+ * @property {(name: string) => Promise<import("./call-recap.js").Recap | null>} [brief]  a session's recap, by name
+ * @property {() => number} [holdFor]  how long a call may wait on hold, all quiet, in ms
+ * @property {(name: string) => Promise<boolean>} [working]  whether a session has work going on: a turn running, or a delegate working
+ * @property {Pick<import("./asks.svelte.js").Asks, "asking" | "listen">} [asks]  what agents ask the person on screen
+ * @property {() => Promise<CallSites>} [sites]  the page's requests for sites
+ * @property {() => Promise<typeof import("./spoken-sites.js")>} [spoken]  what judges sites allowed out loud
+ * @property {() => boolean} [approvals]  whether sites may be allowed out loud
+ * @property {{ startMs: number, maxMs: number }} [replyWait]  how long a hand-off waits for the persona's reply to it (`persona-bridge.js`)
+ */
+
+/** This page's own Studio. @type {Required<CallDeps>} */
+const USUAL = {
+    open: () => {
+        const settings = getSettings();
+        return serviceOf(settings).open(settings);
+    },
+    // imported when they're needed, so this module loads without the studio's
+    find: async (name) => (await import("./studio.svelte.js")).studio.opened(name) ?? null,
+    brief: async (name) => {
+        const [{ studio }, { recapNow }] = await Promise.all([import("./studio.svelte.js"), import("./call-recap.js")]);
+        const session = studio.opened(name);
+        return session === undefined ? null : recapNow(session);
+    },
+    holdFor: () => Math.max(1, getSettings().callHoldMinutes) * 60_000,
+    working: async (name) => {
+        const session = (await import("./studio.svelte.js")).studio.opened(name);
+        return session !== undefined && (session.busy || session.jobs.some((job) => job.status === "running"));
+    },
+    asks: pageAsks,
+    sites: async () => (await import("./site-requests.svelte.js")).siteRequests,
+    spoken: () => import("./spoken-sites.js"),
+    approvals: () => getSettings().callVoiceApprovals === true,
+    replyWait: REPLY_WAIT,
+};
+
 export class PersonaCall {
     /** @type {Phase} */
     phase = $state("idle");
@@ -208,63 +249,19 @@ export class PersonaCall {
     #youSpan = null;
     /** @type {ReturnType<typeof setTimeout> | null} */
     #allowedTimer = null;
-    #open;
-    #find;
-    #brief;
-    #holdFor;
-    #working;
-    #askQueue;
-    #sites;
-    #spoken;
-    #approvals;
-    #replyWait;
+    /** The page's sessions, and what a call needs of them (`use`).
+     *  @type {Required<CallDeps>} */
+    #deps = USUAL;
 
-    /**
-     * @param {object} [deps]
-     * @param {() => Channel} [deps.open]  a channel for one call, on the service the settings choose
-     * @param {(name: string) => Promise<CallSession | null>} [deps.find]  a session open in this page, by name
-     * @param {(name: string) => Promise<import("./call-recap.js").Recap | null>} [deps.brief]  a session's recap, by name
-     * @param {() => number} [deps.holdFor]  how long a call may wait on hold, all quiet, in ms
-     * @param {(name: string) => Promise<boolean>} [deps.working]  whether a session has work going on: a turn running, or a delegate working
-     * @param {import("./asks.svelte.js").Asks} [deps.asks]  what agents ask the person on screen
-     * @param {() => Promise<CallSites>} [deps.sites]  the page's requests for sites
-     * @param {() => Promise<typeof import("./spoken-sites.js")>} [deps.spoken]  what judges sites allowed out loud
-     * @param {() => boolean} [deps.approvals]  whether sites may be allowed out loud
-     * @param {{ startMs: number, maxMs: number }} [deps.replyWait]  how long a hand-off waits for the persona's reply to it (`persona-bridge.js`)
-     */
-    constructor({
-        open = () => {
-            const settings = getSettings();
-            return serviceOf(settings).open(settings);
-        },
-        // imported when they're needed, so this module loads without the studio's
-        find = async (name) => (await import("./studio.svelte.js")).studio.opened(name) ?? null,
-        brief = async (name) => {
-            const [{ studio }, { recapNow }] = await Promise.all([import("./studio.svelte.js"), import("./call-recap.js")]);
-            const session = studio.opened(name);
-            return session === undefined ? null : recapNow(session);
-        },
-        holdFor = () => Math.max(1, getSettings().callHoldMinutes) * 60_000,
-        working = async (name) => {
-            const session = (await import("./studio.svelte.js")).studio.opened(name);
-            return session !== undefined && (session.busy || session.jobs.some((job) => job.status === "running"));
-        },
-        asks = pageAsks,
-        sites = async () => (await import("./site-requests.svelte.js")).siteRequests,
-        spoken = () => import("./spoken-sites.js"),
-        approvals = () => getSettings().callVoiceApprovals === true,
-        replyWait = REPLY_WAIT,
-    } = {}) {
-        this.#open = open;
-        this.#find = find;
-        this.#brief = brief;
-        this.#holdFor = holdFor;
-        this.#working = working;
-        this.#askQueue = asks;
-        this.#sites = sites;
-        this.#spoken = spoken;
-        this.#approvals = approvals;
-        this.#replyWait = replyWait;
+    /** @param {CallDeps} [deps] */
+    constructor(deps = {}) {
+        this.use(deps);
+    }
+
+    /** What the next call runs on: what isn't given is this page's own
+     *  Studio's. @param {CallDeps} deps */
+    use(deps) {
+        this.#deps = { ...USUAL, ...deps };
     }
 
     /** Whether a call is starting, running or ending. */
@@ -300,7 +297,7 @@ export class PersonaCall {
         this.note = null;
         this.muted = false;
         this.secondsLeft = null;
-        const channel = this.#open();
+        const channel = this.#deps.open();
         this.#channel = channel;
         this.#latest = channel;
         this.hasFace = channel.hasFace;
@@ -313,9 +310,9 @@ export class PersonaCall {
                     return channel.note(kind, text, handOff);
                 },
             },
-            current: () => (this.session === null ? null : this.#find(this.session)),
+            current: () => (this.session === null ? null : this.#deps.find(this.session)),
             home: () => this.session,
-            replyWait: this.#replyWait,
+            replyWait: this.#deps.replyWait,
         });
         this.#bridge = bridge;
         liveCall.bridge = bridge;
@@ -336,11 +333,11 @@ export class PersonaCall {
         this.#youSpan = null;
         this.#stopAsks?.();
         // told as it opens once the voice can hear; one open before then is told as it opens the call
-        this.#stopAsks = this.#askQueue.listen((name, ask) => {
+        this.#stopAsks = this.#deps.asks.listen((name, ask) => {
             if (this.#bridge === bridge && name === this.session && this.phase === "live") this.#tellAsk(bridge, ask);
         });
         if (this.#sitesNow === null) {
-            this.#sites().then(
+            this.#deps.sites().then(
                 (sites) => (this.#sitesNow = sites),
                 (e) => console.warn("couldn't load the requests for sites:", e),
             );
@@ -434,7 +431,7 @@ export class PersonaCall {
         // a recap of the session before, still on its way, is stale now
         this.#asks += 1;
         this.#recap = null;
-        const title = (await this.#find(name))?.title || "a new session";
+        const title = (await this.#deps.find(name))?.title || "a new session";
         if (this.#channel !== channel || this.session !== name) return;
         // told it moved, then where the new session stands
         this.#bridge?.context(MOVED(title));
@@ -487,7 +484,7 @@ export class PersonaCall {
         const session = this.session;
         const sites = this.#sitesNow;
         const spoken = this.#spokenNow;
-        if (session === null || sites === null || spoken === null || this.held || !this.#approvals()) return;
+        if (session === null || sites === null || spoken === null || this.held || !this.#deps.approvals()) return;
         const ask = sites.open(session);
         if (ask === undefined) return;
         // spoken over the persona: it may be the persona's own words, heard back
@@ -601,7 +598,7 @@ export class PersonaCall {
      * @param {PersonaBridge} bridge
      */
     async #attend(name, bridge) {
-        const session = await this.#find(name);
+        const session = await this.#deps.find(name);
         if (session !== null && this.#bridge === bridge && this.session === name) bridge.attend(session);
     }
 
@@ -634,7 +631,7 @@ export class PersonaCall {
             lines,
         };
         try {
-            await (await this.#find(name))?.recordCall?.(record);
+            await (await this.#deps.find(name))?.recordCall?.(record);
         } catch (e) {
             console.warn("couldn't keep the call in its session:", e);
         }
@@ -654,7 +651,7 @@ export class PersonaCall {
      */
     async #prepare(name, channel) {
         const ask = ++this.#asks;
-        const recap = await this.#brief(name).catch(() => null);
+        const recap = await this.#deps.brief(name).catch(() => null);
         // a call over, or moved since: another recap is its
         if (this.#channel !== channel || ask !== this.#asks) return;
         if (!this.#greeted) {
@@ -696,7 +693,7 @@ export class PersonaCall {
      * @param {import("./asks.svelte.js").Ask} ask
      */
     #tellAsk(bridge, ask) {
-        const byVoice = ask.kind === "sites" && this.#approvals();
+        const byVoice = ask.kind === "sites" && this.#deps.approvals();
         if (byVoice) this.#loadSpoken();
         // what to say to allow them, once what judges it has loaded; their domains till then
         const names = byVoice && this.#spokenNow !== null && Array.isArray(ask.domains) ? this.#spokenNow.spokenNames(ask.domains) : null;
@@ -705,8 +702,8 @@ export class PersonaCall {
 
     /** Loads what judges sites allowed out loud, with the setting on. */
     #loadSpoken() {
-        if (this.#spokenNow !== null || !this.#approvals()) return;
-        this.#spoken().then(
+        if (this.#spokenNow !== null || !this.#deps.approvals()) return;
+        this.#deps.spoken().then(
             (spoken) => (this.#spokenNow = spoken),
             (e) => console.warn("couldn't load what judges sites allowed out loud:", e),
         );
@@ -716,7 +713,7 @@ export class PersonaCall {
      *  one that opened before the voice could hear, or before the call
      *  came to the session. */
     #tellOpenAsk() {
-        const ask = this.session === null ? undefined : this.#askQueue.asking[this.session];
+        const ask = this.session === null ? undefined : this.#deps.asks.asking[this.session];
         if (this.#bridge !== null && ask !== undefined) this.#tellAsk(this.#bridge, ask);
     }
 
@@ -730,14 +727,14 @@ export class PersonaCall {
     async #holdTooLong() {
         if (!this.held) return;
         const name = this.session;
-        const busy = (this.#bridge?.open.length ?? 0) > 0 || (name !== null && (await this.#working(name).catch(() => false)));
+        const busy = (this.#bridge?.open.length ?? 0) > 0 || (name !== null && (await this.#deps.working(name).catch(() => false)));
         // back, moved or over while it looked
         if (!this.held || this.session !== name) return;
         if (busy) {
             this.#quietSince = Date.now();
             return;
         }
-        const holdFor = this.#holdFor();
+        const holdFor = this.#deps.holdFor();
         if (Date.now() - this.#quietSince < holdFor) return;
         const minutes = Math.round(holdFor / 60_000);
         void this.hangUp(`The call ended after ${minutes} quiet minute${minutes === 1 ? "" : "s"} on hold.`);

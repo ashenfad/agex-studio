@@ -14,9 +14,8 @@
      * a delete that failed says so above the list until dismissed.
      */
     import { errorText } from './errors.js'
-    import { personaCall } from './persona-call.svelte.js'
     import HostPicker from './hub/HostPicker.svelte'
-    import PhoneIcon from './PhoneIcon.svelte'
+    import CallMark from './CallMark.svelte'
     import { statusOf } from './status.js'
     import CloudSessions from './CloudSessions.svelte'
     import SessionRow from './SessionRow.svelte'
@@ -146,15 +145,7 @@
                             <span class="delegates" title={`${working} delegate(s) working, ${waiting} answer(s) unread`}>⑂{working || waiting}</span>
                         {/if}
                     {/if}
-                    {#if personaCall.active && personaCall.session === s.name}
-                        <span
-                            class="call"
-                            class:held={personaCall.held}
-                            role="img"
-                            aria-label={personaCall.held ? 'Call on hold' : `On a call with ${personaCall.name}`}
-                            title={personaCall.held ? 'Call on hold: open the session to go on' : `On a call with ${personaCall.name}`}
-                        ><PhoneIcon size={12} /></span>
-                    {/if}
+                    <CallMark name={s.name} />
                     {#if mark(s.name)}
                         {@const m = mark(s.name)}
                         <span class="sync" title={m?.title}>{m?.glyph}</span>
@@ -315,15 +306,6 @@
         color: var(--accent);
         font-size: 0.75rem;
         padding: 0 0.2rem;
-    }
-    .call {
-        display: inline-flex;
-        align-items: center;
-        color: var(--accent);
-        padding: 0 0.2rem;
-    }
-    .call.held {
-        color: var(--text-muted);
     }
     .sync {
         color: var(--text-muted);

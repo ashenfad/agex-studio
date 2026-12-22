@@ -11,9 +11,16 @@
     import { onNotificationClick } from '../notify.js'
     import { getSettings } from '../settings.js'
     import { overall } from '../status.js'
+    import { CallView } from '../call-view.svelte.js'
+    import CallAudio from '../CallAudio.svelte'
+    import CallChip from '../CallChip.svelte'
+    import CallHeader from '../CallHeader.svelte'
     import Chat from '../Chat.svelte'
+    import { personaCall } from '../persona-call.svelte.js'
+    import PersonaPane from '../PersonaPane.svelte'
     import SessionPane from '../SessionPane.svelte'
     import Shell from '../Shell.svelte'
+    import { HubCalls } from './hub-calls.svelte.js'
     import { HubSessions } from './hub-sessions.svelte.js'
     import HubConnect from './HubConnect.svelte'
     import HubSessionList from './HubSessionList.svelte'
@@ -38,6 +45,17 @@
     const delegate = $derived(session?.delegate ?? null)
     $effect(() => session?.follow())
     hub.followEndings()
+    const calls = new HubCalls(hub)
+    personaCall.use(calls.deps)
+    calls.follow()
+    const call = new CallView({
+        shown: () => hub.current?.name ?? null,
+        titleOf: (name) => hub.sessions.find((s) => s.name === name)?.title ?? 'New session',
+        has: (name) => hub.sessions.some((s) => s.name === name),
+        leaving: (name) => hub.leaving(name),
+        open: (name) => hub.switchTo(name),
+    })
+    call.follow()
     // the tab's icon carries the sessions' status, for a person in another tab
     $effect(() => { void setFaviconStatus(overall(hub.states)) })
     // as in local Studio: a turn's opens its chat, an app's its app
@@ -117,12 +135,14 @@
 
 <!-- the roster is read before the copies: wait for both -->
 {#if ready && sync.roster}
-    <Shell title={session?.title ?? hub.name} {mark} onSettings={() => (settings = session ? 'model' : 'hub')} settingsTitle="Settings: the model, notifications and the Hub" bind:drawer>
+    <Shell title={session?.title ?? hub.name} {mark} calling={call.inHeader} onSettings={() => (settings = session ? 'model' : 'hub')} settingsTitle="Settings: the model, notifications and the Hub" bind:drawer>
         {#snippet list(onPicked)}<HubSessionList {hub} {onPicked} />{/snippet}
+        {#snippet actions()}<CallHeader view={call} why={calls.why} />{/snippet}
+        {#if call.expanded}<PersonaPane view={call} />{/if}
         {#if delegate}
             {#key delegate}<Chat session={delegate} />{/key}
         {:else if session}
-            <SessionPane {session} onSettings={() => (settings = 'model')}>
+            <SessionPane {session} onSettings={() => (settings = 'model')} call={call.inBar ? callChip : undefined}>
                 {#snippet asks()}
                     {#if session.remote?.capabilities.includes('approvals')}<SiteApproval hub={session.remote} name={session.name} />{/if}
                 {/snippet}
@@ -134,7 +154,7 @@
             </div>
         {/if}
     </Shell>
-    {#if settings}<HubSettings {link} {hub} {install} bind:tab={settings} onClose={() => (settings = null)} />{/if}
+    {#if settings}<HubSettings {link} {hub} {calls} {install} bind:tab={settings} onClose={() => (settings = null)} />{/if}
 {:else if ready && link.ready && !sync.roster}
     <div class="landing">
         <main>
@@ -155,6 +175,10 @@
         </main>
     </div>
 {/if}
+
+{#snippet callChip()}<CallChip bar view={call} />{/snippet}
+
+<CallAudio />
 
 <style>
     a { color: var(--accent); }

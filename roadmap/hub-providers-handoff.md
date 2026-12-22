@@ -3,8 +3,8 @@
 `feat/hub-providers` in `ashenfad/agex-studio` began as [provider
 choice](hub-providers.md) and now also brings the regular Studio to
 sessions on a Hub ([the plan](hub-ux.md)). It is ready for a pull request
-into `main`. **Merging deploys to agex.studio.** Keep voice work and
-desktop packaging separate.
+into `main`. **Merging deploys to agex.studio.** Keep desktop packaging
+separate.
 
 ## What it brings
 
@@ -100,6 +100,8 @@ computer. These they can't show:
 - **ChatGPT** authorization, model visibility and one short turn. Model
   suggestions are hints, and there is no automatic fallback. Leave
   credentials and private login URLs out of reports.
+- **A Phonic call** about a Hub session, with `PHONIC_API_KEY` in the
+  Hub's `.env`. The checks stand in for Phonic.
 - **A physical phone**, by [pairing](../headless/pairing/README.md) with a
   trusted HTTPS Spoke build containing this branch. A phone cannot reach
   the Mac through its own loopback URL. Test Wi-Fi and cellular, offline
@@ -118,6 +120,7 @@ pnpm vitest run
 pnpm build
 node headless/studio-check.mjs
 node headless/sessions-check.mjs
+node headless/calls-check.mjs
 node headless/app-check.mjs
 node headless/delegates-check.mjs
 node headless/replicas-check.mjs
@@ -139,9 +142,7 @@ checklist](../docs/operations/deploy.md#the-checklist).
 The Hub's agent has all that local Studio's has (`HUB_LACKS` is empty).
 [hub-ux.md](hub-ux.md) lists what its chat still lacks.
 
-Voice comes separately. Keep microphone, playback and live media on the
-Spoke with a direct provider connection. Investigate Hub-mediated session
-setup for GPT Live and short-lived credentials for Phonic. Dispatch agent
-work, tool calls and permissions to the Hub. Keep long-lived keys off the
-Spoke. Desktop packaging (M6c) and migration (M7) remain in the
+Voice calls run on Phonic ([how](calls-design.md#calls-about-a-hubs-sessions)).
+GPT-Live is untried: the Hub would relay a session's offer, so its key
+stays there. Desktop packaging (M6c) and migration (M7) remain in the
 [Hub/Spoke roadmap](hub-spoke.md).

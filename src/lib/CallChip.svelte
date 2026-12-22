@@ -12,13 +12,14 @@
     import { personaCall } from './persona-call.svelte.js'
     import CallMic from './CallMic.svelte'
     import PhoneIcon from './PhoneIcon.svelte'
-    import { studio } from './studio.svelte.js'
+    import CallToggle from './CallToggle.svelte'
 
-    /** @type {{ bar?: boolean, toggleView?: import('svelte').Snippet, onRestart: () => void }} */
-    let { bar = false, toggleView, onRestart } = $props()
+    /** @type {{ bar?: boolean, view: import('./call-view.svelte.js').CallView }} */
+    let { bar = false, view } = $props()
+    const { page } = $derived(view)
 
-    const title = $derived(studio.sessions.find((s) => s.name === personaCall.session)?.title || 'New session')
-    const here = $derived(studio.current?.name === personaCall.session)
+    const title = $derived(personaCall.session === null ? '' : page.titleOf(personaCall.session))
+    const here = $derived(page.shown() === personaCall.session)
     const doing = $derived(
         personaCall.phase === 'live' ? `On a call with ${personaCall.name}`
         : personaCall.phase === 'ending' ? 'Hanging up…'
@@ -30,24 +31,24 @@
     const over = $derived(personaCall.failure ?? personaCall.ended ?? 'The call is over.')
 
     /** The call's session is being deleted: there's no going back to it. */
-    const leaving = $derived(personaCall.session !== null && studio.beingDeleted(personaCall.session))
+    const leaving = $derived(personaCall.session !== null && page.leaving(personaCall.session))
 
     function back() {
-        if (personaCall.session === null) return
-        studio.switchTo(personaCall.session).catch((e) => console.warn("couldn't go back to the call's session:", e))
+        if (personaCall.session !== null) page.open(personaCall.session)
     }
 
     function moveHere() {
-        if (studio.current !== null) void personaCall.move(studio.current.name)
+        const name = page.shown()
+        if (name !== null) void personaCall.move(name)
     }
 </script>
 
 <div class="chip" class:bar class:held={personaCall.held} class:over={!personaCall.active} role="status">
     <span class="phone"><PhoneIcon size={14} /></span>
-    {@render toggleView?.()}
+    {#if view.here}<CallToggle {view} />{/if}
     {#if !personaCall.active}
         <span class="what" class:warn={personaCall.failure !== null} title={over}>{over}</span>
-        <button onclick={onRestart}>Call again</button>
+        <button onclick={() => view.restart()}>Call again</button>
         <button class="close" onclick={() => personaCall.dismiss()} aria-label="Close" title="Close">✕</button>
     {:else}
         {#if here}

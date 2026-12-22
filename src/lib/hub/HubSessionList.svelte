@@ -5,9 +5,11 @@
      * folded away.
      */
     import CloudSessions from '../CloudSessions.svelte'
+    import CallMark from '../CallMark.svelte'
     import { errorText } from '../errors.js'
     import SessionRow from '../SessionRow.svelte'
     import TrashSection from '../TrashSection.svelte'
+    import { FORKING } from './hub-sessions.svelte.js'
     import HubSessionDialog from './HubSessionDialog.svelte'
     import { titleOf } from './title.js'
 
@@ -49,7 +51,7 @@
 
     /** With its history, as the row's own button does. @param {string} name */
     async function fork(name) {
-        hub.doing.set(name, 'Creating fork…')
+        hub.doing.set(name, FORKING)
         await act(async () => { await hub.fork(name, 'full'); onPicked() })
         hub.doing.delete(name)
     }
@@ -79,10 +81,11 @@
                 current={hub.current?.name === s.name}
                 status={hub.statusOf(s.name)}
                 {doing}
-                deleting={doing !== undefined && doing !== 'Creating fork…'}
+                deleting={hub.leaving(s.name)}
                 onOpen={() => { hub.switchTo(s.name); onPicked() }}
                 onRename={hub.manage ? (title) => act(() => hub.rename(s.name, title)) : undefined}
             >
+                {#snippet badges()}<CallMark name={s.name} />{/snippet}
                 {#snippet tools()}
                     {#if hub.manage}<button class="tool" aria-label="Fork {s.title}" title="Create a fork with history" onclick={() => fork(s.name)}>⑂</button>{/if}
                     <button class="tool" aria-label="More for {s.title}" title={hub.manage ? 'Rename, fork, delete' : 'More for this session'} onclick={() => (dialogFor = s.name)}>⋯</button>

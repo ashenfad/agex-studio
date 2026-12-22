@@ -148,6 +148,7 @@ jobs:
         node scripts/check-hub-shell.mjs
         node headless/studio-check.mjs
         node headless/sessions-check.mjs
+        node headless/calls-check.mjs
         node headless/app-check.mjs
         node headless/replicas-check.mjs
         node headless/delegates-check.mjs

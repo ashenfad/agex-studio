@@ -53,6 +53,16 @@ Phonic bills by the minute of the call. Silences longer than ten
 seconds, as while the agent works on something, are billed at a small
 fraction of that.
 
+### With a Studio Hub
+
+Connected to a Hub, calls run on Phonic and need no helper. Put
+`PHONIC_API_KEY=ph_…` in the Hub's `.env`, restart it, then turn on
+**Enable calls** in **Settings → Calls** on the device you'll talk from.
+The Hub asks Phonic for the pass, and the call still runs straight
+between your browser and Phonic. If the connection to the Hub drops, the
+call goes on, and what you ask for waits up to a minute for it to come
+back. Sites the agent asks to open are allowed on screen, not by voice.
+
 ## OpenAI GPT-Live
 
 See [An OpenAI API key for voice calls](#openai).

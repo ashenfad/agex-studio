@@ -94,16 +94,24 @@ export async function checkPhonic(url, fetchImpl) {
     }
 }
 
+/**
+ * A channel for one call, in the voice the settings name.
+ *
+ * @param {import("./settings.js").Settings} settings
+ * @param {() => Promise<string>} mint  a session token
+ */
+export function phonicOn(settings, mint) {
+    const voice = settings.phonicVoice || PHONIC_VOICE;
+    return deferredChannel(
+        async () => (await import("./phonic-channel.js")).phonicChannel({ voice, mint }),
+        { name: voiceName(voice), hasFace: false },
+    );
+}
+
 /** Phonic, its tokens from the helper in the settings.
  *  @type {import("./calls.js").CallService} */
 export const phonicService = {
     id: "phonic",
     label: "Phonic",
-    open: (settings) => {
-        const voice = settings.phonicVoice || PHONIC_VOICE;
-        return deferredChannel(
-            async () => (await import("./phonic-channel.js")).phonicChannel({ voice, mint: () => mintPhonicToken(settings.helperUrl) }),
-            { name: voiceName(voice), hasFace: false },
-        );
-    },
+    open: (settings) => phonicOn(settings, () => mintPhonicToken(settings.helperUrl)),
 };
