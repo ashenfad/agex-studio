@@ -129,9 +129,9 @@ try {
     await page.getByText("In progress").waitFor();
     await page.getByText("first.example.org").waitFor();
     assert.deepEqual(decisions, []);
-    await click("Deny sites");
+    await click("Not now");
     await page.getByText("second.example.org").waitFor();
-    await click("Allow sites");
+    await click("Allow it");
     await page.getByText("second.example.org").waitFor({ state: "hidden" });
     assert.deepEqual(decisions, [["home", "first", false], ["home", "second", true]]);
     await click("Stop");

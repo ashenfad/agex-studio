@@ -1,5 +1,6 @@
 <script>
     import { onMount } from "svelte";
+    import AskCard from "../AskCard.svelte";
     import { errorText } from "../errors.js";
 
     // A fresh component per live view. The Hub owns the question and
@@ -58,26 +59,38 @@
     }
 </script>
 
-{#if problem}<p role="alert">{problem}</p>{/if}
+{#if problem}<p class="note" role="alert">{problem}</p>{/if}
 {#if question}
     {#if question.kind === "sites" && question.hostOnly === false && question.domains?.length}
-        {#key question.id}
-            <section>
-                <h3>Allow this session to read these sites and their subdomains?</h3>
-                <ul>{#each question.domains as domain}<li><code>{domain}</code></li>{/each}</ul>
-                <p>{question.why}</p>
-                <button disabled={pending} onclick={(e) => answer(e.currentTarget.value, true)} value={question.id}>Allow sites</button>
-                <button disabled={pending} onclick={(e) => answer(e.currentTarget.value, false)} value={question.id}>Deny sites</button>
-            </section>
+        {@const { id, domains, why } = question}
+        {#key id}
+            <AskCard why={why ?? ""}>
+                {#snippet title()}Your agent asks to open {domains.length === 1 ? "a site" : `${domains.length} sites`} in the Hub’s browser{/snippet}
+                <ul>{#each domains as domain (domain)}<li><code>{domain}</code></li>{/each}</ul>
+                {#snippet note()}For this session until the Hub restarts: pages on {domains.length === 1 ? "this domain and its" : "these domains and their"} subdomains, signed out.{/snippet}
+                {#snippet actions()}
+                    <button class="btn" disabled={pending} onclick={() => answer(id, true)}>Allow {domains.length === 1 ? "it" : "them"}</button>
+                    <button class="btn secondary" disabled={pending} onclick={() => answer(id, false)}>Not now</button>
+                {/snippet}
+            </AskCard>
         {/key}
     {:else}
-        <p>A question needs attention at the Hub.</p>
+        <p class="note">A question needs attention at the Hub.</p>
     {/if}
 {/if}
 
 <style>
-    section { border-block: 1px solid #656e92; margin-block: 1rem; padding-bottom: 1rem; }
-    code, [role="alert"] { color: #ffdfad; }
-    button { color: #eeeef5; font: inherit; padding: .65rem; border-radius: .45rem; border: 1px solid #656e92; background: #34456d; cursor: pointer; }
-    button:disabled { opacity: .55; cursor: default; }
+    ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.2rem 0.9rem;
+    }
+    .note {
+        margin: 0.5rem 0;
+        color: var(--caution, #d9a441);
+        font-size: 0.85rem;
+    }
 </style>

@@ -69,11 +69,11 @@ try {
     const first = await connect();
     await first.getByLabel("Message").fill("Create a calendar");
     await first.getByRole("button", { name: "Send" }).click();
-    await first.getByRole("button", { name: "Allow sites" }).waitFor();
+    await first.getByRole("button", { name: "Allow it" }).waitFor();
     await first.close();
     assert.equal(calls, 1);
     const next = await connect();
-    await next.getByRole("button", { name: "Allow sites" }).click();
+    await next.getByRole("button", { name: "Allow it" }).click();
     await next.getByText(/test_app ·/).first().waitFor();
     await next.close();
     release.resolve();

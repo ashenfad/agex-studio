@@ -63,19 +63,19 @@ try {
     // The agent waits for an answer, and a message for the turn to end.
     await message.fill("Check the status");
     await button("Send").click();
-    await button("Allow sites").waitFor();
+    await button("Allow it").waitFor();
     await message.fill("Next idea");
     await message.press("Enter");
     assert.equal(await message.inputValue(), "Next idea");
-    await button("Allow sites").click();
+    await button("Allow it").click();
     await text("Approved and read").waitFor();
     assert.equal(model.seen.length, 2);
 
     // Stop a waiting turn. Its question goes with it.
     await button("Send").click();
-    await button("Allow sites").waitFor();
+    await button("Allow it").waitFor();
     await button("Stop").click();
-    await button("Allow sites").waitFor({ state: "hidden" });
+    await button("Allow it").waitFor({ state: "hidden" });
     await message.fill("Still here");
     await page.waitForFunction(() => !document.querySelector('[aria-label="Send"]')?.disabled);
     assert.equal(model.seen.length, 3);
