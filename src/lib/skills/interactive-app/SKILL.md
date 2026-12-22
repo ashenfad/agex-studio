@@ -371,11 +371,6 @@ API, a maps service) never holds the key: it declares what it needs,
 and each viewer brings their own. Don't ask for a key in the app, write
 one into its code, or keep one in `agex.db` or `localStorage`.
 
-<!--hub-->
-In a session on the Hub no key can be given yet, so such a call fails in
-the preview. Say so before building an app that needs one.
-
-<!--/hub-->
 **Declare it** in `app/agex.json`:
 
 ```json
@@ -425,9 +420,17 @@ const forecast = await res.json()
   origin not declared. Show the viewer the message.
 - **A header only:** a service that takes its key in the query string
   can't be used this way.
+<!--tab-->
 - **The service must allow browser requests (CORS).** The studio sends
   the request from its page, and many APIs meant for servers refuse
   that: the error then says so.
+<!--/tab-->
+<!--hub-->
+- **The Hub sends it,** so the service needn't allow browser requests
+  (CORS), but the app needs the Hub's connection, and the origin must be
+  a public one on the usual port. An installed copy of the app can't
+  send it: say so if the person means to install it.
+<!--/hub-->
 - Without a reference, `agex.fetch` is the app's own `fetch`.
 
 Test it with stand-ins (`test_app`'s `standIns`, below): no key, and
@@ -440,15 +443,9 @@ Configuration anyone may read (a service's base URL, a Supabase URL and
 its anon key, a map style) belongs in the session's variables, not the
 app's code: the page has them as `window.env`, frozen, before its own
 scripts run. A copy of the app pointed elsewhere changes a variable,
-<!--tab-->
 not code. Set them with `set_variables` (`{"API_URL":
 "https://api.example.com"}`; null removes one); the person can in the
 session dialog. The preview rebuilds with them.
-<!--/tab-->
-<!--hub-->
-not code. You can't set them here: read the ones there are, with a
-fallback.
-<!--/hub-->
 
 ```js
 const api = window.env.API_URL ?? 'https://api.example.com'

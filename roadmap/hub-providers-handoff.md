@@ -136,7 +136,7 @@ checklist](../docs/operations/deploy.md#the-checklist).
 
 ## Next
 
-In order: attachments; secrets and variables; then the rest of `HUB_LACKS`. Each is its own pull request.
+In order: attachments; then the rest of `HUB_LACKS`. Each is its own pull request.
 
 Voice comes separately. Keep microphone, playback and live media on the
 Spoke with a direct provider connection. Investigate Hub-mediated session

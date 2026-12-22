@@ -119,8 +119,8 @@ describe("request_secret", () => {
     });
 
     it("is refused to a delegate, telling it to name the key in its answer", async () => {
-        const { requests } = setup();
-        const tool = requestSecretTool({ name: "s1.helper", delegate: true }, { requests });
+        const { vault, requests } = setup();
+        const tool = requestSecretTool({ name: "s1.helper", delegate: true }, { vault, requests });
         const out = await tool.call(args);
         expect(out.isError).toBe(true);
         expect(out.text).toMatch(/^a delegate can't ask the person for a key.*say in your answer that you need STRIPE_KEY, with the origins it goes to and why/);

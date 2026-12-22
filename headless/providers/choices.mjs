@@ -1,34 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, lstatSync, openSync } from "node:fs";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { openPrivateDb } from "../private-db.mjs";
 
-// The caller holds openHubStore's private directory lock. Keep routing
-// choices out of workspace history, replica exports and app storage.
+/** Silently recreating a damaged file could route future turns to the
+ *  wrong provider. */
 export function openChoices(directory, registry) {
-    const file = join(directory, "models.sqlite");
-    let fresh = false;
+    const db = openPrivateDb(directory, "models.sqlite", "model", `
+        CREATE TABLE choices (
+            session TEXT PRIMARY KEY,
+            model TEXT NOT NULL,
+            revision TEXT NOT NULL
+        ) STRICT;
+    `);
     try {
-        closeSync(openSync(file, "wx", 0o600));
-        fresh = true;
-    } catch (error) {
-        if (error.code !== "EEXIST") throw error;
-        const stat = lstatSync(file);
-        if (!stat.isFile() || (process.getuid && (stat.uid !== process.getuid() || stat.mode & 0o077))) {
-            throw new Error("Expected a private Hub model database owned by this user");
-        }
-    }
-    const db = new DatabaseSync(file);
-    try {
-        // An existing database without the table is damaged. Silently
-        // recreating it could route future turns to the wrong provider.
-        if (fresh) db.exec(`
-            CREATE TABLE choices (
-                session TEXT PRIMARY KEY,
-                model TEXT NOT NULL,
-                revision TEXT NOT NULL
-            ) STRICT;
-        `);
         return choices(db, registry);
     } catch (error) {
         db.close();

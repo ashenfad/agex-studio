@@ -70,13 +70,14 @@ actions and stand-ins. Each call has a fresh context.
 - **The app is on the public internet**, through the same proxy, which
   keeps it off this machine and its network.
 - **What it asks of Studio comes to `reach`:** its session's variables, a
-  copy of its database that's deleted after the call, and its agent calls
-  on the session's model, metered as in a preview. A test asks nobody, so
-  a call that would need the person's yes fails.
+  copy of its database that's deleted after the call, its agent calls
+  on the session's model, metered as in a preview, and its requests with a
+  key the preview was given, sent by the Hub so the page never has it. A
+  test asks nobody, so a call that would need the person's yes fails.
 - **Only the test's own page is answered.** Playwright's bindings are
   visible to every frame, the app's too, so each call is checked against
   the page's main frame and address.
-- **Not here:** `live`, the person's app storage, and keys.
+- **Not here:** `live`, and the person's app storage.
 
 The page is served at `https://agex.studio/hub-test/`, since the apps
 origin takes apps only from a Studio it knows. Nothing reaches the real

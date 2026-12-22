@@ -1,16 +1,19 @@
 <script module>
-    /** @typedef {'model' | 'notify' | 'hub'} HubTab */
+    /** @typedef {'model' | 'keys' | 'notify' | 'hub'} HubTab */
 </script>
 
 <script>
     /** Settings while connected to a Hub: the session's model, which the
-     *  Hub runs, this browser's notifications, and the Hub itself. */
+     *  Hub runs, the keys kept there, this browser's notifications, and
+     *  the Hub itself. */
     import Dialog from '../Dialog.svelte'
     import DialogTabs from '../DialogTabs.svelte'
     import NotifySettings from '../NotifySettings.svelte'
     import { notificationPermission } from '../notify.js'
     import { getSettings, updateSettings } from '../settings.js'
+    import { titleOf } from './title.js'
     import HubPanel from './HubPanel.svelte'
+    import KeysPanel from './KeysPanel.svelte'
     import ModelPanel from './ModelPanel.svelte'
 
     /** @type {{
@@ -23,9 +26,10 @@
     let { link, hub, tab = $bindable(), install, onClose } = $props()
     const id = $props.id()
     /** @type {readonly (readonly [HubTab, string])[]} */
-    const tabs = [['model', 'Model'], ['notify', 'Notifications'], ['hub', 'Hub']]
+    const tabs = [['model', 'Model'], ['keys', 'Keys'], ['notify', 'Notifications'], ['hub', 'Hub']]
     let notify = $state(getSettings().notifyOnFinish && notificationPermission() === 'granted')
     const session = $derived(hub.current)
+    const { remote } = $derived(hub.sync)
 </script>
 
 <Dialog label="Settings" {onClose}>
@@ -35,6 +39,14 @@
             <HubPanel {link} {hub} {install} onForgotten={onClose} />
         {:else if tab === 'notify'}
             <NotifySettings bind:on={notify} onChange={(notifyOnFinish) => updateSettings({ notifyOnFinish })} />
+        {:else if tab === 'keys'}
+            {#if !remote}
+                <p>Keys are kept on the Hub. Reconnect to see them.</p>
+            {:else if !remote.capabilities.includes('config')}
+                <p>This Hub is an earlier version. Restart it on the latest one to use keys.</p>
+            {:else}
+                {#key remote}<KeysPanel hub={remote} titleOf={(name) => { const row = hub.sessions.find((s) => s.name === name); return row ? titleOf(row) : null }} />{/key}
+            {/if}
         {:else if !session}
             <p>Each session has its own model. Open one to choose it.</p>
         {:else if !session.remote}

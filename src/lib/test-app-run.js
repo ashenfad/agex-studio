@@ -49,7 +49,7 @@ export async function resultOf(run, signal = null) {
  *
  * @param {Record<string, unknown>} args the call's
  * @param {import("./app-files.js").AppFiles} app
- * @param {Pick<Parameters<typeof runTestApp>[0], "appStorageSeed" | "cacheHandler" | "taskHandler" | "modelHandler" | "grantFor" | "dbHandler" | "signal">
+ * @param {Pick<Parameters<typeof runTestApp>[0], "appStorageSeed" | "cacheHandler" | "taskHandler" | "modelHandler" | "grantFor" | "fetchHandler" | "dbHandler" | "signal">
  *   & { variables: () => Record<string, string> }} reach what the app is given
  */
 export async function testApp(args, app, { variables, ...reach }) {

@@ -41,7 +41,6 @@
     import { hostInit } from './app-assets.js'
     import { checkBag, read as readAppStorage, write as writeAppStorage } from './app-storage.js'
     import { pageGone, pageLoaded, pageUp } from './send-control.js'
-    import { needsAsk } from './app-needs-ask.svelte.js'
     import { noNeeds } from './app-needs.js'
     import AppNeedsPanel from './AppNeedsPanel.svelte'
     import { cancelModel, cancelModels, relayModel } from './app-model.js'
@@ -307,7 +306,7 @@
     /** A restore of the app's database the agent asks about, waiting on the person. */
     const restoring = $derived(dbId === null ? null : (dbRestores.asking[dbId] ?? null))
     $effect(() => {
-        asking = restoring !== null || needsAsk.asking[host.name] !== undefined || host.asking
+        asking = restoring !== null || host.needs !== null || host.asking
     })
 
     /** The app's storage, the last bag it posted, and its session's name. */
@@ -538,9 +537,9 @@
             <button class="secondary" onclick={() => restoring.answer(false)}>Keep it as it is</button>
         </div>
     {/if}
-    {#if needsAsk.asking[host.name]}
+    {#if host.needs}
         <div class="consent needs">
-            <AppNeedsPanel session={host.name} question={needsAsk.asking[host.name]} />
+            <AppNeedsPanel question={host.needs} />
         </div>
     {/if}
     {#if host.problem}

@@ -5,7 +5,7 @@ import { SWEEP_EVERY, sweepStore } from "../src/lib/retention.js";
 import { DEFAULTS } from "../src/lib/settings.js";
 import { Sweeper } from "../src/lib/store-sweep.js";
 
-export function manageSessions({ store, studio, trash, apps, previews, holds, approvals, clock, choices, budgets }) {
+export function manageSessions({ store, studio, trash, apps, previews, holds, approvals, keys, clock, choices, budgets }) {
     // One change to the trash at a time. It settles before the next reads it.
     let tail = Promise.resolve();
     function queued(work) {
@@ -39,7 +39,9 @@ export function manageSessions({ store, studio, trash, apps, previews, holds, ap
         forkSession: (name, inherit) => studio.fork(name, inherit, async to => {
             const discard = await apps.copyTo(name, to);
             choices?.copyChoice(name, to);
+            keys.copy(name, to);
             return async () => {
+                keys.forget(to);
                 choices?.forgetChoice(to);
                 await discard();
             };
@@ -81,6 +83,7 @@ export function manageSessions({ store, studio, trash, apps, previews, holds, ap
                 await studio.erase(name);
                 holds.forget(name);
                 choices?.forgetChoice(name);
+                keys.forget(name);
                 budgets.delete(name);
                 await trash.bury(name);
                 sweeper.request();

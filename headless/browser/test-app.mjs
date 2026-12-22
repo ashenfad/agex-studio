@@ -67,8 +67,8 @@ async function serve(context) {
 
 /**
  * What an app under test may reach: `database({ empty })` gives a copy
- * with `close()`, `task` and `model` run its agent calls, `variables()`
- * its session's.
+ * with `close()`, `task` and `model` run its agent calls, `fetch` sends
+ * its requests with a key, and `variables()` are its session's.
  *
  * @param {{ newContext: () => Promise<any>, ws: any, reach?: Record<string, any>, serveApps?: (context: any) => Promise<void> }} options
  */
@@ -98,6 +98,7 @@ export function testAppTool({ newContext, ws, reach = {}, serveApps }) {
                 cache: (key) => ws.cache.get(String(key)),
                 task: (spec, options) => reach.task(spec, options),
                 model: (spec, options) => reach.model(spec, options),
+                fetch: (request, options) => reach.fetch(request, options),
             };
             const context = await newContext();
             const halt = () => void context.close().catch(() => {});

@@ -5,15 +5,17 @@
 
 import { browserExtension } from "./browser-extension.svelte.js";
 import { browserTool } from "./browser-tool.js";
+import { keyRequests } from "./key-requests.svelte.js";
 import { requestSecretTool } from "./request-secret.js";
 import { requestSitesTool } from "./request-sites.js";
 import { setVariablesTool } from "./set-variables.js";
 import { testAppTool } from "./test-app.js";
+import { vault } from "./vault.svelte.js";
 
 /** @param {Parameters<typeof testAppTool>[0] & Parameters<typeof requestSecretTool>[0] & Parameters<typeof setVariablesTool>[0] & Parameters<typeof browserTool>[0]} session */
 export const agentTools = (session) => [
     testAppTool(session),
-    requestSecretTool(session),
+    requestSecretTool(session, { vault, requests: keyRequests }),
     setVariablesTool(session),
     // the browser's tools only with the extension here to reach tabs through
     ...(browserExtension.status === "found" ? [requestSitesTool(session), browserTool(session)] : []),
@@ -31,7 +33,7 @@ export function delegateTools(ws) {
     const session = { name: ws.session, delegate: true };
     return [
         testAppTool({ ws, name: ws.session.split(".")[0] ?? ws.session, delegate: true }),
-        requestSecretTool(session),
+        requestSecretTool(session, { vault, requests: keyRequests }),
         setVariablesTool(session),
         ...(browserExtension.status === "found" ? [requestSitesTool(session), browserTool(session)] : []),
     ];

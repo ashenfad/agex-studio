@@ -1,14 +1,16 @@
+import { isKeyPick } from "../key-fields.js";
+
 /**
  * A trusted test connection to one live Hub. Capabilities narrow the
  * operations the host offers on this port. They do not authenticate a
  * peer. Never accept a port from an arbitrary page or app preview.
  */
 export const VERSION = 1;
-export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage", "apps", "activity"]);
+export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage", "apps", "activity", "config"]);
 
 /** Added since the first v1 Spokes, which reject a welcome naming any
  *  capability they don't know. Offered only to one that says it does. */
-export const LATER = Object.freeze(["models", "manage", "apps", "activity"]);
+export const LATER = Object.freeze(["models", "manage", "apps", "activity", "config"]);
 
 /** @param {unknown} value @returns {value is string} */
 export function identifier(value) {
@@ -96,10 +98,18 @@ const operations = {
     delegateRuns: ["activity", 1, false],
     delegateFile: ["activity", 2, false],
     watchDelegate: ["activity", 1, false],
+    keys: ["config", 0, false],
+    removeKey: ["config", 1, true],
+    revokeKey: ["config", 2, true],
+    // It can hold a key, which the request ledger mustn't, and a question
+    // is answered once whether or not the reply is lost.
+    giveKey: ["config", 2, false],
+    variables: ["config", 0, false],
+    setVariables: ["config", 1, true],
 };
 
 /** About the Hub rather than one session. */
-const GLOBAL = ["listSessions", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash"];
+const GLOBAL = ["listSessions", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash", "keys", "removeKey"];
 
 /** @param {unknown} name */
 const sessionName = (name) => identifier(name) && !/[.@/]/.test(name);
@@ -129,7 +139,12 @@ export function checkCall(peer, call) {
     if ((method === "replicaRead" || method === "replicaCancel") && !identifier(args[0])) throw new Error("Invalid replica cursor");
     if (method === "appPort" && args[0] !== "" && !/^db-[a-f0-9]{16}$/.test(args[0])) throw new Error("Invalid database");
     if (["delegateRuns", "delegateFile", "watchDelegate"].includes(method) && !delegateOf(name, args[0])) throw new Error("Invalid delegate");
-    if (method === "emptyTrash") {
+    if (method === "giveKey") {
+        if (!identifier(args[0]) || !isKeyPick(args[1])) throw new Error("invalid choice of key");
+    } else if (method === "setVariables") {
+        if (args[0] === null || typeof args[0] !== "object" || Array.isArray(args[0])
+            || !Object.values(args[0]).every((value) => value === null || typeof value === "string")) throw new Error("invalid variables");
+    } else if (method === "emptyTrash") {
         if (!Array.isArray(args[0]) || !args[0].every(sessionName)) throw new Error("invalid session name");
     } else if (method === "watch") {
         const cursor = args[0];

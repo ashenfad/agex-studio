@@ -8,6 +8,8 @@ import { curlCommand, httpHost, scheduleCommands, wsGit, wsPs } from "@agex-ts/w
 import { HUB_LACKS } from "../src/lib/abilities.js";
 import { pdfHost } from "../src/lib/pdf.js";
 import { primerFor } from "../src/lib/primer-text.js";
+import { requestSecretTool } from "../src/lib/request-secret.js";
+import { setVariablesTool } from "../src/lib/set-variables.js";
 import { readmeFiles, skillsFrom } from "../src/lib/skills/files.js";
 import { webHost } from "../src/lib/web.js";
 import { packageReadmes } from "../scripts/ecosystem.mjs";
@@ -34,9 +36,11 @@ const NO_ROUTER = { options: { account: () => ({ key: null, missing: "this Hub h
 /** What a session's world opens with. `db` is its database's host
  *  object, `agex` its code's helpers, `hold` says why a schedule may not
  *  run, `network` is the public web's `fetch` and `openPdf` the Hub's own
- *  way to read a PDF. `router` is its OpenRouter account. */
-export function hubProfile({ worker, db, agex, hold, network, openPdf, router = NO_ROUTER }) {
+ *  way to read a PDF. `router` is its OpenRouter account. `secrets` and
+ *  `variables` give its keys and configuration as they are now. */
+export function hubProfile({ worker, db, agex, hold, network, openPdf, router = NO_ROUTER, secrets, variables }) {
     return {
+        ...(secrets && { secrets }), ...(variables && { variables }),
         // `ui.chart = spec`: shown in the reply
         code: { worker, resolve: name => ESM + "/" + name, ui: true },
         commands: {
@@ -59,4 +63,15 @@ export function hubPrimer(profile, tools, { delegate = false, router = false } =
         hub: true, router, hosts: Object.keys(profile.hostObjects), tools: tools.map(({ name }) => name),
         delegates: true, schedules: !delegate && Object.hasOwn(profile.commands, "ws-cron"),
     });
+}
+
+/** The tools it has beside the workspace's and the browser's. `asks` puts
+ *  a question to the owner, and `setVariables` is its session's. A
+ *  delegate has them to be told what to ask its session for. */
+export function hubTools({ name, delegate = false, keys, asks, variables, setVariables }) {
+    const session = { name, delegate, ...(!delegate && { setVariables }) };
+    return [
+        { ...requestSecretTool(session, { vault: keys, requests: asks, variables }), summary: () => "request a key" },
+        setVariablesTool(session),
+    ];
 }

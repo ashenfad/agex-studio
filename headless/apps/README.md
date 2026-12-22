@@ -13,7 +13,11 @@ and a kvsql log in the Hub's kvgit repository.
   host-selected grant to a trusted M3 MessagePort. It returns the
   disconnect function. Never take a grant from an incoming port message.
 - `HubPreviews` serves the app of a session a device has open: its
-  database, cache, tasks and model calls.
+  database, cache, tasks, model calls and requests with a key.
+- `HubKeys` (`../keys.mjs`) keeps the owner's keys in `keys.sqlite`,
+  readable by this user only and not encrypted. They never enter a
+  session, a replica, the request ledger or a reply to a device. Only
+  `giveKey` and an app port's `keys` carry one, to the Hub.
 - `await apps.close()` disconnects clients, drains admitted work and
   closes the databases.
 

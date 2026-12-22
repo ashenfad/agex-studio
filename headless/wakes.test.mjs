@@ -26,7 +26,7 @@ async function fixture(steps, modelFor, options = {}) {
             heard() { left = 10; },
         }),
     };
-    const studio = await openSessions({ store, model, modelFor, runner, ledger, background, ...options });
+    const studio = await openSessions({ store, model, modelFor, runner, ledger, background, keys: { agentSecrets: () => ({}) }, ...options });
     onTestFinished(async () => {
         await studio.close();
         ledger.close();

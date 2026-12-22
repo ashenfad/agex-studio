@@ -114,6 +114,16 @@ export class NeedsAsk {
         q.answer(grants !== null);
     }
 
+    /** Answer it as `answer` does, from what the person picked: a new key
+     *  goes into the vault first.
+     *  @param {string} session @param {import("./key-fields.js").KeyPicks} picks */
+    settle(session, picks) {
+        if (this.asking[session] === undefined) return;
+        const grants = picks && Object.fromEntries(Object.entries(picks).map(([name, pick]) =>
+            [name, pick && ("entry" in pick ? pick.entry : this.vault.add(pick))]));
+        this.answer(session, grants);
+    }
+
     /**
      * Resolves once session `session`'s app may use the person's model:
      * at once for their own app (`ask` false) or one allowed before;

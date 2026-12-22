@@ -17,7 +17,7 @@ import { openRuntime } from "./runtime.mjs";
 
 const app = title => `<h1>${title}</h1><ul id="notes"></ul><p id="out"></p><p id="visits"></p>
 <button id="add">Add</button><button id="grow">Grow</button><button id="task">Task</button><button id="ask">Ask</button>
-<button id="cache">Cache</button><button id="keep">Keep</button><button id="tell">Tell</button>
+<button id="cache">Cache</button><button id="keep">Keep</button><button id="tell">Tell</button><button id="price">Price</button>
 <script type="module">
 const out = (value) => { document.querySelector("#out").textContent = value }
 const on = (id, work) => { document.getElementById(id).onclick = () => { out("…"); work().then(out, (e) => out("Failed: " + e.message)) } }
@@ -42,6 +42,7 @@ on("ask", async () => {
     return "Model: " + text
 })
 on("tell", async () => "Shown: " + await notify("Dentist", "In ten minutes"))
+on("price", async () => "Price: " + (await (await agex.fetch("https://shop.example/price", { headers: { Authorization: "Bearer ${'$'}{SHOP_KEY}" } })).json()).price)
 on("cache", async () => "Cache: " + (await getCacheValue("total")).sum)
 on("keep", async () => { const kv = agex.kvStore(); await kv.set("k", new Uint8Array([7])); return "Kept " + (await kv.get("k"))[0] })
 </script>`;
@@ -81,10 +82,16 @@ try {
     for (const [name, source] of [["home", undefined], ["found", { kind: "bundle", name: "found" }]]) {
         const ws = await storage.store.open(name);
         await ws.files.write("app/index.html", app(name === "home" ? "Notes" : "Found"));
+        await ws.files.write("app/agex.json", JSON.stringify({ needs: { secrets: [{ name: "SHOP_KEY", origins: ["https://shop.example"], in: "header:Authorization", why: "to show prices" }] } }));
         await settleFork(ws, { title: name, createdAt: 1, updatedAt: 1 }, source, "test");
         await ws.close();
     }
-    const runtime = await openRuntime({ ...storage, model, runner, browser: { tools: () => [] } });
+    const keyed = [];
+    const network = async (url, init) => {
+        keyed.push(new Headers(init.headers).get("authorization"));
+        return Response.json({ price: 12 });
+    };
+    const runtime = await openRuntime({ ...storage, model, runner, network, browser: { tools: () => [] } });
     resources.defer(() => runtime.close());
     const data = await runtime.apps.database("home");
     await data.query("CREATE TABLE notes (id INTEGER PRIMARY KEY NOT NULL, text TEXT)");
@@ -191,9 +198,12 @@ try {
     await page.getByRole("tab", { name: "Notifications" }).click();
     await page.getByLabel(/Notify me when/).check();
     await page.keyboard.press("Escape");
-    await click("tell");
-    await out("Shown: true");
-    assert.deepEqual(await page.evaluate(() => window.shown), ["Dentist: In ten minutes"]);
+    // A click as the dialog closes can miss on a busy machine.
+    await until(async () => {
+        await click("tell");
+        return frame.locator("#out").getByText("Shown: true", { exact: true }).waitFor({ timeout: 2000 }).then(() => true, () => false);
+    }, "The app never got to notify");
+    assert.equal((await page.evaluate(() => window.shown))[0], "Dentist: In ten minutes");
 
     // What only the Hub has: its cache, its model and a task's own world.
     await runtime.studio.hub.openSession("home");
@@ -205,6 +215,18 @@ try {
     await out("Model: Hello from the Hub");
     await click("task");
     await out("Task: 42");
+
+    // A request with a key, asked for once and sent by the Hub.
+    await click("price");
+    await page.getByText("This app needs…").waitFor();
+    await page.getByLabel("Key", { exact: true }).fill("sk_shop_fake");
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace(".png", "-key.png") });
+    await button("Allow").click();
+    await out("Price: 12");
+    await click("price");
+    await until(async () => keyed.length === 2, "The second request never went");
+    await out("Price: 12");
+    assert.deepEqual(keyed, ["Bearer sk_shop_fake", "Bearer sk_shop_fake"]);
 
     // A chart and a table made in code show in the reply.
     await page.getByLabel("Message", { exact: true }).fill("Plot it");

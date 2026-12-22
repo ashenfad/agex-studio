@@ -36,7 +36,7 @@ import { agentTools, delegateTools } from "./agent-tools.js";
 import { generateTitle, personTurns, titleDue, transcriptText } from "./titles.js";
 import { errorText } from "./errors.js";
 import { NEEDS_PATH, parseNeeds } from "./app-needs.js";
-import { VARIABLES_KEY, applyVariables, putLiveVariables, variablesOf } from "./variables.js";
+import { VARIABLES_KEY, applyVariables, namesTaken, putLiveVariables, variablesOf } from "./variables.js";
 import { vault } from "./vault.svelte.js";
 import { writeFile } from "./ws-paths.js";
 import { sessionMedia } from "./image-compact.js";
@@ -1609,9 +1609,6 @@ export class ChatSession {
      *  session's agent has, and the secrets its app declares.
      *  @param {Workspace} ws */
     async #keyNames(ws) {
-        /** @type {Record<string, string>} */
-        const taken = {};
-        for (const name of Object.keys(vault.agentSecrets(this.name))) taken[name] = "one of this session's keys";
         /** @type {string | null} */
         let text = null;
         try {
@@ -1619,10 +1616,7 @@ export class ChatSession {
         } catch {
             // no app/agex.json: the app declares nothing
         }
-        for (const need of parseNeeds(text).needs.secrets) {
-            if (!Object.hasOwn(taken, need.name)) taken[need.name] = `a secret ${NEEDS_PATH} declares`;
-        }
-        return taken;
+        return namesTaken(Object.keys(vault.agentSecrets(this.name)), parseNeeds(text).needs);
     }
 
     /**

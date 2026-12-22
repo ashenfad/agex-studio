@@ -186,7 +186,7 @@ too, and the Hub's agent is told what it lacks from that same list.
 | `pdf` | Yes | Yes |
 | `esbuild` (JSX apps) | Yes | No |
 | `agex.task` in its code | Yes | Yes, but not in a schedule's own command |
-| Secrets and variables | `request_secret`, `set_variables` | No. An app still gets variables already set |
+| Secrets and variables | `request_secret`, `set_variables` | Yes. Keys stay on the Hub, which sends an app's requests that need one |
 | Delegates (`ws-sessions`, `ws-git`) | Yes | Yes. A device shows a delegate's transcript, not its files or app |
 | Notes mid-turn, background calls (`ws-ps`) | Yes | Yes |
 | Browser | Yes, signed in, from code too | The same tool, signed out. Not from code, and no handing a tab over |
@@ -197,7 +197,7 @@ to see them).
 
 In the chat, a Hub session also lacks attachments, deleting files, the context meter, voice calls, workspace file links and
 diagrams in replies, and an earlier reply's chart once a later one reuses
-its name. An app there has no secrets.
+its name. Keys can't be edited, or given to every session at once.
 
 ## Steps
 

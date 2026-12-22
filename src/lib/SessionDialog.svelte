@@ -10,6 +10,7 @@
     import Choices from './Choices.svelte'
     import { distribution } from './distribution.svelte.js'
     import SessionSheet from './SessionSheet.svelte'
+    import SessionVariables from './SessionVariables.svelte'
     import { PLANE } from './store.js'
     import { studio } from './studio.svelte.js'
     import { sync } from './sync.svelte.js'
@@ -132,56 +133,20 @@
     const variables = $derived(openSession?.variables ?? readVariables)
     /** The names its agent has as keys: a variable under one is left out of the agent's world. */
     const keyNames = $derived(new Set(Object.keys(vault.agentSecrets(name))))
-    /** Values being edited, by name. @type {Record<string, string>} */
-    let edits = $state({})
-    let newName = $state('')
-    let newValue = $state('')
-    /** What the last change was refused for, a line each. @type {string[]} */
-    let variableErrors = $state([])
-
-    /** The variable changes in flight, one after another. @type {Promise<unknown>} */
-    let changing = Promise.resolve()
-
-    /** Set or remove variables (null removes), as the session's own
-     *  method checks them, after any change already in flight: an edit
-     *  saved as its field loses focus, then the click that took the
-     *  focus. Their buttons stay enabled meanwhile, so that click lands.
+    /** What's wrong with `changes`, or null when they couldn't be tried.
      *  @param {Record<string, string | null>} changes */
-    function setVariables(changes) {
-        const next = changing.then(() => changeVariables(changes))
-        changing = next.catch(() => {})
-        return next
-    }
-
-    /** @param {Record<string, string | null>} changes */
     async function changeVariables(changes) {
-        let done = false
+        /** @type {string[] | null} */
+        let errors = null
         await act(async () => {
             let session = studio.opened(name)
             if (session === undefined) {
                 await studio.switchTo(name)
                 session = studio.opened(name)
             }
-            variableErrors = (await session?.setVariables(changes)) ?? ['the session isn\'t open']
-            done = variableErrors.length === 0
+            errors = (await session?.setVariables(changes)) ?? ['the session isn\'t open']
         })
-        return done
-    }
-
-    /** Keep an edited value, if it changed. @param {string} n */
-    async function saveEdit(n) {
-        const value = edits[n]
-        if (value === undefined || value === variables[n]) return
-        if (await setVariables({ [n]: value })) delete edits[n]
-    }
-
-    async function addVariable() {
-        const n = newName.trim()
-        if (n === '') return
-        if (await setVariables({ [n]: newValue })) {
-            newName = ''
-            newValue = ''
-        }
+        return errors
     }
 
     function fork() {
@@ -436,44 +401,7 @@
 </SessionSheet>
 
 {#snippet details()}
-    <details bind:open={variablesOpen}>
-        <summary>Variables</summary>
-        <div class="details-body">
-            <p class="hint">
-                Configuration anyone may read, like a service's URL: the app has them as <code>window.env</code>, the agent as <code>env</code>. They go with the session when
-                it's shared or published, so a secret never goes here: an API token or password belongs in Settings, under Keys. A key made to be public (an anon key) is fine.
-            </p>
-            {#if Object.keys(variables).length > 0}
-                <ul class="variables">
-                    {#each Object.entries(variables) as [n, value] (n)}
-                        <li>
-                            <code class="name">{n}</code>
-                            <input
-                                class="input small"
-                                aria-label="Value of {n}"
-                                value={edits[n] ?? value}
-                                oninput={(e) => (edits[n] = e.currentTarget.value)}
-                                onkeydown={(e) => e.key === 'Enter' && saveEdit(n)}
-                                onblur={() => saveEdit(n)}
-                            />
-                            <button onclick={() => setVariables({ [n]: null })} aria-label="Remove {n}">Remove</button>
-                            {#if keyNames.has(n)}<small>Hidden from the agent: one of its keys has this name.</small>{/if}
-                        </li>
-                    {/each}
-                </ul>
-            {/if}
-            <div class="row">
-                <input class="input small name" bind:value={newName} placeholder="NAME" aria-label="New variable's name" />
-                <input class="input small" bind:value={newValue} placeholder="Value" aria-label="New variable's value" onkeydown={(e) => e.key === 'Enter' && addVariable()} />
-                <button disabled={newName.trim() === ''} onclick={addVariable}>Add</button>
-            </div>
-            {#if variableErrors.length > 0}
-                <ul class="failed" role="alert">
-                    {#each variableErrors as e, i (i)}<li>{e}</li>{/each}
-                </ul>
-            {/if}
-        </div>
-    </details>
+    <SessionVariables {variables} hidden={keyNames} bind:open={variablesOpen} onChange={changeVariables} />
 
     {#if db}
         <details bind:open={databaseOpen}>
@@ -561,12 +489,6 @@
         margin-top: 0.15rem;
         accent-color: var(--accent);
     }
-    .input.small {
-        flex: 1;
-        min-width: 10rem;
-        padding: 0.3rem 0.55rem;
-        font-size: 0.85rem;
-    }
     .row {
         display: flex;
         flex-wrap: wrap;
@@ -598,48 +520,6 @@
     .attention p {
         margin: 0 0 0.5rem;
         font-size: 0.8rem;
-    }
-    .failed {
-        color: var(--error);
-        font-size: 0.8rem;
-    }
-    ul.failed {
-        margin: 0.4rem 0 0;
-        padding-left: 1rem;
-    }
-    .variables {
-        list-style: none;
-        margin: 0 0 0.5rem;
-        padding: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 0.35rem;
-    }
-    .variables li {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 0.4rem;
-    }
-    .variables .name {
-        font-family: var(--font-mono);
-        font-size: 0.8rem;
-        min-width: 7rem;
-        overflow-wrap: anywhere;
-    }
-    .variables small {
-        flex-basis: 100%;
-        font-size: 0.72rem;
-        color: var(--text-muted);
-    }
-    .input.small.name {
-        flex: 0 1 9rem;
-        min-width: 6rem;
-        font-family: var(--font-mono);
-    }
-    .hint code {
-        font-family: var(--font-mono);
-        font-size: 0.78rem;
     }
     .hint a {
         color: var(--accent);

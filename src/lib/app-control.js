@@ -847,7 +847,8 @@ function unlessStopped(work, signal) {
  * agent's model calls (`agex.model`) on `modelHandler`, likewise. Its
  * requests that carry a secret (`agex.fetch`) are filled from
  * `grantFor`, for the secrets the built page declares, and fail without
- * one; a test never asks for a grant. With `standIns`, a request is
+ * one (`fetchHandler` answers them in its place, on a Hub); a test never
+ * asks for a grant. With `standIns`, a request is
  * answered by its stand-in instead (`stand-ins.js`), and one with a
  * secret is never sent. A model call or request still running when its
  * page goes is stopped.
@@ -863,6 +864,7 @@ function unlessStopped(work, signal) {
  *   taskHandler?: ((call: { spec: unknown, inputs: unknown }, opts: { signal: AbortSignal }) => Promise<unknown>) | null,
  *   modelHandler?: import("./app-model.js").ModelRunner | null,
  *   grantFor?: import("./app-fetch.js").FetchContext["grantFor"] | null,
+ *   fetchHandler?: import("./app-fetch.js").FetchAnswer | null,
  *   standIns?: import("./stand-ins.js").StandIn[],
  *   dbHandler?: (() => Promise<import("@agex-ts/kvsql/client").DatabaseClient>) | null,
  *   viewport?: string | { width?: number, height?: number },
@@ -882,6 +884,7 @@ export async function runTestApp(opts) {
         taskHandler = null,
         modelHandler = null,
         grantFor = null,
+        fetchHandler = null,
         standIns = [],
         dbHandler = null,
         viewport = null,
@@ -976,6 +979,7 @@ export async function runTestApp(opts) {
                 modelHandler,
                 standIns.length > 0
                     ? (data, signal) => answerFromStandIns(standIns, data, (ctx) => answerFetch(data, { needs: page.needs, signal, ...ctx }))
+                    : fetchHandler !== null ? fetchHandler
                     : grantFor === null ? null : (data, signal) => answerFetch(data, { needs: page.needs, grantFor, signal }),
             );
             window.addEventListener("message", messageHandler);
