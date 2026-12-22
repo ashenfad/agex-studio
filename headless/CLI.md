@@ -65,6 +65,11 @@ history and tool results. Custom URLs require HTTPS except on loopback.
 | `anthropic:` | `ANTHROPIC_API_KEY` for direct Messages. |
 | `compatible:` | `COMPATIBLE_BASE_URL` including the API path and optional `COMPATIBLE_API_KEY`. Can coexist with direct OpenAI. |
 
+Voice calls about a session run on [Phonic](https://phonic.ai), with
+`PHONIC_API_KEY` set here. The device's microphone and the voice go
+between it and Phonic directly. The Hub gives it a token for each call,
+good for five minutes to start one, and never the key.
+
 For a local Meridian listening on port 3456, replace the model ID below
 with a model served there.
 

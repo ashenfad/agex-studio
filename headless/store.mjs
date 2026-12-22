@@ -36,6 +36,7 @@ export async function readConfig(directory) {
             "ANTHROPIC_API_KEY", "MERIDIAN_BASE_URL", "MERIDIAN_API_KEY", "CHATGPT_ENABLED",
             "HUB_FOLD_BUDGET",
         ].filter(key => Object.hasOwn(env, key)).map(key => [key, env[key]])),
+        phonicKey: env.PHONIC_API_KEY,
         repo: env.HUB_REPO,
         signalRepo: env.HUB_SIGNAL_REPO,
         signalToken: env.HUB_SIGNAL_TOKEN,

@@ -1,3 +1,4 @@
+import { isCallRecord } from "../call-record.js";
 import { isKeyPick } from "../key-fields.js";
 import { isUpload, isUploadPart } from "./uploads.js";
 
@@ -7,11 +8,11 @@ import { isUpload, isUploadPart } from "./uploads.js";
  * peer. Never accept a port from an arbitrary page or app preview.
  */
 export const VERSION = 1;
-export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage", "apps", "activity", "config", "edits", "context"]);
+export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage", "apps", "activity", "config", "edits", "context", "calls"]);
 
 /** Added since the first v1 Spokes, which reject a welcome naming any
  *  capability they don't know. Offered only to one that says it does. */
-export const LATER = Object.freeze(["models", "manage", "apps", "activity", "config", "edits", "context"]);
+export const LATER = Object.freeze(["models", "manage", "apps", "activity", "config", "edits", "context", "calls"]);
 
 /** @param {unknown} value @returns {value is string} */
 export function identifier(value) {
@@ -111,10 +112,15 @@ const operations = {
     importFiles: ["edits", 2, true],
     removeFile: ["edits", 1, true],
     context: ["context", 0, false],
+    // For one voice call. The token must stay out of the request ledger.
+    callToken: ["calls", 0, false],
+    callPort: ["calls", 1, false],
+    recap: ["calls", 0, false],
+    recordCall: ["calls", 1, true],
 };
 
 /** About the Hub rather than one session. */
-const GLOBAL = ["listSessions", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash", "keys", "removeKey"];
+const GLOBAL = ["listSessions", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash", "keys", "removeKey", "callToken"];
 
 /** @param {unknown} name */
 const sessionName = (name) => identifier(name) && !/[.@/]/.test(name);
@@ -154,6 +160,10 @@ export function checkCall(peer, call) {
         if (!isUploadPart(args[1])) throw new Error("Invalid upload part");
     } else if (method === "importFiles") {
         if (!isUpload(args[1])) throw new Error("Invalid upload");
+    } else if (method === "callPort") {
+        if (!identifier(args[0])) throw new Error("Invalid voice");
+    } else if (method === "recordCall") {
+        if (!isCallRecord(args[0])) throw new Error("Invalid call record");
     } else if (method === "emptyTrash") {
         if (!Array.isArray(args[0]) || !args[0].every(sessionName)) throw new Error("invalid session name");
     } else if (method === "watch") {

@@ -3,6 +3,7 @@ import { replicaSource } from "../src/lib/hub/replica-source.js";
 import { PortHost } from "../src/lib/hub/port-host.js";
 import { DurableRequestLedger } from "./ledger.mjs";
 import { HubAppAgent } from "./apps/agent.mjs";
+import { HubCalls } from "./calls.mjs";
 import { HubDatabases } from "./apps/databases.mjs";
 import { createPublicFetch } from "./browser/public-fetch.js";
 import { HubKeys } from "./keys.mjs";
@@ -54,7 +55,8 @@ export async function openRuntime(options) {
             store: options.store, worker: options.runner.worker, now,
             modelFor: modelFor ?? (() => model), modelOf: name => choices?.modelOptions(name).current ?? "",
         });
-        const studio = await openSessions({ ...options, network, keys, router: options.registry?.router ?? options.router, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash });
+        const calls = new HubCalls({ phonicKey: options.phonicKey, fetch: options.fetch });
+        const studio = await openSessions({ ...options, calls, network, keys, router: options.registry?.router ?? options.router, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash });
         resources.defer(() => studio.close());
         resources.defer(() => approvals.close());
         const previews = new HubPreviews({ apps, agent, keys, network, studio, store: options.store, identity: options.identity });
@@ -102,9 +104,10 @@ export async function openRuntime(options) {
                 return studio.opened(name).changeModel(() => choices.chooseModel(name, spec, revision));
             },
         };
-        const capabilities = ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas", "undo", "manage", "apps", "activity", "config", "edits", "context"];
+        const capabilities = ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas", "undo", "manage", "apps", "activity", "config", "edits", "context", "calls"];
         if (models) capabilities.push("models");
-        const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, activity: studio.activity, config });
+        const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, activity: studio.activity, config,
+            calls: { token: () => calls.token(), join: (...line) => calls.join(...line), recap: studio.recap, record: studio.recordCall } });
         resources.defer(() => host.close());
         const { hub } = studio;
         const command = (method, execute) => (name, arg, requestId) =>

@@ -14,9 +14,6 @@ import { readLocal, writeLocal } from "./local.js";
  * @typedef {"chat" | "split" | "app"} View
  */
 
-/** The views, as a tool names them. @type {View[]} */
-export const VIEWS = ["chat", "split", "app"];
-
 export class Layout {
     /** A narrow screen: the session list a drawer, one pane at a time. */
     narrow = $state(false);

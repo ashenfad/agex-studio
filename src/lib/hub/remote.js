@@ -16,6 +16,7 @@ import { uploadParts } from "./uploads.js";
 /** @typedef {import("./port-host.js").Manage} Manage */
 /** @typedef {import("./port-host.js").Activity} Activity */
 /** @typedef {import("./port-host.js").Config} Config */
+/** @typedef {import("./port-host.js").Calls} Calls */
 
 /** @typedef {{
  *   providers: {id: string, label: string, models: string[]}[],
@@ -381,14 +382,17 @@ export class RemoteHub {
      * closes with the connection.
      * @param {string} name @param {string} [databaseId] @returns {Promise<MessagePort>}
      */
-    async appPort(name, databaseId = "") {
+    appPort(name, databaseId = "") { return this.#open("appPort", name, databaseId); }
+
+    /** @param {string} method @param {string} name @param {string} arg */
+    async #open(method, name, arg) {
         const id = crypto.randomUUID();
         const channels = this.#channels;
         if (!this.#peer || !channels) throw new Error("Hub disconnected");
         // Before the reply, which the Hub's first message may follow at once.
         const port = channels.open(id);
         try {
-            await this.#call("appPort", name, [databaseId], undefined, id);
+            await this.#call(method, name, [arg], undefined, id);
             return port;
         } catch (error) {
             channels.drop(id);
@@ -433,6 +437,17 @@ export class RemoteHub {
     variables(name) { return this.#call("variables", name); }
     /** @param {string} name @param {Record<string, string | null>} changes @param {string} [id] @returns {ReturnType<Config["setVariables"]>} */
     setVariables(name, changes, id = crypto.randomUUID()) { return this.#call("setVariables", name, [changes], id); }
+
+    /** A token to start one voice call with. @returns {ReturnType<Calls["token"]>} */
+    callToken() { return this.#call("callToken", ""); }
+    /** A port that stays open while this device is on a call about session
+     * `name` with `voice`. What the agent asks of the call comes over it.
+     * @param {string} name @param {string} voice @returns {Promise<MessagePort>} */
+    callPort(name, voice) { return this.#open("callPort", name, voice); }
+    /** @param {string} name @returns {ReturnType<Calls["recap"]>} */
+    recap(name) { return this.#call("recap", name); }
+    /** @param {string} name @param {import("../persona-call.svelte.js").CallRecord} record @param {string} [id] @returns {ReturnType<Calls["record"]>} */
+    recordCall(name, record, id = crypto.randomUUID()) { return this.#call("recordCall", name, [record], id); }
 
     /** @param {string} name @returns {ReturnType<Controls["approvals"]>} */
     approvals(name) { return this.#call("approvals", name); }
