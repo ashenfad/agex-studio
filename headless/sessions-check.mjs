@@ -351,7 +351,7 @@ try {
     await b.page.waitForFunction(() => /** @type {HTMLButtonElement} */ (document.querySelector("button.new"))?.disabled);
     await b.answer("And a beach").waitFor();
     assert.equal(await b.button("Edit this message").count(), 0);
-    assert.equal(await b.button("Attach files").count(), 0);
+    assert.ok(await b.button("Attach files").isDisabled());
     await b.tool("Lisbon in May", /^More/);
     assert.equal(await b.button("Fork…").count(), 0);
     await b.shot("offline");

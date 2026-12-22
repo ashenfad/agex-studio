@@ -1,8 +1,9 @@
 import { untrack } from "svelte";
-import { KEY_NAMES, SERVICES } from "../call-services.js";
+import { chosen, offered, setupOf } from "../call-services.js";
 import { errorText } from "../errors.js";
 import { layout } from "../layout.svelte.js";
-import { LIVE_VOICE, LiveError, liveModelOf, liveOn } from "../live-channel.js";
+import { LIVE_MODEL, LIVE_VOICE, LiveError, liveOn } from "../live-channel.js";
+import { readLocalJson, writeLocalJson } from "../local.js";
 import { MinterError } from "../minter-client.js";
 import { lastWords } from "../notify.js";
 import { MARKER, NO_CALL, liveCall } from "../persona-bridge.js";
@@ -20,6 +21,7 @@ import { showView } from "../view-tool.js";
  * @typedef {import("../persona-bridge.js").TurnHappening} TurnHappening
  * @typedef {import("../persona-call.svelte.js").CallSession} CallSession
  * @typedef {import("../asks.svelte.js").Ask} Ask
+ * @typedef {import("../call-services.js").Offered} Offered
  */
 
 /** How often the Hub is asked what waits on the person. */
@@ -29,18 +31,9 @@ const SAY_MS = 60_000;
 /** The same for a token. Phonic holds a dropped call for 30 seconds. */
 const TOKEN_MS = 20_000;
 
-/**
- * A service the Hub starts calls on: `setups`, Nuance Live's personas.
- * @typedef {{ id: string, label: string, setups: { name: string, description: string }[] }} HubService
- */
-
-/** @param {{ id: string, setups?: HubService["setups"] }[]} offered @returns {HubService[]} */
-function known(offered) {
-    return offered.flatMap(({ id, setups = [] }) => {
-        const service = SERVICES.find((s) => s.id === id);
-        return service ? [{ id, label: service.label, setups }] : [];
-    });
-}
+/** What the last Hub said it can call with, so the button is in its place
+ *  before the next connection. */
+const KEPT = "agex-hub-calls";
 
 /** @param {LiveTurn | null} live */
 function runIdOf(live) {
@@ -77,9 +70,9 @@ export class HubCalls {
     #listeners = new Set();
     /** The last question the voice was told of. */
     #told = "";
-    /** What the Hub can call with, the default first, once it has said.
-     *  @type {HubService[] | null} */
-    services = $state.raw(null);
+    /** What the Hub says it can call with, once it has.
+     *  @type {Offered[] | null} */
+    #said = $state.raw(null);
 
     /** @param {import("./hub-sessions.svelte.js").HubSessions} hub */
     constructor(hub, call = personaCall) {
@@ -87,19 +80,18 @@ export class HubCalls {
         this.#call = call;
     }
 
+    /** What the Hub can call with, its default first: as it last said,
+     *  until it has. @type {readonly Offered[]} */
+    services = $derived.by(() => {
+        if (this.#said) return this.#said;
+        const kept = readLocalJson(KEPT);
+        const id = this.#hub.sync.roster?.id;
+        return id !== undefined && kept?.hub === id && Array.isArray(kept.services) ? offered(kept.services) : [];
+    });
+
     /** Why a call can't start now, or empty. */
     get why() {
-        const { remote } = this.#hub.sync;
-        if (!remote) return "Reconnect to the Hub to start a call.";
-        if (!remote.capabilities.includes("calls")) return `Restart ${this.#hub.name} on the latest version to call from here.`;
-        if (this.services === null) return "Asking the Hub what it can call with…";
-        return this.services.length > 0 ? "" : `To call from here, put ${Object.values(KEY_NAMES).join(", ").replace(/, (?=[^,]*$)/, " or ")} in the Hub’s .env and restart it.`;
-    }
-
-    /** The service the settings choose, or the Hub's first. Undefined when
-     *  it has none. @param {import("../settings.js").Settings} settings */
-    serviceOf(settings) {
-        return this.services?.find(({ id }) => id === settings.callService) ?? this.services?.[0];
+        return this.#hub.sync.remote ? "" : "Reconnect to the Hub to start a call.";
     }
 
     /** @type {import("../persona-call.svelte.js").CallDeps} */
@@ -139,11 +131,12 @@ export class HubCalls {
 
     /** A channel for one call. @param {import("../settings.js").Settings} settings */
     #open(settings) {
-        const id = this.serviceOf(settings)?.id;
+        const service = chosen(this.services, settings);
+        const id = service?.id;
         if (id === "gpt-live") return liveOn(settings, { begin: (offer, signal) => this.#answerTo(settings, offer, signal) });
         if (id === "nuance") return nuanceOn(async () => {
             try {
-                return await (await this.#connection(TOKEN_MS)).nuanceToken(settings.callSetup);
+                return await (await this.#connection(TOKEN_MS)).nuanceToken(setupOf(service, settings));
             } catch (error) {
                 throw new MinterError(errorText(error));
             }
@@ -160,7 +153,7 @@ export class HubCalls {
         signal.addEventListener("abort", stop, { once: true });
         try {
             const remote = await Promise.race([this.#connection(TOKEN_MS), gone.promise]);
-            return await Promise.race([remote.liveAnswer(liveModelOf(settings), settings.liveVoice || LIVE_VOICE, offer), gone.promise]);
+            return await Promise.race([remote.liveAnswer(LIVE_MODEL, settings.liveVoice || LIVE_VOICE, offer), gone.promise]);
         } catch (error) {
             throw error instanceof LiveError ? error : new LiveError(errorText(error));
         } finally {
@@ -180,25 +173,6 @@ export class HubCalls {
     /** The voices Phonic has for the Hub's account. */
     async phonicVoices() {
         return (await this.#connection(0)).phonicVoices();
-    }
-
-    /** Whether the Hub can start calls as `settings` have them, in words for
-     *  the person. @param {{ service: string, model: string, voice: string, setup: string }} settings
-     *  @returns {Promise<{ ok: boolean, text: string }>} */
-    async check({ service, model, voice, setup }) {
-        try {
-            const remote = await this.#connection(0);
-            if (service === "gpt-live") return await remote.liveCheck(model, voice);
-            if (service === "nuance") {
-                // A token would count against the hour's calls.
-                const ok = this.services?.some(({ setups }) => setups.some(({ name }) => name === setup)) === true;
-                return { ok, text: ok ? "The Hub has a Nuance key, which the first call tries." : `The Hub has no persona named ${setup}.` };
-            }
-            await remote.callToken();
-            return { ok: true, text: "The Hub answers, and Phonic takes its key." };
-        } catch (error) {
-            return { ok: false, text: errorText(error) };
-        }
     }
 
     /** Session `name`, while a copy of it is here. @param {string} name @returns {CallSession | null} */
@@ -254,14 +228,16 @@ export class HubCalls {
     #connected() {
         for (const look of [...this.#waiting]) look();
         for (const session of this.#sessions.values()) session.rejoin();
-        const { remote } = this.#hub.sync;
-        if (!remote?.capabilities.includes("voices")) return void (this.services = known([{ id: "phonic" }]));
-        remote.callServices().then(known, (error) => {
-            console.warn("What the Hub can call with isn't known:", error);
-            return known([{ id: "phonic" }]);
-        }).then((services) => {
-            if (this.#hub.sync.remote === remote) this.services = services;
-        });
+        const { remote, roster } = this.#hub.sync;
+        if (!remote) return;
+        // One from before it could say has Phonic alone, if it calls at all.
+        const asked = remote.capabilities.includes("voices") ? remote.callServices()
+            : Promise.resolve(remote.capabilities.includes("calls") ? [{ id: "phonic" }] : []);
+        asked.then((services) => {
+            if (this.#hub.sync.remote !== remote) return;
+            this.#said = offered(services);
+            if (roster) writeLocalJson(KEPT, { hub: roster.id, services });
+        }, (error) => console.warn("What the Hub can call with isn't known:", error));
     }
 
     /** The connection, once there is one. @param {number} patience @returns {Promise<RemoteHub>} */

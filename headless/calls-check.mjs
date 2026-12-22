@@ -176,27 +176,26 @@ try {
     await button("Send").click();
     await page.getByText("Answer to Plan a clock").waitFor();
 
-    // Off until it's asked for, and tried from the settings.
-    assert.equal(await button("Start a call about this session").count(), 0);
-    await button("Settings").click();
-    await page.getByRole("tab", { name: "Calls" }).click();
-    await page.getByRole("switch", { name: "Enable calls" }).check();
-    await page.getByLabel("Call service").selectOption("phonic");
+    // The button is there for the Hub's keys, its service and voice beside it.
+    async function choose(service) {
+        await button("Call options").click();
+        await page.getByRole("radio", { name: service }).check();
+    }
+    await choose("Phonic");
     // Its standard voices, while it lists none.
     await page.getByText("Phonic’s list couldn’t be loaded").waitFor();
     assert.equal(await page.getByLabel("Voice").locator("option").count(), 39);
     listed = true;
-    await page.getByLabel("Call service").selectOption("gpt-live");
+    await page.getByRole("radio", { name: "OpenAI GPT-Live" }).check();
     await page.getByLabel("Voice").locator('optgroup[label="Spanish"]').waitFor({ state: "attached" });
-    await page.getByLabel("Call service").selectOption("phonic");
+    await page.getByRole("radio", { name: "Phonic" }).check();
     await page.getByLabel("Voice").locator("option", { hasText: "Our own voice" }).waitFor({ state: "attached" });
     assert.deepEqual(await page.getByLabel("Voice").locator("option").allTextContents(), ["Sabrina", "Grant", "Our own voice"]);
     await page.getByLabel("Voice").selectOption("grant");
     await page.getByText("Chill, Casual, Friendly").waitFor();
-    await button("Test connection").click();
-    await page.getByText("The Hub answers, and Phonic takes its key.").waitFor();
-    await shot("settings");
+    await shot("options");
     await page.keyboard.press("Escape");
+    await page.getByRole("dialog", { name: "Call options" }).waitFor({ state: "detached" });
 
     // The voice opens on where the session stands.
     await button("Start a call about this session").click();
@@ -204,7 +203,7 @@ try {
     await band.waitFor();
     await told("generate_reply", "Greet the person");
     await told("add_system_message", "Plan a clock");
-    assert.match(voice.url, /session_token=short-lived-2/);
+    assert.match(voice.url, /session_token=short-lived-1/);
     assert.ok(minted.every(([url, key]) => url.startsWith("https://api.phonic.ai/") && key === "Bearer " + KEY));
 
     // What's asked goes to the Hub. The agent answers aloud, and shows it.
@@ -282,18 +281,8 @@ try {
     assert.ok(after.lines.some(line => line.text === "Draw a tram") && !after.lines.some(line => line.text === "Make the clock blue"));
 
     // On GPT-Live, whose key the Hub keeps too: the page only has an offer.
-    async function choose(service) {
-        await button("Settings").click();
-        await page.getByRole("tab", { name: "Calls" }).click();
-        await page.getByLabel("Call service").selectOption(service);
-    }
-    await choose("gpt-live");
+    await choose("OpenAI GPT-Live");
     await page.getByLabel("Voice").selectOption("cedar");
-    await button("Test connection").click();
-    await page.getByText("OpenAI takes the Hub’s key, for gpt-live-1.2.").waitFor();
-    assert.equal(offers.length, 0);
-    await shot("settings-gpt-live");
-    await page.keyboard.press("Escape");
     await button("Start a call about this session").click();
     const live = page.getByRole("region", { name: "Call with Cedar" });
     await live.waitFor();
@@ -320,12 +309,7 @@ try {
         asked.push(JSON.stringify([request.url(), request.headers(), request.postData()]));
         return route.fulfill({ status: 403, json: { detail: "Not here" }, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" } });
     });
-    await choose("nuance");
-    await page.getByLabel("Persona").waitFor();
-    await button("Test connection").click();
-    await page.getByText("The Hub has a Nuance key, which the first call tries.").waitFor();
-    await shot("settings-nuance");
-    await page.keyboard.press("Escape");
+    await choose("Nuance Live");
     await button("Start a call about this session").click();
     for (let tries = 0; !asked.some(sent => sent.includes("nuance-short-lived")) && tries < 200; tries++) await new Promise(resolve => setTimeout(resolve, 50));
     assert.ok(asked.some(sent => sent.includes("nuance-short-lived")), "Nuance wasn't asked for a call: " + asked.map(sent => JSON.parse(sent)[0]));
@@ -335,6 +319,27 @@ try {
     const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
     assert.ok(![OPENAI, NUANCE].some(key => stored.includes(key) || asked.join().includes(key)));
     assert.ok(!stored.includes(KEY) && !stored.includes("short-lived") && !voice.url.includes(KEY));
+
+    // Away from the Hub, or before it's back, the button keeps its place.
+    serving = false;
+    await server.close();
+    await page.reload();
+    await button("Start a call about this session").waitFor();
+    assert.ok(await button("Start a call about this session").isDisabled() && await button("Call options").isDisabled());
+    await shot("offline");
+
+    // On this device, it takes a key of its own.
+    await page.goto(origin + "/", { waitUntil: "domcontentloaded" });
+    await message.waitFor();
+    assert.equal(await button("Call options").count(), 0);
+    await button("Settings").click();
+    await page.getByRole("tab", { name: "Calls" }).click();
+    await page.getByLabel("OpenAI API key").fill("sk-mine");
+    await shot("local-settings");
+    await button("Save changes").click();
+    await button("Call options").click();
+    await page.getByLabel("Voice").waitFor();
+    await shot("local");
     assert.deepEqual(errors, []);
     console.log("calls-check: passed");
 } catch (error) {

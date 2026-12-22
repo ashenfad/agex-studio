@@ -25,9 +25,11 @@
     import { studio } from './lib/studio.svelte.js'
     import { sync } from './lib/sync.svelte.js'
     import CallAudio from './lib/CallAudio.svelte'
+    import CallButton from './lib/CallButton.svelte'
     import CallChip from './lib/CallChip.svelte'
-    import CallHeader from './lib/CallHeader.svelte'
     import { CallView } from './lib/call-view.svelte.js'
+    import { LocalCalls } from './lib/local-calls.svelte.js'
+    import { personaCall } from './lib/persona-call.svelte.js'
     import PersonaPane from './lib/PersonaPane.svelte'
 
     /** @type {string | null} */
@@ -163,6 +165,9 @@
         open: (name) => void studio.switchTo(name).catch((e) => console.warn("couldn't go back to the call's session:", e)),
     })
     call.follow()
+    const calls = new LocalCalls()
+    personaCall.use({ open: () => calls.open() })
+    calls.follow()
 </script>
 
 {#if playing && fetchingGist}
@@ -175,7 +180,7 @@
 {:else}
 <Shell title={studio.current?.title ?? ''} mark={syncMark} calling={call.inHeader} onSettings={openSettings} settingsTitle="Settings: the model, sync, publishing and keys for apps" bind:drawer={drawerOpen}>
     {#snippet list(onPicked)}<SessionList {onPicked} />{/snippet}
-    {#snippet actions()}<CallHeader view={call} />{/snippet}
+    {#snippet actions()}{#if call.inHeader}<CallChip view={call} />{/if}{/snippet}
     {#if call.expanded}<PersonaPane view={call} />{/if}
     {#if failed}
         <p class="note">The store couldn't open: {failed}</p>
@@ -185,17 +190,18 @@
         {#if opening}
             <p class="note warn">The published session couldn't be opened: {opening}</p>
         {/if}
-        <SessionPane session={studio.current} onSettings={openSettings} call={call.inBar ? callChip : undefined} />
+        <SessionPane session={studio.current} onSettings={openSettings} call={call.inBar ? callChip : undefined} {extras} />
     {/if}
 </Shell>
 {/if}
 
 {#snippet callChip()}<CallChip bar view={call} />{/snippet}
+{#snippet extras()}<CallButton view={call} source={calls} />{/snippet}
 
 <CallAudio />
 
 {#if showSettings}
-    <SettingsDialog onClose={() => (showSettings = false)} />
+    <SettingsDialog onClose={() => { showSettings = false; void calls.look() }} />
 {/if}
 
 <style>

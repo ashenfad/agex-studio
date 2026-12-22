@@ -34,6 +34,7 @@ class Call {
 class Hub {
     sync = new (class {
         remote = $state.raw(null);
+        roster = { id: "desk" };
         runs = [];
         library = { runs: async () => this.runs };
         bring = vi.fn(async () => {});
@@ -340,9 +341,7 @@ it("gets a token from the Hub, or says why not", async () => {
     expect(f.calls.why).toBe("");
     expect(await f.calls.token()).toBe("short");
     f.remote.callToken.mockRejectedValue(new Error("This Hub has no Phonic key."));
-    expect(await f.calls.check({ service: "phonic", model: "", voice: "", setup: "" })).toEqual({ ok: false, text: "This Hub has no Phonic key." });
-    f.hub.sync.remote = connection({ capabilities: ["sessions", "turns"] });
-    expect(f.calls.why).toBe("Restart Desk on the latest version to call from here.");
+    await expect(f.calls.token()).rejects.toThrow("This Hub has no Phonic key.");
     f.hub.sync.remote = null;
     expect(f.calls.why).toMatch(/^Reconnect/);
     // Nobody waits for a recap: the voice says it couldn't catch up.
@@ -356,36 +355,36 @@ const voices = (services, fields = {}) => connection({
     phonicVoices: vi.fn(async () => [{ id: "ours", name: "Ours", description: "" }]),
     nuanceToken: vi.fn(async () => "nuance-short"),
     liveAnswer: vi.fn(async () => "v=answer"),
-    liveCheck: vi.fn(async () => ({ ok: true, text: "Taken." })),
     ...fields,
 });
 const PERSONAS = [{ name: "builder", description: "" }];
 
-it("calls on the service chosen of those the Hub has keys for, or its first", async () => {
-    // An earlier Hub has Phonic alone.
+it("calls on what the Hub has keys for, as it last said while it's away", async () => {
+    localStorage.clear();
+    // An earlier Hub has Phonic alone, or no calls at all.
     const f = await open();
-    expect(f.calls.serviceOf({ callService: "nuance" })).toMatchObject({ id: "phonic", label: "Phonic" });
+    const ids = () => f.calls.services.map(({ id }) => id);
+    expect(f.calls.services).toEqual([{ id: "phonic", label: "Phonic", setups: [] }]);
+    await f.reconnect(connection({ capabilities: ["sessions", "turns"] }));
+    expect(ids()).toEqual([]);
 
     await f.reconnect(voices([{ id: "gpt-live" }, { id: "nuance", setups: PERSONAS }, { id: "later" }]));
-    expect(f.calls.services.map(({ id }) => id)).toEqual(["gpt-live", "nuance"]);
-    expect(f.calls.serviceOf({ callService: "nuance" })).toMatchObject({ id: "nuance", setups: PERSONAS });
-    expect(f.calls.serviceOf({ callService: "phonic" }).id).toBe("gpt-live");
-    const { remote } = f.hub.sync;
-    expect(await f.calls.check({ service: "gpt-live", model: "m", voice: "cedar", setup: "" })).toEqual({ ok: true, text: "Taken." });
-    expect(remote.liveCheck).toHaveBeenCalledWith("m", "cedar");
-    expect(await f.calls.check({ service: "nuance", model: "", voice: "", setup: "builder" })).toMatchObject({ ok: true });
-    expect(await f.calls.check({ service: "nuance", model: "", voice: "", setup: "gone" })).toMatchObject({ ok: false });
-    expect(remote.nuanceToken).not.toHaveBeenCalled();
+    expect(ids()).toEqual(["gpt-live", "nuance"]);
     expect(await f.calls.phonicVoices()).toEqual([{ id: "ours", name: "Ours", description: "" }]);
-
-    // Not known yet, none at all, and one that can't say.
-    const asked = Promise.withResolvers();
-    await f.reconnect(voices([], { callServices: () => asked.promise }));
-    asked.resolve([]);
-    await settle();
-    expect(f.calls.why).toBe("To call from here, put PHONIC_API_KEY, OPENAI_API_KEY or NUANCE_API_KEY in the Hub’s .env and restart it.");
     await f.reconnect(voices([], { callServices: async () => { throw new Error("Hub disconnected"); } }));
-    expect(f.calls.serviceOf({ callService: "nuance" }).id).toBe("phonic");
+    expect(ids()).toEqual(["gpt-live", "nuance"]);
+
+    // The next page has them before it connects, unless it's another Hub's.
+    const next = new Hub();
+    const page = new HubCalls(next, new Call());
+    expect(page.services.map(({ id, setups }) => [id, setups])).toEqual([["gpt-live", []], ["nuance", PERSONAS]]);
+    expect(page.why).toMatch(/^Reconnect/);
+    const other = new Hub();
+    other.sync.roster = { id: "elsewhere" };
+    expect(new HubCalls(other, new Call()).services).toEqual([]);
+
+    await f.reconnect(voices([]));
+    expect(ids()).toEqual([]);
 });
 
 /** The browser's side of a GPT-Live call. */

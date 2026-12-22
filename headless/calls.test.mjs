@@ -116,8 +116,6 @@ it("starts a GPT-Live call on the device's offer with the Hub's key, and never p
         Response.json({ error: { message: "bad key sk-secret" } }, { status: 401 }),
         Response.json({ error: { message: "sk-secret can't", code: "model_not_found" } }, { status: 404 }),
         Response.json({ error: { message: "x", code: "sk-secret is bad" } }, { status: 403 }),
-        Response.json({ error: { code: "invalid_offer" } }, { status: 400 }),
-        Response.json({ error: { message: "bad key sk-secret" } }, { status: 401 }),
     ];
     const fetch = vi.fn(async () => { const answer = answers.shift(); if (answer) return answer; throw new TypeError("sk-secret"); });
     const f = await hub([], { keys: { openaiKey: " sk-secret ", fetch } });
@@ -135,9 +133,6 @@ it("starts a GPT-Live call on the device's offer with the Hub's key, and never p
     await expect(start()).rejects.toThrow(/^OpenAI refused the Hub’s key \(401\)\.$/);
     await expect(start()).rejects.toThrow(/^OpenAI refused the call \(404, model_not_found\)\.$/);
     await expect(start()).rejects.toThrow(/^OpenAI doesn’t let the Hub’s key use GPT-Live \(403\)\.$/);
-    // An empty offer tries the key and starts nothing.
-    expect(await remote.liveCheck("gpt-live-1.2", "cedar")).toEqual({ ok: true, text: "OpenAI takes the Hub’s key, for gpt-live-1.2." });
-    expect(await remote.liveCheck("gpt-live-1.2", "cedar")).toEqual({ ok: false, text: "OpenAI refused the Hub’s key (401)." });
     await expect(start()).rejects.toThrow(/^The Hub couldn't reach OpenAI\.$/);
     const sent = fetch.mock.calls.length;
     for (const bad of [["", "cedar", "v=0"], ["m", "cedar", "hello"], ["m", "cedar", "v=0" + "x".repeat(65536)], ["m", 1, "v=0"]]) {

@@ -236,8 +236,11 @@ A server is needed only where a service refuses pages:
 - **A phone mark in the session list**, after the title of the call's
   session: the accent colour while live, muted on hold. Its row opens
   the session, which takes the call off hold.
-- **Settings → Calls**: calls on or off, a tab per service with its
-  options and a Check, and what they share below (decision 10).
+- **The call button**, beside Send: the phone starts a call as the last
+  one was, and the arrow next to it opens the service and voice. It shows
+  whenever there is a key to call with: the Hub's, or on this device the
+  OpenAI key in **Settings → Calls** and those of a paired helper. (Until
+  2026-12-22 it was in the header, behind a switch in the settings.)
 - **Later:** the face in the chat's place, with the activity and the
   composer under it (the first spike's parked layout).
 

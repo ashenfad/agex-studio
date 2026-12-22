@@ -1,12 +1,11 @@
 <script module>
-    /** @typedef {'model' | 'keys' | 'calls' | 'notify' | 'hub'} HubTab */
+    /** @typedef {'model' | 'keys' | 'notify' | 'hub'} HubTab */
 </script>
 
 <script>
     /** Settings while connected to a Hub: the session's model, which the
-     *  Hub runs, the keys kept there, this browser's calls and
+     *  Hub runs, the keys kept there, this browser's
      *  notifications, and the Hub itself. */
-    import CallSettings from '../CallSettings.svelte'
     import Dialog from '../Dialog.svelte'
     import DialogTabs from '../DialogTabs.svelte'
     import NotifySettings from '../NotifySettings.svelte'
@@ -20,22 +19,15 @@
     /** @type {{
      *   link: import('./link.svelte.js').HubLink,
      *   hub: import('./hub-sessions.svelte.js').HubSessions,
-     *   calls: import('./hub-calls.svelte.js').HubCalls,
      *   tab: HubTab,
      *   install: string,
      *   onClose: () => void,
      * }} */
-    let { link, hub, calls, tab = $bindable(), install, onClose } = $props()
+    let { link, hub, tab = $bindable(), install, onClose } = $props()
     const id = $props.id()
     /** @type {readonly (readonly [HubTab, string])[]} */
-    const tabs = [['model', 'Model'], ['keys', 'Keys'], ['calls', 'Calls'], ['notify', 'Notifications'], ['hub', 'Hub']]
+    const tabs = [['model', 'Model'], ['keys', 'Keys'], ['notify', 'Notifications'], ['hub', 'Hub']]
     let notify = $state(getSettings().notifyOnFinish && notificationPermission() === 'granted')
-    let settings = $state({ ...getSettings() })
-    // kept as they change, as the notifications are
-    $effect(() => {
-        const { personaCalls, callService, phonicVoice, liveVoice, liveOverride, callSetup, callHoldMinutes } = settings
-        updateSettings({ personaCalls, callService, phonicVoice, liveVoice, liveOverride, callSetup, ...(callHoldMinutes >= 1 && { callHoldMinutes }) })
-    })
     const session = $derived(hub.current)
     const { remote } = $derived(hub.sync)
 </script>
@@ -47,8 +39,6 @@
             <HubPanel {link} {hub} {install} onForgotten={onClose} />
         {:else if tab === 'notify'}
             <NotifySettings bind:on={notify} onChange={(notifyOnFinish) => updateSettings({ notifyOnFinish })} />
-        {:else if tab === 'calls'}
-            <CallSettings bind:settings hub={calls} />
         {:else if tab === 'keys'}
             {#if !remote}
                 <p>Keys are kept on the Hub. Reconnect to see them.</p>

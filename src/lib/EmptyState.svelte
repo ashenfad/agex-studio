@@ -15,8 +15,6 @@
         'Find three recent articles on diffusion models and summarize each.',
         'Chart this CSV for me.',
     ]
-    /** The last one needs a file. */
-    const examples = $derived(session.can.attach ? EXAMPLES : EXAMPLES.slice(0, -1))
 
     /** @param {string} text */
     function use(text) {
@@ -47,11 +45,11 @@
     {:else}
         <h2>What shall we make?</h2>
         <div class="examples">
-            {#each examples as text (text)}
+            {#each EXAMPLES as text (text)}
                 <button onclick={() => use(text)}>{text}</button>
             {/each}
         </div>
-        <p class="muted small">{session.can.attach ? 'Attach files with + (or drop them here). ' : ''}New to the studio? <a href="/docs/" target="_blank" rel="noreferrer">The docs</a>.</p>
+        <p class="muted small">Attach files with + (or drop them here). New to the studio? <a href="/docs/" target="_blank" rel="noreferrer">The docs</a>.</p>
     {/if}
 </div>
 

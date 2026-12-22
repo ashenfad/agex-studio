@@ -39,8 +39,8 @@
     import { studio } from './studio.svelte.js'
     import UserBubble from './UserBubble.svelte'
 
-    /** @type {{ session: import('./session-view.js').SessionView, onSettings?: () => void, asks?: import('svelte').Snippet }} */
-    let { session, onSettings = () => {}, asks } = $props()
+    /** @type {{ session: import('./session-view.js').SessionView, onSettings?: () => void, asks?: import('svelte').Snippet, extras?: import('svelte').Snippet }} */
+    let { session, onSettings = () => {}, asks, extras } = $props()
 
     /** The session when this page runs it, for what only that has. */
     const local = $derived(session instanceof ChatSession ? session : null)
@@ -380,7 +380,7 @@
         <span>A delegate: {turn.busy ? 'working' : 'its transcript'}, read-only</span>
     </div>
     {:else if spoke}
-    <div class="composer"><Composer bind:this={composer} {session} {spoke} /></div>
+    <div class="composer"><Composer bind:this={composer} {session} {spoke} {extras} /></div>
     {/if}
 </div>
 
