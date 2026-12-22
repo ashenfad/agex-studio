@@ -87,6 +87,11 @@ actions and stand-ins. Each call has a fresh context.
 - **Only the test's own page is answered.** Playwright's bindings are
   visible to every frame, the app's too, so each call is checked against
   the page's main frame and address.
+- **WebGL draws on a Mac's graphics chip.** The headless shell would draw it
+  in software, so `index.js` asks for Metal there. Elsewhere it's what
+  Chromium picks, which may be software. When an app under test uses WebGL,
+  the result says what drew it, so the agent knows whether its timings mean
+  anything. There's no WebGPU. The browser for the agent's code is unchanged.
 - **Not here:** `live`, and the person's app storage.
 
 The page is served at `https://agex.studio/hub-test/`, since the apps
