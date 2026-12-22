@@ -42,6 +42,10 @@ export class ReplicaSync {
     copies = $state.raw([]);
     /** @type {Remote | null} */
     remote = $state.raw(null);
+    /** Sessions with a turn running, as the Hub last said. Kept apart from
+     *  the roster, which is saved for when there's no Hub to ask.
+     *  @type {ReadonlySet<string>} */
+    running = $state.raw(new Set());
     problem = $state("");
     syncing = $state(false);
     /** What the Hub has in its trash. Empty while it can't say.
@@ -87,6 +91,25 @@ export class ReplicaSync {
         return done;
     }
 
+    /** @param {Remote} remote @returns {Promise<Roster>} */
+    async #ask(remote) {
+        const { busy = [], ...roster } = await remote.replicaRoster();
+        if (remote === this.#connection && (busy.length !== this.running.size || !busy.every((name) => this.running.has(name)))) {
+            this.running = new Set(busy);
+        }
+        return roster;
+    }
+
+    /** What following session `name` showed, until the Hub is asked again.
+     *  @param {string} name @param {boolean} busy */
+    ran(name, busy) {
+        if (!this.remote || busy === this.running.has(name)) return;
+        const running = new Set(this.running);
+        if (busy) running.add(name);
+        else running.delete(name);
+        this.running = running;
+    }
+
     restore() {
         return this.#queue(async () => {
             const id = rememberedHub();
@@ -107,7 +130,7 @@ export class ReplicaSync {
         return this.#queue(async () => {
             if (remote !== this.#connection) return;
             try {
-                const roster = await remote.replicaRoster();
+                const roster = await this.#ask(remote);
                 if (remote !== this.#connection) return;
                 const prior = rememberedHub();
                 if ((expected && expected !== roster.id) || (prior && prior !== roster.id) || (this.#id && this.#id !== roster.id)) {
@@ -146,7 +169,7 @@ export class ReplicaSync {
             const library = this.library;
             if (!library) return;
             try {
-                const roster = await remote.replicaRoster();
+                const roster = await this.#ask(remote);
                 if (remote !== this.#connection) return;
                 if (roster.id !== this.roster?.id || roster.id !== rememberedHub()) {
                     this.disconnect();
@@ -173,7 +196,7 @@ export class ReplicaSync {
         if (!remote || !library || !this.copies.some(row => row.name === name)) return this.refresh();
         try {
             for (let tries = 0; ; tries++) {
-                const roster = await remote.replicaRoster();
+                const roster = await this.#ask(remote);
                 const row = roster.sessions.find(s => s.name === name);
                 if (remote !== this.#connection || roster.id !== this.#id || !row) return this.refresh();
                 await library.saveRoster(roster);
@@ -316,6 +339,7 @@ export class ReplicaSync {
         this.#connection = this.remote = null;
         this.#pending = null;
         this.trash = [];
+        this.running = new Set();
         remote?.disconnect();
     }
 

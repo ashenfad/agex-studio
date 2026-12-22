@@ -257,10 +257,10 @@ export class RemoteHub {
     }
 
     /** Durable installation identity and committed top-level sessions.
-     * @returns {Promise<import("./replica-source.js").ReplicaRoster>} */
+     * @returns {Promise<import("./replica-source.js").LiveRoster>} */
     async replicaRoster() {
         for await (const bytes of this.#replicaBlocks("replicaRoster", "", [])) {
-            return /** @type {import("./replica-source.js").ReplicaRoster} */ (cborCodec.decode(bytes));
+            return /** @type {import("./replica-source.js").LiveRoster} */ (cborCodec.decode(bytes));
         }
         throw new Error("Missing replica roster");
     }
