@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ScriptedProvider } from "agex-ts";
+import { CAPABILITIES } from "../src/lib/hub/protocol.js";
 import { openRuntime } from "./runtime.mjs";
 import { openHubStore } from "./store.mjs";
 import { RemoteHub } from "../src/lib/hub/remote.js";
@@ -27,7 +28,8 @@ async function fixture(t, model) {
         runtime.serve(port1);
         const spoke = new RemoteHub();
         await spoke.connect(port2);
-        assert.deepEqual(spoke.capabilities, ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas", "undo", "manage", "apps", "activity", "config", "edits", "context", "calls", "voices"]);
+        // All there are, but for choosing a model: this Hub has the one.
+        assert.deepEqual(spoke.capabilities, CAPABILITIES.filter(name => name !== "models" && name !== "catalog"));
         await spoke.openSession("home");
         return spoke;
     };

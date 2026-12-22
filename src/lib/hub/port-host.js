@@ -3,14 +3,17 @@ import { RequestLedger } from "./admission.js";
 import { replicaTransfers } from "./replica-source.js";
 import { TurnJournal } from "./journal.js";
 import { portChannels } from "./port-channels.js";
-import { CAPABILITIES, checkCall, identifier, isModelRevision, isModelSpec, negotiate } from "./protocol.js";
+import { CAPABILITIES, capabilities, checkCall, identifier, isModelRevision, isModelSpec, negotiate, operationOf, operations } from "./protocol.js";
 import { stagedUploads } from "./uploads.js";
 import { workspaceActions } from "./workspace.js";
 
 /** @typedef {import("./protocol.js").Call} Call */
 /** @typedef {ReturnType<typeof import("./replica-source.js").replicaSource>} Replicas */
 /** @typedef {import("./workspace.js").OpenChat} ChatSession */
-/** @typedef {ReturnType<typeof import("./controls.js").controlActions> & {pauseBackground(name: string, paused: boolean): Promise<null>}} Controls */
+/** @typedef {Omit<ReturnType<typeof import("./controls.js").controlActions>, "schedules"> & {
+ *   schedules(name: string): Promise<import("./remote.js").ScheduleReport>,
+ *   pauseBackground(name: string, paused: boolean): Promise<null>
+ * }} Controls */
 /** @typedef {import("./contract.js").SendResult} SendResult */
 /** @typedef {import("./remote.js").ModelOptions} ModelOptions */
 /** @typedef {import("../model-catalog.js").CatalogModel} CatalogModel */
@@ -61,14 +64,14 @@ import { workspaceActions } from "./workspace.js";
  * session's turns reach it over, what its voice is told of the session,
  * and the call kept there.
  * @typedef {{
- *   services(): Promise<{ id: string, setups?: { name: string, description: string }[] }[]>,
- *   token(): Promise<string>,
+ *   callServices(): Promise<{ id: string, setups?: { name: string, description: string }[] }[]>,
+ *   callToken(): Promise<string>,
  *   phonicVoices(): Promise<{ id: string, name: string, description: string }[]>,
  *   nuanceToken(setup: string): Promise<string>,
  *   liveAnswer(model: string, voice: string, offer: string): Promise<string>,
  *   join(port: MessagePort, name: string, voice: string): void,
  *   recap(name: string): Promise<import("../call-recap.js").Recap>,
- *   record(name: string, record: import("../persona-call.svelte.js").CallRecord): Promise<void>
+ *   recordCall(name: string, record: import("../persona-call.svelte.js").CallRecord): Promise<void>
  * }} Calls */
 /** The size of the next request in tokens, or null while a turn runs or
  * before the first. Past `budget`, earlier turns fold into a summary (0:
@@ -89,11 +92,19 @@ import { workspaceActions } from "./workspace.js";
  * @typedef {import("./workspace.js").OpenStudio & {hub: PortHub}} HostStudio
  */
 
+/** What answers each operation (`protocol.js`), by its own name. The hub
+ * and its workspaces are always there. A Hub offers what the rest it has
+ * can answer.
+ * @typedef {{
+ *   hub: PortHub, workspace: ReturnType<typeof workspaceActions>, controls: Controls, models: Models, manage: Manage,
+ *   replicas: Replicas, apps: Apps, activity: Activity, config: Config, calls: Calls
+ * }} Services */
+
 /** Copy only display fields before replying or recording a mutation in
  * the ledger. Never forward provider objects or raw provider errors.
  * @param {() => ModelOptions | Promise<ModelOptions>} read
  * @returns {Promise<ModelOptions>} */
-async function publicModels(read) {
+async function publicOptions(read) {
     try {
         const { providers, defaultModel, current, revision, available } = await read();
         if (!Array.isArray(providers) || !isModelSpec(defaultModel) || !isModelSpec(current)
@@ -131,6 +142,15 @@ async function publicModelList(provider, read) {
     }));
 }
 
+/** Models as a device may have them. @param {Models} models @returns {Models} */
+function publicModels({ modelOptions, chooseModel, modelList }) {
+    return {
+        modelOptions: modelOptions && ((name) => publicOptions(() => modelOptions(name))),
+        chooseModel: chooseModel && ((name, spec, revision) => publicOptions(() => chooseModel(name, spec, revision))),
+        modelList: modelList && ((provider) => publicModelList(provider, async () => await modelList(provider) ?? [])),
+    };
+}
+
 /**
  * A trusted port host for one Studio. A connection only owns its
  * subscriptions. All ports share admission outcomes and the same stream.
@@ -139,15 +159,8 @@ async function publicModelList(provider, read) {
 export class PortHost {
     #id = crypto.randomUUID();
     #studio;
-    #workspace;
-    #controls;
-    #models;
-    #manage;
-    #replicas;
-    #apps;
-    #activity;
-    #config;
-    #calls;
+    /** @type {Partial<Services> & Pick<Services, "hub" | "workspace">} */
+    #services;
     #limit;
     #ledger;
     /** @type {Map<string, { chat: ChatSession, journal: TurnJournal }>} */
@@ -157,18 +170,14 @@ export class PortHost {
     #closed = false;
 
     /** @param {HostStudio} studio
-     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, models?: Models, manage?: Manage, replicas?: Replicas, apps?: Apps, activity?: Activity, config?: Config, calls?: Calls, replayLimit?: number }} [options] */
-    constructor(studio, { ledger = new RequestLedger(), controls = {}, models, manage, replicas, apps, activity, config, calls, replayLimit = 256 } = {}) {
+     * @param {Partial<Omit<Services, "hub" | "workspace" | "controls">> & {
+     *   controls?: Partial<Controls>, ledger?: Pick<RequestLedger, "run">, replayLimit?: number
+     * }} [options] */
+    constructor(studio, { ledger = new RequestLedger(), replayLimit = 256, models, ...services } = {}) {
         this.#studio = studio;
-        this.#workspace = workspaceActions(studio);
-        this.#controls = controls;
-        this.#models = models;
-        this.#manage = manage;
-        this.#replicas = replicas;
-        this.#apps = apps;
-        this.#activity = activity;
-        this.#config = config;
-        this.#calls = calls;
+        this.#services = /** @type {any} what's missing isn't offered */ ({
+            ...services, models: models && publicModels(models), hub: studio.hub, workspace: workspaceActions(studio),
+        });
         this.#ledger = ledger;
         this.#limit = replayLimit;
     }
@@ -191,30 +200,28 @@ export class PortHost {
         return { row, chat };
     }
 
-    /** Bind only an explicitly trusted port. No global message listener.
-     * @param {MessagePort} port @param {readonly string[]} [capabilities] */
-    serve(port, capabilities = CAPABILITIES) {
-        if (this.#closed) throw new Error("Hub closed");
-        const { hub } = this.#studio;
-        const offered = capabilities.filter((capability) => {
-            switch (capability) {
-                case "replicas": return !!this.#replicas;
-                case "apps": return !!this.#apps;
-                case "config": return !!this.#config;
-                case "calls": return capabilities.includes("turns") && !!this.#calls;
-                case "activity": return capabilities.includes("turns") && !!this.#activity;
-                case "manage": return capabilities.includes("sessions") && !!this.#manage;
-                case "models": return capabilities.includes("sessions") && typeof this.#models?.modelOptions === "function"
-                    && typeof this.#models?.chooseModel === "function";
-                case "catalog": return capabilities.includes("models") && typeof this.#models?.modelList === "function";
-                case "approvals": return this.#controls.approvals && this.#controls.answer;
-                case "schedules": return this.#controls.schedules && this.#controls.controlSchedule;
-                case "background": return this.#controls.pauseBackground;
-                case "context": return capabilities.includes("sessions") && !!hub.context;
-                case "recovery": return capabilities.includes("turns") && hub.resume && hub.abandon;
-                default: return true;
-            }
+    /** Whether everything a capability covers has something to answer it.
+     *  @param {string} capability @param {readonly string[]} allowed @returns {boolean} */
+    #offers(capability, allowed) {
+        if (!allowed.includes(capability)) return false;
+        // Every Hub has these.
+        if (capability === "sessions" || capability === "turns") return true;
+        const { needs } = capabilities[capability];
+        if (needs && !this.#offers(needs, allowed)) return false;
+        return Object.entries(operations).every(([method, listed]) => {
+            const operation = /** @type {import("./protocol.js").Operation} */ (listed);
+            if (operation.capability !== capability) return true;
+            const service = /** @type {any} */ (this.#services)[operation.service];
+            return operation.own ? !!service : typeof service?.[method] === "function";
         });
+    }
+
+    /** Bind only an explicitly trusted port. No global message listener.
+     * @param {MessagePort} port @param {readonly string[]} [allowed] no more than these */
+    serve(port, allowed = CAPABILITIES) {
+        if (this.#closed) throw new Error("Hub closed");
+        const { hub, replicas, apps, calls } = this.#services;
+        const offered = CAPABILITIES.filter((capability) => this.#offers(capability, allowed));
         /** @type {ReturnType<typeof negotiate> | undefined} */
         let peer;
         /** @type {Map<string, ChatSession>} */
@@ -223,7 +230,7 @@ export class PortHost {
         const watches = new Map();
         const channels = portChannels((message) => port.postMessage(message));
         const uploads = stagedUploads();
-        const transfers = this.#replicas && replicaTransfers(this.#replicas);
+        const transfers = replicas && replicaTransfers(replicas);
         const dispose = () => {
             if (!this.#links.delete(dispose)) return;
             for (const leave of watches.values()) leave();
@@ -248,15 +255,14 @@ export class PortHost {
                 // Named by its call. It goes with this connection.
                 const inner = channels.open(id);
                 try {
-                    if (method === "callPort") this.#calls.join(inner, name, args[0]);
-                    else await this.#apps.open(inner, name, args[0]);
+                    if (method === "callPort") calls.join(inner, name, args[0]);
+                    else await apps.open(inner, name, args[0]);
                 } catch (error) {
                     channels.drop(id);
                     throw error;
                 }
                 return;
             }
-            if (method === "listSessions") return this.#studio.hub.listSessions();
             if (method === "openSession") {
                 const { chat, row } = await this.#open(name);
                 opened.set(name, chat);
@@ -267,10 +273,9 @@ export class PortHost {
                 watches.delete(id);
                 return;
             }
-            const managed = this.#managed(call);
-            if (managed) {
-                return mutation ? this.#ledger.run(/** @type {string} */ (requestId), { method, name, args }, managed) : managed();
-            }
+            /** @param {() => Promise<any>} execute */
+            const run = (execute) => (mutation ? this.#ledger.run(/** @type {string} */ (requestId), { method, name, args }, execute) : execute());
+            if (operationOf(method).about !== "open") return run(() => this.#answer(call));
             const entry = this.#sessions.get(name);
             if (!entry || opened.get(name) !== entry.chat || this.#studio.opened(name) !== entry.chat ||
                 !entry.chat.ws || this.#studio.beingDeleted(name)) throw new Error("open the session first");
@@ -285,16 +290,21 @@ export class PortHost {
                 const child = args[0];
                 // One per view: a delegate's turns are few and short, so a
                 // device that reconnects starts from the turn as it is.
-                const turns = new TurnJournal(this.#id, child, { watch: (_, listener) => this.#activity.watchDelegate(name, child, listener) }, 0);
+                const turns = new TurnJournal(this.#id, child, { watch: (_, listener) => this.#services.activity.watchDelegate(name, child, listener) }, 0);
                 watches.set(id, () => turns.close());
                 turns.watch(null, (frame) => port.postMessage({ type: "frame", id, frame }));
                 return;
             }
             if (method === "uploadPart") return uploads.add(name, args[0], args[1]);
-            const execute = method === "importFiles"
-                ? async () => this.#workspace.importFiles(name, await uploads.take(name, args[0], args[1]))
-                : () => this.#operate(call, journal);
-            return mutation ? this.#ledger.run(/** @type {string} */ (requestId), { method, name, args }, execute) : execute();
+            return run(async () => {
+                if (method === "send") return hub.sendTracked(name, args[0], /** @type {string} */ (requestId));
+                if (method === "stop") {
+                    if (!args[0] || journal.currentRunId !== args[0]) throw new Error("turn changed");
+                    return hub.stop(name);
+                }
+                if (method === "importFiles") return this.#services.workspace.importFiles(name, await uploads.take(name, args[0], args[1]));
+                return this.#answer(call);
+            });
         };
 
         port.addEventListener("close", dispose);
@@ -318,66 +328,11 @@ export class PortHost {
         return dispose;
     }
 
-    /** One for a whole session, which needn't be open on this port.
-     * @param {Call} call @returns {(() => Promise<any>) | null} */
-    #managed({ method, name, args: [a, b, c] }) {
-        const manage = this.#manage;
-        const config = this.#config;
-        switch (method) {
-            case "createSession": return async () => manage.createSession();
-            case "renameSession": return async () => manage.renameSession(name, a);
-            case "forkSession": return async () => manage.forkSession(name, a);
-            case "trash": return async () => manage.trash();
-            case "trashSession": return async () => manage.trashSession(name);
-            case "restoreSession": return async () => manage.restoreSession(name);
-            case "emptyTrash": return async () => manage.emptyTrash(a);
-            case "variables": return async () => config.variables(name);
-            case "setVariables": return async () => config.setVariables(name, a);
-            case "callToken": return async () => this.#calls.token();
-            case "modelList": return () => publicModelList(a, async () => this.#models?.modelList?.(a) ?? []);
-            case "callServices": return async () => this.#calls.services();
-            case "phonicVoices": return async () => this.#calls.phonicVoices();
-            case "nuanceToken": return async () => this.#calls.nuanceToken(a);
-            case "liveAnswer": return async () => this.#calls.liveAnswer(a, b, c);
-            case "recordCall": return async () => this.#calls.record(name, a);
-            default: return null;
-        }
-    }
-
-    /** @param {Call} call @param {TurnJournal} journal */
-    async #operate({ method, name, requestId, args: [a, b, c] }, journal) {
-        const hub = this.#studio.hub;
-        switch (method) {
-            case "getRuns": return hub.getRuns(name);
-            case "modelOptions": return publicModels(() => this.#models.modelOptions(name));
-            case "chooseModel": return publicModels(() => this.#models.chooseModel(name, a, b));
-            case "send": return hub.sendTracked(name, a, requestId);
-            case "resume": return hub.resume(name, a, requestId);
-            case "abandon": return hub.abandon(name, a, requestId);
-            case "stop":
-                if (!a || journal.currentRunId !== a) throw new Error("turn changed");
-                return hub.stop(name);
-            case "head": return this.#workspace.head(name);
-            case "files": return this.#workspace.files(name);
-            case "readFile": return this.#workspace.readFile(name, a);
-            case "removeFile": return this.#workspace.removeFile(name, a);
-            case "context": return hub.context(name);
-            case "recap": return this.#calls.recap(name);
-            case "fork": return this.#workspace.fork(name, a, b);
-            case "undo": return this.#workspace.undo(name, a, b);
-            case "redo": return this.#manage.redo(name, a);
-            case "activity": return this.#activity.activity(name);
-            case "withdraw": return this.#activity.withdraw(name, a);
-            case "stopCall": return this.#activity.stopCall(name, a);
-            case "delegateRuns": return this.#activity.delegateRuns(name, a);
-            case "delegateFile": return this.#activity.delegateFile(name, a, b);
-            case "approvals": return this.#controls.approvals(name);
-            case "answer": return this.#controls.answer(name, a, b);
-            case "schedules": return this.#controls.schedules(name);
-            case "pauseBackground": return this.#controls.pauseBackground(name, a);
-            case "controlSchedule": return this.#controls.controlSchedule(name, a, b, c);
-            default: throw new Error("unknown Hub operation");
-        }
+    /** Ask the operation's service. @param {Call} call */
+    async #answer({ method, name, args, requestId }) {
+        const { service, about, tracked } = operationOf(method);
+        const given = [...(about === "hub" ? [] : [name]), ...args, ...(tracked ? [requestId] : [])];
+        return /** @type {any} */ (this.#services)[service][method](...given);
     }
 
     /** End the connection service. Studio still owns its local sessions. */

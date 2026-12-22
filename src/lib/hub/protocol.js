@@ -7,11 +7,37 @@ import { isUpload, isUploadPart } from "./uploads.js";
  * peer. Never accept a port from an arbitrary page or app preview.
  */
 export const VERSION = 1;
-export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage", "apps", "activity", "config", "edits", "context", "calls", "voices", "catalog"]);
 
-/** Added since the first v1 Spokes, which reject a welcome naming any
- *  capability they don't know. Offered only to one that says it does. */
-export const LATER = Object.freeze(["models", "manage", "apps", "activity", "config", "edits", "context", "calls", "voices", "catalog"]);
+/** What a Hub can offer. A capability is offered when the Hub has a service
+ *  for each of its operations, and this one when `needs` is offered too.
+ *  @type {Record<string, { needs?: string }>} */
+export const capabilities = {
+    sessions: {},
+    turns: {},
+    files: {},
+    undo: {},
+    approvals: {},
+    schedules: {},
+    background: {},
+    replicas: {},
+    recovery: { needs: "turns" },
+    models: { needs: "sessions" },
+    catalog: { needs: "models" },
+    manage: { needs: "sessions" },
+    context: { needs: "sessions" },
+    activity: { needs: "turns" },
+    calls: { needs: "turns" },
+    voices: { needs: "calls" },
+    apps: {},
+    config: {},
+    edits: {},
+};
+export const CAPABILITIES = Object.freeze(Object.keys(capabilities));
+
+/** What the first v1 Spokes know. They reject a welcome naming any other,
+ *  so the rest are offered only to one that says it knows them. */
+const FIRST = ["sessions", "turns", "files", "undo", "approvals", "schedules", "recovery", "background", "replicas"];
+export const LATER = Object.freeze(CAPABILITIES.filter((name) => !FIRST.includes(name)));
 
 /** @param {unknown} value @returns {value is string} */
 export function identifier(value) {
@@ -55,79 +81,128 @@ export function negotiate(hubId, offered, hello) {
     return { version: VERSION, hubId, capabilities };
 }
 
-/** Explicit allowlist. No lookup of arbitrary methods on host objects.
- *  @type {Record<string, [capability: string, argumentsAfterName: number, mutation: boolean]>} */
-const operations = {
-    replicaRoster: ["replicas", 0, false],
-    replicaStart: ["replicas", 2, false],
-    replicaChanges: ["replicas", 2, false],
-    replicaRead: ["replicas", 1, false],
-    replicaCancel: ["replicas", 1, false],
-    listSessions: ["sessions", 0, false],
-    openSession: ["sessions", 0, false],
-    getRuns: ["sessions", 0, false],
-    modelOptions: ["models", 0, false],
-    chooseModel: ["models", 2, true],
-    modelList: ["catalog", 1, false],
-    watch: ["turns", 1, false],
-    unwatch: ["turns", 0, false],
-    send: ["turns", 1, true],
-    stop: ["turns", 1, true],
-    resume: ["recovery", 1, true],
-    abandon: ["recovery", 1, true],
-    head: ["sessions", 0, false],
-    files: ["files", 0, false],
-    readFile: ["files", 1, false],
-    fork: ["fork", 2, true],
-    undo: ["undo", 2, true],
-    approvals: ["approvals", 0, false],
-    answer: ["approvals", 2, true],
-    schedules: ["schedules", 0, false],
-    controlSchedule: ["schedules", 3, true],
-    pauseBackground: ["background", 1, true],
-    redo: ["manage", 1, true],
-    createSession: ["manage", 0, true],
-    renameSession: ["manage", 1, true],
-    forkSession: ["manage", 1, true],
-    trash: ["manage", 0, false],
-    trashSession: ["manage", 0, true],
-    restoreSession: ["manage", 0, true],
-    emptyTrash: ["manage", 1, true],
-    appPort: ["apps", 1, false],
-    activity: ["activity", 0, false],
-    withdraw: ["activity", 1, true],
-    stopCall: ["activity", 1, true],
-    delegateRuns: ["activity", 1, false],
-    delegateFile: ["activity", 2, false],
-    watchDelegate: ["activity", 1, false],
-    variables: ["config", 0, false],
-    setVariables: ["config", 1, true],
-    uploadPart: ["edits", 2, false],
-    importFiles: ["edits", 2, true],
-    removeFile: ["edits", 1, true],
-    context: ["context", 0, false],
-    // For one voice call. The token must stay out of the request ledger.
-    callToken: ["calls", 0, false],
-    callPort: ["calls", 1, false],
-    recap: ["calls", 0, false],
-    recordCall: ["calls", 1, true],
-    // Calls on more than Phonic. As with the token, what starts one stays
-    // out of the ledger, and an offer sent twice would start two.
-    callServices: ["voices", 0, false],
-    phonicVoices: ["voices", 0, false],
-    nuanceToken: ["voices", 1, false],
-    liveAnswer: ["voices", 3, false],
-};
-
-/** About the Hub rather than one session. */
-const GLOBAL = ["listSessions", "modelList", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash", "callToken", "callServices", "phonicVoices", "nuanceToken", "liveAnswer"];
-
-/** @param {unknown} name */
+/** @param {unknown} name @returns {name is string} */
 const sessionName = (name) => identifier(name) && !/[.@/]/.test(name);
 
-/** One of session `name`'s own delegates, not a delegate's.
- *  @param {string} name @param {unknown} child */
-const delegateOf = (name, child) => identifier(child) && child.startsWith(name + ".") && sessionName(child.slice(name.length + 1));
+/**
+ * What an argument may be, and what to call one that isn't.
+ * @typedef {{ is: string, ok: (value: any, call: { hubId: string, name: string }) => boolean }} Argument
+ */
+/** @param {string} is @param {Argument["ok"]} ok @returns {Argument} */
+const argument = (is, ok) => ({ is, ok });
+const text = argument("arguments", (value) => typeof value === "string");
+const flag = argument("arguments", (value) => typeof value === "boolean");
+/** @param {string} is */
+const id = (is) => argument(is, identifier);
+const hash = argument("replica hash", (value) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value));
+const hashOrNone = argument(hash.is, (value) => value === "" || hash.ok(value, { hubId: "", name: "" }));
+const databaseOrNone = argument("database", (value) => value === "" || (typeof value === "string" && /^db-[a-f0-9]{16}$/.test(value)));
+/** One of the session's own delegates, not a delegate's. */
+const delegate = argument("delegate", (value, { name }) => identifier(value) && value.startsWith(name + ".") && sessionName(value.slice(name.length + 1)));
+const cursor = argument("event cursor", (value, { hubId, name }) => value === null || (value?.hubId === hubId && value.name === name
+    && identifier(value.runId) && Number.isSafeInteger(value.sequence) && value.sequence >= 0));
+const changes = argument("variables", (value) => value !== null && typeof value === "object" && !Array.isArray(value)
+    && Object.values(value).every((each) => each === null || typeof each === "string"));
+const sessionNames = argument("session name", (value) => Array.isArray(value) && value.every(sessionName));
+const offer = argument("call offer", (value) => typeof value === "string" && value.startsWith("v=0") && value.length <= 65536);
+
+/**
+ * One thing a Spoke can ask of a Hub.
+ *
+ * `service`: which of the Hub's services answers it (`Services` in
+ *   `port-host.js`), by the operation's own name.
+ * `about`: the `hub`, a `session`, or an `open` one: open on this port.
+ * `takes`: its arguments, after the session's name.
+ * `changes`: it changes something. A repeat with the same request ID gets
+ *   the first one's answer.
+ * `tracked`: the service is given that ID too.
+ * `own`: the ports see to it at each end (`port-host.js`, `remote.js`).
+ *
+ * @typedef {{
+ *   capability: string, service: string, about: "hub" | "session" | "open", takes: readonly Argument[],
+ *   changes?: true, tracked?: true, own?: true
+ * }} Operation
+ */
+
+/** Everything there is to ask, and nothing else: no method is looked up on
+ *  a host's objects unless it's here. A plain one needs only its line here
+ *  and its service's method. */
+export const operations = /** @type {const} @satisfies {Record<string, Operation>} */ ({
+    listSessions: { capability: "sessions", service: "hub", about: "hub", takes: [] },
+    openSession: { capability: "sessions", service: "hub", about: "session", takes: [], own: true },
+    getRuns: { capability: "sessions", service: "hub", about: "open", takes: [] },
+    head: { capability: "sessions", service: "workspace", about: "open", takes: [] },
+
+    watch: { capability: "turns", service: "hub", about: "open", takes: [cursor], own: true },
+    unwatch: { capability: "turns", service: "hub", about: "session", takes: [], own: true },
+    send: { capability: "turns", service: "hub", about: "open", takes: [text], changes: true, own: true },
+    stop: { capability: "turns", service: "hub", about: "open", takes: [text], changes: true, own: true },
+    resume: { capability: "recovery", service: "hub", about: "open", takes: [id("interrupted run ID")], changes: true, tracked: true },
+    abandon: { capability: "recovery", service: "hub", about: "open", takes: [id("interrupted run ID")], changes: true, tracked: true },
+    context: { capability: "context", service: "hub", about: "open", takes: [] },
+
+    files: { capability: "files", service: "workspace", about: "open", takes: [] },
+    readFile: { capability: "files", service: "workspace", about: "open", takes: [text] },
+    uploadPart: { capability: "edits", service: "workspace", about: "open", takes: [id("upload ID"), argument("upload part", isUploadPart)], own: true },
+    importFiles: { capability: "edits", service: "workspace", about: "open", takes: [id("upload ID"), argument("upload", isUpload)], changes: true, own: true },
+    removeFile: { capability: "edits", service: "workspace", about: "open", takes: [text], changes: true },
+    undo: { capability: "undo", service: "workspace", about: "open", takes: [text, text], changes: true },
+    redo: { capability: "manage", service: "manage", about: "open", takes: [text], changes: true },
+
+    createSession: { capability: "manage", service: "manage", about: "hub", takes: [], changes: true },
+    renameSession: { capability: "manage", service: "manage", about: "session", takes: [text], changes: true },
+    forkSession: { capability: "manage", service: "manage", about: "session", takes: [text], changes: true },
+    trash: { capability: "manage", service: "manage", about: "hub", takes: [] },
+    trashSession: { capability: "manage", service: "manage", about: "session", takes: [], changes: true },
+    restoreSession: { capability: "manage", service: "manage", about: "session", takes: [], changes: true },
+    emptyTrash: { capability: "manage", service: "manage", about: "hub", takes: [sessionNames], changes: true },
+
+    activity: { capability: "activity", service: "activity", about: "open", takes: [] },
+    withdraw: { capability: "activity", service: "activity", about: "open", takes: [text], changes: true },
+    stopCall: { capability: "activity", service: "activity", about: "open", takes: [text], changes: true },
+    delegateRuns: { capability: "activity", service: "activity", about: "open", takes: [delegate] },
+    delegateFile: { capability: "activity", service: "activity", about: "open", takes: [delegate, text] },
+    watchDelegate: { capability: "activity", service: "activity", about: "open", takes: [delegate], own: true },
+
+    approvals: { capability: "approvals", service: "controls", about: "open", takes: [] },
+    answer: { capability: "approvals", service: "controls", about: "open", takes: [text, flag], changes: true },
+    schedules: { capability: "schedules", service: "controls", about: "open", takes: [] },
+    controlSchedule: { capability: "schedules", service: "controls", about: "open", takes: [text, text, text], changes: true },
+    pauseBackground: { capability: "background", service: "controls", about: "open", takes: [flag], changes: true },
+
+    modelOptions: { capability: "models", service: "models", about: "open", takes: [] },
+    chooseModel: {
+        capability: "models", service: "models", about: "open", changes: true,
+        takes: [argument("model or revision", isModelSpec), argument("model or revision", isModelRevision)],
+    },
+    modelList: { capability: "catalog", service: "models", about: "hub", takes: [id("provider")] },
+    variables: { capability: "config", service: "config", about: "session", takes: [] },
+    setVariables: { capability: "config", service: "config", about: "session", takes: [changes], changes: true },
+
+    // What starts a voice call stays out of the ledger, tokens above all,
+    // and an offer sent twice would start two.
+    callToken: { capability: "calls", service: "calls", about: "hub", takes: [] },
+    callPort: { capability: "calls", service: "calls", about: "session", takes: [id("voice")], own: true },
+    recap: { capability: "calls", service: "calls", about: "open", takes: [] },
+    recordCall: { capability: "calls", service: "calls", about: "session", takes: [argument("call record", isCallRecord)], changes: true },
+    callServices: { capability: "voices", service: "calls", about: "hub", takes: [] },
+    phonicVoices: { capability: "voices", service: "calls", about: "hub", takes: [] },
+    nuanceToken: { capability: "voices", service: "calls", about: "hub", takes: [id("voice")] },
+    liveAnswer: { capability: "voices", service: "calls", about: "hub", takes: [id("voice"), id("voice"), offer] },
+
+    appPort: { capability: "apps", service: "apps", about: "session", takes: [databaseOrNone], own: true },
+    replicaRoster: { capability: "replicas", service: "replicas", about: "hub", takes: [], own: true },
+    replicaStart: { capability: "replicas", service: "replicas", about: "session", takes: [hash, hashOrNone], own: true },
+    replicaChanges: { capability: "replicas", service: "replicas", about: "session", takes: [hash, hashOrNone], own: true },
+    replicaRead: { capability: "replicas", service: "replicas", about: "hub", takes: [id("replica cursor")], own: true },
+    replicaCancel: { capability: "replicas", service: "replicas", about: "hub", takes: [id("replica cursor")], own: true },
+});
+
+/** @param {string} method @returns {Operation} */
+export function operationOf(method) {
+    if (typeof method !== "string" || !Object.hasOwn(operations, method)) throw new Error("unknown Hub operation");
+    return operations[/** @type {keyof typeof operations} */ (method)];
+}
 
 /** A call ID routes a reply on this port. A request ID names a single
  *  mutation across ports. The session is scoped to the negotiated Hub.
@@ -137,48 +212,13 @@ const delegateOf = (name, child) => identifier(child) && child.startsWith(name +
 export function checkCall(peer, call) {
     if (call.type !== "call" || !identifier(call.id) || call.hubId !== peer.hubId) throw new Error("invalid Hub call");
     const { method, name, args, requestId } = call;
-    if (typeof method !== "string" || !Object.hasOwn(operations, method)) throw new Error("unknown Hub operation");
-    const [capability, count, mutation] = operations[method];
+    const { capability, about, takes, changes: mutation = false } = operationOf(method);
     if (!peer.capabilities.includes(capability)) throw new Error("Hub capability unavailable");
-    if (GLOBAL.includes(method) ? name !== "" : !sessionName(name)) throw new Error("invalid session name");
+    if (about === "hub" ? name !== "" : !sessionName(name)) throw new Error("invalid session name");
     if (mutation ? !identifier(requestId) : requestId !== undefined) throw new Error("invalid mutation ID");
-    if (!Array.isArray(args) || args.length !== count) throw new Error("invalid arguments");
-    if (method === "chooseModel" && (!isModelSpec(args[0]) || !isModelRevision(args[1]))) throw new Error("invalid model or revision");
-    if (method === "modelList" && !identifier(args[0])) throw new Error("invalid provider");
-    if (capability === "recovery" && !identifier(args[0])) throw new Error("invalid interrupted run ID");
-    if ((method === "replicaStart" || method === "replicaChanges") && args.some((arg, i) => !(i === 1 && arg === "") &&
-        (typeof arg !== "string" || !/^[a-f0-9]{40}$/.test(arg)))) throw new Error("Invalid replica hash");
-    if ((method === "replicaRead" || method === "replicaCancel") && !identifier(args[0])) throw new Error("Invalid replica cursor");
-    if (method === "appPort" && args[0] !== "" && !/^db-[a-f0-9]{16}$/.test(args[0])) throw new Error("Invalid database");
-    if (["delegateRuns", "delegateFile", "watchDelegate"].includes(method) && !delegateOf(name, args[0])) throw new Error("Invalid delegate");
-    if ((method === "uploadPart" || method === "importFiles") && !identifier(args[0])) throw new Error("Invalid upload ID");
-    if (method === "setVariables") {
-        if (args[0] === null || typeof args[0] !== "object" || Array.isArray(args[0])
-            || !Object.values(args[0]).every((value) => value === null || typeof value === "string")) throw new Error("invalid variables");
-    } else if (method === "uploadPart") {
-        if (!isUploadPart(args[1])) throw new Error("Invalid upload part");
-    } else if (method === "importFiles") {
-        if (!isUpload(args[1])) throw new Error("Invalid upload");
-    } else if (method === "callPort") {
-        if (!identifier(args[0])) throw new Error("Invalid voice");
-    } else if (capability === "voices") {
-        const [offer, names] = [args[2], args.slice(0, 2)];
-        if (!names.every(identifier)) throw new Error("Invalid voice");
-        if (method === "liveAnswer" && !(typeof offer === "string" && offer.startsWith("v=0") && offer.length <= 65536)) throw new Error("Invalid call offer");
-    } else if (method === "recordCall") {
-        if (!isCallRecord(args[0])) throw new Error("Invalid call record");
-    } else if (method === "emptyTrash") {
-        if (!Array.isArray(args[0]) || !args[0].every(sessionName)) throw new Error("invalid session name");
-    } else if (method === "watch") {
-        const cursor = args[0];
-        if (cursor !== null && (cursor?.hubId !== peer.hubId || cursor.name !== name || !identifier(cursor.runId)
-            || !Number.isSafeInteger(cursor.sequence) || cursor.sequence < 0)) throw new Error("invalid event cursor");
-    } else {
-        for (const [i, arg] of args.entries()) {
-            const boolean = method === "pauseBackground" || (method === "answer" && i === 1);
-            const valid = typeof arg === (boolean ? "boolean" : "string");
-            if (!valid) throw new Error("invalid arguments");
-        }
+    if (!Array.isArray(args) || args.length !== takes.length) throw new Error("invalid arguments");
+    for (const [i, { is, ok }] of takes.entries()) {
+        if (!ok(args[i], call)) throw new Error("invalid " + is);
     }
     return { mutation };
 }

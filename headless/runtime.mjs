@@ -129,10 +129,8 @@ export async function openRuntime(options) {
             },
             modelList: options.registry.catalog,
         };
-        const capabilities = ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas", "undo", "manage", "apps", "activity", "config", "edits", "context", "calls", "voices"];
-        if (models) capabilities.push("models", "catalog");
         /** @type {import("../src/lib/hub/port-host.js").Calls} */
-        const voice = { ...calls.starts, join: (...line) => calls.join(...line), recap: studio.recap, record: studio.recordCall };
+        const voice = { ...calls.starts, join: (...line) => calls.join(...line), recap: studio.recap, recordCall: studio.recordCall };
         const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, activity: studio.activity, config, calls: voice });
         resources.defer(() => host.close());
         const { hub } = studio;
@@ -145,7 +143,7 @@ export async function openRuntime(options) {
             send: command("send", hub.sendTracked),
             resume: command("resume", hub.resume),
             abandon: command("abandon", hub.abandon),
-            serve: (/** @type {MessagePort} */ port) => host.serve(port, capabilities),
+            serve: (/** @type {MessagePort} */ port) => host.serve(port),
             close() {
                 closing = true;
                 return resources.disposeAsync();

@@ -56,7 +56,7 @@ export class HubCalls {
     /** @type {typeof fetch} */
     #fetch;
     /** The services there is a key for, the default first.
-     *  @type {Awaited<ReturnType<HostCalls["services"]>>} */
+     *  @type {Awaited<ReturnType<HostCalls["callServices"]>>} */
     #services;
     /** The call about each session: a later device's takes an earlier one's place.
      *  @type {Map<string, Line>} */
@@ -85,11 +85,11 @@ export class HubCalls {
     }
 
     /** What a device starts a call with.
-     *  @returns {Pick<HostCalls, "services" | "token" | "phonicVoices" | "nuanceToken" | "liveAnswer">} */
+     *  @returns {Pick<HostCalls, "callServices" | "callToken" | "phonicVoices" | "nuanceToken" | "liveAnswer">} */
     get starts() {
         return {
-            services: async () => this.#services,
-            token: () => this.token(),
+            callServices: async () => this.#services,
+            callToken: () => this.token(),
             phonicVoices: () => this.phonicVoices(),
             nuanceToken: setup => this.nuanceToken(setup),
             liveAnswer: (model, voice, offer) => this.liveAnswer(model, voice, offer),

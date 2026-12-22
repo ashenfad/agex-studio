@@ -147,13 +147,4 @@ async function exercise(origin) {
     await host.evaluate(() => window.__studio.wait());
     assert.equal(await host.evaluate(() => window.__studio.read("log.txt")), "once\n");
     assert.equal(await host.evaluate(async () => (await window.__studio.transcript()).length), 1);
-
-    // The same ledger protects non-chat operations across connections.
-    const fork = (page) => page.evaluate(({ name, head }) =>
-        remote.fork(name, "Copy", head, "phone-3"), { name, head });
-    const child = await fork(back);
-    assert.equal(await fork(other), child);
-    const copies = await other.evaluate(async () => (await remote.listSessions())
-        .filter((row) => row.title === "Copy").map((row) => row.name));
-    assert.deepEqual(copies, [child]);
 }

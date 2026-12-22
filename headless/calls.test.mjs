@@ -28,7 +28,7 @@ async function hub(steps, { keys, ...options } = {}) {
     const calls = new HubCalls(keys);
     const studio = await openSessions({ store, model, runner, ledger, calls, ...options });
     const host = new PortHost(studio, { ledger, calls: {
-        ...calls.starts, join: (...line) => calls.join(...line), recap: studio.recap, record: studio.recordCall,
+        ...calls.starts, join: (...line) => calls.join(...line), recap: studio.recap, recordCall: studio.recordCall,
     } });
     onTestFinished(async () => {
         host.close();
@@ -102,12 +102,12 @@ it("lists Phonic's voices on the Hub's key, and never passes on what a refusal h
 
 it("offers the services it has keys for", async () => {
     const setups = { builder: { description: "A voice", token: { personality: { system_prompt: "You are Mira." } } } };
-    expect(await new HubCalls({ phonicKey: " ", openaiKey: "" }).starts.services()).toEqual([]);
+    expect(await new HubCalls({ phonicKey: " ", openaiKey: "" }).starts.callServices()).toEqual([]);
     const f = await hub([], { keys: { phonicKey: "ph_secret", openaiKey: "sk-secret", nuanceKey: "nk_secret", setups } });
     const remote = await f.connect();
     expect(await remote.callServices()).toEqual([{ id: "phonic" }, { id: "gpt-live" }, { id: "nuance", setups: [{ name: "builder", description: "A voice" }] }]);
     // The persona it ships is one Nuance would take.
-    expect((await new HubCalls({ nuanceKey: "nk_secret" }).starts.services())[0].setups.map(({ name }) => name)).toContain("builder");
+    expect((await new HubCalls({ nuanceKey: "nk_secret" }).starts.callServices())[0].setups.map(({ name }) => name)).toContain("builder");
 });
 
 it("starts a GPT-Live call on the device's offer with the Hub's key, and never passes on what a refusal held", async () => {
@@ -136,7 +136,7 @@ it("starts a GPT-Live call on the device's offer with the Hub's key, and never p
     await expect(start()).rejects.toThrow(/^The Hub couldn't reach OpenAI\.$/);
     const sent = fetch.mock.calls.length;
     for (const bad of [["", "cedar", "v=0"], ["m", "cedar", "hello"], ["m", "cedar", "v=0" + "x".repeat(65536)], ["m", 1, "v=0"]]) {
-        await expect(remote.liveAnswer(...bad)).rejects.toThrow("Invalid");
+        await expect(remote.liveAnswer(...bad)).rejects.toThrow("invalid");
     }
     expect(fetch).toHaveBeenCalledTimes(sent);
     await expect(new HubCalls({ fetch }).liveAnswer("m", "cedar", "v=0")).rejects.toThrow("Set OPENAI_API_KEY in its .env");
@@ -261,6 +261,6 @@ it("keeps a call in its session, and tells the next one where things stand", asy
     expect(recap.text).toContain(summary);
     expect(asked[0]).toContain("Make it blue next");
     for (const bad of [{ id: "../x" }, { extra: 1 }, { lines: [{ who: "you", text: 1 }] }, { ended: 3 }]) {
-        await expect(remote.recordCall("home", { ...record("call-abc-x1", "x"), ...bad })).rejects.toThrow("Invalid call record");
+        await expect(remote.recordCall("home", { ...record("call-abc-x1", "x"), ...bad })).rejects.toThrow("invalid call record");
     }
 });
