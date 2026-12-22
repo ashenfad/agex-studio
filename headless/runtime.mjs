@@ -55,7 +55,7 @@ export async function openRuntime(options) {
             store: options.store, worker: options.runner.worker, now,
             modelFor: modelFor ?? (() => model), modelOf: name => choices?.modelOptions(name).current ?? "",
         });
-        const calls = new HubCalls({ phonicKey: options.phonicKey, fetch: options.fetch });
+        const calls = new HubCalls({ phonicKey: options.phonicKey, openaiKey: options.openaiKey, nuanceKey: options.nuanceKey, fetch: options.fetch });
         const studio = await openSessions({ ...options, calls, network, keys, router: options.registry?.router ?? options.router, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash });
         resources.defer(() => studio.close());
         resources.defer(() => approvals.close());
@@ -104,10 +104,10 @@ export async function openRuntime(options) {
                 return studio.opened(name).changeModel(() => choices.chooseModel(name, spec, revision));
             },
         };
-        const capabilities = ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas", "undo", "manage", "apps", "activity", "config", "edits", "context", "calls"];
+        const capabilities = ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas", "undo", "manage", "apps", "activity", "config", "edits", "context", "calls", "voices"];
         if (models) capabilities.push("models");
         const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, activity: studio.activity, config,
-            calls: { token: () => calls.token(), join: (...line) => calls.join(...line), recap: studio.recap, record: studio.recordCall } });
+            calls: { ...calls.starts, join: (...line) => calls.join(...line), recap: studio.recap, record: studio.recordCall } });
         resources.defer(() => host.close());
         const { hub } = studio;
         const command = (method, execute) => (name, arg, requestId) =>

@@ -323,8 +323,8 @@ describe("GPT-Live's words", () => {
 
 describe("GPT-Live's terms", () => {
     it("give the persona its instructions, by its voice's name, its voice and client delegation", () => {
-        expect(sessionConfig({ model: "gpt-live-1.1", voice: "meridian" })).toEqual({
-            model: "gpt-live-1.1",
+        expect(sessionConfig({ model: "gpt-live-1.2", voice: "meridian" })).toEqual({
+            model: "gpt-live-1.2",
             instructions: liveInstructions("Meridian"),
             audio: { output: { voice: "meridian" } },
             delegation: { type: "client" },
@@ -347,11 +347,11 @@ describe("GPT-Live's terms", () => {
 
     it("check a key by an empty offer GPT-Live refuses, starting nothing", async () => {
         const invalidOffer = async () => Response.json({ error: { message: "Offer did not have an audio media section.", code: "invalid_offer" } }, { status: 400 });
-        expect(await checkLive({ key: "sk-x", model: "gpt-live-1.1", voice: "marin" }, /** @type {any} */ (invalidOffer))).toEqual({
+        expect(await checkLive({ key: "sk-x", model: "gpt-live-1.2", voice: "marin" }, /** @type {any} */ (invalidOffer))).toEqual({
             ok: true,
-            text: "OpenAI takes the key, for gpt-live-1.1.",
+            text: "OpenAI takes the key, for gpt-live-1.2.",
         });
-        const bad = await checkLive({ key: "sk-x", model: "gpt-live-1.1", voice: "marin" }, /** @type {any} */ (async () => Response.json({}, { status: 401 })));
+        const bad = await checkLive({ key: "sk-x", model: "gpt-live-1.2", voice: "marin" }, /** @type {any} */ (async () => Response.json({}, { status: 401 })));
         expect(bad).toEqual({ ok: false, text: "OpenAI refused the key: check it in Settings → Calls." });
     });
 

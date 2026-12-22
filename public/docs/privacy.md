@@ -56,7 +56,8 @@ agex.studio connects out only when you choose to:
   that traffic. See [Your OpenAI account](#openai).
 - **Voice calls.** A call on OpenAI's GPT-Live sends your voice, and
   what the session's agent says it did, to OpenAI (api.openai.com),
-  started with the OpenAI API key you've supplied. A call on Nuance
+  started with the OpenAI API key you've supplied, by this page or by
+  your Hub, whichever holds it. A call on Nuance
   Live sends them to Nuance, and a call on Phonic to Phonic
   (api.phonic.ai), each started with a token the local helper (or your Hub) mints
   with your key for that service. Their policies govern that traffic.

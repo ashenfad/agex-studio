@@ -25,10 +25,11 @@ test("one owner, stable identity and committed workspace after reopening", async
     assert.equal(reopened.head, head);
     assert.equal(new TextDecoder().decode(await reopened.files.read("calendar")), "birthday");
     await reopened.close();
-    await writeFile(join(path, ".env"), "HUB_MODEL=test\nOPENAI_API_KEY=secret\nHUB_SIGNAL_TOKEN=separate\nOTHER_SECRET=hidden\n");
+    await writeFile(join(path, ".env"), "HUB_MODEL=test\nOPENAI_API_KEY=secret\nHUB_SIGNAL_TOKEN=separate\nPHONIC_API_KEY=ph\nNUANCE_API_KEY=nk\nOTHER_SECRET=hidden\n");
     const config = await readConfig(path);
     assert.deepEqual(config.providers, { HUB_MODEL: "test", OPENAI_API_KEY: "secret" });
     assert.equal(config.signalToken, "separate");
+    assert.deepEqual([config.phonicKey, config.nuanceKey], ["ph", "nk"]);
     assert.ok(!Object.values(config).includes("hidden"));
     second.close();
 });

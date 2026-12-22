@@ -37,6 +37,7 @@ export async function readConfig(directory) {
             "HUB_FOLD_BUDGET",
         ].filter(key => Object.hasOwn(env, key)).map(key => [key, env[key]])),
         phonicKey: env.PHONIC_API_KEY,
+        nuanceKey: env.NUANCE_API_KEY,
         repo: env.HUB_REPO,
         signalRepo: env.HUB_SIGNAL_REPO,
         signalToken: env.HUB_SIGNAL_TOKEN,

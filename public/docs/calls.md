@@ -53,15 +53,28 @@ Phonic bills by the minute of the call. Silences longer than ten
 seconds, as while the agent works on something, are billed at a small
 fraction of that.
 
-### With a Studio Hub
+## With a Studio Hub
 
-Connected to a Hub, calls run on Phonic and need no helper. Put
-`PHONIC_API_KEY=ph_…` in the Hub's `.env`, restart it, then turn on
-**Enable calls** in **Settings → Calls** on the device you'll talk from.
-The Hub asks Phonic for the pass, and the call still runs straight
-between your browser and Phonic. If the connection to the Hub drops, the
-call goes on, and what you ask for waits up to a minute for it to come
-back. Sites the agent asks to open are allowed on screen, not by voice.
+Connected to a Hub, calls need no helper, and no key in your browser.
+Put a key for each service you want in the Hub's `.env`:
+
+| Service | In the Hub's `.env` |
+|---|---|
+| **Phonic** | `PHONIC_API_KEY=ph_…` |
+| **OpenAI GPT-Live** | `OPENAI_API_KEY=sk-…`, the key its OpenAI models use |
+| **Nuance Live** | `NUANCE_API_KEY=nk_…` |
+
+Restart the Hub, then turn on **Enable calls** in **Settings → Calls** on
+the device you'll talk from, and choose one under **Call service**. It
+lists those the Hub has a key for. A Hub whose `OPENAI_BASE_URL` names
+another server has no key for OpenAI itself, so it doesn't list GPT-Live.
+
+The Hub starts each call, and the call then runs straight between your
+browser and the service. If the connection to the Hub drops, the call
+goes on, and what you ask for waits up to a minute for it to come back.
+If the call's own connection drops, Phonic takes it up again, and a call
+on the others ends. Sites the agent asks to open are allowed on screen,
+not by voice.
 
 ## OpenAI GPT-Live
 

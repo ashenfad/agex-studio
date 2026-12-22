@@ -1,24 +1,28 @@
 <script>
     import HelperPairing from './HelperPairing.svelte'
-    import { SERVICES, serviceOf } from './call-services.js'
+    import { KEY_NAMES, SERVICES, serviceOf } from './call-services.js'
     import { errorText } from './errors.js'
-    import { LIVE_MODEL, LIVE_VOICES, checkLive } from './live-channel.js'
+    import { LIVE_MODEL, LIVE_VOICES, checkLive, liveModelOf } from './live-channel.js'
     import { checkMinter, minterSetups } from './minter-client.js'
     import { PHONIC_VOICES, checkPhonic } from './phonic-service.js'
 
-    /** `hub`: calls about a Hub's sessions, which run on Phonic with the
-     *  key it keeps.
+    /** `hub`: calls about a Hub's sessions, on the services and with the
+     *  keys it has.
      *  @type {{ settings: import('./settings.js').Settings, hub?: import('./hub/hub-calls.svelte.js').HubCalls }} */
     let { settings: s = $bindable(), hub } = $props()
 
-    const service = $derived(hub ? 'phonic' : serviceOf(s).id)
+    const offered = $derived(hub ? hub.services ?? [] : SERVICES)
+    const service = $derived((hub ? hub.serviceOf(s) : serviceOf(s))?.id)
     /** @type {boolean | null} */
     let paired = $state(null)
     const config = $derived.by(() => {
         if (!s.personaCalls) return null
-        if (hub) return hub.why ? null : /** @type {const} */ ({ service: 'hub', voice: s.phonicVoice })
+        if (hub) {
+            if (hub.why || !service) return null
+            return /** @type {const} */ ({ service: 'hub', on: { service, model: liveModelOf(s), voice: s.liveVoice || LIVE_VOICES[0], setup: s.callSetup } })
+        }
         if (service === 'gpt-live') {
-            return /** @type {const} */ ({ service: 'gpt-live', key: s.openaiKey.trim(), model: s.liveModel || LIVE_MODEL, voice: s.liveVoice || LIVE_VOICES[0] })
+            return /** @type {const} */ ({ service: 'gpt-live', key: s.openaiKey.trim(), model: liveModelOf(s), voice: s.liveVoice || LIVE_VOICES[0] })
         }
         // Pairing alone doesn't verify the call service. A new pairing or URL needs a new test.
         if (paired !== true || s.helperUrl.trim() === '') return null
@@ -31,7 +35,7 @@
     const testing = $derived(activeTest !== null && activeTest.result === null)
     /** @type {{ url: string, entries: Awaited<ReturnType<typeof minterSetups>> } | null} */
     let setupList = $state.raw(null)
-    const setups = $derived(setupList?.url === s.helperUrl.trim() ? setupList.entries : [])
+    const setups = $derived(hub ? hub.serviceOf(s)?.setups ?? [] : setupList?.url === s.helperUrl.trim() ? setupList.entries : [])
 
     async function testConnection() {
         const checked = config
@@ -41,7 +45,7 @@
         /** @type {{ ok: boolean, text: string }} */
         let result
         try {
-            if (checked.service === 'hub') result = await /** @type {NonNullable<typeof hub>} */ (hub).check()
+            if (checked.service === 'hub') result = await /** @type {NonNullable<typeof hub>} */ (hub).check(checked.on)
             else if (checked.service === 'gpt-live') result = await checkLive(checked)
             else if (checked.service === 'nuance') {
                 const [status, entries] = await Promise.all([
@@ -64,23 +68,25 @@
         Enable calls
     </label>
     {#if s.personaCalls}
+        {#if offered.length > 0}
+            <label class="row">
+                <span>Call service</span>
+                <select class="input" value={service} onchange={(e) => (s.callService = e.currentTarget.value)}>
+                    {#each offered as option (option.id)}<option value={option.id}>{option.label}</option>{/each}
+                </select>
+            </label>
+        {/if}
         {#if hub}
-            <p class="hint">Calls run on Phonic, with the PHONIC_API_KEY in the Hub’s .env. Your voice goes from this device to Phonic directly.</p>
-        {:else}
-        <label class="row">
-            <span>Call service</span>
-            <select class="input" value={service} onchange={(e) => (s.callService = e.currentTarget.value)}>
-                {#each SERVICES as option (option.id)}<option value={option.id}>{option.label}</option>{/each}
-            </select>
-        </label>
-        {#if service === 'gpt-live'}
+            {#if service}
+                <p class="hint">Calls start with the {KEY_NAMES[service]} in the Hub’s .env. Your voice goes from this device to the service directly.</p>
+            {/if}
+        {:else if service === 'gpt-live'}
             <label class="row">
                 <span>OpenAI API key</span>
                 <input class="input" type="password" bind:value={s.openaiKey} placeholder="sk-…" autocomplete="off" spellcheck="false" />
             </label>
         {:else}
             <HelperPairing url={s.helperUrl} bind:paired />
-        {/if}
         {/if}
 
         {#if service === 'nuance' && setups.length > 0}
@@ -111,7 +117,7 @@
             <button class="btn secondary" onclick={testConnection} disabled={config === null || testing || (config.service === 'gpt-live' && !config.key)}>
                 {testing ? 'Testing…' : 'Test connection'}
             </button>
-            <a href={service === 'gpt-live' ? '/docs/#openai' : '/docs/#calls'} target="_blank" rel="noreferrer">Setup and billing</a>
+            <a href={service === 'gpt-live' && !hub ? '/docs/#openai' : '/docs/#calls'} target="_blank" rel="noreferrer">Setup and billing</a>
         </div>
         {#if hub?.why}<p class="hint">{hub.why}</p>{/if}
         {#if activeTest?.result}
@@ -124,7 +130,7 @@
                 {#if service === 'gpt-live'}
                     <label class="row">
                         <span>Model override</span>
-                        <input class="input" bind:value={s.liveModel} placeholder={LIVE_MODEL} spellcheck="false" autocomplete="off" />
+                        <input class="input" bind:value={s.liveOverride} placeholder={LIVE_MODEL} spellcheck="false" autocomplete="off" />
                     </label>
                 {:else if !hub}
                     <label class="row">

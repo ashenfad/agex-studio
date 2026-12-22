@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { CHATGPT_SIGN_IN, createRegistry } from "./providers/registry.mjs";
+import { CHATGPT_SIGN_IN, createRegistry, openaiKey } from "./providers/registry.mjs";
 import { chatgptCommand, openChatGPT } from "./providers/chatgpt.mjs";
 import { ScriptedProvider } from "agex-ts";
 import { isDomain } from "../src/lib/site-grants.js";
@@ -83,7 +83,7 @@ export async function main(argv) {
             return;
         }
         if (typeof AsyncDisposableStack === "undefined") throw new Error("Serve requires Node 24 or newer");
-        const { providers, phonicKey, ...config } = await readConfig(hub.directory);
+        const { providers, phonicKey, nuanceKey, ...config } = await readConfig(hub.directory);
         if (opts.shared.length && !config.signalRepo) throw new Error("--share-db requires HUB_SIGNAL_REPO");
         const executablePath = process.env.CHROME;
         // Serve requires Node 24. Release resources in reverse startup
@@ -110,7 +110,8 @@ export async function main(argv) {
             resources.defer(() => browser.close());
             // A port or origin error must not launch unattended work.
             const runtime = await openRuntime({
-                ...hub, model, registry, runner, browser, phonicKey, allowedSites: opts.allowedSites, scheduling: { deferStart: true },
+                ...hub, model, registry, runner, browser, phonicKey, nuanceKey,
+                openaiKey: opts.scripted ? undefined : openaiKey(providers), allowedSites: opts.allowedSites, scheduling: { deferStart: true },
             });
             resources.defer(() => runtime.close());
             const token = randomBytes(32).toString("base64url");

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store } from "@agex-ts/world";
 import { ScriptedProvider } from "agex-ts";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { PortHost } from "../src/lib/hub/port-host.js";
 import { RemoteHub } from "../src/lib/hub/remote.js";
 import { MARKER, NO_CALL } from "../src/lib/persona-bridge.js";
@@ -12,21 +12,23 @@ import { HubCalls } from "./calls.mjs";
 import { DurableRequestLedger } from "./ledger.mjs";
 import { openSessions } from "./sessions.mjs";
 
+afterEach(() => vi.useRealTimers());
+
 const runner = { worker: { target: "browser", factory: async () => { throw new Error("unexpected worker"); } } };
 const step = fields => ({ kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0, ...fields });
 const use = (name, args) => step({ tool_calls: [{ name, args }] });
 const record = (id, said) => ({ id, startedAt: 1, endedAt: 2, ended: "You hung up.", voice: "Sabrina", lines: [{ who: "you", text: said }, { who: "persona", text: "On it.", cut: true }] });
 
-async function hub(steps, options) {
+async function hub(steps, { keys, ...options } = {}) {
     const root = mkdtempSync(join(tmpdir(), "hub-calls-"));
     const ledger = new DurableRequestLedger(join(root, "admissions.sqlite"));
     const store = await Store.open(new Memory());
     await (await store.open("home")).close();
     const model = new ScriptedProvider(steps);
-    const calls = new HubCalls();
+    const calls = new HubCalls(keys);
     const studio = await openSessions({ store, model, runner, ledger, calls, keys: { agentSecrets: () => ({}) }, ...options });
     const host = new PortHost(studio, { ledger, calls: {
-        token: () => calls.token(), join: (...line) => calls.join(...line), recap: studio.recap, record: studio.recordCall,
+        ...calls.starts, join: (...line) => calls.join(...line), recap: studio.recap, record: studio.recordCall,
     } });
     onTestFinished(async () => {
         host.close();
@@ -36,7 +38,7 @@ async function hub(steps, options) {
     });
     async function connect() {
         const { port1, port2 } = new MessageChannel();
-        host.serve(port1, ["sessions", "turns", "calls"]);
+        host.serve(port1, ["sessions", "turns", "calls", "voices"]);
         const remote = new RemoteHub();
         await remote.connect(port2);
         await remote.openSession("home");
@@ -82,6 +84,79 @@ it("mints a token on the Hub's key, and never passes on what a refusal held", as
     const refused = await calls.token().catch(error => error.message);
     expect(refused).toBe("Phonic refused the Hub’s key (401).");
     await expect(new HubCalls({ fetch }).token()).rejects.toThrow("Set PHONIC_API_KEY in its .env");
+    expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("offers the services it has keys for", async () => {
+    const setups = { builder: { description: "A voice", token: { personality: { system_prompt: "You are Sam." } } } };
+    expect(await new HubCalls({ phonicKey: " ", openaiKey: "" }).starts.services()).toEqual([]);
+    const f = await hub([], { keys: { phonicKey: "ph_secret", openaiKey: "sk-secret", nuanceKey: "nk_secret", setups } });
+    const remote = await f.connect();
+    expect(await remote.callServices()).toEqual([{ id: "phonic" }, { id: "gpt-live" }, { id: "nuance", setups: [{ name: "builder", description: "A voice" }] }]);
+    // The persona it ships is one Nuance would take.
+    expect((await new HubCalls({ nuanceKey: "nk_secret" }).starts.services())[0].setups.map(({ name }) => name)).toContain("builder");
+});
+
+it("starts a GPT-Live call on the device's offer with the Hub's key, and never passes on what a refusal held", async () => {
+    const answers = [
+        Response.json({ session: { id: "live_1" }, transport: { sdp: "v=0 answer" } }),
+        Response.json({ error: { message: "bad key sk-secret" } }, { status: 401 }),
+        Response.json({ error: { message: "sk-secret can't", code: "model_not_found" } }, { status: 404 }),
+        Response.json({ error: { message: "x", code: "sk-secret is bad" } }, { status: 403 }),
+        Response.json({ error: { code: "invalid_offer" } }, { status: 400 }),
+        Response.json({ error: { message: "bad key sk-secret" } }, { status: 401 }),
+    ];
+    const fetch = vi.fn(async () => { const answer = answers.shift(); if (answer) return answer; throw new TypeError("sk-secret"); });
+    const f = await hub([], { keys: { openaiKey: " sk-secret ", fetch } });
+    const remote = await f.connect();
+    const start = () => remote.liveAnswer("gpt-live-1.2", "cedar", "v=0 offer");
+    expect(await start()).toBe("v=0 answer");
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("https://api.openai.com/v1/live/sessions");
+    expect(init.redirect).toBe("error");
+    expect(init.headers.Authorization).toBe("Bearer sk-secret");
+    expect(JSON.parse(init.body)).toMatchObject({
+        session: { model: "gpt-live-1.2", instructions: expect.stringContaining("You are Cedar"), audio: { output: { voice: "cedar" } } },
+        transport: { type: "webrtc", sdp: "v=0 offer" },
+    });
+    await expect(start()).rejects.toThrow(/^OpenAI refused the Hub’s key \(401\)\.$/);
+    await expect(start()).rejects.toThrow(/^OpenAI refused the call \(404, model_not_found\)\.$/);
+    await expect(start()).rejects.toThrow(/^OpenAI doesn’t let the Hub’s key use GPT-Live \(403\)\.$/);
+    // An empty offer tries the key and starts nothing.
+    expect(await remote.liveCheck("gpt-live-1.2", "cedar")).toEqual({ ok: true, text: "OpenAI takes the Hub’s key, for gpt-live-1.2." });
+    expect(await remote.liveCheck("gpt-live-1.2", "cedar")).toEqual({ ok: false, text: "OpenAI refused the Hub’s key (401)." });
+    await expect(start()).rejects.toThrow(/^The Hub couldn't reach OpenAI\.$/);
+    const sent = fetch.mock.calls.length;
+    for (const bad of [["", "cedar", "v=0"], ["m", "cedar", "hello"], ["m", "cedar", "v=0" + "x".repeat(65536)], ["m", 1, "v=0"]]) {
+        await expect(remote.liveAnswer(...bad)).rejects.toThrow("Invalid");
+    }
+    expect(fetch).toHaveBeenCalledTimes(sent);
+    await expect(new HubCalls({ fetch }).liveAnswer("m", "cedar", "v=0")).rejects.toThrow("Set OPENAI_API_KEY in its .env");
+});
+
+it("gives up on an OpenAI that doesn't answer", async () => {
+    vi.useFakeTimers();
+    const fetch = (_url, { signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+    const started = new HubCalls({ openaiKey: "sk-secret", fetch }).liveAnswer("m", "cedar", "v=0").catch(error => error.message);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await started).toBe("OpenAI didn’t answer the Hub in time. Try again.");
+});
+
+it("mints a Nuance token for a persona on the Hub's key, and never passes on what a refusal held", async () => {
+    const setups = { builder: { token: { personality: { system_prompt: "You are Sam." } } } };
+    const answers = [Response.json({ token: "short" }), Response.json({ code: "legal_required", detail: "nk_secret" }, { status: 403 })];
+    const fetch = vi.fn(async () => answers.shift());
+    const f = await hub([], { keys: { nuanceKey: "nk_secret", setups, fetch } });
+    const remote = await f.connect();
+    expect(await remote.nuanceToken("builder")).toBe("short");
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("https://api.nuancelabs.ai/session-tokens");
+    expect(init.redirect).toBe("error");
+    expect(init.headers.authorization).toBe("Bearer nk_secret");
+    expect(JSON.parse(init.body)).toEqual({ ...setups.builder.token, end_user_id: expect.stringMatching(/^local-[a-f0-9]{24}$/) });
+    await expect(remote.nuanceToken("builder")).rejects.toThrow(/^Nuance refused the Hub’s key \(403, legal_required\)\.$/);
+    await expect(remote.nuanceToken("nobody")).rejects.toThrow("no such persona");
+    await expect(new HubCalls({ fetch }).nuanceToken("builder")).rejects.toThrow("Set NUANCE_API_KEY in its .env");
     expect(fetch).toHaveBeenCalledTimes(2);
 });
 

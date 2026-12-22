@@ -171,6 +171,9 @@ OpenAI's **GPT-Live** for them:
    **Advanced** and enter a **Model override**.
 4. Choose **Save changes** to use GPT-Live for calls.
 
+Connected to a Studio Hub, the key goes in the Hub's `.env` instead
+([With a Studio Hub](#calls)).
+
 The key stays in this browser. The page sends it in the one request
 that starts each call, and the call itself never carries it. OpenAI
 bills calls by the minute. Your browser asks for the microphone the

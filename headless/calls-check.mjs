@@ -1,7 +1,9 @@
 // Run after vite build. A voice call about a Hub's session, with a stand-in
 // for Phonic: the Hub mints its token, what the person says becomes a
 // message, the agent speaks and changes the view, the connection drops while
-// it works, the call moves to another session, and both keep their part. Loopback only. SHOT=dir keeps screenshots.
+// it works, the call moves to another session, and both keep their part. Then
+// one with GPT-Live, over WebRTC with another page as OpenAI, and one Nuance
+// is asked for with the token the Hub got. Loopback only. SHOT=dir keeps screenshots.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,6 +16,7 @@ import { openHubStore } from "./store.mjs";
 import { openRuntime } from "./runtime.mjs";
 
 const KEY = "ph_fake_long_lived";
+const [OPENAI, NUANCE] = ["sk-fake-long-lived", "nk_fake_long_lived"];
 const VOICE = "[via: voice call]";
 const step = fields => ({ kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0, ...fields });
 const use = (name, args) => step({ tool_calls: [{ name, args }] });
@@ -31,10 +34,45 @@ const model = new ScriptedProvider(async sent => {
 });
 const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
 const minted = [];
-const phonic = async (url, init) => {
+/** The page that plays OpenAI. */
+let openai;
+const offers = [];
+const services = async (url, init) => {
+    if (String(url).startsWith("https://api.nuancelabs.ai/")) {
+        assert.equal(init.headers.authorization, "Bearer " + NUANCE);
+        return Response.json({ token: "nuance-short-lived" });
+    }
+    if (String(url).startsWith("https://api.openai.com/")) {
+        assert.equal(init.headers.Authorization, "Bearer " + OPENAI);
+        const { session, transport } = JSON.parse(init.body);
+        if (!transport.sdp.includes("m=audio")) return Response.json({ error: { code: "invalid_offer" } }, { status: 400 });
+        offers.push(session);
+        return Response.json({ session: { id: "live_1" }, transport: { sdp: await openai.evaluate(answerCall, transport.sdp) } });
+    }
     minted.push([String(url), init.headers.authorization]);
     return Response.json({ session_token: "short-lived-" + minted.length });
 };
+/** In OpenAI's page: takes the call, and keeps what it is sent. */
+async function answerCall(offer) {
+    const peer = window.peer = new RTCPeerConnection();
+    window.heard = [];
+    peer.addTransceiver("audio");
+    peer.ondatachannel = ({ channel }) => {
+        window.send = event => channel.send(JSON.stringify(event));
+        channel.onmessage = ({ data }) => {
+            const event = JSON.parse(data);
+            window.heard.push(event);
+            if (event.type === "session.close") window.send({ type: "session.closed", reason: "close_requested" });
+        };
+        channel.onopen = () => window.send({ type: "session.started" });
+    };
+    await peer.setRemoteDescription({ type: "offer", sdp: offer });
+    await peer.setLocalDescription(await peer.createAnswer());
+    if (peer.iceGatheringState !== "complete") await new Promise(resolve => {
+        peer.onicegatheringstatechange = () => { if (peer.iceGatheringState === "complete") resolve(); };
+    });
+    return peer.localDescription.sdp;
+}
 const resources = new AsyncDisposableStack();
 const errors = [];
 let page;
@@ -46,7 +84,7 @@ try {
     const origin = "http://127.0.0.1:" + vite.httpServer.address().port;
     const storage = await openHubStore(join(root, "desk"), { init: true, name: "Desk" });
     resources.defer(() => storage.close());
-    const runtime = await openRuntime({ ...storage, model, runner, phonicKey: KEY, fetch: phonic });
+    const runtime = await openRuntime({ ...storage, model, runner, phonicKey: KEY, openaiKey: OPENAI, nuanceKey: NUANCE, fetch: services });
     resources.defer(() => runtime.close());
     const token = crypto.randomUUID();
     let server = await listenHub({ origin, token, serve: port => runtime.serve(port) });
@@ -65,6 +103,7 @@ try {
             return out.stream;
         };
     });
+    openai = await context.newPage();
     page = await context.newPage();
     page.setDefaultTimeout(15000);
     page.on("pageerror", error => errors.push(error.message));
@@ -131,6 +170,7 @@ try {
     await button("Settings").click();
     await page.getByRole("tab", { name: "Calls" }).click();
     await page.getByRole("switch", { name: "Enable calls" }).check();
+    await page.getByLabel("Call service").selectOption("phonic");
     await page.getByLabel("Voice").selectOption("grant");
     await button("Test connection").click();
     await page.getByText("The Hub answers, and Phonic takes its key.").waitFor();
@@ -220,8 +260,59 @@ try {
     assert.equal(after.movedFrom, first.name);
     assert.ok(after.lines.some(line => line.text === "Draw a tram") && !after.lines.some(line => line.text === "Make the clock blue"));
 
-    // The key never left the Hub.
+    // On GPT-Live, whose key the Hub keeps too: the page only has an offer.
+    async function choose(service) {
+        await button("Settings").click();
+        await page.getByRole("tab", { name: "Calls" }).click();
+        await page.getByLabel("Call service").selectOption(service);
+    }
+    await choose("gpt-live");
+    await page.getByLabel("Voice").selectOption("cedar");
+    await button("Test connection").click();
+    await page.getByText("OpenAI takes the Hub’s key, for gpt-live-1.2.").waitFor();
+    assert.equal(offers.length, 0);
+    await shot("settings-gpt-live");
+    await page.keyboard.press("Escape");
+    await button("Start a call about this session").click();
+    const live = page.getByRole("region", { name: "Call with Cedar" });
+    await live.waitFor();
+    const heard = words => openai.waitForFunction(words => window.heard?.some(({ content }) => content?.includes(words)), words, { timeout: 15000 });
+    await heard("Greet the person");
+    await heard("Draw a tram");
+    assert.equal(offers.length, 1);
+    assert.match(offers[0].instructions, /^You are Cedar/);
+    await openai.waitForFunction(async () => [...(await window.peer.getStats()).values()].some(({ type, bytesReceived }) => type === "inbound-rtp" && bytesReceived > 0));
+    await openai.evaluate(() => {
+        window.send({ type: "session.input_transcript.delta", delta: "Make another clock" });
+        window.send({ type: "session.delegation.created", delegation: { id: "d1", target: "client" } });
+    });
+    await heard("Your clock is ready.");
+    assert.ok(await openai.evaluate(() => window.heard.some(({ type, delegation_id, content }) => type === "session.commentary.append" && delegation_id === "d1" && content.includes("Your clock is ready."))));
+    await shot("call-gpt-live");
+    await button("Hang up").click();
+    await live.waitFor({ state: "detached" });
+
+    // Nuance gets the token the Hub minted. Nobody plays Nuance past that.
+    const asked = [];
+    await page.route("https://**/*", route => {
+        const request = route.request();
+        asked.push(JSON.stringify([request.url(), request.headers(), request.postData()]));
+        return route.fulfill({ status: 403, json: { detail: "Not here" }, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" } });
+    });
+    await choose("nuance");
+    await page.getByLabel("Persona").waitFor();
+    await button("Test connection").click();
+    await page.getByText("The Hub has a Nuance key, which the first call tries.").waitFor();
+    await shot("settings-nuance");
+    await page.keyboard.press("Escape");
+    await button("Start a call about this session").click();
+    for (let tries = 0; !asked.some(sent => sent.includes("nuance-short-lived")) && tries < 200; tries++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(asked.some(sent => sent.includes("nuance-short-lived")), "Nuance wasn't asked for a call: " + asked.map(sent => JSON.parse(sent)[0]));
+    await shot("call-nuance");
+
+    // The keys never left the Hub.
     const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+    assert.ok(![OPENAI, NUANCE].some(key => stored.includes(key) || asked.join().includes(key)));
     assert.ok(!stored.includes(KEY) && !stored.includes("short-lived") && !voice.url.includes(KEY));
     assert.deepEqual(errors, []);
     console.log("calls-check: passed");

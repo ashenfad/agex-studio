@@ -28,7 +28,7 @@ import { appendOf, handOffOf } from "./live-protocol.js";
 /** OpenAI's API. */
 const OPENAI_API = "https://api.openai.com/v1";
 /** The model calls use unless the settings name another. */
-export const LIVE_MODEL = "gpt-live-1.1";
+export const LIVE_MODEL = "gpt-live-1.2";
 /** English voices it takes, its default first: a choice from its
  *  built-in voices, each of which started a session. A voice it doesn't
  *  take is refused when the call starts. */
@@ -37,6 +37,8 @@ export const LIVE_VOICES = ["marin", "cedar", "gleam", "meridian", "halo", "vesp
 export const SETTLE_YOU_MS = 1000;
 /** How long a pause ends the persona's reply. */
 export const SETTLE_PERSONA_MS = 1200;
+/** An offer of nothing, which checks a key and starts no call. */
+export const EMPTY_OFFER = "v=0\r\n";
 /** How long a call may take to start, once offered. */
 const START_MS = 20_000;
 /** How long ICE gathering may take before the offer goes as it is. */
@@ -160,7 +162,7 @@ function stopped(signal) {
 }
 
 /**
- * Whether the settings' key can start GPT-Live calls, in words for the
+ * Whether `key` can start GPT-Live calls, in words for the
  * person. It offers an empty connection, which GPT-Live checks the key
  * and model for and then refuses, so no call starts and none is billed.
  *
@@ -170,7 +172,7 @@ function stopped(signal) {
  */
 export async function checkLive({ key, model, voice }, fetchImpl = fetch) {
     try {
-        await startSession(key, sessionConfig({ model, voice }), "v=0\r\n", fetchImpl);
+        await startSession(key, sessionConfig({ model, voice }), EMPTY_OFFER, fetchImpl);
         return { ok: true, text: `OpenAI takes the key, for ${model}.` };
     } catch (e) {
         // the key and model passed; only the empty offer was refused
@@ -311,19 +313,21 @@ function gathered(connection) {
  * A call on GPT-Live.
  *
  * @param {object} options
- * @param {string} options.key  the person's OpenAI key
+ * @param {string} [options.key]  the person's OpenAI key
  * @param {string} [options.model]
  * @param {string} [options.voice]
  * @param {typeof fetch} [options.fetch]
+ * @param {(offer: string, signal: AbortSignal) => Promise<string>} [options.begin]  starts the session on an offer, for its answer: on `key` unless given
  * @param {(constraints: MediaStreamConstraints) => Promise<MediaStream>} [options.getUserMedia]
  * @param {() => RTCPeerConnection} [options.peer]
  * @returns {import("./calls.js").Channel}
  */
 export function liveChannel({
-    key,
+    key = "",
     model = LIVE_MODEL,
     voice = LIVE_VOICES[0],
     fetch: fetchImpl = fetch,
+    begin = async (offer, signal) => (await startSession(key, sessionConfig({ model, voice }), offer, fetchImpl, signal)).answer,
     getUserMedia = (constraints) => navigator.mediaDevices.getUserMedia(constraints),
     peer = () => new RTCPeerConnection(),
 }) {
@@ -436,7 +440,7 @@ export function liveChannel({
         const deadline = setTimeout(() => request.abort(new LiveError("OpenAI didn't answer in time to start the call.")), START_MS);
         let answer;
         try {
-            ({ answer } = await startSession(key, sessionConfig({ model, voice }), connection.localDescription?.sdp ?? offer.sdp ?? "", fetchImpl, request.signal));
+            answer = await begin(connection.localDescription?.sdp ?? offer.sdp ?? "", request.signal);
         } finally {
             clearTimeout(deadline);
             asking = null;
@@ -498,10 +502,25 @@ export function liveChannel({
     };
 }
 
+/** The model calls use. @param {import("./settings.js").Settings} settings */
+export function liveModelOf(settings) {
+    return settings.liveOverride.trim() || LIVE_MODEL;
+}
+
+/**
+ * A channel for one call on the model and voice the settings name.
+ *
+ * @param {import("./settings.js").Settings} settings
+ * @param {{ key: string } | { begin: (offer: string, signal: AbortSignal) => Promise<string> }} by  the key, or who has it
+ */
+export function liveOn(settings, by) {
+    return liveChannel({ ...by, model: liveModelOf(settings), voice: settings.liveVoice || LIVE_VOICES[0] });
+}
+
 /** OpenAI's GPT-Live, on the key, model and voice in the settings.
  *  @type {import("./calls.js").CallService} */
 export const liveService = {
     id: "gpt-live",
     label: "OpenAI GPT-Live",
-    open: (settings) => liveChannel({ key: settings.openaiKey, model: settings.liveModel || LIVE_MODEL, voice: settings.liveVoice || LIVE_VOICES[0] }),
+    open: (settings) => liveOn(settings, { key: settings.openaiKey }),
 };

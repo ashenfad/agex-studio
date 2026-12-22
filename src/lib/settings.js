@@ -99,7 +99,8 @@ export const STORAGE_KEY = "agex-studio-settings";
  * @property {string} openaiKey — OpenAI GPT-Live's: the person's own
  *     OpenAI key, kept in this browser as the OpenRouter key is; the page
  *     starts each call with it, and the call never carries it.
- * @property {string} liveModel — OpenAI GPT-Live's: its model.
+ * @property {string} liveOverride — OpenAI GPT-Live's: a model to use in
+ *     place of the studio's choice (`LIVE_MODEL`); blank for that.
  * @property {string} liveVoice — OpenAI GPT-Live's: the persona's voice.
  * @property {string} phonicVoice — Phonic's: the persona's voice (its
  *     key is the helper's, `PHONIC_API_KEY`).
@@ -135,7 +136,7 @@ export const DEFAULTS = {
     callHoldMinutes: 15,
     callVoiceApprovals: false,
     openaiKey: "",
-    liveModel: "gpt-live-1.1",
+    liveOverride: "",
     liveVoice: "marin",
     phonicVoice: "sabrina",
 };
@@ -165,16 +166,19 @@ function load() {
  * - `model`: to the model of the service it was saved with.
  * - `minterUrl`: the helper's URL (`helperUrl`), for calls and the
  *   ChatGPT plan alike.
+ * - `liveModel`: a GPT-Live model other than the one every browser saved
+ *   as the default then, to `liveOverride`.
  *
- * @param {Settings & { apiKey?: unknown, model?: unknown, minterUrl?: unknown }} s
+ * @param {Settings & { apiKey?: unknown, model?: unknown, minterUrl?: unknown, liveModel?: unknown }} s
  * @returns {Settings}
  */
 export function migrate(s) {
-    const { apiKey, model, minterUrl, ...rest } = s;
+    const { apiKey, model, minterUrl, liveModel, ...rest } = s;
     /** @type {Settings} */
     let out = rest;
     // the minter's URL, from before it was the helper's for the ChatGPT plan too
     if (typeof minterUrl === "string" && minterUrl.trim() !== "" && rest.helperUrl === DEFAULTS.helperUrl) out = { ...out, helperUrl: minterUrl };
+    if (typeof liveModel === "string" && liveModel.trim() !== "gpt-live-1.1" && rest.liveOverride === "") out = { ...out, liveOverride: liveModel.trim() };
     // a saved model, even a blank one the person cleared, overrides the default
     if (typeof model === "string") {
         if (rest.accessMode === "custom") out = { ...out, endpointModel: rest.endpointModel || model };

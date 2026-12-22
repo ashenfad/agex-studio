@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULTS } from "../../src/lib/settings.js";
 import { Media } from "../../src/lib/media.js";
 import { Web } from "../../src/lib/web.js";
-import { createRegistry } from "./registry.mjs";
+import { createRegistry, openaiKey } from "./registry.mjs";
 
 const prompt = [{ role: "user", content: [{ type: "text", text: "hello" }] }];
 const history = [...prompt, {
@@ -120,6 +120,7 @@ it("never fills in a keyless custom provider's credentials from the process", as
 it("uses legacy keys only with their configured endpoint and refuses vanished providers", async () => {
     const legacy = { HUB_MODEL: "demo", OPENAI_API_KEY: "secret", OPENAI_BASE_URL: "https://example.org/v1" };
     const { registry, request } = fixture(legacy);
+    expect(openaiKey(legacy)).toBeUndefined();
     expect(registry.defaultModel).toBe("compatible:demo");
     expect(await request(registry.defaultModel)).toMatchObject({
         url: "https://example.org/v1/chat/completions", bearer: "Bearer secret",
@@ -130,6 +131,7 @@ it("uses legacy keys only with their configured endpoint and refuses vanished pr
     for (const OPENAI_BASE_URL of [undefined, "https://api.openai.com/v1/"]) {
         const direct = createRegistry({ ...legacy, OPENAI_BASE_URL });
         expect(direct.defaultModel).toBe("openai:demo");
+        expect(openaiKey({ ...legacy, OPENAI_BASE_URL })).toBe("secret");
         expect(direct.supports("compatible:demo")).toBe(false);
     }
     expect(() => createRegistry({ ...legacy, COMPATIBLE_BASE_URL: "https://example.com" })).toThrow("one custom");
