@@ -27,9 +27,9 @@ function requested(args) {
 }
 
 /**
- * One live Hub's grants for the managed browser's tabs. Hold the tool on the
- * Hub while Spokes come and go. A restart retires every question and
- * grant. Recovery must ask again even if the transcript records a yes.
+ * One live Hub's grants for the managed browser's tabs, and the owner's yes
+ * to each step there that commits. Hold the tool on the Hub while Spokes
+ * come and go. A restart retires every question and grant. Recovery must ask again even if the transcript records a yes.
  * Only offer these controls to the authenticated owner.
  */
 export class SiteApprovals {
@@ -49,7 +49,7 @@ export class SiteApprovals {
         answer: async (name, id, allowed) => {
             if (typeof allowed !== "boolean") throw new Error("An approval requires a boolean answer.");
             const entry = this.#pending.get(name);
-            if (!entry || entry.question.id !== id) throw new Error("No matching site request.");
+            if (!entry || entry.question.id !== id) throw new Error("No matching question.");
             entry.finish(allowed);
             return null;
         },
@@ -73,7 +73,7 @@ export class SiteApprovals {
             call: async (args, { signal } = {}) => {
                 if (this.#closed || signal?.aborted) return output("Site request cancelled.", true);
                 if (name.includes(".")) return output("Ask the parent session to request site access.", true);
-                if (this.#pending.has(name)) return output("A site request is already pending.", true);
+                if (this.#pending.has(name)) return output("A question to the owner is already pending.", true);
                 let want;
                 try {
                     want = requested(args);
@@ -83,21 +83,41 @@ export class SiteApprovals {
                 const have = this.sites(name);
                 const domains = want.domains.filter((d) => !covered(have, d));
                 if (!domains.length) return output("These sites are already allowed.");
-                const question = { id: crypto.randomUUID(), kind: "sites", hostOnly: false, domains, why: want.why };
-                return new Promise((resolve) => {
-                    const abort = () => finish(null);
-                    const finish = (allowed) => {
-                        this.#pending.delete(name);
-                        signal?.removeEventListener("abort", abort);
-                        if (allowed === null) return resolve(output("Site request cancelled.", true));
-                        if (allowed) this.#allowed.set(name, [...have, ...domains]);
-                        resolve(output(`Owner ${allowed ? "allowed" : "declined"} ${domains.join(", ")} and their subdomains.`));
-                    };
-                    this.#pending.set(name, { question, finish });
-                    signal?.addEventListener("abort", abort, { once: true });
-                });
+                const allowed = await this.#ask(name, { kind: "sites", hostOnly: false, domains, why: want.why }, signal,
+                    () => this.#allowed.set(name, [...have, ...domains]));
+                if (allowed === null) return output("Site request cancelled.", true);
+                return output(`Owner ${allowed ? "allowed" : "declined"} ${domains.join(", ")} and their subdomains.`);
             },
         };
+    }
+
+    /** Ask the owner whether the agent may take `step`, one that commits
+     * (book, pay, send), on a page of the session's: true for yes. A
+     * second question waits for the first to be answered. */
+    async confirm(name, { step, title, url }, signal) {
+        for (let before; (before = this.#pending.get(name));) {
+            if (await before.answered === null) throw new Error("the question was cancelled");
+        }
+        const allowed = this.#closed || signal?.aborted ? null
+            : await this.#ask(name, { kind: "confirm", hostOnly: false, step, title, url }, signal);
+        if (allowed === null) throw new Error("the question was cancelled");
+        return allowed;
+    }
+
+    /** The owner's answer, or null if the question was cancelled. A yes
+     * calls `grant` at once, before anything can withdraw it. */
+    #ask(name, asked, signal, grant) {
+        const { promise, resolve } = Promise.withResolvers();
+        const abort = () => finish(null);
+        const finish = (allowed) => {
+            this.#pending.delete(name);
+            signal?.removeEventListener("abort", abort);
+            if (allowed) grant?.();
+            resolve(allowed);
+        };
+        this.#pending.set(name, { question: { id: crypto.randomUUID(), ...asked }, finish, answered: promise });
+        signal?.addEventListener("abort", abort, { once: true });
+        return promise;
     }
 
     cancel(name) {

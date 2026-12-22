@@ -16,18 +16,9 @@
  */
 
 import { CRX_EXTENSION_ID, DEV_EXTENSION_ID, HEARTBEAT_MS, PROTOCOL, SITE_EXTENSION_ID, STORE_EXTENSION_ID } from "../../extension/src/protocol.js";
+import { ExtensionError } from "./browser-error.js";
 
-/** A refusal from the extension, or the port failing: `code` as the
- *  protocol's (`not-granted`, `stale`, ...), or `absent` and
- *  `disconnected` from this side. */
-export class ExtensionError extends Error {
-    /** @param {string} code @param {string} message */
-    constructor(code, message) {
-        super(message);
-        this.name = "ExtensionError";
-        this.code = code;
-    }
-}
+export { ExtensionError };
 
 /** Where a person who wants a different extension id keeps it (an
  *  unpacked store build has an id of its own). */

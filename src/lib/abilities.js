@@ -35,7 +35,7 @@ export const HUB_LACKS = [
     { kind: "hosts", name: "pdf", say: "`pdf`" },
     { kind: "hosts", name: "http", say: "`http`, `curl` or any other network access from your code or the terminal, beyond importing npm packages" },
     { kind: "commands", name: "curl" },
-    { kind: "hosts", name: "browser", say: "`browser` from code (there is a browser tool, which reads pages but doesn't click or type)" },
+    { kind: "hosts", name: "browser", say: "`browser` from code (work through the browser tool)" },
     { kind: "skills", name: "browsing" },
     { kind: "hosts", name: "agex", say: "`agex.task` from your code (an app's own works)" },
     { kind: "commands", name: "esbuild", say: "`esbuild`: write apps without JSX, with htm" },

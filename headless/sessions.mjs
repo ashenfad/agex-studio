@@ -328,7 +328,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
                 model: (call, options) => appAgent.model(name, call, { ...options, prompt: false }),
                 variables: async () => variablesOf(await ws.plane(PLANE).get(VARIABLES_KEY)),
             };
-            const tools = browser ? [...browser.tools({ ws, allowedSites: sites, reach }), approvals.tool(name)] : [];
+            const tools = browser ? [...browser.tools({ ws, allowedSites: sites, reach, asks: approvals }), approvals.tool(name)] : [];
             // agex sessions share the workspace, inbox and call table
             // between agents. Close only when the workspace is done.
             const options = {

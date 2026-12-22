@@ -13,6 +13,7 @@ const decisions = [];
 const questions = ["first", "second"].map((id) => ({
     id, kind: "sites", hostOnly: false, domains: [id + ".example.org"], why: "Look up a page",
 }));
+questions.push({ id: "third", kind: "confirm", hostOnly: false, step: 'Click button "Reserve"', title: "Book a room", url: "https://example.org/form" });
 const capabilities = ["sessions", "turns", "recovery", "approvals"];
 const actions = [];
 let globalPaused = false;
@@ -133,7 +134,11 @@ try {
     await page.getByText("second.example.org").waitFor();
     await click("Allow it");
     await page.getByText("second.example.org").waitFor({ state: "hidden" });
-    assert.deepEqual(decisions, [["home", "first", false], ["home", "second", true]]);
+    await page.getByText('Click button "Reserve"').waitFor();
+    await page.getByText("https://example.org/form").waitFor();
+    await click("Yes, do it");
+    await page.getByText('Click button "Reserve"').waitFor({ state: "hidden" });
+    assert.deepEqual(decisions, [["home", "first", false], ["home", "second", true], ["home", "third", true]]);
     await click("Stop");
     await page.getByText("Stopped and saved").waitFor();
     assert.equal(sends, 1);

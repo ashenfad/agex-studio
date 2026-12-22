@@ -14,15 +14,13 @@
  */
 
 import { ProtocolError } from "./protocol.js";
+import { inPage } from "./steps.js";
 
 /** What the title of a tab the agent is working in starts with. */
 export const MARK = "🤖 ";
 
 /** How long a tab stays attached after the agent's last call in it. */
 export const REST_MS = 20_000;
-
-/** The isolated world the extension's code runs in, in each page. */
-const WORLD = "agex";
 
 /**
  * The tabs worked in: each one's attaching (awaited by every call that
@@ -155,19 +153,17 @@ export function send(tab, method, params = {}) {
  * @param {number} tab @param {F} fn @param {Parameters<F>} args
  * @returns {Promise<Awaited<ReturnType<F>>>}
  */
-export async function inWorld(tab, fn, args) {
-    const { frameTree } = await send(tab, "Page.getFrameTree");
-    const { executionContextId } = await send(tab, "Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: WORLD });
-    const { result, exceptionDetails } = await send(tab, "Runtime.evaluate", {
-        contextId: executionContextId,
-        expression: `(${fn})(...${JSON.stringify(args)})`,
-        awaitPromise: true,
-        returnByValue: true,
-    });
-    if (exceptionDetails) {
-        throw new ProtocolError("failed", `in the page: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
-    }
-    return result.value;
+export function inWorld(tab, fn, args) {
+    return inPage((method, params) => send(tab, method, params), fn, args);
+}
+
+/** The tab as a page to take steps in (`steps.js`). @param {number} tab @returns {import("./steps.js").Page} */
+export function pageOf(tab) {
+    return {
+        send: (method, params) => send(tab, method, params),
+        inWorld: (fn, args) => inWorld(tab, fn, args),
+        work: () => work(tab),
+    };
 }
 
 /** @param {number} tab */

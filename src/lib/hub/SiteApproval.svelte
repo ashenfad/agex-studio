@@ -1,13 +1,14 @@
 <script>
     import { onMount } from "svelte";
     import AskCard from "../AskCard.svelte";
+    import ConfirmRequest from "../ConfirmRequest.svelte";
     import { errorText } from "../errors.js";
 
     // A fresh component per live view. The Hub owns the question and
     // checks its ID again when another Spoke might already have answered.
     /** @type {{ hub: import("./remote.js").RemoteHub, name: string }} */
     let { hub, name } = $props();
-    /** @type {{id: string, kind: string, hostOnly: boolean, domains?: string[], why?: string} | null} */
+    /** @type {{id: string, kind: string, hostOnly: boolean, domains?: string[], why?: string, step?: string, title?: string, url?: string} | null} */
     let question = $state.raw(null);
     let pending = $state(false);
     let problem = $state("");
@@ -73,6 +74,11 @@
                     <button class="btn secondary" disabled={pending} onclick={() => answer(id, false)}>Not now</button>
                 {/snippet}
             </AskCard>
+        {/key}
+    {:else if question.kind === "confirm" && question.hostOnly === false && question.step && question.url}
+        {@const { id, step, title = "", url } = question}
+        {#key id}
+            <ConfirmRequest question={{ step, title, url }} hub disabled={pending} onanswer={(yes) => answer(id, yes)} />
         {/key}
     {:else}
         <p class="note">A question needs attention at the Hub.</p>

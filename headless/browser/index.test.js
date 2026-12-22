@@ -15,13 +15,15 @@ it("rejects unsupported actions and missing grants before browser startup", asyn
     const [test, browse] = hub.tools({});
     for (const [tool, args] of [
         [browse, { actions: [{ open: "https://example.org" }] }],
+        [browse, { actions: [{ open: "http://example.org" }] }],
+        [browse, { actions: [{ handoff: "log in" }] }],
         [browse, { actions: [{ click: 1 }] }],
         [test, { live: true, actions: [{ read: "#status" }] }],
         [test, { actions: "read" }],
     ]) {
         const result = await tool.call(args);
         expect(result.isError).toBe(true);
-        expect(result.text).toMatch(/unsupported|granted|test without live|a list/);
+        expect(result.text).toMatch(/no grant|only https|does one thing|no tab|test without live|a list/);
     }
     await hub.close();
 });
@@ -129,6 +131,33 @@ describe.runIf(process.env.CHROME)("real pages", () => {
         "example.org/popup": () => `<title>Popup</title>Opener<script>open("https://other.test/popup"); open("/popped");</script>`,
         "example.org/ticks": () => `<title>Ticks</title><iframe src="https://frame.test/"></iframe><script>setInterval(() => fetch("/tick"), 50);</script>`,
         "example.org/spin": () => `<title>Spin</title><p style="height: 5000px">Spin</p><script>onscroll = () => { for (;;); };</script>`,
+        "example.org/form": () => `<title>Book a room</title><style>p { margin: 8px }</style>
+            <p><label>Notes <input id="notes"></label> <label>Guests <select><option>1<option>2</select></label> <label>Arrive <input type="date" id="arrive"></label></p>
+            <form action="/results"><label>Where <input name="q"></label><button>Search</button></form>
+            <form action="/paid"><label>Card name <input name="card"></label><button>Pay now</button></form>
+            <p><button id="reserve">Reserve</button><button id="day">23</button><button id="ask">Remove it</button>
+            <a href="/results?new" target="_blank">In a new tab</a><button id="pop">Pop out</button><a href="https://other.test/out" target="_blank">Out, in a new tab</a>
+            <a href="https://other.test/gone">Elsewhere</a><a href="/slow">Slow</a><button id="spin">Spin</button></p><p id="log">Log:</p>
+            <script>
+                const say = (text) => { log.textContent += " " + text + ";"; };
+                notes.oninput = (e) => say("typed " + e.isTrusted + " " + notes.value);
+                arrive.onchange = () => say("arrive " + arrive.value);
+                document.querySelector("select").onchange = (e) => say("guests " + e.target.value);
+                reserve.onclick = (e) => say("reserved " + e.isTrusted);
+                day.onclick = () => { day.textContent = "24"; };
+                ask.onclick = () => { alert("Careful"); say("asked " + confirm("Remove it?")); };
+                pop.onclick = () => { open("/results?popped"); };
+                spin.onclick = () => { for (;;); };
+                globalThis.__agex = "the page's own";
+            </script>`,
+        "example.org/results?q=Lisbon": () => "<title>Results</title>Hotels in Lisbon",
+        "example.org/results?new": () => "<title>New</title>A new page",
+        "example.org/results?popped": () => "<title>Popped</title>A popped page",
+        "example.org/paid?card=A": () => "<title>Paid</title>Thank you",
+        "example.org/slow": () => new Promise((resolve) => setTimeout(resolve, 1200, "<title>Slow</title>Here at last")),
+        "example.org/lazy": () => `<title>Lazy</title><ul id="list"></ul><script>
+            const more = () => { for (let i = 0; i < 40 && list.children.length < 100; i++) list.append(Object.assign(document.createElement("li"), { textContent: "Item " + (list.children.length + 1) })); };
+            more(); onscroll = () => { if (scrollY + innerHeight > document.body.scrollHeight - 50) setTimeout(more, 200); };</script>`,
         "frame.test/": () => `<script>setInterval(() => fetch("/tick"), 50);</script>`,
         "example.org/missing": () => null,
         "cdn.test/site.js": () => `setTimeout(() => { app.textContent = "Blazers 112, Lakers 104"; }, 300);`,
@@ -137,10 +166,10 @@ describe.runIf(process.env.CHROME)("real pages", () => {
 
     beforeAll(async () => {
         execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=example.org", "-keyout", join(root, "key"), "-out", join(root, "cert")], { stdio: "ignore" });
-        site = createServer({ key: readFileSync(join(root, "key")), cert: readFileSync(join(root, "cert")) }, (request, response) => {
+        site = createServer({ key: readFileSync(join(root, "key")), cert: readFileSync(join(root, "cert")) }, async (request, response) => {
             const at = request.headers.host + request.url;
             seen.push(at);
-            const page = pages[at]?.() ?? null;
+            const page = await pages[at]?.() ?? null;
             if (page?.location) return response.writeHead(302, page).end();
             response.writeHead(page === null ? 404 : 200, { "content-type": at.endsWith(".js") ? "text/javascript" : at.endsWith(".css") ? "text/css" : "text/html" }).end(page ?? "Not here");
         });
@@ -158,7 +187,8 @@ describe.runIf(process.env.CHROME)("real pages", () => {
         for (const server of [site, canary]) { server?.closeAllConnections(); server?.close(); }
         rmSync(root, { recursive: true, force: true });
     });
-    const tab = () => hub.tools({ allowedSites: () => sites })[1];
+    const nobody = { confirm: async () => false };
+    const tab = (asks = nobody) => hub.tools({ allowedSites: () => sites, asks })[1];
     const visit = (browser, path, ...rest) => browser.call({ actions: [{ open: "https://example.org" + path }, ...rest] });
 
     it("runs a page's scripts and styles from other sites, and reads what they draw", async () => {
@@ -166,7 +196,7 @@ describe.runIf(process.env.CHROME)("real pages", () => {
         expect(result.isError, result.text).toBe(false);
         expect(result.text).toContain("Blazers 112, Lakers 104");
         expect(result.text).toContain("tab 1: Scores · https://example.org/");
-        expect(result.images[0].data).toMatch(/^iVBOR/);
+        expect(result.images[0]).toMatchObject({ format: "jpeg", data: expect.stringMatching(/^\/9j/) });
         expect(seen).toContain("cdn.test/site.css");
     }, 30000);
 
@@ -182,23 +212,23 @@ describe.runIf(process.env.CHROME)("real pages", () => {
         for (const path of ["/away", "/hops"]) {
             const result = await visit(browser, path);
             expect(result.isError).toBe(true);
-            expect(result.text).toContain("went on to https://other.test");
+            expect(result.text).toMatch(/went on to other\.test, .*request_sites/);
         }
         const left = await visit(browser, "/leaves", { read: true });
         expect(left.text).toContain("Still here");
-        expect(left.text).toContain("It tried to leave: the page went on to https://other.test");
-        expect((await browser.call({ tab: 3, actions: [{ goto: "https://other.test/" }] })).text).toContain("granted");
+        expect(left.text).toContain("stopped this load: https://other.test/scripted");
+        expect((await browser.call({ tab: 3, actions: [{ goto: "https://other.test/" }] })).text).toContain("no grant for other.test");
         await visit(browser, "/popup", { read: true });
         expect(seen.filter((at) => at.startsWith("other.test") || at.endsWith("/popped"))).toEqual([]);
         sites = ["example.org", "other.test"];
-        expect((await visit(browser, "/away")).text).toContain("https://other.test/secret (HTTP 404)");
+        expect((await visit(browser, "/away", { read: true })).text).toMatch(/https:\/\/other\.test\/secret\n.*HTTP 404/);
         sites = ["example.org"];
-        expect((await browser.call({ actions: [{ tabs: true }] })).text).not.toContain("other.test");
+        expect((await browser.call({ actions: [{ tabs: true }] })).text).not.toContain("· https://other.test");
     }, 40000);
 
     it("keeps a session's tabs its own, and closes them with the grant", async () => {
         const [one, two] = [tab(), tab()];
-        expect((await visit(one, "/missing")).text).toContain("(HTTP 404)");
+        expect((await visit(one, "/missing", { read: true })).text).toContain("the site answered HTTP 404");
         expect((await two.call({ tab: 1, actions: [{ read: true }] })).text).toContain("no such tab");
         sites = [];
         expect((await one.call({ tab: 1, actions: [{ read: true }] })).isError).toBe(true);
@@ -230,4 +260,86 @@ describe.runIf(process.env.CHROME)("real pages", () => {
         expect((await browser.call({ actions: [{ tabs: true }] })).text).toContain("none open");
         expect((await visit(browser, "/", { read: true })).text).toContain("Blazers");
     }, 30000);
+
+    describe("acting", () => {
+        const by = (name) => ({ name });
+        const act = (browser, ...actions) => browser.call({ tab: 1, actions });
+
+        it("clicks, types and chooses as a person's hand does", async () => {
+            const browser = tab();
+            const result = await visit(browser, "/form", { read: true },
+                { type: by("Notes"), text: "hello" }, { type: by("Notes"), text: " there", clear: false }, { select: by("Guests"), value: "2" },
+                { type: by("Arrive"), text: "2026-12-03" }, { click: by("23") }, { read: true });
+            expect(result.isError, result.text).toBe(false);
+            for (const said of ["typed true hello;", "typed true hello there;", "guests 2;", "arrive 2026-12-03;", 'button "24"']) expect(result.text).toContain(said);
+            // a ref of an outline that isn't the page's any more
+            const again = await act(browser, { press: by("24"), key: "Enter" }, { goto: "https://example.org/" }, { click: by("24") });
+            expect(again.isError).toBe(true);
+            expect(again.text).toContain("another page now");
+            const searched = await visit(browser, "/form", { read: true }, { type: by("Where"), text: "Lisbon", submit: true }, { read: true });
+            expect(searched.text).toMatch(/went to Results · .*a form was submitted[\s\S]*Hotels in Lisbon/);
+        }, 40000);
+
+        it("takes a step that commits only on the owner's yes", async () => {
+            const confirm = vi.fn(async () => false);
+            const browser = tab({ confirm });
+            const no = await visit(browser, "/form", { read: true }, { click: by("Reserve") }, { read: true });
+            expect(no.text).toMatch(/the person said no[^\n]*$/);
+            expect(confirm).toHaveBeenCalledWith("", { step: 'Click button "Reserve"', tab: 1, title: "Book a room", url: "https://example.org/form" }, undefined);
+            confirm.mockResolvedValue(true);
+            const yes = await act(browser, { read: true }, { click: by("Reserve") }, { read: true }, { type: by("Card name"), text: "A", submit: true });
+            expect(yes.text).toContain("reserved true;");
+            expect(yes.text).toContain("went to Paid");
+            expect(confirm).toHaveBeenLastCalledWith("", expect.objectContaining({ step: 'Press Enter in input "Card name", submitting its form by "Pay now"' }), undefined);
+            // nobody to ask
+            const alone = await visit(tab(null), "/form", { read: true }, { click: by("Reserve") });
+            expect(alone.isError).toBe(true);
+            expect(alone.text).toContain("needs the person's yes");
+        }, 40000);
+
+        it("keeps a tab open while the owner makes up their mind, asleep", async () => {
+            const brief = createManagedBrowser({
+                executablePath: process.env.CHROME, args: ["--ignore-certificate-errors"], resolve: async () => {}, idle: 200,
+                dial: () => connect(site.address().port, "127.0.0.1"),
+            });
+            const confirm = async () => { await new Promise((resolve) => setTimeout(resolve, 1000)); return true; };
+            const browser = brief.tools({ allowedSites: () => sites, asks: { confirm } })[1];
+            try {
+                const result = await visit(browser, "/form", { read: true }, { click: by("Reserve") }, { read: true });
+                expect(result.text).toContain("reserved true;");
+                await vi.waitFor(async () => expect((await browser.call({ actions: [{ tabs: true }] })).text).toContain("none open"), 3000);
+            } finally {
+                await brief.close();
+            }
+        }, 30000);
+
+        it("opens what a step opens in a tab of its own, on an allowed site", async () => {
+            const browser = tab();
+            const result = await visit(browser, "/form", { read: true }, { click: by("In a new tab") }, { click: by("Pop out") }, { click: by("Out, in a new tab") }, { click: by("Elsewhere") }, { tabs: true });
+            expect(result.text).toContain("it opened https://example.org/results?new in a new tab, 2");
+            expect(result.text).toContain("it opened https://example.org/results?popped in a new tab, 3");
+            expect(result.text).toContain("stopped: https://other.test/out is on a domain you weren't allowed");
+            expect(result.text).toContain("stopped: https://other.test/gone is on a domain you weren't allowed");
+            expect(result.text).toMatch(/tab 1: Book a room · https:\/\/example\.org\/form.*\n +tab 2: New .*\n +tab 3: Popped/);
+            expect(seen).not.toContain("other.test/out");
+            expect(seen).not.toContain("other.test/gone");
+        }, 40000);
+
+        it("answers a page's own dialogs, waits for a slow page, and scrolls a list to its end", async () => {
+            const browser = tab();
+            const result = await visit(browser, "/form", { read: true }, { click: by("Remove it") }, { read: true }, { click: by("Slow") }, { goto: "https://example.org/lazy" }, { scroll: "bottom" }, { waitFor: "Item 100" });
+            expect(result.isError, result.text).toBe(false);
+            expect(result.text).toContain('the page said "Careful"; the page asked "Remove it?", and was answered no');
+            expect(result.text).toContain("asked false;");
+            expect(result.text).toContain("went to Slow");
+            expect((await act(browser, { waitFor: { selector: "#none" }, timeout: 300 })).text).toContain("still doesn't have #none");
+        }, 40000);
+
+        it("closes the tab when a step hangs and the call is stopped", async () => {
+            const browser = tab();
+            await visit(browser, "/form", { read: true });
+            await expect(browser.call({ tab: 1, actions: [{ click: by("Spin") }] }, { signal: AbortSignal.timeout(1500) })).rejects.toThrow();
+            expect((await browser.call({ actions: [{ tabs: true }] })).text).toContain("none open");
+        }, 30000);
+    });
 });
