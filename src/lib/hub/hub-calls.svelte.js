@@ -252,7 +252,11 @@ export class HubCalls {
     /** @param {string} name @param {any} asked @returns {Promise<{ text: string, isError: boolean }>} */
     async #asked(name, { type, text, show, hasApp }) {
         const session = this.#sessions.get(name);
-        if (type === "say") return { text: session && typeof text === "string" && liveCall.bridge?.speak(session, text) || NO_CALL, isError: false };
+        if (type === "say") {
+            const said = session && typeof text === "string"
+                && await session.inOrder(() => liveCall.bridge?.speak(session, text));
+            return { text: said || NO_CALL, isError: false };
+        }
         if (type === "view") return showView(name, show, hasApp === true, { layout, onScreen: async () => this.#hub.current?.name ?? null });
         return { text: "This device can't do that.", isError: true };
     }
@@ -396,6 +400,18 @@ class CalledSession {
                 throw error;
             }
         })();
+    }
+
+    /** `act` once all that came before it is told: a turn's words said
+     *  ahead of its start would be forgotten at it. Undefined when the
+     *  connection went meanwhile, which leaves the turn to the record.
+     *  @template T @param {() => T} act @returns {Promise<T | undefined>} */
+    async inOrder(act) {
+        const remote = this.#remote;
+        await this.#joined.catch(() => {});
+        const done = this.#work.then(() => (this.#remote === remote ? act() : undefined));
+        this.#work = done.then(() => {}, () => {});
+        return done;
     }
 
     /** @param {TurnHappening} happening */
