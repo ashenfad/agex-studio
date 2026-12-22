@@ -15,6 +15,8 @@ export async function modelServer() {
         res.setHeader("Access-Control-Allow-Origin", "*");
         res.setHeader("Access-Control-Allow-Headers", "content-type, authorization");
         if (req.method === "OPTIONS") return void res.end();
+        // the settings list the endpoint's models
+        if (req.method === "GET") return void res.setHeader("Content-Type", "application/json").end(JSON.stringify({ data: [{ id: "mock" }] }));
         let body = "";
         req.on("data", (c) => (body += c));
         req.on("end", () => {
