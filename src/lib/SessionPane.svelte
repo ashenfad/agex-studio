@@ -9,8 +9,8 @@
     import SplitPane from './SplitPane.svelte'
     import Workbench from './Workbench.svelte'
 
-    /** @type {{ session: import('./session-view.js').SessionView, onSettings: () => void, asks?: import('svelte').Snippet, call?: import('svelte').Snippet }} */
-    let { session, onSettings, asks, call } = $props()
+    /** @type {{ session: import('./session-view.js').SessionView, onSettings: () => void, asks?: import('svelte').Snippet, call?: import('svelte').Snippet, extras?: import('svelte').Snippet }} */
+    let { session, onSettings, asks, call, extras } = $props()
 
     const narrow = $derived(layout.narrow)
     const fullscreen = $derived(layout.fullscreen)
@@ -25,7 +25,7 @@
         appOnly={fullscreen}
         mobileView={fullscreen ? 'app' : layout.mobileView}
     >
-        <Chat {session} {onSettings} {asks} />
+        <Chat {session} {onSettings} {asks} {extras} />
         {#snippet side()}
             <Workbench
                 {session}

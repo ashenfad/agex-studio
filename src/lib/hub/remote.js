@@ -447,8 +447,6 @@ export class RemoteHub {
     /** Start a GPT-Live call on this device's WebRTC offer.
      * @param {string} model @param {string} voice @param {string} offer @returns {ReturnType<Calls["liveAnswer"]>} */
     liveAnswer(model, voice, offer) { return this.#call("liveAnswer", "", [model, voice, offer]); }
-    /** @param {string} model @param {string} voice @returns {ReturnType<Calls["liveCheck"]>} */
-    liveCheck(model, voice) { return this.#call("liveCheck", "", [model, voice]); }
     /** A token to start one voice call on Phonic with. @returns {ReturnType<Calls["token"]>} */
     callToken() { return this.#call("callToken", ""); }
     /** A port that stays open while this device is on a call about session

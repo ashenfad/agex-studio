@@ -2,9 +2,9 @@
 
 A call lets you talk to a session instead of typing: a voice hands
 your requests to the session's agent and tells you what it did. The
-chat stays on screen, and what's said goes into it. Turn calls on in
-**Settings → Calls**, choose a service, and a call button appears in
-the header.
+chat stays on screen, and what's said goes into it. Once a
+service is set up, a call button shows beside Send. The arrow next to
+it chooses the service and the voice.
 
 Use **Minimize call** to move the call controls into the header.
 **Expand call** brings back the voice or video panel and captions.
@@ -42,13 +42,10 @@ It's the same helper that runs a ChatGPT plan (see
    environment, and start the helper (`pnpm helper`; how to get it is
    under [Run the helper](#openai)). It prints
    `PHONIC_API_KEY is set`.
-3. Open **Settings → Calls**, turn on **Enable calls**, choose
-   **Phonic** under **Call service**, and pair this browser with the code the helper
-   printed, if you haven't already.
-4. Pick a voice. The list comes from your Phonic account, so a voice of
-   your own is in it too. **Test connection** has the helper ask Phonic for a pass,
-   without starting a call.
-5. Choose **Save changes** to use Phonic for calls.
+3. Open **Settings → Calls**, choose **Pair the helper**, and enter the
+   code it printed, if you haven't already.
+4. Open the arrow beside the call button and pick a voice. The list
+   comes from your Phonic account, so a voice of your own is in it too.
 
 Phonic bills by the minute of the call. Silences longer than ten
 seconds, as while the agent works on something, are billed at a small
@@ -65,9 +62,8 @@ Put a key for each service you want in the Hub's `.env`:
 | **OpenAI GPT-Live** | `OPENAI_API_KEY=sk-…`, the key its OpenAI models use |
 | **Nuance Live** | `NUANCE_API_KEY=nk_…` |
 
-Restart the Hub, then turn on **Enable calls** in **Settings → Calls** on
-the device you'll talk from, and choose one under **Call service**. It
-lists those the Hub has a key for. A Hub whose `OPENAI_BASE_URL` names
+Restart the Hub, and the call button shows beside Send. The arrow next
+to it lists the services the Hub has a key for. A Hub whose `OPENAI_BASE_URL` names
 another server has no key for OpenAI itself, so it doesn't list GPT-Live.
 
 The Hub starts each call, and the call then runs straight between your

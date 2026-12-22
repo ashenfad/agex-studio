@@ -113,8 +113,6 @@ export const LIVE_VOICES = [
 export const SETTLE_YOU_MS = 1000;
 /** How long a pause ends the persona's reply. */
 export const SETTLE_PERSONA_MS = 1200;
-/** An offer of nothing, which checks a key and starts no call. */
-export const EMPTY_OFFER = "v=0\r\n";
 /** How long a call may take to start, once offered. */
 const START_MS = 20_000;
 /** How long ICE gathering may take before the offer goes as it is. */
@@ -235,26 +233,6 @@ export async function startSession(key, session, sdp, fetchImpl = fetch, signal)
 function stopped(signal) {
     if (signal?.aborted !== true) return null;
     return signal.reason instanceof LiveError ? signal.reason : new LiveError("The call was stopped before it started.");
-}
-
-/**
- * Whether `key` can start GPT-Live calls, in words for the
- * person. It offers an empty connection, which GPT-Live checks the key
- * and model for and then refuses, so no call starts and none is billed.
- *
- * @param {{ key: string, model: string, voice: string }} options
- * @param {typeof fetch} [fetchImpl]
- * @returns {Promise<{ ok: boolean, text: string }>}
- */
-export async function checkLive({ key, model, voice }, fetchImpl = fetch) {
-    try {
-        await startSession(key, sessionConfig({ model, voice }), EMPTY_OFFER, fetchImpl);
-        return { ok: true, text: `OpenAI takes the key, for ${model}.` };
-    } catch (e) {
-        // the key and model passed; only the empty offer was refused
-        if (e instanceof LiveError && e.code === "invalid_offer") return { ok: true, text: `OpenAI takes the key, for ${model}.` };
-        return { ok: false, text: errorText(e) };
-    }
 }
 
 /**
@@ -578,19 +556,14 @@ export function liveChannel({
     };
 }
 
-/** The model calls use. @param {import("./settings.js").Settings} settings */
-export function liveModelOf(settings) {
-    return settings.liveOverride.trim() || LIVE_MODEL;
-}
-
 /**
- * A channel for one call on the model and voice the settings name.
+ * A channel for one call, in the voice the settings name.
  *
  * @param {import("./settings.js").Settings} settings
  * @param {{ key: string } | { begin: (offer: string, signal: AbortSignal) => Promise<string> }} by  the key, or who has it
  */
 export function liveOn(settings, by) {
-    return liveChannel({ ...by, model: liveModelOf(settings), voice: settings.liveVoice || LIVE_VOICE });
+    return liveChannel({ ...by, voice: settings.liveVoice || LIVE_VOICE });
 }
 
 /** OpenAI's GPT-Live, on the key, model and voice in the settings.

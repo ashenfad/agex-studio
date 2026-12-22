@@ -9,7 +9,6 @@
  */
 
 import { deferredChannel, voiceName } from "./calls.js";
-import { errorText } from "./errors.js";
 import { helperBase, helperHeaders, helperUnpaired, helperUnreachable } from "./helper-client.js";
 
 /** The voice calls use unless the settings name another: Phonic's default. */
@@ -27,10 +26,11 @@ export const PHONIC_VOICES = [
 
 /** Phonic, or the helper, turned a call away, in words for the person. */
 export class PhonicError extends Error {
-    /** @param {string} message */
-    constructor(message) {
+    /** @param {string} message @param {string} [code]  why, as the helper has it: "helper" when it didn't answer */
+    constructor(message, code = "") {
         super(message);
         this.name = "PhonicError";
+        this.code = code;
     }
 }
 
@@ -76,10 +76,10 @@ async function askHelper(url, path, init, fetchImpl = (u, i) => fetch(u, i)) {
             credentials: "omit",
         });
     } catch {
-        throw new PhonicError(helperUnreachable(url).message);
+        throw new PhonicError(helperUnreachable(url).message, "helper");
     }
     const body = await response.json().catch(() => null);
-    if (!response.ok) throw new PhonicError(phonicRefusal(url, response.status, body));
+    if (!response.ok) throw new PhonicError(phonicRefusal(url, response.status, body), body?.error);
     return body;
 }
 
@@ -109,23 +109,6 @@ export async function phonicVoices(url, fetchImpl) {
     const body = await askHelper(url, "/phonic/voices", { method: "GET" }, fetchImpl);
     if (!Array.isArray(body?.voices)) throw new PhonicError("The helper answered without Phonic's voices.");
     return body.voices;
-}
-
-/**
- * Whether the helper at `url` can start Phonic calls, in words for the
- * person: it mints a token, which starts nothing and bills nothing.
- *
- * @param {string} url
- * @param {typeof fetch} [fetchImpl]
- * @returns {Promise<{ ok: boolean, text: string }>}
- */
-export async function checkPhonic(url, fetchImpl) {
-    try {
-        await mintPhonicToken(url, fetchImpl);
-        return { ok: true, text: "The helper answers, and Phonic takes its key." };
-    } catch (e) {
-        return { ok: false, text: errorText(e) };
-    }
 }
 
 /**

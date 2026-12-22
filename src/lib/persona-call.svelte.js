@@ -31,7 +31,7 @@
 
 import { asks as pageAsks } from "./asks.svelte.js";
 import { askNote, revokedNote } from "./call-asks.js";
-import { serviceOf } from "./call-services.js";
+import { SERVICES } from "./call-services.js";
 import { PersonaBridge, REPLY_WAIT, liveCall } from "./persona-bridge.js";
 import { applyEvent, withNote } from "./persona-transcript.js";
 import { getSettings } from "./settings.js";
@@ -132,7 +132,7 @@ export const HOLD_CHECK_MS = 30_000;
 const USUAL = {
     open: () => {
         const settings = getSettings();
-        return serviceOf(settings).open(settings);
+        return (SERVICES.find(({ id }) => id === settings.callService) ?? SERVICES[0]).open(settings);
     },
     // imported when they're needed, so this module loads without the studio's
     find: async (name) => (await import("./studio.svelte.js")).studio.opened(name) ?? null,
@@ -141,7 +141,7 @@ const USUAL = {
         const session = studio.opened(name);
         return session === undefined ? null : recapNow(session);
     },
-    holdFor: () => Math.max(1, getSettings().callHoldMinutes) * 60_000,
+    holdFor: () => 15 * 60_000,
     working: async (name) => {
         const session = (await import("./studio.svelte.js")).studio.opened(name);
         return session !== undefined && (session.busy || session.jobs.some((job) => job.status === "running"));

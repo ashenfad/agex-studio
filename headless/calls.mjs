@@ -4,7 +4,7 @@ import { viewToolOver } from "../src/lib/view-words.js";
 import { createHandler } from "../minter/handler.js";
 import { createPhonicHandler } from "../minter/phonic.js";
 import { loadSetups, localUserId } from "../minter/setups.mjs";
-import { EMPTY_OFFER, LiveError, sessionConfig, startSession } from "../src/lib/live-channel.js";
+import { LiveError, sessionConfig, startSession } from "../src/lib/live-channel.js";
 
 /** How long a device may take to do what the agent asked of the call. */
 const ANSWER_MS = 10_000;
@@ -76,7 +76,6 @@ export class HubCalls {
             phonicVoices: () => this.phonicVoices(),
             nuanceToken: setup => this.nuanceToken(setup),
             liveAnswer: (model, voice, offer) => this.liveAnswer(model, voice, offer),
-            liveCheck: (model, voice) => this.liveCheck(model, voice),
         };
     }
 
@@ -126,17 +125,6 @@ export class HubCalls {
         } finally {
             clearTimeout(timer);
         }
-    }
-
-    /** Whether the key can start a GPT-Live call. The empty offer starts none. */
-    async liveCheck(model, voice) {
-        try {
-            await this.liveAnswer(model, voice, EMPTY_OFFER);
-        } catch (error) {
-            // The key and model passed. Only the offer was refused.
-            if (error.code !== "invalid_offer") return { ok: false, text: error.message };
-        }
-        return { ok: true, text: `OpenAI takes the Hub’s key, for ${model}.` };
     }
 
     /** A device's call about session `name`, until its port closes. */

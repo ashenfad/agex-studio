@@ -4,7 +4,7 @@
      * next message and the tabs shared with the session since the last one
      * (as chips), the message itself (growing as it does),
      * and a row with `+` to attach files (from this device, or Google
-     * Drive) and the send button, which is Stop while a turn runs with
+     * Drive), what the page adds (`extras`) and the send button, which is Stop while a turn runs with
      * nothing written.
      *
      * Files attach at once, added under uploads/ as one commit each time;
@@ -22,8 +22,8 @@
     import { studio } from './studio.svelte.js'
     import { isConfigured, settingsStore } from './settings.js'
 
-    /** @type {{ session: import('./session-view.js').SessionView, spoke: import('./session-view.js').ChatView }} */
-    let { session, spoke } = $props()
+    /** @type {{ session: import('./session-view.js').SessionView, spoke: import('./session-view.js').ChatView, extras?: import('svelte').Snippet }} */
+    let { session, spoke, extras } = $props()
 
     /** @type {HTMLTextAreaElement | undefined} */
     let textarea = $state()
@@ -31,6 +31,8 @@
     let picker = $state()
     let menuOpen = $state(false)
     const attaching = $derived(session.attaching > 0)
+    /** Files can be added, or could once the Hub is connected. */
+    const attachable = $derived(session.can.attach || session.offline !== undefined)
     const drive = isDriveImportAvailable()
 
     const configured = $derived(session.configured ?? isConfigured($settingsStore))
@@ -151,7 +153,7 @@
     {/if}
     <textarea bind:this={textarea} bind:value={session.draft} onkeydown={onKey} onpaste={onPaste} rows="1" disabled={!configured} {placeholder} aria-label="Message"></textarea>
     <div class="row">
-        {#if session.can.attach}
+        {#if attachable}
         <div class="attach">
             <button
                 class="icon"
@@ -159,8 +161,8 @@
                     e.stopPropagation()
                     menuOpen = !menuOpen
                 }}
-                disabled={!configured || spoke.busy || attaching}
-                title={spoke.busy ? 'Files attach once the turn ends' : 'Attach files'}
+                disabled={!session.can.attach || !configured || spoke.busy || attaching}
+                title={!session.can.attach ? 'Reconnect to the Hub to attach files' : spoke.busy ? 'Files attach once the turn ends' : 'Attach files'}
                 aria-label="Attach files"
                 aria-expanded={menuOpen}
             >
@@ -178,6 +180,7 @@
         {#if session.composerProblem}<span class="problem">{session.composerProblem}</span>{:else if spoke.hold}<span class="hold">{spoke.hold}</span>{/if}
         <span class="gap"></span>
         <ContextMeter {session} />
+        {@render extras?.()}
         {#if (spoke.busy || session.folding) && (!written || waiting)}
             <button class="send stop" onclick={stop} title={session.folding ? 'Stop folding (nothing is folded)' : 'Stop this turn (the work so far is kept)'} aria-label="Stop">
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
@@ -204,7 +207,8 @@
     .card:focus-within {
         border-color: var(--text-muted);
     }
-    .card.disabled {
+    /* not the card, whose menus would show through */
+    .card.disabled textarea {
         opacity: 0.7;
     }
     .chips {
@@ -253,6 +257,7 @@
         max-height: 220px;
     }
     .row {
+        position: relative;
         display: flex;
         align-items: center;
         gap: 0.4rem;

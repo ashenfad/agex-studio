@@ -77,10 +77,6 @@ export const STORAGE_KEY = "agex-studio-settings";
  *     publish sessions; the sync token is tried when empty.
  * @property {boolean} notifyOnFinish — a desktop notification when a
  *     turn ends while the person isn't looking (see `notify.js`).
- * @property {boolean} personaCalls — calls with a live persona offered
- *     in the header. Off, the studio asks no call service anything (nor
- *     the minter: Chrome asks the person before a public page reaches
- *     their machine, and nobody without a minter should be asked).
  * @property {string} callService — the service calls are made on, by id
  *     (`call-services.js`).
  * @property {string} helperUrl — the local helper (`pnpm helper`, minter/)
@@ -89,18 +85,12 @@ export const STORAGE_KEY = "agex-studio-settings";
  *     ChatGPT plan's sign-in and model requests. One URL for all.
  * @property {string} callSetup — Nuance Live's: the minter's setup calls
  *     are minted for.
- * @property {number} callHoldMinutes — how long a call may wait on hold,
- *     all quiet, before it ends: work in its session (a hand-off open, a
- *     turn running, a delegate working) keeps it, and the quiet counts
- *     from when the work ended.
  * @property {boolean} callVoiceApprovals — on a call, the agent's request
  *     for sites can be answered out loud ("allow github"), as well as on
  *     its card. Keys, browser steps to confirm and handoffs stay on screen.
  * @property {string} openaiKey — OpenAI GPT-Live's: the person's own
  *     OpenAI key, kept in this browser as the OpenRouter key is; the page
  *     starts each call with it, and the call never carries it.
- * @property {string} liveOverride — OpenAI GPT-Live's: a model to use in
- *     place of the studio's choice (`LIVE_MODEL`); blank for that.
  * @property {string} liveVoice — OpenAI GPT-Live's: the persona's voice.
  * @property {string} phonicVoice — Phonic's: the persona's voice (its
  *     key is the helper's, `PHONIC_API_KEY`).
@@ -129,14 +119,11 @@ export const DEFAULTS = {
     syncApi: "",
     publishToken: "",
     notifyOnFinish: false,
-    personaCalls: false,
     callService: "nuance",
     helperUrl: "http://127.0.0.1:8791",
     callSetup: "builder",
-    callHoldMinutes: 15,
     callVoiceApprovals: false,
     openaiKey: "",
-    liveOverride: "",
     liveVoice: "marin",
     phonicVoice: "sabrina",
 };
@@ -166,19 +153,16 @@ function load() {
  * - `model`: to the model of the service it was saved with.
  * - `minterUrl`: the helper's URL (`helperUrl`), for calls and the
  *   ChatGPT plan alike.
- * - `liveModel`: a GPT-Live model other than the one every browser saved
- *   as the default then, to `liveOverride`.
  *
- * @param {Settings & { apiKey?: unknown, model?: unknown, minterUrl?: unknown, liveModel?: unknown }} s
+ * @param {Settings & { apiKey?: unknown, model?: unknown, minterUrl?: unknown }} s
  * @returns {Settings}
  */
 export function migrate(s) {
-    const { apiKey, model, minterUrl, liveModel, ...rest } = s;
+    const { apiKey, model, minterUrl, ...rest } = s;
     /** @type {Settings} */
     let out = rest;
     // the minter's URL, from before it was the helper's for the ChatGPT plan too
     if (typeof minterUrl === "string" && minterUrl.trim() !== "" && rest.helperUrl === DEFAULTS.helperUrl) out = { ...out, helperUrl: minterUrl };
-    if (typeof liveModel === "string" && liveModel.trim() !== "gpt-live-1.1" && rest.liveOverride === "") out = { ...out, liveOverride: liveModel.trim() };
     // a saved model, even a blank one the person cleared, overrides the default
     if (typeof model === "string") {
         if (rest.accessMode === "custom") out = { ...out, endpointModel: rest.endpointModel || model };

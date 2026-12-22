@@ -71,7 +71,6 @@ import { workspaceActions } from "./workspace.js";
  *   phonicVoices(): Promise<{ id: string, name: string, description: string }[]>,
  *   nuanceToken(setup: string): Promise<string>,
  *   liveAnswer(model: string, voice: string, offer: string): Promise<string>,
- *   liveCheck(model: string, voice: string): Promise<{ ok: boolean, text: string }>,
  *   join(port: MessagePort, name: string, voice: string): void,
  *   recap(name: string): Promise<import("../call-recap.js").Recap>,
  *   record(name: string, record: import("../persona-call.svelte.js").CallRecord): Promise<void>
@@ -332,7 +331,6 @@ export class PortHost {
             case "phonicVoices": return async () => this.#calls.phonicVoices();
             case "nuanceToken": return async () => this.#calls.nuanceToken(a);
             case "liveAnswer": return async () => this.#calls.liveAnswer(a, b, c);
-            case "liveCheck": return async () => this.#calls.liveCheck(a, b);
             case "recordCall": return async () => this.#calls.record(name, a);
             default: return null;
         }

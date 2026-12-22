@@ -118,7 +118,7 @@ export class HubSession {
 
     /** Why nothing can be asked of the Hub, or empty. */
     get offline() {
-        if (!this.#hub.sync.remote) return "Offline. Your draft stays here until you send it.";
+        if (!this.#hub.sync.remote) return "Offline";
         if (!this.onHub) return "This session is no longer on the Hub.";
         return this.#openError;
     }

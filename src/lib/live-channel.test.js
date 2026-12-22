@@ -6,7 +6,6 @@ import {
     LiveError,
     SETTLE_PERSONA_MS,
     SETTLE_YOU_MS,
-    checkLive,
     endWords,
     liveChannel,
     liveInstructions,
@@ -345,16 +344,6 @@ describe("GPT-Live's terms", () => {
         await expect(startSession(" ", {}, "v")).rejects.toThrow(/no OpenAI key/);
         await expect(startSession("sk-x", {}, "v", /** @type {any} */ (async () => Response.json({}, { status: 401 })))).rejects.toThrow(/refused the key/);
         await expect(startSession("sk-x", {}, "v", /** @type {any} */ (async () => Promise.reject(new TypeError("Failed"))))).rejects.toThrow(/couldn't reach OpenAI/);
-    });
-
-    it("check a key by an empty offer GPT-Live refuses, starting nothing", async () => {
-        const invalidOffer = async () => Response.json({ error: { message: "Offer did not have an audio media section.", code: "invalid_offer" } }, { status: 400 });
-        expect(await checkLive({ key: "sk-x", model: "gpt-live-1.2", voice: "marin" }, /** @type {any} */ (invalidOffer))).toEqual({
-            ok: true,
-            text: "OpenAI takes the key, for gpt-live-1.2.",
-        });
-        const bad = await checkLive({ key: "sk-x", model: "gpt-live-1.2", voice: "marin" }, /** @type {any} */ (async () => Response.json({}, { status: 401 })));
-        expect(bad).toEqual({ ok: false, text: "OpenAI refused the key: check it in Settings → Calls." });
     });
 
     it("word failures and ends for the person", () => {

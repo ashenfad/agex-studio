@@ -123,11 +123,10 @@ const operations = {
     phonicVoices: ["voices", 0, false],
     nuanceToken: ["voices", 1, false],
     liveAnswer: ["voices", 3, false],
-    liveCheck: ["voices", 2, false],
 };
 
 /** About the Hub rather than one session. */
-const GLOBAL = ["listSessions", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash", "keys", "removeKey", "callToken", "callServices", "phonicVoices", "nuanceToken", "liveAnswer", "liveCheck"];
+const GLOBAL = ["listSessions", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash", "keys", "removeKey", "callToken", "callServices", "phonicVoices", "nuanceToken", "liveAnswer"];
 
 /** @param {unknown} name */
 const sessionName = (name) => identifier(name) && !/[.@/]/.test(name);
