@@ -37,6 +37,9 @@ const appOf = (files) => ({
     cache: { get: async (key) => ({ key, bytes: new Uint8Array([1, 2]) }) },
 });
 
+// Chrome doesn't always close when asked. Playwright ends it after 30 s.
+const CLOSE_MS = 40_000;
+
 describe.runIf(process.env.CHROME)("test_app", () => {
     let hub;
     const closed = vi.fn();
@@ -57,8 +60,7 @@ describe.runIf(process.env.CHROME)("test_app", () => {
         },
     };
     beforeAll(() => { hub = createManagedBrowser({ executablePath: process.env.CHROME, serveApps }); });
-    // Closing Chrome is slow on a busy machine.
-    afterAll(() => hub?.close(), 30_000);
+    afterAll(() => hub?.close(), CLOSE_MS);
     const run = (files, args, options) => hub.tools({ ws: appOf(files), reach })[0].call(args, options);
 
     it("runs the app as its preview does, fresh each call", async () => {
@@ -187,7 +189,7 @@ describe.runIf(process.env.CHROME)("real pages", () => {
         await hub?.close();
         for (const server of [site, canary]) { server?.closeAllConnections(); server?.close(); }
         rmSync(root, { recursive: true, force: true });
-    });
+    }, CLOSE_MS);
     const nobody = { confirm: async () => false };
     const tab = (asks = nobody) => hub.tools({ allowedSites: () => sites, asks })[1];
     const visit = (browser, path, ...rest) => browser.call({ actions: [{ open: "https://example.org" + path }, ...rest] });
