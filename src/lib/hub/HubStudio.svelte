@@ -48,7 +48,8 @@
             layout.fullscreen = false
             layout.mobileView = 'chat'
         } else if (!shown) layout.mobileView = 'app'
-        if (!shown) hub.switchTo(name)
+        // even when shown: a delegate's chat may be open in it
+        hub.switchTo(name)
     })
     $effect(() => {
         const { remote } = sync

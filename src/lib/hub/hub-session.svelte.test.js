@@ -420,6 +420,14 @@ it("tells of a turn that ended in a session the person isn't looking at", async 
         await moves("g", done, said("r4", "", later + 2, "failed"));
         expect(shown[1]).toBe("Second: The turn ended failed.");
         expect(hub.statusOf("two")).toBe("attention");
+        looking.mockReturnValue(true);
+        hub.current.openDelegate("two.scout"); // its transcript, not the session's
+        await settle();
+        await moves("h", done, said("r5", "While in a delegate", later + 3));
+        expect(shown[2]).toBe("Second: While in a delegate");
+        hub.current.closeDelegate();
+        await settle();
+        expect(hub.statusOf("two")).toBeNull();
     } finally {
         updateSettings({ notifyOnFinish: false });
         leave();
