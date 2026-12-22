@@ -1,8 +1,10 @@
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { errorText } from "../errors.js";
 import { readLocal, writeLocal } from "../local.js";
 import { HubDrafts } from "./drafts.svelte.js";
 import { HubSession } from "./hub-session.svelte.js";
 import { ReplicaSync } from "./replica-sync.svelte.js";
+import { titleOf } from "./title.js";
 
 /**
  * A Hub's sessions as the list shows them: those downloaded to this
@@ -20,21 +22,85 @@ export class HubSessions {
      *  person has gone to another session since. */
     #opening = "";
 
+    /** What's under way on a session, by name, for its row to show.
+     *  @type {SvelteMap<string, string>} */
+    doing = new SvelteMap();
+    /** Being made or restored here, so it opens rather than waiting to be
+     *  downloaded. @type {SvelteSet<string>} */
+    #arriving = new SvelteSet();
+    /** Sent to the trash from here, so its going is no news. */
+    #trashed = new Set();
+    /** What the person should hear about above the list: what failed, and
+     *  sessions that went from another device.
+     *  @type {{ id: number, text: string, failed: boolean }[]} */
+    notices = $state([]);
+    #nextNotice = 0;
+
     constructor(sync = new ReplicaSync()) {
         this.sync = sync;
+        sync.onDrop = (rows) => this.#dropped(rows);
+    }
+
+    /** The connection, when sessions can be made and deleted over it. */
+    get manage() {
+        const { remote } = this.sync;
+        return remote?.capabilities.includes("manage") ? remote : null;
+    }
+
+    /** Why they can't. */
+    get unmanaged() {
+        return this.sync.remote ? `Restart ${this.name} on the latest version to rename, fork or delete sessions from here.`
+            : "Reconnect to rename, fork or delete it.";
+    }
+
+    get #hub() {
+        const { manage } = this;
+        if (!manage) throw new Error(this.sync.remote ? this.unmanaged : "Reconnect to the Hub first.");
+        return manage;
+    }
+
+    /** @param {string} text @param {boolean} [failed] */
+    #tell(text, failed = false) {
+        this.notices.push({ id: this.#nextNotice++, text, failed });
+    }
+
+    /** @param {number} id */
+    dismiss(id) {
+        this.notices = this.notices.filter((n) => n.id !== id);
+    }
+
+    /** @param {{ name: string, title: string }[]} rows */
+    #dropped(rows) {
+        for (const row of rows) {
+            const { name } = row;
+            if (!this.#trashed.delete(name)) this.#tell(`“${titleOf(row)}” was deleted from another device.`);
+            this.#leave(name);
+        }
+        this.restore();
+    }
+
+    /** @param {string} name */
+    #leave(name) {
+        this.#open.delete(name);
+        if (this.#selected === name) this.#selected = "";
     }
 
     get name() { return this.sync.roster?.name || "the Hub"; }
 
     sessions = $derived.by(() => this.sync.copies.map((copy) => {
         const row = this.sync.roster?.sessions.find((s) => s.name === copy.name);
-        return { name: copy.name, title: row?.title || copy.name, updatedAt: row?.updatedAt || copy.syncedAt };
+        return { name: copy.name, title: titleOf(row ?? copy), updatedAt: row?.updatedAt || copy.syncedAt };
     }).sort((a, b) => b.updatedAt - a.updatedAt));
 
     cloud = $derived.by(() => (this.sync.roster?.sessions ?? [])
-        .filter((s) => !this.sync.copies.some((c) => c.name === s.name))
-        .map(({ name, title, updatedAt }) => ({ name, title: title || name, updatedAt }))
+        .filter((s) => !this.#arriving.has(s.name) && !this.sync.copies.some((c) => c.name === s.name))
+        .map(({ name, title, updatedAt }) => ({ name, title: titleOf({ name, title }), updatedAt }))
         .sort((a, b) => b.updatedAt - a.updatedAt));
+
+    /** On their way here to be opened, once the Hub lists them. */
+    arriving = $derived.by(() => (this.sync.roster?.sessions ?? [])
+        .filter((s) => this.#arriving.has(s.name) && !this.sync.copies.some((c) => c.name === s.name))
+        .map(({ name, title }) => ({ name, title: titleOf({ name, title }) })));
 
     /** The session looked at. */
     get current() {
@@ -84,6 +150,85 @@ export class HubSessions {
         return true;
     }
 
+    /** Bring a session just made or restored here, and open it.
+     *  @param {string} name */
+    async #arrive(name) {
+        this.#arriving.add(name);
+        try {
+            await this.sync.refresh();
+            await this.download(name);
+        } finally {
+            this.#arriving.delete(name);
+        }
+    }
+
+    /** A new, empty session, opened. */
+    async create() {
+        await this.#arrive(await this.#hub.createSession());
+    }
+
+    /** @param {string} name @param {string} title */
+    async rename(name, title) {
+        await this.#hub.renameSession(name, title);
+        await this.sync.refresh();
+    }
+
+    /** Fork a session, and open the fork.
+     *  @param {string} name @param {"full" | "compact" | "fresh"} inherit */
+    async fork(name, inherit) {
+        await this.#arrive(await this.#hub.forkSession(name, inherit));
+    }
+
+    /** `work` on a session, its row saying what's under way. What fails is
+     *  told above the list. @param {string} name @param {string} doing
+     *  @param {string} failure @param {() => Promise<unknown>} work */
+    async #background(name, doing, failure, work) {
+        this.doing.set(name, doing);
+        try {
+            await work();
+        } catch (error) {
+            this.#tell(`${failure} ${errorText(error)}`, true);
+        } finally {
+            this.doing.delete(name);
+        }
+    }
+
+    /** Move a session to the Hub's trash, off every device.
+     *  @param {string} name */
+    trash(name) {
+        const title = this.sessions.find((s) => s.name === name)?.title ?? name;
+        return this.#background(name, "Moving to trash…", `Couldn’t delete “${title}”.`, async () => {
+            this.#trashed.add(name);
+            try {
+                await this.#hub.trashSession(name);
+            } catch (error) {
+                this.#trashed.delete(name);
+                throw error;
+            }
+            await this.sync.refresh();
+        });
+    }
+
+    /** Take a session out of the trash, back to this device.
+     *  @param {string} name */
+    untrash(name) {
+        const title = titleOf(this.sync.trash.find((s) => s.name === name) ?? { name });
+        return this.#background(name, "Restoring…", `Couldn’t restore “${title}”.`, async () => {
+            await this.#hub.restoreSession(name);
+            await this.#arrive(name);
+        });
+    }
+
+    /** Delete what the trash shows here, for good. */
+    async emptyTrash() {
+        try {
+            await this.#hub.emptyTrash(this.sync.trash.map((s) => s.name));
+        } catch (error) {
+            this.#tell(`Couldn’t empty the trash. ${errorText(error)}`, true);
+        }
+        await this.sync.refresh();
+    }
+
     /** What a download's row says. @param {string} name */
     progress(name) {
         const done = this.sync.downloading[name];
@@ -94,14 +239,19 @@ export class HubSessions {
     /** After the Hub is forgotten: another's session may share a name. */
     clear() {
         this.#open.clear();
+        this.notices = [];
         this.#selected = this.#opening = "";
     }
 
     /** Drop the copy here. The Hub keeps the session. @param {string} name */
     async remove(name) {
         await this.sync.remove(name);
-        this.#open.delete(name);
-        if (this.#selected === name) this.#selected = "";
+        this.#leave(name);
         this.restore();
+    }
+
+    /** The same, its row saying so meanwhile. @param {string} name */
+    removeHere(name) {
+        return this.#background(name, "Removing…", "Couldn’t remove the copy.", () => this.remove(name));
     }
 }

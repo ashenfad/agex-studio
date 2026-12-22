@@ -44,6 +44,12 @@ export class ReplicaSync {
     remote = $state.raw(null);
     problem = $state("");
     syncing = $state(false);
+    /** What the Hub has in its trash. Empty while it can't say.
+     *  @type {import("./port-host.js").Trashed[]} */
+    trash = $state.raw([]);
+    /** Told of each copy dropped because its session was deleted.
+     *  @type {(rows: { name: string, title: string }[]) => void} */
+    onDrop = () => {};
     /** Sessions being downloaded, and how far each is from 0 to 1. Null
      *  while it waits its turn or for the Hub to prepare it.
      *  @type {Record<string, number | null>} */
@@ -114,6 +120,7 @@ export class ReplicaSync {
                     await remember(prior, roster.id);
                     this.#id = roster.id;
                     this.library = library;
+                    await this.#drop(library, remote, roster);
                     this.roster = roster;
                 } finally {
                     if (library !== this.library) await library.close();
@@ -149,12 +156,46 @@ export class ReplicaSync {
                 // this page was hidden. Reconcile the shared record too.
                 const next = JSON.stringify(roster);
                 if (JSON.stringify(await library.roster()) !== next) await library.saveRoster(roster);
+                await this.#drop(library, remote, roster);
                 if (JSON.stringify(this.roster) !== next) this.roster = roster;
                 await this.#update(library, remote, roster);
             } catch (error) {
                 this.problem = errorText(error);
             }
         });
+    }
+
+    /**
+     * Drop the copies of sessions deleted from any device. Only of those
+     * the Hub names: one merely missing from its roster stays here. Read
+     * after the roster, so one restored in between isn't dropped. Call
+     * while `this.roster` still has their titles.
+     * @param {Library} library @param {Remote} remote @param {Roster} roster
+     */
+    async #drop(library, remote, roster) {
+        if (!remote.capabilities.includes("manage")) {
+            this.trash = [];
+            return;
+        }
+        let trash;
+        try {
+            trash = await remote.trash();
+        } catch (error) {
+            // The sessions still sync. A later scan asks again.
+            console.warn("reading the Hub's trash failed:", error);
+            return;
+        }
+        if (remote !== this.#connection) return;
+        const { sessions, gone } = trash;
+        if (JSON.stringify(sessions) !== JSON.stringify(this.trash)) this.trash = sessions;
+        const live = new Set(roster.sessions.map(row => row.name));
+        const deleted = new Set([...sessions.map(row => row.name), ...gone].filter(name => !live.has(name)));
+        const dropped = (await library.downloads()).filter(row => deleted.has(row.name));
+        if (!dropped.length) return;
+        for (const { name } of dropped) await library.remove(name);
+        const titled = [...sessions, ...this.roster?.sessions ?? []];
+        this.copies = await library.downloads();
+        this.onDrop(dropped.map(({ name }) => ({ name, title: titled.find(row => row.name === name)?.title ?? "" })));
     }
 
     /** @param {Library} library @param {Remote} remote @param {Roster} roster */
@@ -202,9 +243,10 @@ export class ReplicaSync {
             for (let tries = 0; ; tries++) {
                 const row = this.roster?.sessions.find(s => s.name === name);
                 const { library } = this;
-                if (this.#closed || !remote || remote !== this.#connection || !row || !library) {
+                if (this.#closed || !remote || remote !== this.#connection || !library) {
                     throw new Error("Connect to download this session.");
                 }
+                if (!row) throw new Error("It’s no longer on the Hub.");
                 if (this.#id !== rememberedHub()) throw new Error("Hub changed. Reload Studio.");
                 try {
                     await library.pull(remote, row, { progress: done => { this.downloading[name] = done; } });
@@ -237,6 +279,7 @@ export class ReplicaSync {
         const remote = this.#connection;
         this.#connection = this.remote = null;
         this.#pending = null;
+        this.trash = [];
         remote?.disconnect();
     }
 

@@ -2,6 +2,7 @@ import { untrack } from "svelte";
 import { errorText } from "../errors.js";
 import { sendFailure } from "./contract.js";
 import { Spoke } from "./spoke.svelte.js";
+import { titleOf } from "./title.js";
 
 /** @typedef {import("../session-view.js").SessionView} SessionView */
 /** @typedef {import("../session-view.js").ChatView} ChatView */
@@ -10,6 +11,7 @@ import { Spoke } from "./spoke.svelte.js";
 
 /** What the Node Hub doesn't offer a device yet. */
 const CAN = Object.freeze({ undo: false, attach: false, queue: false, deleteFiles: false, grant: false });
+const CAN_UNDO = Object.freeze({ ...CAN, undo: true });
 
 /** @param {number} ms */
 const at = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -23,7 +25,6 @@ const at = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day:
  */
 export class HubSession {
     name;
-    can = CAN;
     replica = true;
     readonly = false;
     folding = false;
@@ -60,6 +61,8 @@ export class HubSession {
     #draft;
     #read = 0;
     #acting = false;
+    /** Where the last undo from here left the session. */
+    #undone = $state("");
     /** The connection the session was opened on. @type {RemoteHub | null} */
     #opened = $state.raw(null);
     #openError = $state("");
@@ -75,7 +78,7 @@ export class HubSession {
     get #row() { return this.#hub.sync.roster?.sessions.find((s) => s.name === this.name); }
     get #copy() { return this.#hub.sync.copies.find((c) => c.name === this.name); }
 
-    get title() { return this.#row?.title || this.name; }
+    get title() { return titleOf(this.#row ?? { name: this.name }); }
     /** Whether the Hub still has it. */
     get onHub() { return this.#row !== undefined; }
     get syncedAt() { return this.#copy?.syncedAt ?? 0; }
@@ -92,6 +95,15 @@ export class HubSession {
         if (!this.onHub) return "This session is no longer on the Hub.";
         return this.#openError;
     }
+
+    /** Without a connection, what needs one has no control. */
+    get can() {
+        const { remote } = this;
+        return remote?.capabilities.includes("undo") && remote.capabilities.includes("manage") ? CAN_UNDO : CAN;
+    }
+
+    /** An undo from here that nothing has followed yet. */
+    get redoHead() { return this.can.undo && this.#undone && this.#undone === this.#copy?.head ? this.#undone : null; }
 
     get busy() { return this.following?.busy ?? false; }
     get configured() { return !this.modelMissing; }
@@ -201,6 +213,33 @@ export class HubSession {
             await remote.abandon(this.name, runId);
             await this.refresh();
         });
+    }
+
+    /** Back to where run `runId` began. Refused when the Hub has moved
+     *  past what shows here, so nothing unseen is undone.
+     *  @param {string} runId */
+    undo(runId) {
+        return this.#rewind((remote) => remote.undo(this.name, runId, this.head)).then((head) => { this.#undone = head; });
+    }
+
+    async redo() {
+        const head = this.redoHead;
+        if (head !== null) await this.#rewind((remote) => remote.redo(this.name, head));
+    }
+
+    /** @param {(remote: RemoteHub) => Promise<string>} move */
+    async #rewind(move) {
+        const { remote } = this;
+        if (!remote) throw new Error("Reconnect to the Hub first.");
+        this.error = null;
+        try {
+            return await move(remote);
+        } catch (error) {
+            if (/Stale workspace head/.test(errorText(error))) throw new Error("This session has changed on the Hub. Look over the latest, then try again.");
+            throw error;
+        } finally {
+            await this.refresh();
+        }
     }
 
     async refreshFiles() {

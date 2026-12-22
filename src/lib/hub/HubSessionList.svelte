@@ -1,13 +1,15 @@
 <script>
     /**
      * The sessions of the Hub this browser is connected to: those on this
-     * device, which open offline, and the rest, folded away until one is
-     * downloaded.
+     * device, which open offline, then the rest and the Hub's trash, each
+     * folded away.
      */
     import CloudSessions from '../CloudSessions.svelte'
-    import Dialog from '../Dialog.svelte'
     import { errorText } from '../errors.js'
     import SessionRow from '../SessionRow.svelte'
+    import TrashSection from '../TrashSection.svelte'
+    import HubSessionDialog from './HubSessionDialog.svelte'
+    import { titleOf } from './title.js'
 
     /** @type {{ hub: import('./hub-sessions.svelte.js').HubSessions, onPicked: () => void }} */
     let { hub, onPicked } = $props()
@@ -15,61 +17,81 @@
     let failed = $state('')
     /** The session whose dialog is open. */
     let dialogFor = $state('')
-    let removing = $state(false)
+    let creating = $state(false)
+    /** @type {string | undefined} */
+    let emptying = $state()
     /** Closed to start with. A device with nothing on it yet has only
      *  this list to offer, so there it starts open.
      *  @type {boolean | null} */
     let cloudOpen = $state(null)
 
-    const chosen = $derived(hub.sessions.find((s) => s.name === dialogFor))
-    const copy = $derived(hub.sync.copies.find((c) => c.name === dialogFor))
-    const kept = $derived(hub.sync.roster?.sessions.some((s) => s.name === dialogFor) ?? false)
-
-    /** @param {string} name */
-    async function download(name) {
+    /** @param {() => Promise<unknown>} fn */
+    async function act(fn) {
         failed = ''
-        cloudOpen = true
         try {
-            if (await hub.download(name)) onPicked()
+            await fn()
         } catch (error) {
             failed = errorText(error)
         }
     }
 
-    async function remove() {
-        if (removing) return
-        failed = ''
-        removing = true
-        try {
-            await hub.remove(dialogFor)
-        } catch (error) {
-            failed = errorText(error)
-        } finally {
-            removing = false
-            dialogFor = ''
-        }
+    /** @param {string} name */
+    function download(name) {
+        cloudOpen = true
+        return act(async () => { if (await hub.download(name)) onPicked() })
+    }
+
+    async function create() {
+        creating = true
+        await act(async () => { await hub.create(); onPicked() })
+        creating = false
+    }
+
+    /** With its history, as the row's own button does. @param {string} name */
+    async function fork(name) {
+        hub.doing.set(name, 'Creating fork…')
+        await act(async () => { await hub.fork(name, 'full'); onPicked() })
+        hub.doing.delete(name)
+    }
+
+    async function empty() {
+        emptying = 'Emptying the trash…'
+        await act(() => hub.emptyTrash())
+        emptying = undefined
     }
 </script>
 
 <nav class="sessions">
+    <button class="new" disabled={!hub.manage || creating} title={hub.manage ? undefined : hub.unmanaged} onclick={create}>{creating ? 'Creating…' : '+ New session'}</button>
     {#if failed || hub.sync.problem}<p class="failed" role="alert">{failed || hub.sync.problem}</p>{/if}
+    {#each hub.notices as n (n.id)}
+        <p class={n.failed ? 'failed' : 'hint'} role={n.failed ? 'alert' : 'status'}>{n.text} <button class="small" onclick={() => hub.dismiss(n.id)}>Dismiss</button></p>
+    {/each}
     <ul>
+        {#each hub.arriving as s (s.name)}
+            <SessionRow title={s.title} doing={hub.progress(s.name) ?? 'Opening…'} done={hub.sync.downloading[s.name]} />
+        {/each}
         {#each hub.sessions as s (s.name)}
+            {@const doing = hub.doing.get(s.name)}
             <SessionRow
                 title={s.title}
                 updatedAt={s.updatedAt}
                 current={hub.current?.name === s.name}
                 status={hub.opened(s.name)?.busy ? 'working' : null}
+                {doing}
+                deleting={doing !== undefined && doing !== 'Creating fork…'}
                 onOpen={() => { hub.switchTo(s.name); onPicked() }}
+                onRename={hub.manage ? (title) => act(() => hub.rename(s.name, title)) : undefined}
             >
                 {#snippet tools()}
-                    <button class="tool" aria-label="More for {s.title}" title="More for this session" onclick={() => (dialogFor = s.name)}>⋯</button>
+                    {#if hub.manage}<button class="tool" aria-label="Fork {s.title}" title="Create a fork with history" onclick={() => fork(s.name)}>⑂</button>{/if}
+                    <button class="tool" aria-label="More for {s.title}" title={hub.manage ? 'Rename, fork, delete' : 'More for this session'} onclick={() => (dialogFor = s.name)}>⋯</button>
                 {/snippet}
             </SessionRow>
         {/each}
     </ul>
     {#if hub.sync.roster && !hub.sessions.length}
-        <p class="hint">Download a session to read and continue it here. Its chat and files open offline too.</p>
+        <p class="hint">{hub.cloud.length ? 'Download a session to read and continue it here. Its chat and files open offline too.' : 'No sessions yet.'}</p>
     {/if}
     {#if hub.cloud.length > 0}
         <CloudSessions
@@ -84,21 +106,20 @@
             {#if !hub.sync.remote}<p class="hint">Reconnect to download these.</p>{/if}
         </CloudSessions>
     {/if}
+    {#if hub.sync.trash.length > 0}
+        <TrashSection
+            sessions={hub.sync.trash.map((s) => ({ name: s.name, title: titleOf(s) }))}
+            doing={(name) => hub.doing.get(name)}
+            {emptying}
+            disabled={!hub.manage}
+            onRestore={(name) => hub.untrash(name)}
+            onEmpty={empty}
+        />
+    {/if}
 </nav>
 
-{#if chosen}
-    <Dialog label={chosen.title} onClose={() => { if (!removing) dialogFor = '' }} width="26rem">
-        {#if copy}<p>Last synced {new Date(copy.syncedAt).toLocaleString()}.</p>{/if}
-        {#if kept}
-            <p>Removing it frees the space here. The session stays on {hub.name}, and you can download it again.</p>
-        {:else}
-            <p class="failed">This session is no longer on {hub.name}. Removing this copy deletes it for good.</p>
-        {/if}
-        {#snippet actions()}
-            <button class="btn secondary" disabled={removing} onclick={() => (dialogFor = '')}>Cancel</button>
-            <button class="btn" disabled={removing} onclick={remove}>{removing ? 'Removing…' : 'Remove from this device'}</button>
-        {/snippet}
-    </Dialog>
+{#if dialogFor && hub.sessions.some((s) => s.name === dialogFor)}
+    <HubSessionDialog {hub} name={dialogFor} onClose={() => (dialogFor = '')} {onPicked} />
 {/if}
 
 <style>
@@ -107,6 +128,28 @@
         flex-direction: column;
         gap: 0.5rem;
         padding: 0.6rem;
+    }
+    .new {
+        background: var(--accent);
+        color: white;
+        border: none;
+        border-radius: 6px;
+        padding: 0.45rem;
+        cursor: pointer;
+    }
+    .new:disabled {
+        opacity: 0.5;
+        cursor: default;
+    }
+    .small {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--text);
+        border-radius: 4px;
+        padding: 0.15rem 0.5rem;
+        font-size: 0.75rem;
+        cursor: pointer;
+        margin-left: 0.4rem;
     }
     ul {
         list-style: none;
