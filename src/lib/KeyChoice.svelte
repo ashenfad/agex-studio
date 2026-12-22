@@ -1,16 +1,18 @@
 <script>
     /**
-     * Choosing a key from the vault for one need (an app's declared
-     * secret, or one a session's agent asks for): the entries whose
-     * origins cover the need's, a new key (its label, the key, and its
+     * Choosing a key for one need (an app's declared secret, or one a
+     * session's agent asks for), from this device's vault or a Hub's keys:
+     * the entries whose origins cover the need's, a new key (its label, the key, and its
      * origins, prefilled), or, with `noneLabel`, none. The choice and the
      * new key's fields are the caller's, which checks and keeps them.
      */
-    import { vault } from './vault.svelte.js'
+    import { covers } from './key-fields.js'
 
     /**
      * @type {{
      *   need: { name: string, origins: string[] },
+     *   entries: import('./vault.svelte.js').VaultEntry[],
+     *   hub?: boolean,
      *   group: string,
      *   pick: string,
      *   draft: { label: string, value: string, origins: string },
@@ -18,9 +20,9 @@
      *   noneLabel?: string | null,
      * }}
      */
-    let { need, group, pick = $bindable(), draft = $bindable(), errors = [], noneLabel = null } = $props()
+    let { need, entries, hub = false, group, pick = $bindable(), draft = $bindable(), errors = [], noneLabel = null } = $props()
 
-    const covering = $derived(vault.entriesCovering(need.origins))
+    const covering = $derived(entries.filter((e) => covers(e.origins, need.origins)))
 </script>
 
 <fieldset class="choices">
@@ -47,7 +49,7 @@
             <span>Origins</span>
             <textarea class="input" rows={Math.max(1, need.origins.length)} bind:value={draft.origins} spellcheck="false"></textarea>
         </label>
-        <p class="hint wide">Kept on this device only.</p>
+        <p class="hint wide">{hub ? 'Kept on the Hub only. This device forgets it once it’s sent.' : 'Kept on this device only.'}</p>
         {#if errors.length > 0}
             <ul class="errors wide" role="alert">
                 {#each errors as e, i (i)}<li>{e}</li>{/each}

@@ -16,6 +16,18 @@ import { workspaceActions } from "./workspace.js";
  *   modelOptions(name: string): ModelOptions | Promise<ModelOptions>,
  *   chooseModel(name: string, spec: string, revision: string): ModelOptions | Promise<ModelOptions>
  * }} Models */
+/** The owner's keys on the Hub, without their values, and sessions'
+ * variables. `giveKey` answers an agent's question for one.
+ * @typedef {{ id: string, label: string, origins: string[] }} KeyEntry
+ * @typedef {{ session: string, who: "agent" | "app", name: string, origins: string[] }} KeyGrant
+ * @typedef {{
+ *   keys(): Promise<(KeyEntry & { grants: KeyGrant[] })[]>,
+ *   removeKey(id: string): Promise<void>,
+ *   revokeKey(name: string, who: "agent" | "app", secret: string): Promise<void>,
+ *   giveKey(name: string, id: string, pick: import("../key-fields.js").KeyPick): Promise<null>,
+ *   variables(name: string): Promise<{ values: Record<string, string>, hidden: string[] }>,
+ *   setVariables(name: string, changes: Record<string, string | null>): Promise<void>
+ * }} Config */
 /** Whole sessions, open on this port or not.
  * @typedef {import("./contract.js").SessionSummary & { trashedAt: number }} Trashed
  * @typedef {{
@@ -103,6 +115,7 @@ export class PortHost {
     #replicas;
     #apps;
     #activity;
+    #config;
     #limit;
     #ledger;
     /** @type {Map<string, { chat: ChatSession, journal: TurnJournal }>} */
@@ -112,8 +125,8 @@ export class PortHost {
     #closed = false;
 
     /** @param {HostStudio} studio
-     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, models?: Models, manage?: Manage, replicas?: Replicas, apps?: Apps, activity?: Activity, replayLimit?: number }} [options] */
-    constructor(studio, { ledger = new RequestLedger(), controls = {}, models, manage, replicas, apps, activity, replayLimit = 256 } = {}) {
+     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, models?: Models, manage?: Manage, replicas?: Replicas, apps?: Apps, activity?: Activity, config?: Config, replayLimit?: number }} [options] */
+    constructor(studio, { ledger = new RequestLedger(), controls = {}, models, manage, replicas, apps, activity, config, replayLimit = 256 } = {}) {
         this.#studio = studio;
         this.#workspace = workspaceActions(studio);
         this.#controls = controls;
@@ -122,6 +135,7 @@ export class PortHost {
         this.#replicas = replicas;
         this.#apps = apps;
         this.#activity = activity;
+        this.#config = config;
         this.#ledger = ledger;
         this.#limit = replayLimit;
     }
@@ -153,6 +167,7 @@ export class PortHost {
             switch (capability) {
                 case "replicas": return !!this.#replicas;
                 case "apps": return !!this.#apps;
+                case "config": return !!this.#config;
                 case "activity": return capabilities.includes("turns") && !!this.#activity;
                 case "manage": return capabilities.includes("sessions") && !!this.#manage;
                 case "models": return capabilities.includes("sessions") && typeof this.#models?.modelOptions === "function"
@@ -263,8 +278,9 @@ export class PortHost {
 
     /** One for a whole session, which needn't be open on this port.
      * @param {Call} call @returns {(() => Promise<any>) | null} */
-    #managed({ method, name, args: [a] }) {
+    #managed({ method, name, args: [a, b] }) {
         const manage = this.#manage;
+        const config = this.#config;
         switch (method) {
             case "createSession": return async () => manage.createSession();
             case "renameSession": return async () => manage.renameSession(name, a);
@@ -273,6 +289,12 @@ export class PortHost {
             case "trashSession": return async () => manage.trashSession(name);
             case "restoreSession": return async () => manage.restoreSession(name);
             case "emptyTrash": return async () => manage.emptyTrash(a);
+            case "keys": return async () => config.keys();
+            case "removeKey": return async () => config.removeKey(a);
+            case "revokeKey": return async () => config.revokeKey(name, a, b);
+            case "giveKey": return async () => config.giveKey(name, a, b);
+            case "variables": return async () => config.variables(name);
+            case "setVariables": return async () => config.setVariables(name, a);
             default: return null;
         }
     }

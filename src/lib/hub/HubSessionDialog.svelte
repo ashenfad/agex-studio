@@ -3,6 +3,7 @@
     import Choices from '../Choices.svelte'
     import { errorText } from '../errors.js'
     import SessionSheet from '../SessionSheet.svelte'
+    import SessionVariables from '../SessionVariables.svelte'
 
     /** @type {{ hub: import('./hub-sessions.svelte.js').HubSessions, name: string, onClose: () => void, onPicked: () => void }} */
     let { hub, name, onClose, onPicked } = $props()
@@ -12,6 +13,32 @@
     /** Whether the Hub still has it. */
     const kept = $derived(hub.sync.roster?.sessions.some((s) => s.name === name) ?? false)
     const manage = $derived(kept && hub.manage !== null)
+
+    /** The Hub, if it lets a device change variables. */
+    const config = $derived(kept && hub.sync.remote?.capabilities.includes('config') ? hub.sync.remote : null)
+    /** @type {Awaited<ReturnType<import('./remote.js').RemoteHub['variables']>> | null} */
+    let variables = $state.raw(null)
+
+    $effect(() => {
+        const [from, session] = [config, name]
+        variables = null
+        if (!from) return
+        let active = true
+        from.variables(session).then((read) => { if (active) variables = read }).catch((error) => { if (active) failed = errorText(error) })
+        return () => { active = false }
+    })
+
+    /** @param {Record<string, string | null>} changes */
+    async function setVariables(changes) {
+        if (!config) return null
+        try {
+            await config.setVariables(name, changes)
+        } catch (error) {
+            return [errorText(error)]
+        }
+        variables = await config.variables(name).catch(() => variables)
+        return []
+    }
 
     const headings = { overview: 'Session details', fork: 'Fork session', delete: 'Delete session' }
     /** @type {keyof typeof headings} */
@@ -102,6 +129,9 @@
         {/if}
     {/snippet}
     {#snippet more()}
+        {#if variables}
+            <SessionVariables variables={variables.values} hidden={new Set(variables.hidden)} disabled={!config} keysAt="on the Hub: the agent asks you for one when it needs it" onChange={setVariables} />
+        {/if}
         {#if copy}<p class="hint">Last synced {new Date(copy.syncedAt).toLocaleString()}.</p>{/if}
         {#if !kept}<p class="failed">This session is no longer on {hub.name}.</p>
         {:else if !manage}<p class="hint">{hub.unmanaged}</p>{/if}

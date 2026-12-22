@@ -98,6 +98,22 @@ describe.runIf(process.env.CHROME)("test_app", () => {
         expect(closed).toHaveBeenCalledTimes(1);
     }, 40000);
 
+    it("sends a request with a key through the Hub, which alone has it", async () => {
+        const fetch = vi.fn(async ({ id, url, headers, body }) => ({
+            type: "agex-fetch-result", id, status: 200, statusText: "OK", url, headers: [], error: null,
+            body: new TextEncoder().encode(JSON.stringify([headers, body && [...body]])),
+        }));
+        const app = {
+            "index.html": "<p>App</p>",
+            "agex.json": JSON.stringify({ needs: { secrets: [{ name: "SHOP_KEY", origins: ["https://shop.example"], in: "header:X-Key", why: "to show prices" }] } }),
+        };
+        const send = "agex.fetch('https://shop.example/', { method: 'POST', headers: { 'X-Key': '${SHOP_KEY}' }, body: new Uint8Array([1, 2]) }).then((r) => r.json()).then(JSON.stringify)";
+        const result = await hub.tools({ ws: appOf(app), reach: { ...reach, fetch } })[0].call({ actions: [{ eval: send, label: "sent" }] });
+        expect(result.isError, result.text).toBe(false);
+        expect(result.text).toMatch(/x-key.*\$\{SHOP_KEY\}.*\[1,2\]/i);
+        expect(fetch).toHaveBeenCalledTimes(1);
+    }, 40000);
+
     it("answers with stand-ins, says what failed, and stops when told", async () => {
         const app = { "index.html": "<p>App</p>" };
         const result = await run(app, {

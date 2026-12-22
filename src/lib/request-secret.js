@@ -1,7 +1,8 @@
 /**
  * `request_secret`, a tool of the studio's: a session's agent asks the
  * person for a key a task needs, by name, for the origins it goes to,
- * and why. The person answers in the chat (`key-requests.svelte.js`);
+ * and why. The person answers in the chat (`key-requests.svelte.js`, or
+ * `headless/approvals.mjs` on a Hub);
  * what they pick is granted to the session's agent, and the world reads
  * its secrets live, so the key is there for the next tool call. The tool's
  * result names the secret, never its value.
@@ -12,9 +13,7 @@
  */
 
 import { WHY_MAX, checkKeyOrigins, secretNameRefusal } from "./app-needs.js";
-import { keyRequests as deviceRequests } from "./key-requests.svelte.js";
 import { liveVariables, withoutKeys } from "./variables.js";
-import { vault as deviceVault } from "./vault.svelte.js";
 
 export const REQUEST_SECRET_DESCRIPTION =
     "Ask the person for a key (an API token) a task needs: `name` (upper-case, like STRIPE_KEY), `origins` (where it goes, each https://host alone), and `why` (one sentence, shown to them). " +
@@ -65,12 +64,17 @@ const usage = (name, origins) =>
     `Use it as $${name} in curl (-H "Authorization: Bearer $${name}") or secret('${name}') in http.fetch's headers, with ${origins.join(", ")} only. Its value never reaches you: a response that echoes it shows ${"${"}${name}}.`;
 
 /**
- * The tool, for session `session` (a delegate's refuses).
+ * The tool, for session `session` (a delegate's refuses): `vault` has the
+ * keys granted and `requests` asks for one, this device's or a Hub's.
  *
  * @param {{ name: string, delegate?: boolean }} session
- * @param {{ vault?: import("./vault.svelte.js").Vault, requests?: import("./key-requests.svelte.js").KeyRequests, variables?: (name: string) => import("./variables.js").Variables }} [deps]
+ * @param {{
+ *   vault: Pick<import("./vault.svelte.js").Vault, "agentSecrets">,
+ *   requests: Pick<import("./key-requests.svelte.js").KeyRequests, "ask">,
+ *   variables?: (name: string) => import("./variables.js").Variables,
+ * }} deps
  */
-export function requestSecretTool(session, { vault = deviceVault, requests = deviceRequests, variables = liveVariables } = {}) {
+export function requestSecretTool(session, { vault, requests, variables = liveVariables }) {
     return {
         name: "request_secret",
         description: REQUEST_SECRET_DESCRIPTION,

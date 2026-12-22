@@ -2,7 +2,7 @@
     /**
      * "This app needs…": what an app asks of the person viewing it, its
      * model and a key for each service it declares, answered once and
-     * kept in the vault.
+     * kept in the vault, or on the Hub that runs its session.
      *
      * The model is met (✓) for the person's own app or one allowed
      * before; otherwise allowing it lets the app's calls run on their
@@ -14,13 +14,12 @@
      * refuses the calls waiting.
      */
     import { tick, untrack } from 'svelte'
-    import { needsAsk } from './app-needs-ask.svelte.js'
     import { errorText } from './errors.js'
     import KeyChoice from './KeyChoice.svelte'
-    import { VaultError, checkNewKey, freshLabel, vault } from './vault.svelte.js'
+    import { VaultError, checkNewKey, covers, freshLabel } from './key-fields.js'
 
-    /** @type {{ session: string, question: import('./app-needs-ask.svelte.js').NeedsQuestion }} */
-    let { session, question } = $props()
+    /** @type {{ question: import('./app-host.js').NeedsQuestion }} */
+    let { question } = $props()
 
     const uid = $props.id()
 
@@ -32,8 +31,8 @@
     /** Each new key's fields, by the app's name for it, prefilled. */
     let drafts = $state(
         untrack(() => {
-            const taken = new Set(vault.entries.map((e) => e.label.toLowerCase()))
-            return Object.fromEntries(question.needs.secrets.map((need) => [need.name, { label: freshLabel(need.origins, taken), value: '', origins: need.origins.join('\n') }]))
+            const taken = new Set(question.entries.map((e) => e.label.toLowerCase()))
+            return Object.fromEntries(question.secrets.map((need) => [need.name, { label: freshLabel(need.origins, taken), value: '', origins: need.origins.join('\n') }]))
         }),
     )
     /** The choice made for each key not granted: an entry's id, `new`,
@@ -42,89 +41,77 @@
     /** The keys granted that the person is changing. @type {Record<string, true>} */
     let changing = $state({})
     /** What Allow was refused for, a line each: each new key's under
-     *  it, by the app's name for it, and the vault's. @type {Record<string, string[]>} */
+     *  it, by the app's name for it, and the rest. @type {Record<string, string[]>} */
     let fieldErrors = $state({})
     /** @type {string[]} */
     let errors = $state([])
+    let sending = $state(false)
 
     /** @type {HTMLElement | undefined} */
     let panel = $state()
 
-    const showModel = $derived(question.model || question.needs.model)
-    const modelMet = $derived(question.own || vault.modelAllowed(question.appKey))
-
-    /** The entry granted for `need` that still serves it, or null.
-     *  @param {SecretNeed} need */
-    function grantedFor(need) {
-        const id = vault.grants[question.appKey]?.[need.name]
-        return vault.entriesCovering(need.origins).find((e) => e.id === id) ?? null
-    }
+    /** The entry granted for `need`, or null. @param {SecretNeed} need */
+    const grantedFor = (need) => question.entries.find((e) => e.id === question.granted[need.name]) ?? null
 
     /** What is chosen for `need`: as picked, else the first entry that
      *  covers it, else a new key. @param {SecretNeed} need */
     function pickOf(need) {
-        return picks[need.name] ?? grantedFor(need)?.id ?? vault.entriesCovering(need.origins)[0]?.id ?? 'new'
+        return picks[need.name] ?? grantedFor(need)?.id ?? question.entries.find((e) => covers(e.origins, need.origins))?.id ?? 'new'
+    }
+
+    /** @param {import('./key-fields.js').KeyPicks} settled */
+    async function answer(settled) {
+        errors = []
+        sending = true
+        try {
+            await question.answer(settled)
+        } catch (e) {
+            errors = e instanceof VaultError ? e.errors : [errorText(e)]
+        } finally {
+            sending = false
+        }
     }
 
     function allow() {
         /** @type {Record<string, string[]>} */
         const wrong = {}
-        /** @type {Record<string, string | null>} */
-        const grants = {}
-        /** @type {{ need: SecretNeed, fields: { label: string, value: string, origins: string[] } }[]} */
-        const adds = []
-        const taken = vault.entries.map((e) => e.label)
-        for (const need of question.needs.secrets) {
+        /** @type {Record<string, import('./key-fields.js').KeyPick | null>} */
+        const settled = {}
+        const taken = question.entries.map((e) => e.label)
+        for (const need of question.secrets) {
             if (grantedFor(need) !== null && !changing[need.name]) continue
             const pick = pickOf(need)
-            // no key: the grant it had, if any, goes
-            if (pick === 'none') {
-                grants[need.name] = null
-                continue
-            }
             if (pick !== 'new') {
-                grants[need.name] = pick
+                // no key: the grant it had, if any, goes
+                settled[need.name] = pick === 'none' ? null : { entry: pick }
                 continue
             }
-            const fields = checkNewKey(drafts[need.name], need.origins, { taken, sentBy: 'this app' })
-            if (fields.errors.length > 0) wrong[need.name] = fields.errors
+            const { errors: refused, ...fields } = checkNewKey(drafts[need.name], need.origins, { taken, sentBy: 'this app' })
+            if (refused.length > 0) wrong[need.name] = refused
             taken.push(fields.label)
-            adds.push({ need, fields })
+            settled[need.name] = fields
         }
         fieldErrors = wrong
+        if (Object.keys(wrong).length === 0) return answer(settled)
         errors = []
-        if (Object.keys(wrong).length > 0) {
-            // the first refusal, scrolled to once it shows
-            void tick().then(() => panel?.querySelector('[role=alert]')?.scrollIntoView({ block: 'nearest' }))
-            return
-        }
-        try {
-            for (const { need, fields } of adds) {
-                const id = vault.add({ label: fields.label, value: fields.value, origins: fields.origins })
-                // added: a second try uses it rather than adding it again
-                picks[need.name] = id
-                grants[need.name] = id
-            }
-            needsAsk.answer(session, grants)
-        } catch (e) {
-            errors = e instanceof VaultError ? e.errors : [errorText(e)]
-        }
+        // the first refusal, scrolled to once it shows
+        void tick().then(() => panel?.querySelector('[role=alert]')?.scrollIntoView({ block: 'nearest' }))
     }
 </script>
 
 <section class="panel" aria-labelledby="{uid}-title" bind:this={panel}>
     <h2 id="{uid}-title">This app needs…</h2>
     <ul class="needs">
-        {#if showModel}
+        {#if question.model}
             <li>
-                {#if modelMet}
+                {#if question.model === 'met'}
                     <p><span class="met" aria-hidden="true">✓</span> Your model</p>
                 {:else}
                     <p><strong>Your model.</strong> Its calls run on your model and key, and show on the agent meter above the app.</p>
                 {/if}
             </li>
         {/if}
-        {#each question.needs.secrets as need (need.name)}
+        {#each question.secrets as need (need.name)}
             {@const granted = grantedFor(need)}
             <li>
                 <p><strong>A key for {hostsOf(need)}</strong> <code>{need.name}</code></p>
@@ -137,6 +124,8 @@
                 {:else}
                     <KeyChoice
                         {need}
+                        entries={question.entries}
+                        hub={question.hub}
                         group="{uid}-{need.name}"
                         bind:pick={() => pickOf(need), (v) => (picks[need.name] = v)}
                         bind:draft={drafts[need.name]}
@@ -158,8 +147,8 @@
             </ul>
         {/if}
         <div class="actions">
-            <button onclick={allow}>Allow</button>
-            <button class="secondary" onclick={() => needsAsk.answer(session, null)}>Don't allow</button>
+            <button disabled={sending} onclick={allow}>Allow</button>
+            <button class="secondary" disabled={sending} onclick={() => answer(null)}>Don't allow</button>
         </div>
     </div>
 </section>

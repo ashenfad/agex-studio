@@ -8,6 +8,7 @@ import { dbRestores } from "./db-restore.svelte.js";
 import { appNotify } from "./notify.js";
 import { studio } from "./studio.svelte.js";
 import { sync } from "./sync.svelte.js";
+import { vault } from "./vault.svelte.js";
 
 /** @typedef {import("./app-host.js").AppHost} AppHost */
 
@@ -96,6 +97,23 @@ export class LocalApp {
     /** @param {Record<string, any>} data */
     notify(data) {
         return appNotify({ session: this.name, title: String(data.title ?? ""), body: String(data.body ?? "") });
+    }
+
+    /** @returns {import("./app-host.js").NeedsQuestion | null} */
+    get needs() {
+        const { name } = this;
+        const q = needsAsk.asking[name];
+        if (q === undefined) return null;
+        const { secrets, model } = q.needs;
+        const granted = secrets.flatMap((need) => {
+            const id = vault.grants[q.appKey]?.[need.name];
+            return vault.entriesCovering(need.origins).some((e) => e.id === id) ? [[need.name, id]] : [];
+        });
+        return {
+            secrets, entries: vault.entries, granted: Object.fromEntries(granted),
+            model: q.model || model ? (q.own || vault.modelAllowed(q.appKey) ? "met" : "asked") : null,
+            answer: (picks) => needsAsk.settle(name, picks),
+        };
     }
 
     /** @returns {import("./app-host.js").CallsQuestion | null} */

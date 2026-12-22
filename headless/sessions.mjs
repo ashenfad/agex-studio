@@ -7,9 +7,10 @@ import { DELEGATE_TOOL_CALLS, WAKES, delegationOptions } from "../src/lib/delega
 import { sessionSummary } from "../src/lib/hub/contract.js";
 import { metaOf, newName, PLANE, settleFork } from "../src/lib/store.js";
 import { snapshotBranch } from "../src/lib/snapshot.js";
-import { VARIABLES_KEY, variablesOf } from "../src/lib/variables.js";
+import { VARIABLES_KEY, applyVariables, namesTaken, variablesOf, withoutKeys } from "../src/lib/variables.js";
 import { DEFAULTS } from "../src/lib/settings.js";
-import { hubPrimer, hubProfile } from "./agent.mjs";
+import { hubPrimer, hubProfile, hubTools } from "./agent.mjs";
+import { needsOf, testFetch } from "./apps/keys.mjs";
 import { createPublicFetch } from "./browser/public-fetch.js";
 import { Delegates, codeTasks } from "./delegation.mjs";
 
@@ -45,6 +46,8 @@ class Chat {
     #background;
     #bindModel;
     #modelReady;
+    #readVariables;
+    #setVariables;
     #waiting = false;
     /** Turns its delegates' answers may still start by themselves: none
      *  until a turn runs, so a Hub that restarts leaves them for the
@@ -59,11 +62,13 @@ class Chat {
     /** What the last undo took away, while nothing has followed it. */
     #undone = null;
 
-    constructor(ws, session, calls, ledger, background, { bindModel, modelReady, delegates, answers } = {}) {
+    constructor(ws, session, calls, ledger, background, { bindModel, modelReady, delegates, answers, readVariables, setVariables } = {}) {
         this.delegates = delegates;
         this.answers = answers;
         this.#bindModel = bindModel;
         this.#modelReady = modelReady;
+        this.#readVariables = readVariables;
+        this.#setVariables = setVariables;
         this.#background = background;
         // World manages retry delays and stop semantics. The host shares
         // one separate allowance with delegates created by scheduled jobs.
@@ -174,6 +179,7 @@ class Chat {
      * @param {string} commit */
     async #checkout(commit) {
         await this.ws.checkout(commit);
+        await this.#readVariables();
         // What follows is the owner's. Don't wake over it.
         await this.#wake.ended("cancelled");
     }
@@ -224,6 +230,15 @@ class Chat {
         if (this.#active) this.#active.meta = next;
         plane.set("meta", next);
         await this.ws.autoCommit({ tool: "studio.rename" });
+    }
+
+    /** Beside a turn too, as a rename is. Its agent has them from its next
+     *  call. */
+    async setVariables(changes) {
+        while (this.#active?.held) await this.#active.done?.catch(() => {});
+        if (this.#closing || this.#blocked) throw new Error("Session unavailable");
+        const errors = await this.#setVariables(changes);
+        if (errors.length) throw new Error(errors.join("; "));
     }
 
     // A tick, a new note and a reconnect may coincide. Do not hold the
@@ -440,7 +455,7 @@ class Chat {
     }
 }
 
-export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, approvals, background, trash }) {
+export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, approvals, keys, background, trash }) {
     if (typeof Session.prototype.recover !== "function") throw new Error("Session recovery requires agex-ts 0.15.2 or newer");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
@@ -452,24 +467,46 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
         if (name.includes(".") || !await store.exists(name)) throw new Error("No such session");
         // The model as it's chosen when each call goes.
         const agex = codeTasks(() => modelFor ? modelFor(name, `${name}:tasks`) : model);
-        const profile = hubProfile({ worker, db: apps?.dbHost(name), agex, hold: background?.hold, network, openPdf: runner.openPdf, router });
+        // Its delegates have the same ones. The profile reads them live.
+        let variables = {};
+        const secrets = () => keys.agentSecrets(name);
+        const shown = () => withoutKeys(variables, secrets());
+        const profile = hubProfile({
+            worker, db: apps?.dbHost(name), agex, hold: background?.hold, network, openPdf: runner.openPdf, router,
+            secrets, variables: shown,
+        });
         const ws = await store.open(name, { profile });
+        const readVariables = async () => { variables = variablesOf(await ws.plane(PLANE).get(VARIABLES_KEY)); };
+        /** Make `changes` to them: what's wrong with those, or nothing. */
+        const setVariables = async changes => {
+            const needs = await needsOf(ws.files);
+            const { next, errors } = applyVariables(variables, changes, { taken: namesTaken(Object.keys(secrets()), needs) });
+            if (next === null) return errors;
+            variables = next;
+            ws.plane(PLANE).set(VARIABLES_KEY, next);
+            await ws.autoCommit({ tool: "studio.variables" });
+            return [];
+        };
         const calls = store.calls(name);
         try {
             ws.attachCalls(calls);
             await calls.reconcile();
+            await readVariables();
             const sites = () => [...allowedSites, ...approvals.sites(name)];
             // What an app under test reaches, as in its preview.
             const reach = ws => ({
                 database: options => apps.testCopy(name, options),
                 task: (call, options) => appAgent.task(name, call, { ...options, prompt: false }),
                 model: (call, options) => appAgent.model(name, call, { ...options, prompt: false }),
-                variables: async () => variablesOf(await ws.plane(PLANE).get(VARIABLES_KEY)),
+                variables: () => variables,
+                fetch: testFetch({ name, keys, network, files: ws.files }),
             });
             // A delegate tests its own app and browses in tabs of its own,
             // on the sites its session may see. It can't ask the owner.
-            const toolsFor = (ws, asks) => browser
-                ? [...browser.tools({ ws, allowedSites: sites, reach: reach(ws), asks }), approvals.tool(ws.session)] : [];
+            const toolsFor = (ws, asks) => [
+                ...(browser ? [...browser.tools({ ws, allowedSites: sites, reach: reach(ws), asks }), approvals.tool(ws.session)] : []),
+                ...hubTools({ name: ws.session, delegate: !asks, keys, asks, variables: () => variables, setVariables }),
+            ];
             const tools = toolsFor(ws, approvals);
             const inbox = ws.inbox();
             // Each command and code call runs on a fork of the session, landed
@@ -505,7 +542,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             const agent = agentFor(modelFor ? new ScriptedProvider([]) : model);
             const bindModel = modelFor ? () => agentFor(modelFor(name, name)).session(ws, options) : null;
             const chat = new Chat(ws, agent.session(ws, options), calls, ledger, background, {
-                bindModel, modelReady: modelReady && (() => modelReady(name)), delegates, answers,
+                bindModel, modelReady: modelReady && (() => modelReady(name)), delegates, answers, readVariables, setVariables,
             });
             chats.set(name, chat);
             return chat;
@@ -589,6 +626,21 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             await ws.close();
         }
         return name;
+    }
+
+    /** A session's variables, and which its agent has a key in place of. */
+    async function variables(name) {
+        await known(name);
+        const view = await store.resolve(name);
+        try {
+            const values = variablesOf(await view.plane(PLANE).get(VARIABLES_KEY));
+            return { values, hidden: Object.keys(keys.agentSecrets(name)).filter(key => Object.hasOwn(values, key)) };
+        } finally { await view.close(); }
+    }
+
+    async function setVariables(name, changes) {
+        await known(name);
+        await (await open(name)).setVariables(changes);
     }
 
     async function rename(name, title) {
@@ -695,6 +747,6 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             if ([...chats.values()].some(chat => chat.busy)) return false;
             return !(await Promise.all([...chats.values()].map(chat => chat.working()))).some(Boolean);
         },
-        summary, start, rename, fork, retire, erase, known,
+        summary, start, rename, variables, setVariables, fork, retire, erase, known,
     };
 }

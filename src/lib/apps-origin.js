@@ -13,10 +13,11 @@
  * `python3 -m http.server 5174` from that repo). Without an override
  * we default to the prod origin; local dev against prod *should*
  * mostly work (CORS-wise OK for postMessage) but is hostile to
- * iteration on the bootloader itself.
+ * iteration on the bootloader itself. A Hub's own process, which only
+ * checks origins against it, has no `env`.
  */
 export const APPS_ORIGIN = (
-    import.meta.env.VITE_APPS_ORIGIN ?? "https://apps.agex.studio"
+    import.meta.env?.VITE_APPS_ORIGIN ?? "https://apps.agex.studio"
 ).replace(/\/$/, "");
 
 /** The apps host's page that a browser keeps once it has opened it, so
@@ -36,7 +37,7 @@ export const BOOT_PATH = "/installed/v1/";
  * Set by `VITE_TEST_APPS_ORIGIN`; without it, tests run at `APPS_ORIGIN`.
  */
 export const TEST_APPS_ORIGIN = (
-    import.meta.env.VITE_TEST_APPS_ORIGIN ?? APPS_ORIGIN
+    import.meta.env?.VITE_TEST_APPS_ORIGIN ?? APPS_ORIGIN
 ).replace(/\/$/, "");
 
 /** The origins app pages run at: the preview's, and the tests'. */

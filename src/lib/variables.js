@@ -97,6 +97,19 @@ export function applyVariables(current, changes, { taken = {} } = {}) {
     return errors.length > 0 ? { next: null, errors } : { next: Object.fromEntries(next), errors };
 }
 
+/**
+ * The names a variable can't have, each with why: `keys`, the session's
+ * agent's, and the secrets its app declares.
+ * @param {string[]} keys @param {import("./app-needs.js").AppNeeds} needs
+ */
+export function namesTaken(keys, needs) {
+    /** @type {Record<string, string>} */
+    const taken = {};
+    for (const { name } of needs.secrets) taken[name] = "a secret app/agex.json declares";
+    for (const name of keys) taken[name] = "one of this session's keys";
+    return taken;
+}
+
 /** Each open top session's variables, as its world reads them. @type {Map<string, Variables>} */
 const live = new Map();
 

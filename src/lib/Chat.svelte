@@ -30,6 +30,7 @@
     import SharedTabCard from './SharedTabCard.svelte'
     import { browserAsks } from './browser-asks.svelte.js'
     import { keyRequests } from './key-requests.svelte.js'
+    import { vault } from './vault.svelte.js'
     import { siteRequests } from './site-requests.svelte.js'
     import LiveTurn from './LiveTurn.svelte'
     import RunView from './RunView.svelte'
@@ -320,7 +321,7 @@
             {@const askedHandoff = browserAsks.openHandoff(session.name)}
             {@const askedGoOn = browserAsks.openGoOn(session.name)}
             {#if askedKey !== undefined}
-                {#key askedKey}<KeyRequest session={session.name} question={askedKey} />{/key}
+                {#key askedKey}<KeyRequest question={askedKey} entries={vault.entries} onGive={(pick) => keyRequests.give(session.name, pick)} onDecline={() => keyRequests.answer(session.name, null)} />{/key}
             {:else if askedSites !== undefined}
                 {#key askedSites}<SitesRequest session={session.name} question={askedSites} />{/key}
             {:else if askedConfirm !== undefined}

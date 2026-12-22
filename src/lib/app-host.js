@@ -5,6 +5,14 @@
 
 /** A question about the app waiting on the person.
  *  @typedef {{ calls: number, model: boolean, kind?: "allow" | "pause" | "stopped", goOn: () => void, stop: () => void }} CallsQuestion */
+/** What the app needs, waiting on the person: the secrets it declares,
+ *  the keys saved, and which of them each has (`granted`, by its name).
+ *  `model` is whether it asks for that too, and whether it has it.
+ *  @typedef {{
+ *   secrets: import("./app-needs.js").SecretNeed[], entries: import("./vault.svelte.js").VaultEntry[], granted: Record<string, string>,
+ *   model?: "asked" | "met" | null, hub?: boolean,
+ *   answer: (picks: import("./key-fields.js").KeyPicks) => unknown,
+ * }} NeedsQuestion */
 /** The app's data stopped syncing, and why.
  *  @typedef {{ detail: string, save: () => Promise<Uint8Array>, resume: () => Promise<void> }} DataProblem */
 
@@ -26,6 +34,7 @@
  * @property {(data: Record<string, any>) => { shown: boolean, reason: string | null }} notify
  * @property {boolean} asking            whether a question waits on the person
  * @property {CallsQuestion | null} calls
+ * @property {NeedsQuestion | null} needs
  * @property {DataProblem | null} [problem]
  * @property {() => () => void} [open]   the preview shows: returns what it does when it goes
  */

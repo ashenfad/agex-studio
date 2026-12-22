@@ -45,5 +45,6 @@ page.testApp = (/** @type {any} */ { args, app, variables }) => testApp(args, ap
     cacheHandler: (key) => call("cache", key),
     taskHandler: (spec, { signal }) => call("task", spec, { signal }),
     modelHandler: async (spec, opts) => void await call("model", spec, opts),
+    fetchHandler: (request, signal) => call("fetch", request, { signal }),
     dbHandler: async () => db,
 });

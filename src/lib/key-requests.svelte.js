@@ -67,6 +67,12 @@ export class KeyRequests {
         if (entryId !== null) this.vault.grantAgent(session, { name: q.name, origins: q.origins }, entryId);
         q.answer(entryId !== null);
     }
+
+    /** Answer it with a key saved, or a new one, which goes into the vault.
+     *  @param {string} session @param {import("./key-fields.js").KeyPick} pick */
+    give(session, pick) {
+        if (this.open(session) !== undefined) this.answer(session, "entry" in pick ? pick.entry : this.vault.add(pick));
+    }
 }
 
 /** This page's key requests, granted in this device's vault. */

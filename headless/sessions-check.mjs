@@ -12,9 +12,13 @@ import { listenHub } from "./transport/server.mjs";
 import { openHubStore } from "./store.mjs";
 import { openRuntime } from "./runtime.mjs";
 
-const model = new ScriptedProvider(sent => ({
-    kind: "model", text: "Answer to " + sent.at(-1)[1], thinking: "", tool_calls: [], fail: "", input_tokens: 0,
-}));
+const model = new ScriptedProvider(sent => {
+    const [, last] = sent.at(-1);
+    const step = { kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0 };
+    return last === "List the prices"
+        ? { ...step, tool_calls: [{ name: "request_secret", args: { name: "SHOP_KEY", origins: ["https://shop.example"], why: "to list its prices" } }] }
+        : { ...step, text: "Answer to " + (last.startsWith("The person granted SHOP_KEY") ? "the key" : last) };
+});
 const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
 const resources = new AsyncDisposableStack();
 const pages = [];
@@ -104,7 +108,7 @@ try {
     await a.page.keyboard.press("Enter");
     await a.current("Lisbon");
     await a.tool("Lisbon", /^More/);
-    await a.dialog.getByLabel("Name").fill("Lisbon in May");
+    await a.dialog.getByLabel("Name", { exact: true }).fill("Lisbon in May");
     await a.page.keyboard.press("Enter");
     await a.row("Lisbon in May").waitFor();
     await a.shot("details");
@@ -117,6 +121,42 @@ try {
     await a.tool("Lisbon in May", /^Fork/);
     await a.current("Lisbon in May (fork)");
     await a.answer("Add a museum").waitFor();
+
+    // A key its agent asks for is typed here, kept on the Hub, and taken
+    // back in Settings.
+    await a.message.fill("List the prices");
+    await a.button("Send").click();
+    await a.page.getByText("Your agent asks for a key for shop.example").waitFor();
+    await a.button("Give it").click();
+    await a.page.getByText("key: paste the key").waitFor();
+    await a.page.getByLabel("Key", { exact: true }).fill("sk_shop_fake");
+    await a.shot("key");
+    await a.button("Give it").click();
+    await a.answer("the key").waitFor();
+    assert.equal(await a.page.getByText("sk_shop_fake").count(), 0);
+    await a.button("Settings").click();
+    await a.page.getByRole("tab", { name: "Keys" }).click();
+    await a.dialog.getByText("Lisbon in May (fork): its agent · SHOP_KEY").waitFor();
+    await a.shot("keys");
+    await a.button("Take SHOP_KEY back from Lisbon in May (fork): its agent").click();
+    await a.dialog.getByText("Nothing uses it now.").waitFor();
+    await a.button("Delete shop.example").click();
+    await a.button("Delete key").click();
+    await a.dialog.getByText("No keys yet.").waitFor();
+    await a.page.keyboard.press("Escape");
+
+    // Its variables, from the dialog.
+    await a.tool("Lisbon in May (fork)", /^More/);
+    await a.dialog.getByText("Variables", { exact: true }).click();
+    await a.dialog.getByLabel("New variable's name").fill("API_URL");
+    await a.dialog.getByLabel("New variable's value").fill("https://api.example.com");
+    await a.button("Add").click();
+    assert.equal(await a.dialog.getByLabel("Value of API_URL").inputValue(), "https://api.example.com");
+    await a.shot("variables");
+    await a.dialog.getByLabel("New variable's name").fill("2nd");
+    await a.button("Add").click();
+    await a.dialog.getByText(/^2nd: a name is letters/).waitFor();
+    await a.page.keyboard.press("Escape");
 
     // Another device has it open when it's deleted.
     await b.look();

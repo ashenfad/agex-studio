@@ -34,14 +34,14 @@
  */
 
 import { checkKeyOrigins, secretNameRefusal } from "./app-needs.js";
+import { VaultError, checkFields, covers } from "./key-fields.js";
 import { checkDomains, covered, isDomain } from "./site-grants.js";
 import { readLocalJson, writeLocalJson } from "./local.js";
 
+export { LABEL_MAX, VaultError, checkFields, checkNewKey, freshLabel } from "./key-fields.js";
+
 /** Where the vault is kept. */
 export const STORAGE_KEY = "agex-studio-vault";
-
-/** The longest label an entry takes. */
-export const LABEL_MAX = 80;
 
 /**
  * An entry as the vault shows it: no value. `agentName`, when there is
@@ -61,17 +61,6 @@ export const LABEL_MAX = 80;
  * @typedef {Readonly<Record<string, { value: string, origins: string[] }>>} AgentSecrets
  *   a profile's `secrets`
  */
-
-/** A change the vault refused: each thing wrong, in `errors`. */
-export class VaultError extends Error {
-    /** @param {string[]} errors */
-    constructor(errors) {
-        super(errors.join("; "));
-        this.name = "VaultError";
-        /** @type {string[]} */
-        this.errors = errors;
-    }
-}
 
 /**
  * Who a session's app is to its grants:
@@ -118,78 +107,10 @@ export function sessionsOf(appKey, sessions) {
     return sessions.filter((s) => appKeyOf(s) === appKey);
 }
 
-/**
- * An entry's fields checked, from what the person typed, each error in
- * the order the fields are asked for: the label trimmed and not one of
- * `taken` (another entry's), the key trimmed (left out, no key is
- * checked: an edit keeping the one saved), the origins normalized (blank
- * lines skipped). No error shows the key.
- *
- * @param {{ label?: unknown, value?: unknown, origins?: unknown }} fields
- * @param {{ studioOrigins?: Iterable<string>, taken?: string[] }} [opts]
- *   `studioOrigins` as `checkKeyOrigins`'s
- * @returns {{ label: string, value: string, origins: string[], errors: string[] }}
- */
-export function checkFields({ label, value, origins }, opts = {}) {
-    /** @type {string[]} */
-    const errors = [];
-    const text = typeof label === "string" ? label.trim() : "";
-    if (text === "") errors.push(`label: give the key a name, like "Stripe (personal)"`);
-    else if (text.length > LABEL_MAX) errors.push(`label: keep it to ${LABEL_MAX} characters or fewer`);
-    else if ((opts.taken ?? []).some((t) => t.toLowerCase() === text.toLowerCase())) errors.push(`label: another key is called "${text}"; give this one its own name`);
-    const key = typeof value === "string" ? value.trim() : "";
-    if (value !== undefined && key === "") errors.push("key: paste the key");
-    const list = Array.isArray(origins) ? origins : [];
-    const checked = checkKeyOrigins(list, opts);
-    if (list.every((o) => typeof o === "string" && o.trim() === "")) errors.push(`origins: list where the key may go, one per line, like "https://api.stripe.com"`);
-    errors.push(...checked.errors);
-    return { label: text, value: key, origins: checked.origins, errors };
-}
-
-/**
- * A new key's fields, as typed beside a need (an app's declared secret,
- * or one an agent asks for), checked as `checkFields` does, and its
- * origins required to include every one of the need's; `sentBy` is who
- * sends it there, for the refusal ("this app").
- *
- * @param {{ label: string, value: string, origins: string }} draft
- *   origins as typed, one per line
- * @param {string[]} origins the need's
- * @param {{ taken: string[], sentBy: string, studioOrigins?: Iterable<string> }} opts
- */
-export function checkNewKey(draft, origins, { taken, sentBy, studioOrigins }) {
-    const fields = checkFields({ label: draft.label, value: draft.value, origins: draft.origins.split("\n") }, { taken, ...(studioOrigins !== undefined && { studioOrigins }) });
-    const missing = origins.filter((o) => !fields.origins.includes(o));
-    if (fields.origins.length > 0 && missing.length > 0) fields.errors.push(`origins: include ${missing.join(", ")}, where ${sentBy} sends it`);
-    return fields;
-}
-
-/**
- * A label for a new key that no entry has, nor any of `taken`: the host
- * of the need's first origin, then numbered.
- *
- * @param {string[]} origins the need's
- * @param {Set<string>} taken labels, lower-cased; the one made is added
- */
-export function freshLabel(origins, taken) {
-    const host = new URL(origins[0]).host;
-    let label = host;
-    for (let n = 2; taken.has(label.toLowerCase()); n++) label = `${host} ${n}`;
-    taken.add(label.toLowerCase());
-    return label;
-}
-
 /** A new entry's id. */
 function newId() {
     const bytes = crypto.getRandomValues(new Uint8Array(9));
     return `k-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
-}
-
-/** Whether `entry`'s origins include every one of `origins`; a need
- *  that lists none is covered by no entry.
- *  @param {VaultEntry} entry @param {string[]} origins */
-function covers(entry, origins) {
-    return origins.length > 0 && origins.every((o) => entry.origins.includes(o));
 }
 
 export class Vault {
@@ -407,7 +328,7 @@ export class Vault {
     /** The entries whose origins cover every one of `origins` (a
      *  need's): those that can serve it. @param {string[]} origins */
     entriesCovering(origins) {
-        return this.entries.filter((e) => covers(e, origins));
+        return this.entries.filter((e) => covers(e.origins, origins));
     }
 
     /**
@@ -422,7 +343,7 @@ export class Vault {
             const entry = this.#entry(entryId);
             if (typeof need?.name !== "string" || need.name === "") throw new VaultError(["a grant is for a secret the app names"]);
             const missing = (need.origins ?? []).filter((o) => !entry.origins.includes(o));
-            if (!covers(entry, need.origins ?? [])) {
+            if (!covers(entry.origins, need.origins ?? [])) {
                 const which = missing.length > 0 ? `: it may go to ${entry.origins.join(", ")}, not ${missing.join(", ")}` : "";
                 throw new VaultError([`"${entry.label}" doesn't cover ${need.name}'s origins${which}`]);
             }
@@ -468,7 +389,7 @@ export class Vault {
     valueFor(appKey, need) {
         const id = this.grants[appKey]?.[need.name];
         const entry = id === undefined ? undefined : this.entries.find((e) => e.id === id);
-        if (entry === undefined || !covers(entry, need.origins ?? [])) return null;
+        if (entry === undefined || !covers(entry.origins, need.origins ?? [])) return null;
         return this.#values.get(entry.id) ?? null;
     }
 
@@ -652,7 +573,7 @@ export class Vault {
             const entry = this.entries.find((e) => e.id === g.entry);
             const value = this.#values.get(g.entry);
             delete out[name];
-            if (entry !== undefined && value !== undefined && covers(entry, g.origins)) out[name] = { value, origins: [...g.origins] };
+            if (entry !== undefined && value !== undefined && covers(entry.origins, g.origins)) out[name] = { value, origins: [...g.origins] };
         }
         return out;
     }

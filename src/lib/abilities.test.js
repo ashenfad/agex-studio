@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { hubPrimer, hubProfile } from "../../headless/agent.mjs";
+import { hubPrimer, hubProfile, hubTools } from "../../headless/agent.mjs";
 import { SiteApprovals } from "../../headless/approvals.mjs";
 import { createManagedBrowser } from "../../headless/browser/index.js";
 import { HUB_LACKS, LOCAL } from "./abilities.js";
@@ -18,7 +18,7 @@ const listed = (profile, tools) => ({
 const sorted = (lists) => Object.fromEntries(Object.entries(lists).map(([kind, names]) => [kind, [...names].sort()]));
 
 const profile = hubProfile({ worker: {}, db: {}, agex: {}, hold: () => null });
-const tools = [...createManagedBrowser().tools({ ws: null }), new SiteApprovals().tool("home")];
+const tools = [...createManagedBrowser().tools({ ws: null }), new SiteApprovals().tool("home"), ...hubTools({ name: "home" })];
 
 it("local Studio's agent has everything listed", () => {
     browserExtension.status = "found";
@@ -41,9 +41,11 @@ it("the Hub's agent is told of what it has, and of nothing it lacks but as lacki
     expect(text).toContain("await http.fetch(url");
     expect(text).toContain("pdf.pages(path)");
     expect(text).toContain("OPENROUTER_API_KEY");
+    expect(text).toContain("ask for it with request_secret");
+    expect(text).toContain("set them with set_variables");
     expect(hubPrimer(profile, tools, { router: true })).toContain("await web.search(query)");
     const [has, lacks] = text.split("Here you don't have:");
-    expect(has).not.toMatch(/media\.image|request_secret|set_variables|Studio tab|db\.restore/);
+    expect(has).not.toMatch(/media\.image|\(CORS\) can't be reached|Studio tab|db\.restore/);
     for (const { say } of HUB_LACKS) if (say) expect(lacks).toContain(say);
     const skills = Object.fromEntries(profile.skills.map((skill) => [skill.name, skill.files["SKILL.md"]]));
     expect(skills["interactive-app"]).not.toMatch(/<!--\/?(tab|hub)-->|live: true|esbuild app\/index\.jsx/);
