@@ -19,8 +19,13 @@
     /** @type {AbortController | null} */
     let attempt = null
     let working = $state(false)
-    /** @type {{name: string, code: string, resolve: (ok: boolean) => void} | null} */
+    /** @type {{name: string, code: string, until: number, resolve: (ok: boolean) => void} | null} */
     let comparison = $state.raw(null)
+    /** The code stays up while the person finds the Hub's terminal.
+     *  @type {{code: string, until: number} | null} */
+    let approving = $state.raw(null)
+    let now = $state(0)
+    const left = $derived(approving ? Math.max(0, Math.ceil((approving.until - now) / 1000)) : 0)
     let status = $state('')
     let problem = $state('')
 
@@ -31,11 +36,19 @@
     function stop() {
         attempt?.abort()
         comparison?.resolve(false)
-        attempt = comparison = null
+        attempt = comparison = approving = null
         working = false
         token = status = ''
     }
     onDestroy(stop)
+
+    // The Hub drops a request two minutes after it shows the code.
+    const APPROVAL_MS = 120_000
+    $effect(() => {
+        if (!approving) return
+        const timer = setInterval(() => { now = Date.now() }, 1000)
+        return () => clearInterval(timer)
+    })
 
     async function enroll() {
         if (attempt) return
@@ -69,7 +82,7 @@
                 status: text => { if (!signal.aborted) status = text },
                 compare: (name, code) => new Promise(resolve => {
                     status = ''
-                    comparison = { name, code, resolve }
+                    comparison = { name, code, until: Date.now() + APPROVAL_MS, resolve }
                 }),
             })
             showPaired(result.name)
@@ -84,14 +97,27 @@
                 controller.abort()
             }
         } catch (error) {
-            if (!signal.aborted) problem = errorText(error)
+            if (!signal.aborted) {
+                problem = approving
+                    ? 'The Hub didn’t approve this device, or the connection dropped. Request pairing again.'
+                    : errorText(error)
+            }
             controller.abort()
             status = ''
         } finally {
             if (attempt === controller) attempt = null
             working = false
-            comparison = null
+            comparison = approving = null
         }
+    }
+
+    function codesMatch() {
+        if (!comparison) return
+        const { code, until, resolve } = comparison
+        now = Date.now()
+        approving = { code, until }
+        comparison = null
+        resolve(true)
     }
 </script>
 
@@ -101,7 +127,11 @@
     {#if comparison}
         <p>Compare this code with the terminal on <bdi>{comparison.name}</bdi>. Approve there only if both codes match.</p>
         <output aria-label="Pairing code">{comparison.code}</output>
-        <button type="button" class="btn" onclick={() => { comparison?.resolve(true); comparison = null; status = 'Waiting for approval…' }}>Codes match</button>
+        <button type="button" class="btn" onclick={codesMatch}>Codes match</button>
+    {:else if approving}
+        <p role="status">Now approve this device in the Hub’s terminal. Type the <code>approve</code> command it shows next to this code.</p>
+        <output aria-label="Pairing code">{approving.code}</output>
+        <p>{left ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left to approve` : 'Finishing…'}</p>
     {:else if !working}
         <label>Device name<input class="input" placeholder="My phone" bind:value={name} required maxlength="64" /></label>
         {#if syncRepo && syncToken}

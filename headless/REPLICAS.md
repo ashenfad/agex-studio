@@ -30,7 +30,8 @@ node headless/cli.mjs serve --scripted --dir "$HOME/.studio-replica-demo" --orig
    → Open Hub view** and enter the URL and
    token printed by the Hub. Keep the token private. The current test
    connection requires both processes on the same computer.
-2. Choose **home** under **On Hub**. Send `demo`, wait for the saved
+2. Choose **home** under **On Hub**. The list starts closed once this
+   device has a session. Several can download at once. Send `demo`, wait for the saved
    response and open **Files** to read `hello.txt`. Downloaded sessions
    follow the Hub while connected. **Sync now** checks immediately.
 3. Wait for offline preparation to finish. Close the tab and reopen
@@ -46,7 +47,10 @@ node headless/cli.mjs serve --scripted --dir "$HOME/.studio-replica-demo" --orig
 ## What stays here
 
 The browser retains the roster, including titles, and each downloaded
-session's committed history. Treat these as private data. Sync follows
+session's current chat and files. Treat these as private data. Earlier
+versions of files stay on the Hub, and later updates bring only what
+changed. A copy downloaded by an older Studio, with its full history,
+shrinks to this on its next update. Sync follows
 the selected Hub directly. The browser cannot push session history.
 An update that fails leaves the prior revision readable. Scheduled work
 and active turns stay on the Hub. The last sync time refers to the saved

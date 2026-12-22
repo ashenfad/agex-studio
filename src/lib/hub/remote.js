@@ -1,5 +1,6 @@
 import { cborCodec } from "@agex-ts/kvgit";
 import { decodePack } from "@agex-ts/kvgit/github";
+import { errorText } from "../errors.js";
 import { sendFailure } from "./contract.js";
 import { VERSION, checkCall, negotiate } from "./protocol.js";
 
@@ -193,8 +194,9 @@ export class RemoteHub {
     }
 
     /** A pull belongs to this connection only. No replay on reconnect.
-     * @param {string} method @param {string} name @param {string[]} args */
-    async *#replicaBlocks(method, name, args) {
+     * @param {string} method @param {string} name @param {string[]} args
+     * @param {(bytes: number) => void} [received] */
+    async *#replicaBlocks(method, name, args, received) {
         const port = this.#port;
         const cursor = await this.#call(method, name, args);
         let complete = false;
@@ -214,6 +216,7 @@ export class RemoteHub {
                 }
                 parts.push(bytes);
                 length += bytes.length;
+                received?.(bytes.length);
                 if (!last) continue;
                 const block = new Uint8Array(length);
                 let offset = 0;
@@ -247,6 +250,24 @@ export class RemoteHub {
     async *replicaCommits(name, head, have = null) {
         for await (const bytes of this.#replicaBlocks("replicaStart", name, [head, have ?? ""])) {
             yield* (await decodePack(bytes)).commits;
+        }
+    }
+
+    /**
+     * What `head` holds that `have` doesn't: a header, then the values.
+     * `received` counts bytes on the wire, for progress within a value.
+     * @param {string} name @param {string} head @param {string | null} [have]
+     * @param {(bytes: number) => void} [received]
+     * @returns {AsyncGenerator<import("./replica-state.js").ReplicaBlock>}
+     */
+    async *replicaChanges(name, head, have = null, received) {
+        try {
+            for await (const bytes of this.#replicaBlocks("replicaChanges", name, [head, have ?? ""], received)) {
+                yield /** @type {import("./replica-state.js").ReplicaBlock} */ (cborCodec.decode(bytes));
+            }
+        } catch (error) {
+            if (/unknown Hub operation/.test(errorText(error))) throw new Error("Update the Hub to download sessions.");
+            throw error;
         }
     }
 

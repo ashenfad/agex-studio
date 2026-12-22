@@ -80,6 +80,36 @@ it("splits a single large update across bounded replies and reproduces the origi
     expect(Math.max(...pages)).toBeLessThan(1024 * 1024 + 1024);
 });
 
+it("sends a device the current state, then only what changed", async () => {
+    const { ws, connect, childHead } = await fixture();
+    for (let i = 0; i < 6; i++) await ws.files.write("noise", randomBytes(512 * 1024));
+    await ws.files.write("note", "hello");
+    const { client, pages } = await connect();
+    let received = 0;
+    const [header, ...blocks] = await Array.fromAsync(client.replicaChanges("home", ws.head, null, bytes => { received += bytes; }));
+    const values = new Map(blocks.flat());
+    expect(header).toMatchObject({ base: null, count: values.size, removed: [] });
+    // One copy of the file, not six.
+    expect(header.bytes).toBeLessThan(600 * 1024);
+    expect(received).toBeGreaterThan(header.bytes);
+    expect(Math.max(...pages)).toBeLessThan(1024 * 1024 + 1024);
+    expect([...values.values()].every(value => value instanceof Uint8Array)).toBe(true);
+
+    const first = ws.head;
+    await ws.files.write("note", "goodbye");
+    const [update] = await Array.fromAsync(client.replicaChanges("home", ws.head, first));
+    expect(update.base).toBe(first);
+    expect(update.bytes).toBeLessThan(20_000);
+    // Everything, for a revision this session never had. Another
+    // branch's keys never show up as removals.
+    for (const have of [childHead, "0".repeat(40)]) {
+        const [full] = await Array.fromAsync(client.replicaChanges("home", ws.head, have));
+        expect(full).toMatchObject({ base: null, removed: [] });
+    }
+    await expect(client.replicaChanges("home", first).next()).rejects.toThrow("changed");
+    await expect(client.replicaChanges("home.secret", childHead).next()).rejects.toThrow("invalid session name");
+});
+
 it("releases a port's cursors when a consumer stops and refuses to continue after disconnect", async () => {
     const { ws, connect } = await fixture();
     const { client } = await connect();

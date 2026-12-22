@@ -104,8 +104,13 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         assert.equal(admitted, 0);
         assert.equal(model.seen.length, 0);
         assert.equal(await button("Download calendar").count(), 0);
-        input.write("approve 1 " + code + "\n");
         await button("Codes match").click();
+        // The code stays up beside where to go with it.
+        await page.getByText(/Now approve this device in the Hub’s terminal/).waitFor();
+        assert.equal(await page.getByLabel("Pairing code").innerText(), code);
+        await page.getByText(/^[12]:\d\d left to approve$/).waitFor();
+        if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+        input.write("approve 1 " + code + "\n");
         await connected.waitFor();
         assert.equal(admitted, 1);
         fixture.offline = true;

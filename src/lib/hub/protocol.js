@@ -56,6 +56,7 @@ export function negotiate(hubId, offered, hello) {
 const operations = {
     replicaRoster: ["replicas", 0, false],
     replicaStart: ["replicas", 2, false],
+    replicaChanges: ["replicas", 2, false],
     replicaRead: ["replicas", 1, false],
     replicaCancel: ["replicas", 1, false],
     listSessions: ["sessions", 0, false],
@@ -98,7 +99,7 @@ export function checkCall(peer, call) {
     if (!Array.isArray(args) || args.length !== count) throw new Error("invalid arguments");
     if (method === "chooseModel" && (!isModelSpec(args[0]) || !isModelRevision(args[1]))) throw new Error("invalid model or revision");
     if (capability === "recovery" && !identifier(args[0])) throw new Error("invalid interrupted run ID");
-    if (method === "replicaStart" && args.some((arg, i) => !(i === 1 && arg === "") &&
+    if ((method === "replicaStart" || method === "replicaChanges") && args.some((arg, i) => !(i === 1 && arg === "") &&
         (typeof arg !== "string" || !/^[a-f0-9]{40}$/.test(arg)))) throw new Error("Invalid replica hash");
     if ((method === "replicaRead" || method === "replicaCancel") && !identifier(args[0])) throw new Error("Invalid replica cursor");
     if (method === "watch") {

@@ -23,10 +23,15 @@ async function remember(previous, next) {
     });
 }
 
+/** Downloads share one connection. More at once only delays them all. */
+const AT_ONCE = 3;
+
 /**
  * Only the roster is automatic on a new installation. A successful
  * download opts that session into future pulls. Serialize one page's
- * scans and explicit downloads. The store arbitrates between tabs.
+ * scans. Explicit downloads run beside them, a few at a time, so one
+ * large session holds up neither the others nor new turns. The store
+ * arbitrates between them, and between tabs.
  */
 export class ReplicaSync {
     /** @type {Library | null} */
@@ -39,6 +44,10 @@ export class ReplicaSync {
     remote = $state.raw(null);
     problem = $state("");
     syncing = $state(false);
+    /** Sessions being downloaded, and how far each is from 0 to 1. Null
+     *  while it waits its turn or for the Hub to prepare it.
+     *  @type {Record<string, number | null>} */
+    downloading = $state({});
 
     /** @type {Remote | null} */
     #connection = null;
@@ -49,6 +58,11 @@ export class ReplicaSync {
     /** @type {Promise<void> | null} */
     #pending = null;
     #closed = false;
+    /** @type {Map<string, Promise<void>>} */
+    #downloads = new Map();
+    #running = 0;
+    /** @type {(() => void)[]} */
+    #waiting = [];
 
     /** @param {typeof openReplicas} open */
     constructor(open = openReplicas) {
@@ -166,16 +180,48 @@ export class ReplicaSync {
         if (remote === this.#connection) this.problem = problem;
     }
 
-    /** @param {string} name */
+    /** Asking again for one under way joins it. @param {string} name */
     download(name) {
+        const existing = this.#downloads.get(name);
+        if (existing) return existing;
         const remote = this.remote;
-        return this.#queue(async () => {
-            const row = this.roster?.sessions.find(s => s.name === name);
-            if (!remote || remote !== this.#connection || !row || !this.library) throw new Error("Connect to download this session.");
-            if (this.#id !== rememberedHub()) throw new Error("Hub changed. Reload Studio.");
-            await this.library.pull(remote, row);
-            this.copies = await this.library.downloads();
+        this.downloading[name] = null;
+        const work = this.#download(name, remote).finally(() => {
+            this.#downloads.delete(name);
+            delete this.downloading[name];
         });
+        this.#downloads.set(name, work);
+        return work;
+    }
+
+    /** @param {string} name @param {Remote | null} remote */
+    async #download(name, remote) {
+        if (this.#running >= AT_ONCE) await new Promise(resolve => this.#waiting.push(() => resolve(undefined)));
+        else this.#running++;
+        try {
+            for (let tries = 0; ; tries++) {
+                const row = this.roster?.sessions.find(s => s.name === name);
+                const { library } = this;
+                if (this.#closed || !remote || remote !== this.#connection || !row || !library) {
+                    throw new Error("Connect to download this session.");
+                }
+                if (this.#id !== rememberedHub()) throw new Error("Hub changed. Reload Studio.");
+                try {
+                    await library.pull(remote, row, { progress: done => { this.downloading[name] = done; } });
+                    break;
+                } catch (error) {
+                    // A turn ended there since the last roster.
+                    if (tries === 2 || !/Session changed/.test(errorText(error))) throw error;
+                    await this.refresh();
+                }
+            }
+            const { library } = this;
+            if (library) this.copies = await library.downloads();
+        } finally {
+            const next = this.#waiting.shift();
+            if (next) next();
+            else this.#running--;
+        }
     }
 
     /** @param {string} name */
@@ -199,6 +245,7 @@ export class ReplicaSync {
     forget() {
         this.disconnect();
         return this.#queue(async () => {
+            await Promise.allSettled(this.#downloads.values());
             if (this.library && (await this.library.downloads()).length) throw new Error("Remove downloaded sessions first.");
             await remember(this.#id, null);
             this.#id = null;
@@ -212,7 +259,7 @@ export class ReplicaSync {
     async close() {
         this.#closed = true;
         this.disconnect();
-        await this.#tail;
+        await Promise.allSettled([this.#tail, ...this.#downloads.values()]);
         await this.library?.close();
     }
 }

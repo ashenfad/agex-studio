@@ -17,6 +17,13 @@
     let drawer = $state(false)
     let selected = $state('')
     let removing = $state('')
+    /** The last download asked for opens when it's done, unless the
+     *  person has gone to another session since. */
+    let opening = ''
+    /** Closed to start with. A device with nothing on it yet has only
+     *  this list to offer, so there it starts open.
+     *  @type {boolean | null} */
+    let hubOpen = $state(null)
     let offline = $state('Preparing offline access…')
     const sessions = $derived(sync.roster?.sessions ?? [])
     const current = $derived(sync.copies.find(c => c.name === selected))
@@ -37,7 +44,7 @@
     /** @param {string} name */
     function select(name) {
         selected = name
-        removing = ''
+        opening = removing = ''
         drawer = false
         writeLocal(lastKey, name)
     }
@@ -48,12 +55,21 @@
     }
 
     /** @param {string} name */
-    function download(name) {
-        return act('Downloading', async () => {
+    async function download(name) {
+        problem = ''
+        hubOpen = true
+        opening = name
+        try {
             await sync.download(name)
-            select(name)
-        })
+            if (opening === name) select(name)
+        } catch (error) {
+            const title = sessions.find(s => s.name === name)?.title || name
+            problem = `Couldn’t download ${title}. ${errorText(error)}`
+        }
     }
+
+    /** @param {number | null} done */
+    const progress = done => done === null ? 'Waiting to download…' : `Downloading · ${Math.floor(done * 100)}%`
 
     /** @param {string} name */
     function remove(name) {
@@ -147,18 +163,27 @@
                         <p>Download a session to read its chat and files offline.</p>
                     {/each}
                     {#if cloud.length}
-                        <h2>On Hub</h2>
-                        {#each cloud as row (row.name)}
-                            {@const title = row.title || row.name}
-                            <button class="row download" disabled={!sync.remote || !!busy} aria-label={'Download ' + title}
-                                onclick={() => download(row.name)}>
-                                <span>{title}<small>{formatDate(row.updatedAt)}</small></span>
-                                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-                                    <path d="M5 17a5 5 0 0 1 1-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8M12 10v11m-4-4 4 4 4-4"/>
-                                </svg>
-                            </button>
-                        {/each}
-                        {#if !sync.remote}<p>Reconnect to download these sessions.</p>{/if}
+                        <details class="cloud" open={hubOpen ?? !sync.copies.length} ontoggle={e => { hubOpen = e.currentTarget.open }}>
+                            <summary>On Hub ({cloud.length})</summary>
+                            {#each cloud as row (row.name)}
+                                {@const title = row.title || row.name}
+                                {@const done = sync.downloading[row.name]}
+                                {#if done !== undefined}
+                                    <div class="row download">
+                                        <span>{title}<small role="progressbar" aria-label={'Downloading ' + title} aria-valuenow={done === null ? undefined : Math.floor(done * 100)}>{progress(done)}</small></span>
+                                    </div>
+                                {:else}
+                                    <button class="row download" disabled={!sync.remote} aria-label={'Download ' + title}
+                                        title="Download to this device" onclick={() => download(row.name)}>
+                                        <span>{title}<small>{formatDate(row.updatedAt)}</small></span>
+                                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                                            <path d="M5 17a5 5 0 0 1 1-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8M12 10v11m-4-4 4 4 4-4"/>
+                                        </svg>
+                                    </button>
+                                {/if}
+                            {/each}
+                            {#if !sync.remote}<p>Reconnect to download these sessions.</p>{/if}
+                        </details>
                     {/if}
                 {/if}
             {/if}
@@ -206,7 +231,14 @@
     button.btn { padding:.5rem .7rem; }
     button { font-size:.88rem; }
     .session, .download { text-align:left; }
-    h2 { font:600 .8rem var(--font-body); color:#afb8cf; margin-top:.75rem; }
+    h2, summary { font:600 .8rem var(--font-body); color:#afb8cf; margin-top:.75rem; }
+    summary { cursor:pointer; padding:.3rem 0; }
+    .cloud .row { width:100%; margin-top:.15rem; }
+    div.download { padding:.45rem; font-size:.88rem; }
+    .download svg { flex:none; opacity:0; transition:opacity .15s; }
+    .download:hover svg, .download:focus-visible svg { opacity:1; }
+    /* where there's no hovering (a touch screen), it stays */
+    @media (hover: none) { .download svg { opacity:1; } }
     small { display:block; color:#aeb5ca; }
     p { font-size:.84rem; line-height:1.5; }
     .welcome { margin:auto; width:min(30rem,85%); text-align:center; }

@@ -7,6 +7,8 @@ done.
 
 - [Scheduled delegation budgets](scheduled-delegation.md) would limit
   unattended model use per occurrence and across repeated checks.
+- [hub-ux.md](hub-ux.md): one Studio UI for this device and a paired
+  Hub, in place of the separate connected view.
 - [rebuild.md](rebuild.md): the studio rebuilt on the new agex-ts (one
   TypeScript kernel, the world's sessions and tools): what goes, what
   stays, and the steps.

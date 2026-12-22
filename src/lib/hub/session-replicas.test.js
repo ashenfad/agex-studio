@@ -1,10 +1,11 @@
-import { walkDelta } from "@agex-ts/kvgit";
+import { applyWire, cborCodec, jsonCodec, walkDelta } from "@agex-ts/kvgit";
 import { IndexedDB } from "@agex-ts/kvgit/backends/idb";
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store } from "@agex-ts/world";
 import { Agent, ScriptedProvider } from "agex-ts";
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { FakeLocks, installLocks } from "../fake-locks.js";
+import { replicaSource } from "./replica-source.js";
 import { openReplicas } from "./session-replicas.js";
 
 const device = new Map();
@@ -31,8 +32,14 @@ async function setup() {
     const home = await hub.open("home");
     const extra = await hub.open("extra");
     onTestFinished(() => Promise.all([home.close(), extra.close()]));
+    const { changes } = replicaSource(hub, { id, name: "Office" });
     const source = {
-        replicaCommits: vi.fn((name, want, have) => walkDelta(kv, { want, have: have ? [have] : [] })),
+        replicaChanges: vi.fn(async function* (name, head, have, received) {
+            for await (const bytes of changes(name, head, have ?? "")) {
+                received?.(bytes.length);
+                yield cborCodec.decode(bytes);
+            }
+        }),
     };
     const store = await openReplicas(id);
     const save = async () => {
@@ -40,7 +47,7 @@ async function setup() {
         await store.saveRoster(roster(current, row(extra)));
         return current;
     };
-    return { home, extra, source, store, save };
+    return { kv, home, extra, source, store, save };
 }
 
 it("keeps the roster separate from downloaded branches and restores chats and files offline", async () => {
@@ -56,7 +63,7 @@ it("keeps the roster separate from downloaded branches and restores chats and fi
     const first = await store.pull(source, current);
     expect(first.syncedAt).toBeGreaterThan(0);
     expect(await store.pull(source, current)).toEqual(first);
-    expect(source.replicaCommits).toHaveBeenCalledOnce();
+    expect(source.replicaChanges).toHaveBeenCalledOnce();
     await store.close();
     const reopened = await openReplicas(id);
     expect(await reopened.roster()).toEqual(roster(current, row(extra)));
@@ -83,7 +90,7 @@ it("accepts only top-level sessions in the saved roster and workspace-relative f
         await expect(store.saveRoster(roster({ ...row(home), name }))).rejects.toThrow();
         await expect(store.files(name)).rejects.toThrow();
     }
-    expect(source.replicaCommits).not.toHaveBeenCalled();
+    expect(source.replicaChanges).not.toHaveBeenCalled();
     await store.pull(source, await save());
     for (const path of ["/absolute", "a/../escape", "a//b", "a/./b", "a\\b"]) {
         await expect(store.readFile("home", path)).rejects.toThrow("workspace-relative");
@@ -99,8 +106,8 @@ it("keeps a published revision through interrupted, truncated and quota-failed i
     const next = await save();
     for (const interrupt of [true, false]) {
         const faulty = {
-            async *replicaCommits(...args) {
-                for await (const item of source.replicaCommits(...args)) {
+            async *replicaChanges(...args) {
+                for await (const item of source.replicaChanges(...args)) {
                     yield item;
                     if (interrupt) throw new Error("Disconnect");
                     return;
@@ -112,17 +119,17 @@ it("keeps a published revision through interrupted, truncated and quota-failed i
         expect(await store.downloads()).toEqual([first]);
     }
     const [kv] = device.values();
-    const set = kv.set.bind(kv);
-    vi.spyOn(kv, "set").mockImplementation((key, bytes) => {
-        if (key.startsWith("studio/synced/")) throw new Error("Quota");
-        return set(key, bytes);
+    const removals = kv.casMany.bind(kv);
+    const failed = vi.spyOn(kv, "casMany").mockImplementation(async (expected, writes, removes = []) => {
+        if ([...writes].length) throw new Error("Quota");
+        return removals(expected, writes, removes);
     });
     await expect(store.pull(source, next)).rejects.toThrow("Quota");
     expect(await store.downloads()).toEqual([first]);
     expect(await read(store)).toBe("old");
-    kv.set.mockRestore();
+    failed.mockRestore();
     await store.pull(source, next);
-    expect(source.replicaCommits).toHaveBeenLastCalledWith("home", next.head, first.head);
+    expect(source.replicaChanges.mock.lastCall.slice(0, 3)).toEqual(["home", next.head, first.head]);
     expect(await read(store)).toBe("new");
 });
 
@@ -130,10 +137,12 @@ function delay(source) {
     const entered = Promise.withResolvers(), resume = Promise.withResolvers();
     return {
         entered: entered.promise, resume: resume.resolve,
-        async *replicaCommits(...args) {
+        async *replicaChanges(...args) {
+            // Ask now, while this is still the Hub's latest revision.
+            const blocks = await Array.fromAsync(source.replicaChanges(...args));
             entered.resolve();
             await resume.promise;
-            yield* source.replicaCommits(...args);
+            yield* blocks;
         },
     };
 }
@@ -149,9 +158,9 @@ it("a stale transfer in another tab cannot replace newer history", async () => {
     const other = await openReplicas(id);
     await other.pull(source, await save());
     slow.resume();
-    await expect(pending).rejects.toThrow("Refresh");
+    await expect(pending).rejects.toThrow("Download changed");
     await store.saveRoster(roster(old));
-    await expect(store.pull(source, old)).rejects.toThrow("stale");
+    await expect(store.pull(source, old)).rejects.toThrow("Session changed");
     expect(await read(store)).toBe("new");
 });
 
@@ -182,4 +191,104 @@ it("removal wins over outstanding downloads and refreshes without deleting anoth
     expect(await store.downloads()).toEqual([kept]);
     await store.pull(source, next);
     expect(await read(store)).toBe("new");
+});
+
+/** Commits a device's store holds, whatever names them. */
+const commits = async store => (await Array.fromAsync(store.repo.log({ branch: "home" }))).length;
+const deviceStore = () => Store.open([...device.values()][0]);
+
+it("leaves the history behind and brings only what changed", async () => {
+    const { store, home, source, save } = await setup();
+    for (let i = 0; i < 5; i++) await home.files.write("docs/big", String(i).repeat(200_000));
+    await home.files.write("docs/note", "one");
+    const steps = [];
+    const sent = [];
+    const first = await store.pull(source, await save(), { progress: done => steps.push(done) });
+    expect(steps.at(-1)).toBe(1);
+    // The empty root, and one commit.
+    expect(await commits(await deviceStore())).toBe(2);
+
+    await home.files.write("docs/note", "two");
+    await home.files.remove("docs/big");
+    const next = await save();
+    const seen = source.replicaChanges;
+    await store.pull({
+        async *replicaChanges(...args) {
+            for await (const block of seen(...args)) { sent.push(block); yield block; }
+        },
+    }, next);
+    expect(sent[0].base).toBe(first.head);
+    expect(sent[0].removed.length).toBeGreaterThan(0);
+    expect(sent[0].bytes).toBeLessThan(20_000);
+    expect(await store.files("home")).toEqual(["docs", "docs/note"]);
+    expect(await read(store)).toBe("two");
+    expect((await store.downloads())[0].head).toBe(next.head);
+});
+
+it("records a new revision even when it changed nothing a device keeps", async () => {
+    const { store, home, source, save } = await setup();
+    await store.pull(source, await save());
+    await home.cache.set("only", 1);
+    await home.commit({ tool: "test" });
+    const next = await save();
+    await store.pull(source, next);
+    expect((await store.downloads())[0].head).toBe(next.head);
+});
+
+it("collapses its own copy after many updates", async () => {
+    const { store, home, source, save } = await setup();
+    await home.files.write("docs/keep", "kept");
+    for (let i = 0; i <= 51; i++) {
+        await home.files.write("docs/note", "v" + i);
+        await store.pull(source, await save());
+    }
+    expect(await commits(await deviceStore())).toBe(2);
+    expect(await read(store)).toBe("v51");
+    expect(await store.files("home")).toEqual(["docs", "docs/keep", "docs/note"]);
+});
+
+it("collapses a copy downloaded with its full history, on its next update", async () => {
+    const { kv, store, home, source, save } = await setup();
+    await home.files.write("docs/keep", "kept");
+    await home.files.write("docs/note", "old");
+    const old = await save();
+    const [local] = device.values();
+    await applyWire(local, walkDelta(kv, { want: old.head }), { createBranch: "home" });
+    await local.set(`studio/synced/home/${old.head}`, jsonCodec.encode(7));
+    expect(await store.downloads()).toEqual([{ name: "home", head: old.head, syncedAt: 7 }]);
+    expect(await commits(await deviceStore())).toBeGreaterThan(2);
+
+    await home.files.write("docs/note", "new");
+    const next = await save();
+    await store.pull(source, next);
+    expect(source.replicaChanges.mock.lastCall[2]).toBe(old.head);
+    expect(await commits(await deviceStore())).toBe(2);
+    expect(await read(store)).toBe("new");
+    expect(await store.files("home")).toEqual(["docs", "docs/keep", "docs/note"]);
+    expect(await local.get(`studio/synced/home/${old.head}`)).toBeNull();
+});
+
+it("replaces a copy that has come apart from the Hub's, and refuses a wrong one", async () => {
+    const { store, home, source, save } = await setup();
+    await home.files.write("docs/note", "old");
+    const first = await store.pull(source, await save());
+    const mine = await deviceStore();
+    const tree = await mine.repo.worktree("home");
+    await tree.delete((await tree.keys()).find(key => key.includes("docs/note")));
+    await tree.commit();
+    await home.files.write("docs/other", "new");
+    await store.pull(source, await save());
+    expect(source.replicaChanges.mock.calls.slice(-2).map(call => call[2])).toEqual([first.head, null]);
+    expect(await store.files("home")).toEqual(["docs", "docs/note", "docs/other"]);
+
+    const good = await store.downloads();
+    await home.files.write("docs/note", "newer");
+    const wrong = {
+        async *replicaChanges(...args) {
+            for await (const block of source.replicaChanges(...args)) yield Array.isArray(block) ? block : { ...block, state: "0" };
+        },
+    };
+    await expect(store.pull(wrong, await save())).rejects.toThrow("match the Hub");
+    expect(await store.downloads()).toEqual(good);
+    expect(await read(store)).toBe("old");
 });
