@@ -49,6 +49,8 @@ export function codeError(e) {
             return new Error(`${message} (read-only): a tab the person shared is only read; return this, and the agent asks the person`);
         case "moved":
             return new Error(`${message} (moved): return this, and the agent tells the person`);
+        case "in-use":
+            return new Error(`${message} (in-use): return this, and the agent's next browser tool call in that tab waits until they're done`);
         case "stopped":
             return new Error(`${message} (stopped): code can't ask; return this, and the agent's next browser tool call asks the person whether to go on`);
         case "absent":

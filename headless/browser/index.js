@@ -9,6 +9,7 @@ import { OwnBrowser } from "./own-browser.js";
 import { openProxy } from "./proxy.js";
 import { SessionTabs } from "./tabs.js";
 import { testAppTool } from "./test-app.mjs";
+import { BrowserViews } from "./views.js";
 
 /** Who a tab's agent asks. @typedef {import("../approvals.mjs").SiteApprovals} SiteApprovals */
 /** @typedef {ReturnType<typeof createManagedBrowser>} ManagedBrowser */
@@ -18,16 +19,20 @@ import { testAppTool } from "./test-app.mjs";
  * commits (book, pay, send) waits for the owner's yes from `asks`, or is
  * refused without anyone to ask.
  *
- * @param {string} name @param {SessionTabs} tabs @param {Pick<SiteApprovals, "confirm">} [asks]
+ * @param {string} name @param {SessionTabs} tabs @param {Pick<SiteApprovals, "confirm" | "handoff"> | undefined} asks
+ * @param {BrowserViews} views
  * @returns {import("@agex-ts/world").Tool}
  */
-function browsing(name, tabs, asks) {
+function browsing(name, tabs, asks, views) {
     const reads = new Map();
     const session = { name, delegate: !asks };
     /** @param {AbortSignal} [signal] */
     const steps = (signal) => browserSteps(session, {
         browser: new Browser(tabs.port(signal)), reads, hub: true,
-        asks: { confirm: (_, question, stop) => tabs.keep(question.tab, () => asks.confirm(name, question, stop)) },
+        asks: {
+            confirm: (_, question, stop) => tabs.keep(question.tab, () => asks.confirm(name, question, stop)),
+            handoff: (_, question, stop) => tabs.keep(question.tab, () => views.asking(question.tab, () => asks.handoff(name, question, stop))),
+        },
     });
     return {
         ...steps(),
@@ -42,12 +47,18 @@ function browsing(name, tabs, asks) {
 
 /** `directory` is the Hub's, where its browser's profile is kept, and
  * `window` whether that has a window for a person to sign in to sites in.
- * `dial`, `resolve`, `args`, `idle` and `serveApps` are for tests.
+ * `dial`, `resolve`, `args`, `idle`, `away` and `serveApps` are for tests.
  * @param {{
+ *   away?: number,
  *   serveApps?: Parameters<typeof testAppTool>[0]["serveApps"],
  * } & ConstructorParameters<typeof OwnBrowser>[0] & ConstructorParameters<typeof SessionTabs>[3]} [options] */
-export function createManagedBrowser({ directory, window, executablePath, dial, args = [], serveApps, ...options } = {}) {
+export function createManagedBrowser({ directory, window, executablePath, dial, args = [], serveApps, away, ...options } = {}) {
     const own = new OwnBrowser({ directory, window, executablePath, dial, args });
+    /** Whose each agent's tabs are, by their key in the browser. @type {Map<string, string>} */
+    const names = new Map();
+    /** Each session's own tabs, a delegate's aside. @type {Map<string, SessionTabs>} */
+    const sessions = new Map();
+    const views = new BrowserViews(own, { sessions, nameOf: (key) => names.get(key), away });
     /** @type {Promise<import("playwright").Browser> | null | undefined} */
     let boot;
     /** @type {Awaited<ReturnType<typeof openProxy>> | undefined} */
@@ -98,12 +109,18 @@ export function createManagedBrowser({ directory, window, executablePath, dial, 
          *  }} session */
         tools({ ws, allowedSites = () => [], reach, asks, tabs }) {
             const name = ws?.session ?? "";
-            const mine = new SessionTabs(name, own, allowedSites, options);
+            const mine = new SessionTabs(name, own, allowedSites, { ...options, free: (tab, signal) => views.free(tab, signal) });
+            names.set(mine.key, name);
+            if (asks) sessions.set(name, mine);
             tabs?.set(name, mine);
-            return [testAppTool({ newContext, ws, reach, serveApps }), browsing(name, mine, asks)];
+            return [testAppTool({ newContext, ws, reach, serveApps }), browsing(name, mine, asks, views)];
         },
+        /** The owner's view of the browser, from a device.
+         *  @param {MessagePort} port @param {string} device */
+        view: (port, device) => { views.open(port, device); },
         async close() {
             closed = true;
+            views.close();
             await Promise.all([own.close(), boot?.then((browser) => browser.close(), () => {})]);
             proxy?.close();
         },

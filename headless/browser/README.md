@@ -54,7 +54,8 @@ Hub's browser.
   as the folder is.
 - **Its window starts minimized,** and agents' tabs open in it behind
   whatever is in front, in a group named for the session. Tabs a person
-  opens there are never listed or touched. Without a screen, or with
+  opens there are never listed to an agent or touched, unless they share
+  one. Without a screen, or with
   `--no-window`, the same browser runs headless. More sites turn that
   away.
 - **The extension connects out to the Hub** (`extension/hub`). It asks the
@@ -75,8 +76,9 @@ Hub's browser.
   the control's name, with the same gaps. The tab stays open until they
   answer.
 - **A page's own dialogs are answered at once:** an alert is accepted, and a
-  question gets a no. The agent is told what each said. Downloads are
-  refused, and so are the camera, notifications and the like.
+  question gets a no, unless the owner is using that tab. The agent is told
+  what each said. Downloads are refused, and so are the camera,
+  notifications and the like. The browser makes no sound.
 - **A grant covers where a tab goes,** as in the extension: each load of
   the tab itself, redirects included. What a page loads for itself, from
   any public site, isn't held to it. A tab a page opens is the session's
@@ -90,6 +92,48 @@ Hub's browser.
 - **Eight tabs a session.** One unused for 15 minutes closes, as does one
   still hanging when a call on it runs out of time (a minute) or is
   stopped.
+
+### Seen from a device
+
+`views.js` is the owner's view of this browser from Studio's **Browser**
+tab (`src/lib/hub/HubBrowser.svelte`), over a port of the device's own
+(`browserPort`). `extension/hub/view.js` draws the pages and passes on what
+the owner does.
+
+- **A tab comes as pictures** (`Page.startScreencast`), sent only when the
+  page changes. A view has three at most on their way, so a slow
+  connection skips some instead of falling behind.
+- **Moves that wait are merged** into the latest, and turns of the wheel
+  added up, so a page slower than the pointer doesn't go on after it has
+  stopped. Clicks and keys keep their place.
+- **A tab in use has the device's size,** with touch on a phone. One only
+  watched keeps its window's, and is drawn smaller.
+- **The owner's own tabs are theirs.** They open only https pages, through
+  the same proxy. No agent sees one until it's shared with its session,
+  to read or to act in too, on the site it's on. A shared tab is never
+  closed for the agent.
+- **A session shows its own tabs:** its agents', those shared with it, and
+  those the owner opened from it, with popups where the tab they came
+  from is. The others are in a menu. Agents never see each other's. It's
+  one browser all the same, so a sign-in made in one session is there in
+  all.
+- **An agent's tab is watched until the owner takes it over.** The agent's
+  calls on it then wait, its hold to the session's sites is off, since a
+  sign-in may go by another, and what the agent had read of it is stale.
+  It goes back when the owner says so, when they answer the agent's
+  request for it, or two minutes after no device of theirs shows it. A
+  step under way as it's taken stops. Code (`run_ts`) doesn't wait: it's
+  told the tab is in use.
+- **A handoff** (a login, a CAPTCHA) is a question in the session's chat,
+  as a step that commits is. Its card opens the tab.
+- **What the owner types is passed on and kept nowhere:** not in the
+  ledger, a log, an error or the chat. What the page then shows, an agent
+  working in it can read.
+- **Not here:** passkeys, a password manager's filling in, choosing a file
+  to upload, and downloads. Some sites may still refuse a sign-in made
+  this way; the browser's own window, at the Hub, is the other way.
+
+The debugger is on a tab while it's looked at, the owner's own too.
 
 ## Testing an app
 

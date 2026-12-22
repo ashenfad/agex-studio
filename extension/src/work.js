@@ -19,6 +19,9 @@ import { inPage } from "./steps.js";
 /** What the title of a tab the agent is working in starts with. */
 export const MARK = "🤖 ";
 
+/** How long a page may take to give up its mark: one that hangs never does. */
+const UNMARK_MS = 1_000;
+
 /** How long a tab stays attached after the agent's last call in it. */
 export const REST_MS = 20_000;
 
@@ -30,6 +33,16 @@ export const REST_MS = 20_000;
  * @type {Map<number, { ready: Promise<void>, timer?: ReturnType<typeof setTimeout> }>}
  */
 const working = new Map();
+
+/** The tabs the debugger is attached to, or being attached to.
+ *  @type {Map<number, Promise<void>>} */
+const attached = new Map();
+/** Those it stays on while nobody works in them: ones being watched.
+ *  @type {Set<number>} */
+const kept = new Set();
+/** Those in the person's hands, where no step of the agent's goes on.
+ *  @type {Set<number>} */
+const barred = new Set();
 
 /** Whether the person cancelled the debugger this turn. The worker
  *  stays up while a turn runs (the studio's heartbeat), so memory is
@@ -43,6 +56,7 @@ let stopped = false;
  * @param {number} tab
  */
 export async function work(tab) {
+    notBarred(tab);
     if (stopped) {
         throw new ProtocolError(
             "stopped",
@@ -51,7 +65,7 @@ export async function work(tab) {
     }
     let entry = working.get(tab);
     if (entry === undefined) {
-        const ready = attach(tab);
+        const ready = attachOnce(tab);
         entry = { ready };
         working.set(tab, entry);
         ready.catch(() => {
@@ -59,9 +73,56 @@ export async function work(tab) {
         });
     }
     await entry.ready;
+    notBarred(tab);
     clearTimeout(entry.timer);
     entry.timer = setTimeout(() => void rest(tab), REST_MS);
     await mark(tab);
+}
+
+/** Keep the agent's steps out of `tab`, those under way too, or let them
+ *  in again. @param {number} tab @param {boolean} on */
+export function bar(tab, on) {
+    if (on) barred.add(tab);
+    else barred.delete(tab);
+}
+
+/** @param {number} tab */
+export const inUse = (tab) => new ProtocolError("in-use", `the person is using tab ${tab} now`);
+
+/** Throws while the person has `tab`. @param {number} tab */
+export function notBarred(tab) {
+    if (barred.has(tab)) throw inUse(tab);
+}
+
+/** @param {number} tab */
+function attachOnce(tab) {
+    let ready = attached.get(tab);
+    if (ready === undefined) {
+        ready = attach(tab);
+        attached.set(tab, ready);
+        ready.catch(() => {
+            if (attached.get(tab) === ready) attached.delete(tab);
+        });
+    }
+    return ready;
+}
+
+/** The debugger on `tab` until `unkeep`, whether or not the agent works
+ *  there, and without its mark. @param {number} tab */
+export function keep(tab) {
+    kept.add(tab);
+    return attachOnce(tab);
+}
+
+/** @param {number} tab */
+export async function unkeep(tab) {
+    if (kept.delete(tab) && !working.has(tab)) await detach(tab);
+}
+
+/** @param {number} tab */
+async function detach(tab) {
+    attached.delete(tab);
+    await chrome.debugger.detach({ tabId: tab }).catch(() => {});
 }
 
 /** @param {number} tab */
@@ -95,9 +156,14 @@ export async function rest(tab) {
     if (entry === undefined) return;
     clearTimeout(entry.timer);
     working.delete(tab);
-    await entry.ready.catch(() => {});
-    await inWorld(tab, unmarkPage, [MARK]).catch(() => {});
-    await chrome.debugger.detach({ tabId: tab }).catch(() => {});
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let late;
+    await Promise.race([
+        entry.ready.then(() => inWorld(tab, unmarkPage, [MARK])).catch(() => {}),
+        new Promise((resolve) => { late = setTimeout(resolve, UNMARK_MS); }),
+    ]);
+    clearTimeout(late);
+    if (!kept.has(tab) && !working.has(tab)) await detach(tab);
     for (const fn of resting) fn(tab);
 }
 
@@ -139,6 +205,8 @@ export function watchWork(tabs) {
         if (tabId === undefined) return;
         clearTimeout(working.get(tabId)?.timer);
         working.delete(tabId);
+        attached.delete(tabId);
+        kept.delete(tabId);
         if (reason === "canceled_by_user") stopped = true;
         for (const fn of resting) fn(tabId);
     });
@@ -171,8 +239,8 @@ export function inWorld(tab, fn, args) {
 /** The tab as a page to take steps in (`steps.js`). @param {number} tab @returns {import("./steps.js").Page} */
 export function pageOf(tab) {
     return {
-        send: (method, params) => send(tab, method, params),
-        inWorld: (fn, args) => inWorld(tab, fn, args),
+        send: (method, params) => barred.has(tab) ? Promise.reject(inUse(tab)) : send(tab, method, params),
+        inWorld: (fn, args) => barred.has(tab) ? Promise.reject(inUse(tab)) : inWorld(tab, fn, args),
         work: () => work(tab),
     };
 }

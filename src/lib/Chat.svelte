@@ -69,8 +69,7 @@
             const { shares, text: words } = sharesOf(rest)
             session.draft = words
             session.attached = paths
-            // A Hub has no browser tabs to work in.
-            session.sharedTabs = local ? shares : []
+            session.sharedTabs = shares
             // as they stand now: one ended or changed since isn't named as it was
             if (local) await studio.shares.remind(local)
         })

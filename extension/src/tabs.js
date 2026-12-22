@@ -20,7 +20,7 @@ import { granted, hostOf, isDomain, pageRules } from "./grants.js";
 import { ProtocolError, STUDIO_MATCHES } from "./protocol.js";
 import { originMatcher } from "./origins.js";
 import { change, read } from "./registry.js";
-import { MARK, isWorking, onRested, rest, restAll, resume, work } from "./work.js";
+import { MARK, bar, inUse, isWorking, onRested, rest, restAll, resume, work } from "./work.js";
 
 /** @typedef {import("./protocol.js").Request} Request */
 
@@ -61,7 +61,7 @@ export const tabOps = {
         await change(async (state) => {
             const before = state.sessions[session];
             state.sessions[session] = { name, domains: [...new Set(domains)] };
-            for (const tab of ownedOf(state, session)) await hold(tab, domains);
+            for (const tab of ownedOf(state, session)) if (!state.tabs[tab].driven) await hold(tab, domains);
             // and a shared tab the agent acts in now, to the new grants and its site
             for (const tab of tabsOf(state, session)) {
                 const shared = state.tabs[tab].shared;
@@ -126,7 +126,8 @@ export const tabOps = {
         const tab = tabArg(req);
         await change(async (state) => {
             mine(state, session, tab);
-            const { shared } = state.tabs[tab];
+            const { shared, driven } = state.tabs[tab];
+            if (driven) throw inUse(tab);
             if (shared && !shared.acts) throw readOnly(tab);
             if (shared) throw new ProtocolError("bad-request", `tab ${tab} is the person's, shared with you: it stays open; leave it as it is when you're done`);
             await chrome.tabs.remove(tab).catch(() => {}); // already gone is closed too
@@ -150,13 +151,14 @@ export const tabOps = {
                     await release(id);
                     continue;
                 }
-                const { blocked, shared } = state.tabs[id];
+                const { blocked, shared, driven } = state.tabs[id];
                 listed.push({
                     id,
                     url: tab.url ?? "",
                     title: unmarked(tab.title ?? ""),
                     working: isWorking(id),
                     ...(blocked && { blocked }),
+                    ...(driven && { driven }),
                     ...(shared && { shared: shared.domain, ...(shared.acts && { acts: true }) }),
                 });
             }
@@ -340,7 +342,7 @@ export function watchTabs() {
         void change(async (state) => {
             const source = state.tabs[sourceTabId];
             // the person's own tab, shared or not: what its pages open is theirs
-            if (source === undefined || source.shared) return;
+            if (source === undefined || source.shared || source.driven) return;
             const { domains } = known(state, source.session);
             let refused = granted(url, domains) ? undefined : url;
             if (refused === undefined) {
@@ -376,7 +378,7 @@ export function watchTabs() {
         if (frameId !== 0) return;
         void change(async (state) => {
             const tab = state.tabs[tabId];
-            if (!tab?.opened || granted(url, known(state, tab.session).domains)) return;
+            if (!tab?.opened || tab.driven || granted(url, known(state, tab.session).domains)) return;
             // a load the rules stopped shows its error page, and the tab is held, not closed
             const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 }).catch(() => null);
             if (frame?.errorOccurred) return;
@@ -425,6 +427,7 @@ export function watchTabs() {
             const waited = id in state.shares;
             delete state.shares[id];
             const t = state.tabs[id];
+            bar(id, false);
             if (t === undefined) return waited;
             delete state.tabs[id];
             await release(id);
@@ -448,7 +451,7 @@ export function watchTabs() {
             }
             const tab = state.tabs[removed];
             if (tab !== undefined) {
-                if (!tab.shared) await hold(added, known(state, tab.session).domains);
+                if (!tab.shared && !tab.driven) await hold(added, known(state, tab.session).domains);
                 await release(removed);
                 delete state.tabs[removed];
                 state.tabs[added] = tab;
@@ -479,6 +482,7 @@ export function start({ starts = true } = {}) {
         const rules = await chrome.declarativeNetRequest.getSessionRules();
         for (const [key, { session, shared }] of Object.entries(state.tabs)) {
             const id = Number(key);
+            delete state.tabs[key].driven;
             if ((await chrome.tabs.get(id).catch(() => null)) === null) {
                 delete state.tabs[key];
                 await release(id);
@@ -742,6 +746,7 @@ export async function ownTab(req, { reading = false, leaving = false } = {}) {
     const { domains, latest, shared } = await change((state) => {
         mine(state, session, tab);
         const t = state.tabs[tab];
+        if (t.driven) throw inUse(tab);
         return { domains: known(state, session).domains, latest: t.reads ?? 0, shared: t.shared };
     });
     if (shared !== undefined) {
@@ -843,6 +848,7 @@ async function setActs(tab, acts, session) {
 export async function stillOn(session, tab, shared, url) {
     const state = await read();
     const now = state.tabs[tab];
+    if (now?.driven) throw inUse(tab);
     const at = url ?? (await chrome.tabs.get(tab).catch(() => null))?.url ?? "";
     if (shared === undefined) {
         const host = hostOf(at);
@@ -858,6 +864,36 @@ export async function stillOn(session, tab, shared, url) {
     if (!onSite(at, shared.domain)) {
         throw new ProtocolError("moved", `tab ${tab} was shared on ${shared.domain}, and has gone to ${hostOf(at) ?? "another page"}: what it shows there wasn't shared; ask the person to share it again`);
     }
+}
+
+/**
+ * A tab of the agent's in the person's hands, or back in the agent's.
+ * Meanwhile the agent keeps out, and the tab's loads aren't held to the
+ * session's grants, since a sign-in may go by another site; what its pages
+ * open is the person's. Every outline read before is stale after.
+ *
+ * @param {number} tab @param {boolean} on
+ */
+export async function drive(tab, on) {
+    if (on) {
+        bar(tab, true);
+        await rest(tab);
+    }
+    const driven = await change(async (state) => {
+        const t = state.tabs[tab];
+        if (t === undefined || t.shared) return false;
+        if (!!t.driven === on) return on;
+        if (on) {
+            t.driven = true;
+            await release(tab);
+        } else {
+            delete t.driven;
+            await hold(tab, known(state, t.session).domains);
+        }
+        t.reads = (t.reads ?? 0) + 1;
+        return on;
+    });
+    bar(tab, driven);
 }
 
 /** A tab's title without the mark of the agent working in it.

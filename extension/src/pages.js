@@ -10,7 +10,7 @@ import { ProtocolError } from "./protocol.js";
 import { change } from "./registry.js";
 import { scrollPage, stillness } from "./steps.js";
 import { mayGo, ownTab, stillOn, unmarked } from "./tabs.js";
-import { inWorld, pageOf, send, work } from "./work.js";
+import { inWorld, notBarred, pageOf, send, work } from "./work.js";
 
 /** How long `read` waits for a page still loading before it reads it anyway. */
 const READ_LOAD_MS = 10_000;
@@ -74,6 +74,7 @@ export const pageOps = {
         await work(tab);
         const { errorText } = await send(tab, "Page.navigate", { url });
         const loaded = await settled(tab, GOTO_LOAD_MS);
+        notBarred(tab); // where the person went on to is theirs
         const now = await chrome.tabs.get(tab);
         if (errorText?.includes("ERR_BLOCKED_BY_CLIENT")) {
             // a redirect, on to somewhere else

@@ -2,9 +2,11 @@ import { getDomain } from "tldts";
 import { covered, isDomain, SITES_MAX } from "../src/lib/site-grants.js";
 import { checkSite } from "./browser/sites.js";
 
-/** What the owner is asked: sites for the tabs, or a step that commits.
+/** What the owner is asked: sites for the tabs, a step that commits, or
+ * their own hands on a tab (a login, a CAPTCHA).
  * @typedef {{ kind: "sites", hostOnly: false, domains: string[], why: string }
- *   | { kind: "confirm", hostOnly: false, step: string, title: string, url: string }} Asked */
+ *   | { kind: "confirm", hostOnly: false, step: string, tab: number, title: string, url: string }
+ *   | { kind: "handoff", hostOnly: false, what: string, tab: number, title: string, url: string }} Asked */
 /** A question, and its answer: null once cancelled.
  * @typedef {{ question: Asked & { id: string }, finish: (allowed: boolean | null) => void, answered: Promise<boolean | null> }} Pending */
 
@@ -108,16 +110,29 @@ export class SiteApprovals {
     }
 
     /** Ask the owner whether the agent may take `step`, one that commits
-     * (book, pay, send), on a page of the session's: true for yes. A
-     * second question waits for the first to be answered.
-     * @param {string} name @param {{ step: string, title: string, url: string }} question
+     * (book, pay, send), on a page of the session's: true for yes.
+     * @param {string} name @param {{ step: string, tab: number, title: string, url: string }} question
      * @param {AbortSignal} [signal] */
-    async confirm(name, { step, title, url }, signal) {
+    confirm(name, { step, tab, title, url }, signal) {
+        return this.#inTurn(name, { kind: "confirm", hostOnly: false, step, tab, title, url }, signal);
+    }
+
+    /** Ask the owner to do `what` in a tab themselves: true once they say
+     * it's done, false if they skip it.
+     * @param {string} name @param {{ what: string, tab: number, title: string, url: string }} question
+     * @param {AbortSignal} [signal] */
+    handoff(name, { what, tab, title, url }, signal) {
+        return this.#inTurn(name, { kind: "handoff", hostOnly: false, what, tab, title, url }, signal);
+    }
+
+    /** A second question waits for the first to be answered.
+     * @param {string} name @param {Asked} asked @param {AbortSignal} [signal] */
+    async #inTurn(name, asked, signal) {
         for (let before; (before = this.#pending.get(name));) {
             if (await before.answered === null) throw new Error("the question was cancelled");
         }
         const allowed = this.#closed || signal?.aborted ? null
-            : await this.#ask(name, { kind: "confirm", hostOnly: false, step, title, url }, signal);
+            : await this.#ask(name, asked, signal);
         if (allowed === null) throw new Error("the question was cancelled");
         return allowed;
     }

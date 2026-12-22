@@ -78,6 +78,9 @@ import { workspaceActions } from "./workspace.js";
  *   recap(name: string): Promise<import("../call-recap.js").Recap>,
  *   recordCall(name: string, record: import("../persona-call.svelte.js").CallRecord): Promise<void>
  * }} Calls */
+/** The owner's view of the Hub's own browser, over a port
+ * (`headless/browser/views.js`).
+ * @typedef {{ view(port: MessagePort, device: string): void }} HubBrowser */
 /** The size of the next request in tokens, or null while a turn runs or
  * before the first. Past `budget`, earlier turns fold into a summary (0:
  * they never do). `folds` counts those so far.
@@ -102,7 +105,7 @@ import { workspaceActions } from "./workspace.js";
  * can answer.
  * @typedef {{
  *   hub: PortHub, workspace: ReturnType<typeof workspaceActions>, controls: Controls, models: Models, manage: Manage,
- *   replicas: Replicas, apps: Apps, activity: Activity, config: Config, calls: Calls
+ *   replicas: Replicas, apps: Apps, activity: Activity, config: Config, calls: Calls, browser: HubBrowser
  * }} Services */
 
 /** Copy only display fields before replying or recording a mutation in
@@ -225,7 +228,7 @@ export class PortHost {
      * @param {MessagePort} port @param {readonly string[]} [allowed] no more than these */
     serve(port, allowed = CAPABILITIES) {
         if (this.#closed) throw new Error("Hub closed");
-        const { hub, replicas, apps, calls } = this.#services;
+        const { hub, replicas, apps, calls, browser } = this.#services;
         const offered = CAPABILITIES.filter((capability) => this.#offers(capability, allowed));
         /** @type {ReturnType<typeof negotiate> | undefined} */
         let peer;
@@ -256,11 +259,12 @@ export class PortHost {
             const { mutation } = checkCall(peer, call);
             const { method, args, name, id, requestId } = call;
             if (method.startsWith("replica")) return transfers.dispatch(method, name, args);
-            if (method === "appPort" || method === "callPort") {
+            if (method === "appPort" || method === "callPort" || method === "browserPort") {
                 // Named by its call. It goes with this connection.
                 const inner = channels.open(id);
                 try {
                     if (method === "callPort") calls.join(inner, name, args[0]);
+                    else if (method === "browserPort") browser.view(inner, args[0]);
                     else await apps.open(inner, name, args[0]);
                 } catch (error) {
                     channels.drop(id);

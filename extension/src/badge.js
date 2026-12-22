@@ -19,6 +19,7 @@ const LOOK = {
  * @param {number} tab @param {"shared" | "waiting" | null} kind @param {string} [title]
  */
 export async function badge(tab, kind, title = TITLE) {
+    if (!chrome.action) return; // a Hub's browser has no button of ours
     const look = kind === null ? null : LOOK[kind];
     await Promise.all([
         chrome.action.setBadgeText({ tabId: tab, text: look?.text ?? "" }),

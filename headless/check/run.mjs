@@ -21,6 +21,7 @@ const checks = {
     "browser-acting": [[...vitest, "-t", "real pages acting"]],
     "browser-pages": [[...vitest, "-t", "real pages (?!acting)"]],
     browser: [[...vitest, "-t", "^(?!.*real pages)"]],
+    browsing: [["headless/browsing-check.mjs"]],
     cli: [test("headless/cli-check.mjs")],
     delegates: [["headless/delegates-check.mjs"]],
     away: [["headless/away-check.mjs"]],

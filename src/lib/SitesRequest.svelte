@@ -68,7 +68,7 @@
     </ul>
     {#snippet note()}
         {#if byVoice && spoken}<strong class="say">Or say "allow {spoken}".</strong>{/if}
-        For this session and its delegates, in tabs of their own: pages on these domains and their subdomains, signed in wherever you are in this browser. A step there that books, pays or sends asks you first.
+        Includes subdomains, for this session. It acts as you where you’re signed in, and asks before it books, pays or sends.
     {/snippet}
     {#snippet actions()}
         <button class="btn" onclick={allow} disabled={allowed.length === 0}>Allow {allowed.length === question.domains.length ? (allowed.length === 1 ? 'it' : 'them') : `${allowed.length}`}</button>

@@ -16,6 +16,10 @@
  * @property {boolean} deleteFiles
  */
 
+/** A Hub's own browser beside the chat. `asked` counts the times it was
+ *  asked to come forward.
+ *  @typedef {{ asked: number, view: import("svelte").Snippet }} BrowserPane */
+
 /** A session this page runs. @type {Readonly<Abilities>} */
 export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true, deleteFiles: true });
 

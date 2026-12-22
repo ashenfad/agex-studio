@@ -1,0 +1,464 @@
+/**
+ * The Hub's owner looking at a tab from a device of theirs, and using it:
+ * its picture as it changes, and their pointer and keys sent to it. The Hub
+ * says which view may act (`headless/browser/views.js`).
+ *
+ * The debugger is on a tab while it's looked at. A person's own tab never
+ * gets the agent's mark.
+ */
+
+import { hostOf } from "../src/grants.js";
+import { ProtocolError } from "../src/protocol.js";
+import { change, read } from "../src/registry.js";
+import { drive, unmarked } from "../src/tabs.js";
+import { inWorld, isWorking, keep, onRested, send, unkeep } from "../src/work.js";
+import { choose, focused, reveal, selectAt, selected } from "./look.js";
+
+/** Pictures on their way to a view before it says it has the first. */
+const WINDOW = 3;
+const QUALITY = 70;
+/** What a page may be given to be focused before it's asked what is. */
+const FOCUS_MS = 120;
+/** How long a page may take over something before what's next goes ahead:
+ *  one that hangs mustn't keep the view from turning to another. */
+const HUNG_MS = 5_000;
+
+/**
+ * @typedef {{ width: number, height: number, scale: number, touch: boolean }} Size
+ * @typedef {{ tab: number | null, size: Size | null, sent: number, missed: boolean, queue: Promise<unknown>, moving?: { tab: unknown, input: any, run: Promise<unknown> } }} View
+ *   `moving`: a move or a turn of the wheel that waits its turn, with nothing after it
+ */
+
+/** @type {Map<string, View>} */
+const views = new Map();
+/** Each tab looked at: when the debugger is on it, the size it's drawn at,
+ *  its last picture, and whether the browser waits to hear it was taken.
+ *  @typedef {{ ready: Promise<unknown>, shape: string, picture?: { data: string, width: number, height: number }, ack?: number }} Cast
+ *  @type {Map<number, Cast>} */
+const casts = new Map();
+/** A dialog a page has open, for whoever is using it.
+ *  @type {Map<number, { type: string, message: string, value: string }>} */
+const dialogs = new Map();
+/** Something being dragged in a page. @type {Map<number, object>} */
+const dragged = new Map();
+/** The window agents' tabs open in. @type {() => Promise<number>} */
+let window = () => Promise.reject(new Error("no window"));
+
+/** @type {{ postMessage(message: unknown): void } | null} */
+let out = null;
+/** @param {object} event */
+const tell = (event) => {
+    try {
+        out?.postMessage(event);
+    } catch {
+        // the link dropped, and the views with it
+    }
+};
+
+/** `work`, or `late()` once it has taken `HUNG_MS`.
+ *  @template T @param {Promise<T>} work @param {() => T} late @returns {Promise<T>} */
+function limited(work, late) {
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    const end = new Promise((resolve) => { timer = setTimeout(resolve, HUNG_MS); }).then(late);
+    return Promise.race([work, end]).finally(() => clearTimeout(timer));
+}
+
+/** @param {unknown} view @returns {View} */
+function viewOf(view) {
+    const found = typeof view === "string" ? views.get(view) : undefined;
+    if (!found) throw new ProtocolError("not-found", "no such view");
+    return found;
+}
+
+/** @param {number} tab */
+const lookers = (tab) => [...views].filter(([, view]) => view.tab === tab);
+
+/** Whether somebody looking at `tab` may act there: it isn't an agent's,
+ *  or they've taken it over. @param {number} tab */
+async function usable(tab) {
+    const t = (await read()).tabs[tab];
+    return t === undefined || t.shared !== undefined || t.driven === true;
+}
+
+/** @param {string} id @param {View} view @param {{ data: string, width: number, height: number }} picture */
+function show(id, view, picture) {
+    if (view.sent >= WINDOW) {
+        view.missed = true;
+        return;
+    }
+    view.missed = false;
+    view.sent++;
+    tell({ event: "frame", view: id, tab: view.tab, ...picture });
+}
+
+/** Let the browser draw on, once some view can take another picture. @param {number} tab */
+function goOn(tab) {
+    const cast = casts.get(tab);
+    if (cast?.ack === undefined || !lookers(tab).some(([, view]) => view.sent < WINDOW)) return;
+    const sessionId = cast.ack;
+    delete cast.ack;
+    void send(tab, "Page.screencastFrameAck", { sessionId }).catch(() => {});
+}
+
+/** The tab at the size of whoever is using it, and pictures of it coming.
+ *  Nobody using it, it has its window's. @param {number} tab */
+async function draw(tab) {
+    const cast = casts.get(tab);
+    await cast?.ready;
+    const using = await usable(tab);
+    const looking = lookers(tab);
+    if (!cast || casts.get(tab) !== cast || !looking.length) return;
+    const size = using ? looking.findLast(([, view]) => view.size)?.[1].size ?? null : null;
+    const shape = JSON.stringify(size);
+    if (cast.shape === shape) return;
+    const shrunk = size && cast.shape && size.height < (JSON.parse(cast.shape)?.height ?? 0);
+    cast.shape = shape;
+    delete cast.ack;
+    try {
+        // All asked at once, so another drawing of the tab comes after the whole of this one.
+        await Promise.all([
+            send(tab, "Page.stopScreencast"),
+            size ? send(tab, "Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: size.touch })
+                : send(tab, "Emulation.clearDeviceMetricsOverride"),
+            send(tab, "Emulation.setTouchEmulationEnabled", { enabled: !!size?.touch, maxTouchPoints: size?.touch ? 5 : 1 }),
+            send(tab, "Page.startScreencast", {
+                format: "jpeg", quality: QUALITY, everyNthFrame: 1,
+                maxWidth: size ? Math.round(size.width * size.scale) : 1600, maxHeight: size ? Math.round(size.height * size.scale) : 1600,
+            }),
+        ]);
+    } catch (error) {
+        if (cast.shape === shape) cast.shape = "";
+        throw error;
+    }
+    if (shrunk) void inWorld(tab, reveal, []).catch(() => {});
+}
+
+/** The debugger on `tab`, for whoever looks at it. @param {number} tab */
+function look(tab) {
+    const before = casts.get(tab);
+    if (before) return before.ready;
+    /** @type {Cast} */
+    const cast = {
+        shape: "",
+        ready: keep(tab).then(() => Promise.all([
+            // A file or a drag would otherwise open a window of the system's.
+            send(tab, "Page.setInterceptFileChooserDialog", { enabled: true }).catch(() => {}),
+            send(tab, "Input.setInterceptDrags", { enabled: true }).catch(() => {}),
+        ])),
+    };
+    casts.set(tab, cast);
+    cast.ready.catch(() => {
+        if (casts.get(tab) !== cast) return;
+        casts.delete(tab);
+        void unkeep(tab);
+    });
+    return cast.ready;
+}
+
+/** Somebody looks at `tab` no longer. All of it is asked for at once and
+ *  none waited for: a page that hangs can't hold it up, nor can another
+ *  look at the tab come between. @param {number} tab */
+function leave(tab) {
+    if (lookers(tab).length) return void draw(tab).catch(() => {});
+    if (!casts.delete(tab)) return;
+    dragged.delete(tab);
+    decline(tab);
+    for (const [method, params] of /** @type {[string, object?][]} */ ([
+        ["Page.stopScreencast"], ["Emulation.clearDeviceMetricsOverride"], ["Emulation.setTouchEmulationEnabled", { enabled: false }],
+        ["Page.setInterceptFileChooserDialog", { enabled: false }], ["Input.setInterceptDrags", { enabled: false }],
+    ])) void send(tab, method, params).catch(() => {});
+    void unkeep(tab);
+}
+
+/** A dialog nobody is left to answer. @param {number} tab */
+function decline(tab) {
+    if (!dialogs.delete(tab)) return;
+    void send(tab, "Page.handleJavaScriptDialog", { accept: false }).catch(() => {});
+    for (const [id] of lookers(tab)) tell({ event: "dialog", view: id, tab, type: null });
+}
+
+/** A view's asks one at a time: a key must land where the click before it
+ *  put the focus. @param {string} id @param {(view: View) => Promise<unknown>} work */
+function inTurn(id, work) {
+    const view = viewOf(id);
+    delete view.moving;
+    const run = view.queue.then(() => limited(work(view), () => { throw new ProtocolError("timeout", "the page isn't answering"); }));
+    view.queue = run.catch(() => {});
+    return run;
+}
+
+/** @param {string} id @param {View} view @param {number | null} tab @param {Size | null} size */
+async function turnTo(id, view, tab, size) {
+    const before = view.tab;
+    if (tab !== before) Object.assign(view, { tab, sent: 0, missed: false });
+    view.size = size;
+    if (before !== null && before !== tab) leave(before);
+    if (tab === null) return;
+    try {
+        await look(tab);
+        await draw(tab);
+    } catch (error) {
+        if (view.tab === tab) view.tab = null;
+        throw error;
+    }
+    const picture = casts.get(tab)?.picture;
+    if (tab !== before && picture) show(id, view, picture);
+    const dialog = dialogs.get(tab);
+    if (tab !== before && dialog) tell({ event: "dialog", view: id, tab, ...dialog });
+}
+
+/** `next` taken into `waiting`, a move or a turn of the wheel that hasn't
+ *  begun: a page slower than the pointer would otherwise go on playing
+ *  them after it has stopped. Null for what has to come on its own.
+ *  @param {any} waiting @param {any} next */
+function merged(waiting, next) {
+    const same = (/** @type {string} */ key) => waiting[key] === next[key];
+    if (!["kind", "type", "buttons", "modifiers"].every(same)) return null;
+    if (next.kind === "touch") {
+        const fingers = (/** @type {any} */ { points }) => points.map((/** @type {{ id: number }} */ { id }) => id).join();
+        return next.type === "move" && fingers(waiting) === fingers(next) ? next : null;
+    }
+    if (next.kind !== "mouse") return null;
+    if (next.type === "wheel") return { ...next, dx: waiting.dx + next.dx, dy: waiting.dy + next.dy };
+    return next.type === "move" ? next : null;
+}
+
+/** What has the focus now, told to the view. @param {string} id @param {number} tab */
+function sayFocused(id, tab) {
+    setTimeout(async () => {
+        const what = await inWorld(tab, focused, []).catch(() => null);
+        if (views.get(id)?.tab === tab) tell({ event: "focus", view: id, tab, kind: what?.kind ?? null });
+    }, FOCUS_MS);
+}
+
+/** @param {string} id @param {number} tab @param {{ x: number, y: number } | null} at @returns {Promise<boolean>} */
+async function offerSelect(id, tab, at) {
+    const select = await inWorld(tab, selectAt, [at]).catch(() => null);
+    if (select) tell({ event: "select", view: id, tab, ...select });
+    return !!select;
+}
+
+/** @param {string} id @param {number} tab @param {any} input */
+async function put(id, tab, input) {
+    // Nothing else reaches a page with a dialog open.
+    if (dialogs.has(tab)) return;
+    const { kind } = input;
+    if (kind === "mouse") {
+        const { type, x, y, buttons, clicks, dx, dy, modifiers } = input;
+        const drag = dragged.get(tab);
+        if (drag && (type === "move" || type === "up")) {
+            await send(tab, "Input.dispatchDragEvent", { type: type === "up" ? "drop" : "dragOver", x, y, data: drag, modifiers });
+            if (type === "move") return;
+            dragged.delete(tab);
+        }
+        if (type === "down" && await offerSelect(id, tab, { x, y })) return;
+        const types = { move: "mouseMoved", down: "mousePressed", up: "mouseReleased", wheel: "mouseWheel" };
+        await send(tab, "Input.dispatchMouseEvent", {
+            type: types[/** @type {keyof typeof types} */ (type)], x, y, modifiers, buttons,
+            button: type === "down" || type === "up" || buttons ? "left" : "none", clickCount: clicks,
+            ...(type === "wheel" && { deltaX: dx, deltaY: dy }),
+        });
+        if (type === "up") sayFocused(id, tab);
+    } else if (kind === "touch") {
+        const { type, points, modifiers } = input;
+        const types = { start: "touchStart", move: "touchMove", end: "touchEnd", cancel: "touchCancel" };
+        await send(tab, "Input.dispatchTouchEvent", { type: types[/** @type {keyof typeof types} */ (type)], touchPoints: points, modifiers });
+        if (type === "end" && !points.length) sayFocused(id, tab);
+    } else if (kind === "tap") {
+        const { x, y } = input;
+        if (await offerSelect(id, tab, { x, y })) return;
+        await send(tab, "Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 0 }] });
+        await send(tab, "Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        sayFocused(id, tab);
+    } else if (kind === "key") {
+        const { type, key, code, vk, text, modifiers, repeat, commands } = input;
+        if (type === "down" && ["ArrowUp", "ArrowDown", " ", "Enter"].includes(key) && await offerSelect(id, tab, null)) return;
+        await send(tab, "Input.dispatchKeyEvent", {
+            type: type === "up" ? "keyUp" : text ? "keyDown" : "rawKeyDown", key, code, modifiers, autoRepeat: repeat,
+            windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, ...(text && { text, unmodifiedText: text }), ...(commands && { commands }),
+        });
+        if (type === "up" && ["Tab", "Enter", "Escape"].includes(key)) sayFocused(id, tab);
+    } else if (kind === "text") {
+        await send(tab, "Input.insertText", { text: input.text });
+    } else if (kind === "choose") {
+        if (input.index !== null) await inWorld(tab, choose, [input.index]);
+    }
+}
+
+/** @type {Record<string, import("../src/port.js").Op>} */
+export const viewOps = {
+    /** Every tab with a page in it: the person's own, and agents', with
+     *  the session's key. */
+    async viewTabs() {
+        const state = await read();
+        return (await chrome.tabs.query({})).flatMap((tab) => {
+            const url = tab.pendingUrl || tab.url || "";
+            if (tab.id === undefined || (hostOf(url) === null && !(tab.id in state.tabs))) return [];
+            const t = state.tabs[tab.id];
+            return [{
+                id: tab.id, url, title: unmarked(tab.title ?? ""), loading: tab.status === "loading",
+                ...(t && { session: t.session, working: isWorking(tab.id), ...(t.driven && { driven: true }), ...(t.shared && { shared: t.shared.domain, acts: t.shared.acts === true }) }),
+            }];
+        });
+    },
+
+    viewStart({ view }) {
+        views.set(String(view), { tab: null, size: null, sent: 0, missed: false, queue: Promise.resolve() });
+        return null;
+    },
+
+    async viewEnd({ view }) {
+        const { tab } = viewOf(view);
+        views.delete(String(view));
+        if (tab !== null) leave(tab);
+        return null;
+    },
+
+    /** What a view shows, and the size it has to show it in. */
+    viewShow: ({ view, tab, size }) => inTurn(String(view), (found) => turnTo(String(view), found, /** @type {number | null} */ (tab), /** @type {Size | null} */ (size))),
+
+    /** The view has a picture it was sent. */
+    viewAck({ view }) {
+        const found = viewOf(view);
+        found.sent = Math.max(0, found.sent - 1);
+        if (found.tab === null) return null;
+        const picture = casts.get(found.tab)?.picture;
+        if (found.missed && picture) show(String(view), found, picture);
+        goOn(found.tab);
+        return null;
+    },
+
+    /** The person's pointer, keys and text in the tab their view shows. */
+    viewInput({ view, tab, input }) {
+        const id = String(view);
+        const { moving } = viewOf(id);
+        const both = moving?.tab === tab ? merged(moving.input, input) : null;
+        if (moving && both) {
+            moving.input = both;
+            return moving.run;
+        }
+        const each = { tab, input, run: /** @type {Promise<unknown>} */ (Promise.resolve()) };
+        each.run = inTurn(id, async (found) => {
+            if (found.moving === each) delete found.moving;
+            // It may have turned to another meanwhile, which this wasn't meant for.
+            if (found.tab === null || found.tab !== tab || !await usable(found.tab)) return;
+            await put(id, found.tab, each.input);
+        });
+        viewOf(id).moving = each;
+        return each.run;
+    },
+
+    /** What's selected there. */
+    viewCopy: ({ view }) => inTurn(String(view), async (found) => found.tab !== null && await usable(found.tab) ? inWorld(found.tab, selected, []) : ""),
+
+    /** A page's dialog answered. Not in turn: what's before it may be waiting for it. */
+    async viewDialog({ view, accept, text }) {
+        const { tab } = viewOf(view);
+        if (tab === null || !await usable(tab) || !dialogs.delete(tab)) return null;
+        await send(tab, "Page.handleJavaScriptDialog", { accept: accept === true, ...(typeof text === "string" && { promptText: text }) });
+        for (const [id] of lookers(tab)) tell({ event: "dialog", view: id, tab, type: null });
+        return null;
+    },
+
+    /** A tab of the person's own. */
+    async viewOpen({ url }) {
+        const { id } = await chrome.tabs.create({ url: String(url), active: false, windowId: await window() });
+        if (id === undefined) throw new ProtocolError("failed", "the new tab has no id");
+        return { tab: id };
+    },
+
+    /** The tab's page moved: an address, back, forward, or loaded again. */
+    async viewGo({ tab, to }) {
+        const id = /** @type {number} */ (tab);
+        if (!await usable(id)) throw new ProtocolError("in-use", "take the tab over first");
+        if (to === "back") await chrome.tabs.goBack(id).catch(() => {});
+        else if (to === "forward") await chrome.tabs.goForward(id).catch(() => {});
+        else if (to === "reload") await chrome.tabs.reload(id);
+        else await chrome.tabs.update(id, { url: String(to) });
+        return null;
+    },
+
+    async viewClose({ tab }) {
+        await chrome.tabs.remove(/** @type {number} */ (tab)).catch(() => {});
+        return null;
+    },
+
+    /** An agent's tab in the person's hands, or given back. */
+    async viewTake({ tab, on }) {
+        const id = /** @type {number} */ (tab);
+        await drive(id, on === true);
+        if (on !== true) decline(id);
+        await limited(draw(id).catch(() => {}), () => {});
+        return null;
+    },
+};
+
+/** Views end with the link: the Hub starts them again.
+ *  @param {typeof out} to */
+export function viewsTo(to) {
+    out = to;
+    const tabs = [...views.values()].flatMap(({ tab }) => tab ?? []);
+    views.clear();
+    for (const tab of tabs) leave(tab);
+}
+
+/** Whether somebody is there to answer a dialog of `tab`'s; and if so, told
+ *  of it. @param {number} tab @param {{ type: string, message: string, value: string }} dialog */
+export async function askViewer(tab, dialog) {
+    if (dialog.type === "beforeunload" || !lookers(tab).length || !await usable(tab)) return false;
+    dialogs.set(tab, dialog);
+    for (const [id] of lookers(tab)) tell({ event: "dialog", view: id, tab, ...dialog });
+    return true;
+}
+
+/** Follow the pages looked at. Called once, as the worker starts.
+ *  @param {() => Promise<number>} openIn the window new tabs go to */
+export function watchViews(openIn) {
+    window = openIn;
+    chrome.debugger.onEvent.addListener(({ tabId: tab }, method, params) => {
+        const cast = tab === undefined ? undefined : casts.get(tab);
+        if (tab === undefined || !cast) return;
+        const event = /** @type {any} */ (params);
+        if (method === "Page.screencastFrame") {
+            const { deviceWidth: width, deviceHeight: height } = event.metadata;
+            cast.picture = { data: event.data, width, height };
+            cast.ack = event.sessionId;
+            for (const [id, view] of lookers(tab)) show(id, view, cast.picture);
+            goOn(tab);
+        } else if (method === "Page.javascriptDialogClosed") {
+            if (dialogs.delete(tab)) for (const [id] of lookers(tab)) tell({ event: "dialog", view: id, tab, type: null });
+        } else if (method === "Page.fileChooserOpened") {
+            for (const [id] of lookers(tab)) tell({ event: "note", view: id, text: "Uploading a file isn’t possible here yet." });
+        } else if (method === "Input.dragIntercepted") {
+            dragged.set(tab, event.data);
+        }
+    });
+    chrome.debugger.onDetach.addListener(({ tabId: tab }) => {
+        if (tab === undefined || !casts.delete(tab)) return;
+        dialogs.delete(tab);
+        dragged.delete(tab);
+        for (const [id, view] of lookers(tab)) {
+            view.tab = null;
+            tell({ event: "gone", view: id, tab });
+        }
+    });
+    // A page somebody uses opened another: the view follows it there.
+    chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId, tabId }) => {
+        if (!lookers(sourceTabId).length || !await usable(sourceTabId)) return;
+        for (const [id] of lookers(sourceTabId)) tell({ event: "popup", view: id, tab: tabId, from: sourceTabId });
+    });
+    let due = false;
+    const changed = () => {
+        if (due || !views.size) return;
+        due = true;
+        setTimeout(() => {
+            due = false;
+            tell({ event: "tabs" });
+        }, 150);
+    };
+    chrome.tabs.onUpdated.addListener(changed);
+    chrome.tabs.onCreated.addListener(changed);
+    chrome.tabs.onRemoved.addListener(changed);
+    onRested(changed);
+}

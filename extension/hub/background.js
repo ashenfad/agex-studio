@@ -6,7 +6,8 @@
  * the Hub writes beside it at each start (`link.json`).
  *
  * Nobody may be at this browser, so a page's own dialogs are answered at
- * once, and the agent is told of each. Its tabs open in a window of their
+ * once, and the agent is told of each, unless its owner is using that tab
+ * from a device of theirs (`view.js`). Its tabs open in a window of their
  * own, which starts minimized.
  */
 
@@ -17,7 +18,8 @@ import { servePort } from "../src/port.js";
 import { ProtocolError } from "../src/protocol.js";
 import { change, read } from "../src/registry.js";
 import { forgetAll, openBlank, start, tabOps, watchTabs } from "../src/tabs.js";
-import { inWorld, onAttached, send, watchWork } from "../src/work.js";
+import { inWorld, onAttached, rest, send, watchWork } from "../src/work.js";
+import { askViewer, viewOps, viewsTo, watchViews } from "./view.js";
 
 /** A page's own dialog, as much of it as the agent is told. */
 const DIALOG_MAX = 200;
@@ -80,6 +82,22 @@ const ops = {
     session: tabOps.session,
     tabs: tabOps.tabs,
     close: tabOps.close,
+    share: tabOps.share,
+    unshare: tabOps.unshare,
+    shareMode: tabOps.shareMode,
+    /** One of its tabs about to be put in the person's hands: what was
+     *  read of it is the page as it was before. */
+    async show({ session, tab }) {
+        const id = Number(tab);
+        await change((state) => {
+            const t = state.tabs[id];
+            if (t?.session !== session) throw new ProtocolError("not-found", `tab ${id} isn't one of this session's`);
+            t.reads = (t.reads ?? 0) + 1;
+        });
+        await rest(id);
+        return null;
+    },
+    ...viewOps,
     /** A tab opened on `url`, and its load waited for. As in a person's
      *  browser, the debugger isn't on it until there's work to do there. */
     async open({ session, url }) {
@@ -94,7 +112,7 @@ const ops = {
             if (error) throw new ProtocolError("failed", `the page didn't load: ${error}`);
             return { tab };
         } catch (error) {
-            await chrome.tabs.remove(tab).catch(() => {});
+            if (!(await read()).tabs[tab]?.driven) await chrome.tabs.remove(tab).catch(() => {});
             throw error;
         }
     },
@@ -111,14 +129,16 @@ const ops = {
 
 watchTabs();
 start({ starts: false }); // `connect` empties the registry, in time for the Hub's first call
-watchWork(async () => Object.keys((await read()).tabs).map(Number));
+watchWork(async () => (await chrome.tabs.query({})).flatMap(({ id }) => id ?? []));
+watchViews(agentsWindow);
 onAttached((tab) => send(tab, "Page.enable"));
 chrome.webNavigation.onErrorOccurred.addListener(({ tabId, frameId, error }) => { if (frameId === 0) failed.set(tabId, error); });
 chrome.webNavigation.onCommitted.addListener(({ tabId, frameId }) => { if (frameId === 0) failed.delete(tabId); });
 chrome.tabs.onRemoved.addListener((tab) => { failed.delete(tab); said.delete(tab); });
-chrome.debugger.onEvent.addListener(({ tabId }, method, params) => {
+chrome.debugger.onEvent.addListener(async ({ tabId }, method, params) => {
     if (tabId === undefined || method !== "Page.javascriptDialogOpening") return;
-    const { type, message } = /** @type {{ type: string, message: string }} */ (params);
+    const { type, message, defaultPrompt = "" } = /** @type {{ type: string, message: string, defaultPrompt?: string }} */ (params);
+    if (await askViewer(tabId, { type, message: message.slice(0, 2000), value: defaultPrompt })) return;
     const quoted = JSON.stringify(message.slice(0, DIALOG_MAX));
     if (type !== "beforeunload") {
         said.set(tabId, [...(said.get(tabId) ?? []), type === "alert" ? `the page said ${quoted}` : `the page asked ${quoted}, and was answered no`]);
@@ -149,10 +169,11 @@ async function connect() {
     };
     servePort(port, { allows: () => true, ops, version: chrome.runtime.getManifest().version });
     let joined = false;
-    socket.onopen = () => { joined = true; socket.send(token); };
+    socket.onopen = () => { joined = true; socket.send(token); viewsTo(port); };
     socket.onmessage = ({ data }) => { for (const fn of heard) fn(JSON.parse(data)); };
     socket.onclose = () => {
         link = undefined;
+        viewsTo(null);
         if (joined) setTimeout(() => void connect(), 1000);
     };
 }

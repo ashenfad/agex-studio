@@ -131,7 +131,7 @@ export async function openRuntime(options) {
         };
         /** @type {import("../src/lib/hub/port-host.js").Calls} */
         const voice = { ...calls.starts, join: (...line) => calls.join(...line), recap: studio.recap, recordCall: studio.recordCall };
-        const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, activity: studio.activity, config, calls: voice });
+        const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, activity: studio.activity, config, calls: voice, browser: options.browser?.view && options.browser });
         resources.defer(() => host.close());
         const { hub } = studio;
         /** @template T @param {string} method @param {(name: string, arg: string, requestId: string) => T | Promise<T>} execute */

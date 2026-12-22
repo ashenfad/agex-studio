@@ -390,4 +390,9 @@ export class RemoteHub extends Asking {
      * `name` with `voice`. What the agent asks of the call comes over it.
      * @param {string} name @param {string} voice @returns {Promise<MessagePort>} */
     callPort(name, voice) { return this.#open("callPort", name, voice); }
+
+    /** A port to see and use the Hub's own browser over. `device` names this
+     * page, which keeps the tabs it took over if the connection drops.
+     * @param {string} device @returns {Promise<MessagePort>} */
+    browserPort(device) { return this.#open("browserPort", "", device); }
 }
