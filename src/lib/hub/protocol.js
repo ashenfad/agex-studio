@@ -4,7 +4,7 @@
  * peer. Never accept a port from an arbitrary page or app preview.
  */
 export const VERSION = 1;
-export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas"]);
+export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models"]);
 
 /** @param {unknown} value @returns {value is string} */
 export function identifier(value) {
@@ -16,12 +16,25 @@ function features(value) {
     return Array.isArray(value) && value.every((item) => CAPABILITIES.includes(item));
 }
 
+/** Provider routing lives on the Hub. Only the first colon separates the
+ * provider from a model ID, which can carry its own suffix (e.g. :free).
+ * @param {unknown} value @returns {value is string} */
+export function isModelSpec(value) {
+    return identifier(value) && /^[a-z][a-z0-9-]*:[A-Za-z0-9_][A-Za-z0-9_./:+@-]*$/.test(value)
+        && !value.includes("//") && !value.includes("..") && !value.endsWith("/");
+}
+
+/** @param {unknown} value @returns {value is string} */
+export function isModelRevision(value) {
+    return identifier(value) && /^[A-Za-z0-9_-]+$/.test(value);
+}
+
 /**
  * Both ends check the version, identity and required operations. The
  * caller may pin a known host on first connect, and must on reconnect.
  * @param {string} hubId
  * @param {readonly string[]} offered
- * @param {{version: number, hubId?: string, requires: readonly string[]}} hello
+ * @param {{version: number, hubId?: string, requires: readonly string[], supports?: readonly string[]}} hello
  */
 export function negotiate(hubId, offered, hello) {
     if (hello.version !== VERSION) throw new Error("unsupported Hub protocol version");
@@ -29,7 +42,13 @@ export function negotiate(hubId, offered, hello) {
     if (!features(offered) || !features(hello.requires) || !hello.requires.every((name) => offered.includes(name))) {
         throw new Error("required Hub capability unavailable");
     }
-    return { version: VERSION, hubId, capabilities: [...new Set(offered)] };
+    // Earlier v1 Spokes reject a welcome containing any unknown capability.
+    // They omit supports, while earlier Hubs simply ignore that field.
+    const capabilities = new Set(offered);
+    if (!hello.requires.includes("models") && !(Array.isArray(hello.supports) && hello.supports.includes("models"))) {
+        capabilities.delete("models");
+    }
+    return { version: VERSION, hubId, capabilities: [...capabilities] };
 }
 
 /** Explicit allowlist. No lookup of arbitrary methods on host objects.
@@ -42,6 +61,8 @@ const operations = {
     listSessions: ["sessions", 0, false],
     openSession: ["sessions", 0, false],
     getRuns: ["sessions", 0, false],
+    modelOptions: ["models", 0, false],
+    chooseModel: ["models", 2, true],
     watch: ["turns", 1, false],
     unwatch: ["turns", 0, false],
     send: ["turns", 1, true],
@@ -75,6 +96,7 @@ export function checkCall(peer, call) {
     if (global ? name !== "" : !identifier(name) || /[.@/]/.test(name)) throw new Error("invalid session name");
     if (mutation ? !identifier(requestId) : requestId !== undefined) throw new Error("invalid mutation ID");
     if (!Array.isArray(args) || args.length !== count) throw new Error("invalid arguments");
+    if (method === "chooseModel" && (!isModelSpec(args[0]) || !isModelRevision(args[1]))) throw new Error("invalid model or revision");
     if (capability === "recovery" && !identifier(args[0])) throw new Error("invalid interrupted run ID");
     if (method === "replicaStart" && args.some((arg, i) => !(i === 1 && arg === "") &&
         (typeof arg !== "string" || !/^[a-f0-9]{40}$/.test(arg)))) throw new Error("Invalid replica hash");
