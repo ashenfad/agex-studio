@@ -1,9 +1,11 @@
-# Pairing a headless Hub
+# Pairing a Hub
 
-Opt in per Hub. With Node 24, sandboxed Chrome and an initialized Hub,
-create a private GitHub repository with a README. In the private Hub
-directory's `.env`, set `HUB_SIGNAL_REPO=owner/repository`. Start with
-a dedicated repo. The Hub creates the `studio-signaling` branch.
+How the connection works is in
+[hub.md](../../docs/architecture/hub.md#transports). Opt in per Hub.
+With Node 24, sandboxed Chrome and an initialized Hub, create a private
+GitHub repository with a README. In the private Hub directory's `.env`,
+set `HUB_SIGNAL_REPO=owner/repository`. Start with a dedicated repo. The
+Hub creates the `studio-signaling` branch.
 
 Run `gh auth login` on the host first, or set `HUB_SIGNAL_TOKEN` in
 that same file to a fine-grained token scoped to this repo with Contents
@@ -62,7 +64,7 @@ roster and requested sessions. Bookmark `/hub/` for offline access.
 The menu above Local Studio's session list appears after connecting.
 
 The Spoke reconnects in the foreground with the saved device key.
-Closing the tab disconnects. Choose **Settings → Hub → Update token** to
+Closing the tab disconnects. Choose **Settings → Update token** to
 replace the pairing token. If a Hub key changes, check
 with the owner before removing downloads, forgetting and pairing again.
 The Studio window and browser profile are trusted. Keep generated apps
@@ -73,5 +75,5 @@ disrupt storage. Code running in the Studio window can access the keys.
 A matching installed app database syncs on connection and on Hub
 notifications. While the Hub view stays visible, it checks for local
 edits every ten seconds. Keep that view open to send offline changes.
-A blocked edit needs attention in the app. This milestone adds no new
-app installer or automatic repair of conflicting schemas.
+A blocked edit needs attention in the app. Studio has no page that
+installs an app yet ([roadmap](../../roadmap/hub.md#installed-apps)).

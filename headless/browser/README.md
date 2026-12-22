@@ -1,6 +1,10 @@
 # Hub Chromium tools
 
-A headless Hub owns one managed browser and opens it on first use. Install
+This browser is for sites and app tests. The agent's code runs in
+[another](../chromium/README.md), for the reason in
+[hub.md](../../docs/architecture/hub.md#what-the-agent-can-do).
+
+A Hub owns one managed browser and opens it on first use. Install
 the pinned Playwright Chromium with `pnpm exec playwright install chromium`,
 or point `executablePath` at a compatible local executable. Chromium's process
 sandbox must work. No extension, personal profile or display is needed.
@@ -75,11 +79,11 @@ actions and stand-ins. Each call has a fresh context.
 
 - **The app is on the public internet**, through the same proxy, which
   keeps it off this machine and its network.
-- **What it asks of Studio comes to `reach`:** its session's variables, a
-  copy of its database that's deleted after the call, its agent calls
-  on the session's model, metered as in a preview, and its requests with a
-  key the preview was given, sent by the Hub so the page never has it. A
-  test asks nobody, so a call that would need the person's yes fails.
+- **What it asks of Studio comes to `reach`:** its session's variables,
+  a copy of its database that's deleted after the call, and its agent
+  calls on the session's model, metered as in a preview. A request that
+  names a secret is refused. A test asks nobody, so a call that would
+  need the person's yes fails.
 - **Only the test's own page is answered.** Playwright's bindings are
   visible to every frame, the app's too, so each call is checked against
   the page's main frame and address.

@@ -1,12 +1,18 @@
 # Overview
 
-Agex Studio is a single-page Svelte app that runs entirely in the
-browser. A person chats with an agent in a session; the agent works in
+Agex Studio is a single-page Svelte app. On its own it runs entirely in
+the browser. A person chats with an agent in a session; the agent works in
 the session's own workspace (files, a shell, TypeScript it runs) and
 can build an app that renders in a sandboxed preview beside the chat.
-There is no backend: models are called from the page with the
+That needs no backend: models are called from the page with the
 person's key, and storage is the browser's IndexedDB, with GitHub (a
 repo for sync, gists for publishing) as the only shared place.
+
+A person can also run a **Hub**, a Node process on a computer of theirs
+that holds sessions and runs their turns. The page at `/hub/` is then a
+**Spoke**: the same interface, showing the Hub's sessions and keeping
+copies to read offline. [hub.md](hub.md) describes it. The rest of this
+page is about the studio on its own, unless it says otherwise.
 
 ## The pieces
 
@@ -76,15 +82,16 @@ a fork, and syncs with the session. See
 
 ## The app preview
 
-An app is files under `/workspace/app`. `AppPreview.svelte` builds
-them into one HTML page (`buildAppPage`) and posts it to a bootloader
-served from a separate origin (`APPS_ORIGIN`, `apps.agex.studio` in
+An app is files under `/workspace/app`. `AppPreview.svelte` builds them
+into one HTML page (`buildAppPage`) and posts it to a bootloader served
+from a separate origin (`APPS_ORIGIN`, `apps.agex.studio` in
 production), so an app's code can't reach the studio's storage, DOM or
 keys. The app talks back to the studio by `postMessage`: its storage,
 cached values, notifications, and agent tasks. An `AppHost`
-(`app-host.js`) answers it: this page's session, or on `/hub/`, a Hub's. `test_app` builds the
-same page in a hidden iframe, loaded from another site
-(`TEST_APPS_ORIGIN`) so it runs in a process apart from the studio's. See [app-preview.md](app-preview.md).
+(`app-host.js`) answers it: this page's session, or on `/hub/`, a Hub's.
+`test_app` builds the same page in a hidden iframe, loaded from another
+site (`TEST_APPS_ORIGIN`) so it runs in a process apart from the
+studio's. See [app-preview.md](app-preview.md).
 
 ## Around the chat
 

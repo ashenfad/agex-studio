@@ -5,6 +5,9 @@ person can do. The rule throughout: work already done is kept (every
 tool call commits), a failure says what it was in plain words, and
 nothing starts spending the person's key on its own after one.
 
+This is about local Studio. A Hub recovers its turns from checkpoints:
+see [hub.md](hub.md#checkpoints-and-recovery).
+
 ## A turn
 
 agex-ts ends a turn one of four ways, none of which throws:

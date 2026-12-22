@@ -4,8 +4,8 @@ A turn, from the composer to the stored run. The loop itself is
 agex-ts's (`Agent`, `Session`); this is what the studio gives it and
 how it shows what comes back. The code is `ChatSession` in
 `session.svelte.js`, `model.js`, `primer.js` and `delegation.svelte.js`.
-The Hub's is `Chat` in `headless/sessions.mjs`, which shares the
-delegate runner (`delegates.js`) and their answers (`delegate-answers.js`).
+A Hub has a turn loop of its own, `Chat` in `headless/sessions.mjs`.
+[hub.md](hub.md#a-turn-on-the-hub) describes it and lists what differs.
 
 ## A turn
 
@@ -362,28 +362,19 @@ the page asks first (`Studio.working()`, a `beforeunload` handler in
 ### On the Hub
 
 The Hub's sessions delegate the same way, in its own process, so closing
-a device stops nothing and restarting the Hub does. Its differences:
+a device stops nothing and restarting the Hub does.
+[hub.md](hub.md#queue-and-wakes) says what wakes a session. Its other
+differences:
 
-- **Waking.** An answer wakes the session, up to `WAKES` times until the
-  owner writes, and only once a turn has run since the Hub started. If
-  a schedule began it with nobody writing since, each start draws on the
-  session's allowance instead, and waits while background work is paused.
-- **Notes mid-turn** ride the next tool result, or start a turn of their
-  own once this one ends. After a stop or a restart they wait, shown in
-  the chat, and open the owner's next message. The owner can take one
-  back from any device.
-- **Background calls.** `terminal` and `run_ts` run on forks, so a long
-  one moves to the background once the owner writes, and its end wakes
-  the session.
+- **Notes mid-turn** wait after a stop or a restart, shown in the chat,
+  and open the owner's next message.
 - **What a device sees** is the `activity` capability (`protocol.js`):
   the delegates, background calls and waiting notes, read each second
   while any goes on. A delegate's transcript is read and followed from
   the Hub (`HubDelegate`). It isn't copied to the device, and its files
   and app aren't shown.
-- **Files** are added under `uploads/` and deleted on the Hub between
-  turns, behind the `edits` capability (`src/lib/hub/uploads.js`). The
-  **context meter** reads the Hub's own measure and fold budget, behind
-  `context`.
+- **The context meter** reads the Hub's own measure and fold budget,
+  behind the `context` capability.
 - **Retention** is fixed at the `retentionHours` default. Sessions in
   the trash keep theirs.
 - **`agex.task` in code** is refused in a schedule's own command, which
@@ -432,8 +423,8 @@ Automatic turns use the usual admission ledger, checkpoints and site
 approvals. A Spoke can reconnect to answer a pending question. An
 interrupted turn needs an explicit resume or abandon.
 
-The [Spoke controls](../../headless/spoke/README.md#schedules) store
-holds outside the workspace in `schedules.sqlite`. A job hold follows
+A device's **Schedules** panel and settings store holds outside the
+workspace, in `schedules.sqlite`. A job hold follows
 its session and name across edits. Both Hub-wide and job holds block
 automatic and manual runs and request cancellation of matching running
 commands. A file pause only blocks automatic runs. The Hub-wide pause

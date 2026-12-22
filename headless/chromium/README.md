@@ -4,15 +4,9 @@ Use one runner per Hub. Pass `runner.worker` as the world's
 `profile.code.worker` and await `runner.close()` during shutdown. Studio uses
 the worker factory in `@agex-ts/world` to start the Chromium transport.
 
-```sh
-pnpm exec playwright install chromium
-node --test headless/chromium/check.mjs
-```
-
-Set `CHROME` for the check to use a local Chromium executable. The
-service can pass that path as `createChromiumRunner({ executablePath })`.
-The default uses Playwright's installed Chromium. Chromium must be able
-to start its sandbox as an unprivileged user.
+`createChromiumRunner({ executablePath })` takes the path of a Chromium.
+The default is Playwright's (`pnpm exec playwright install chromium`).
+Chromium must be able to start its sandbox as an unprivileged user.
 
 Playwright starts one headless browser on demand. Give it no profile,
 personal tabs, Studio settings or Hub environment. Each run gets a new
@@ -43,6 +37,6 @@ to public addresses, on port 443.
 
 Local world modules travel over the kernel protocol. The Hub must
 authorize every host operation independently, including calls that could
-access the network, and only send public profile values to code. Keep
-untrusted remote turns disabled pending resource limits and an isolation
-review.
+access the network, and only send public profile values to code. Run only
+work you trust: resource limits and a review of the isolation are [still
+to come](../../roadmap/hub.md#isolation).
