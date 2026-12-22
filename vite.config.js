@@ -111,4 +111,7 @@ export default defineConfig({
     fs: { allow: [searchForWorkspaceRoot(process.cwd()), sqliteDir()] },
     watch: { ignored: ['**/extension/dist/**'] },
   },
+  // Longer than what a test waits for inside, so a busy machine fails
+  // the wait, which says what for, or nothing.
+  test: { testTimeout: 20_000 },
 })

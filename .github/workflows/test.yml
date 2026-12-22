@@ -42,6 +42,10 @@ jobs:
   # heartbeat; the site-filter one's agent and filters
   extension:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        extension: [ extension, filters ]
 
     steps:
     - uses: actions/checkout@v4
@@ -76,15 +80,17 @@ jobs:
       if: steps.chromium.outputs.cache-hit == 'true'
       run: pnpm exec playwright install-deps chromium
 
-    - name: Run the extension's tests
-      run: pnpm extension:test
+    - name: Run its tests
+      run: pnpm ${{ matrix.extension }}:test
 
-    - name: Run the site-filter extension's tests
-      run: pnpm filters:test
-
+  # the Hub, its checks shared out among three machines
   headless:
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ 1/3, 2/3, 3/3 ]
     permissions:
       contents: read
     steps:
@@ -98,11 +104,9 @@ jobs:
       with:
         node-version: 24
         cache: pnpm
-    - name: Install Studio and Chromium
-      run: |
-        pnpm install --frozen-lockfile
-        pnpm exec playwright install --with-deps chromium
+    - name: Install dependencies
+      run: pnpm install --frozen-lockfile
     # The system Chrome has a sandbox approved by the runner's AppArmor
     # policy. Never fall back to --no-sandbox.
-    - name: Run every check of the Hub
-      run: CHROME="$(command -v google-chrome)" pnpm hub:check
+    - name: Run this part of the Hub's checks
+      run: CHROME="$(command -v google-chrome)" pnpm hub:check --part ${{ matrix.part }}
