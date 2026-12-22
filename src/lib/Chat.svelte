@@ -8,6 +8,9 @@
      * (`request_secret`) is chosen under the turn. With no model chosen (a published
      * session opened by a visitor, say), the conversation reads and the
      * composer waits for one.
+     *
+     * The session may be a connected Hub's, read from its copy here. It
+     * brings its own view of the turn, and `asks`, its agent's questions.
      */
     import { untrack } from 'svelte'
     import { Spoke } from './hub/spoke.svelte.js'
@@ -31,16 +34,22 @@
     import LiveTurn from './LiveTurn.svelte'
     import RunView from './RunView.svelte'
     import { isConfigured, settingsStore } from './settings.js'
+    import { ChatSession } from './session.svelte.js'
     import { studio } from './studio.svelte.js'
     import UserBubble from './UserBubble.svelte'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession, onSettings?: () => void }} */
-    let { session, onSettings = () => {} } = $props()
+    /** @type {{ session: import('./session-view.js').SessionView, onSettings?: () => void, asks?: import('svelte').Snippet }} */
+    let { session, onSettings = () => {}, asks } = $props()
+
+    /** The session when this page runs it, for what only that has. */
+    const local = $derived(session instanceof ChatSession ? session : null)
+    const configured = $derived(session.configured ?? isConfigured($settingsStore))
 
     // The keyed chat owns only its subscription. A delegate still gets its
     // transcript and live events from the runner that opened it.
-    const spoke = $derived(session.readonly ? null : new Spoke(studio.hub, session.name))
-    const turn = $derived(spoke ?? session)
+    /** @type {import('./session-view.js').ChatView | null} */
+    const spoke = $derived(session.readonly ? null : (session.view?.() ?? new Spoke(studio.hub, session.name)))
+    const turn = $derived(spoke ?? /** @type {ChatSession} */ (local))
     $effect(() => {
         const view = spoke
         if (view) return untrack(() => view.watch())
@@ -58,7 +67,8 @@
         const first = run.messages[0]
         const text = first?.role === 'user' ? first.parts.map((p) => (p.kind === 'text' ? p.text : '')).join('') : ''
         await act(async () => {
-            await session.undo(run.runId)
+            if (local === null) return
+            await local.undo(run.runId)
             const { paths, text: rest } = attachmentsOf(text)
             const { shares, text: words } = sharesOf(rest)
             session.draft = words
@@ -73,7 +83,7 @@
      *  named wait in the composer again, as they stand now.
      *  @param {{ id: string, text: string }} q */
     async function withdraw(q) {
-        if (!(await session.withdraw(q.id))) return
+        if (!(await local?.withdraw(q.id))) return
         studio.shares.untell(session.name, sharesOf(attachmentsOf(q.text).text).shares)
         void studio.shares.remind(session)
     }
@@ -96,7 +106,7 @@
 
     /** Whether a drop can attach here: files, a writable session, no turn running.
      *  @param {DragEvent} e */
-    const droppable = (e) => !session.readonly && !turn.busy && isConfigured($settingsStore) && (e.dataTransfer?.types.includes('Files') ?? false)
+    const droppable = (e) => session.can.attach && !session.readonly && !turn.busy && configured && (e.dataTransfer?.types.includes('Files') ?? false)
 
     /** @param {DragEvent} e */
     function onDragOver(e) {
@@ -275,29 +285,32 @@
     {#if dragging}<div class="drop">Drop files to attach</div>{/if}
     <div class="messages" bind:this={list} onscroll={onScroll} onclickcapture={onClick}>
         {#each turn.runs as run, i (run.runId)}
-            {@const editable = !turn.busy && !session.readonly}
+            {@const editable = session.can.undo && !turn.busy && !session.readonly}
             <RunView
-                {session}
+                session={local}
                 {run}
-                at={session.endOf(i)}
-                folds={session.folds}
-                onUndo={editable ? () => act(() => session.undo(run.runId)) : undefined}
+                at={local?.endOf(i) ?? null}
+                folds={local?.folds}
+                onUndo={editable ? () => act(async () => local?.undo(run.runId)) : undefined}
                 onEdit={editable ? () => edit(run) : undefined}
             />
         {/each}
-        {#if spoke?.ready && turn.runs.length === 0 && !turn.busy && session.queued.length === 0 && session.pending.length === 0 && !session.readonly}
+        {#if spoke?.ready && turn.runs.length === 0 && !turn.busy && !local?.queued.length && !local?.pending.length && !session.readonly}
             <EmptyState {session} {onSettings} />
         {/if}
         {#if turn.runs.at(-1)?.status === 'interrupted' && !turn.busy}
             <div class="pill attention">
-                The model's provider cut the last turn short.
-                <button onclick={() => act(() => session.resume())}>Resume it</button>
-                <button class="quiet" onclick={() => act(() => session.abandon())}>Set it aside</button>
+                {session.interruption ?? "The model's provider cut the last turn short."}
+                <button disabled={!!session.offline} onclick={() => act(() => session.resume())}>Resume it</button>
+                <button class="quiet" disabled={!!session.offline} onclick={() => act(() => session.abandon())}>Set it aside</button>
             </div>
         {/if}
         {#if turn.busy}
             <!-- once the turn's run is read back it's drawn above, in this one's place -->
-            {#if spoke || !session.settling}<LiveTurn {session} prompt={turn.prompt} parts={turn.live} />{/if}
+            {#if spoke || !local?.settling}<LiveTurn session={local} prompt={turn.prompt} parts={turn.live} />{/if}
+            {#if local === null}
+                {#key spoke}{@render asks?.()}{/key}
+            {:else}
             <!-- the one card the session's agent asks with now, by its kind -->
             {@const askedKey = keyRequests.open(session.name)}
             {@const askedSites = siteRequests.open(session.name)}
@@ -315,20 +328,21 @@
             {:else if askedGoOn !== undefined}
                 {#key askedGoOn}<GoOnRequest session={session.name} />{/key}
             {/if}
+            {/if}
         {/if}
         <!-- a tab the person shared from the extension's toolbar, waiting for a session -->
-        {#if studio.shares.waiting.length > 0 && !session.readonly}
+        {#if local !== null && studio.shares.waiting.length > 0 && !session.readonly}
             {@const share = studio.shares.waiting[0]}
             {#key share.tab}<SharedTabCard {share} current={session.name} />{/key}
         {/if}
-        {#each session.queued as q (q.id)}
+        {#each local?.queued ?? [] as q (q.id)}
             <div class="mine">
-                <UserBubble {session} text={q.text} label="Queued · reaches the agent with its next step" faded onWithdraw={() => void withdraw(q)} />
+                <UserBubble session={local} text={q.text} label="Queued · reaches the agent with its next step" faded onWithdraw={() => void withdraw(q)} />
             </div>
         {/each}
-        {#each session.pending as p (p.id)}
+        {#each local?.pending ?? [] as p (p.id)}
             <div class="mine">
-                <UserBubble {session} text={p.text} label={waitingFor(session.holding)} faded />
+                <UserBubble session={local} text={p.text} label={waitingFor(local?.holding ?? null)} faded />
             </div>
         {/each}
         {#if spoke?.problem}
@@ -338,24 +352,26 @@
             <div class="error">{#each linkedParts(session.error) as part, i (i)}{#if part.url}<a href={part.url} target="_blank" rel="noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}</div>
         {/if}
     </div>
-    {#if session.redoHead !== null || session.notice || (!isConfigured($settingsStore) && turn.runs.length > 0)}
+    {#if (local !== null && local.redoHead !== null) || session.notice || (!configured && turn.runs.length > 0)}
         <div class="pills">
-            {#if !isConfigured($settingsStore) && turn.runs.length > 0}
+            {#if !configured && turn.runs.length > 0}
                 <div class="pill">To carry on the conversation, choose a model. <button onclick={onSettings}>Settings</button></div>
             {/if}
-            {#if session.redoHead !== null}
-                <div class="pill">Undone: back where that turn began. <button onclick={() => act(() => session.redo())}>Redo</button></div>
+            {#if local !== null && local.redoHead !== null}
+                <div class="pill">Undone: back where that turn began. <button onclick={() => act(async () => local?.redo())}>Redo</button></div>
             {/if}
             {#if session.notice}
                 <div class="pill">{session.notice} <button class="quiet" onclick={() => (session.notice = null)} aria-label="Dismiss">✕</button></div>
             {/if}
         </div>
     {/if}
-    <BackgroundCalls {session} />
-    <DelegateStrip {session} />
+    {#if local !== null}
+        <BackgroundCalls session={local} />
+        <DelegateStrip session={local} />
+    {/if}
     {#if !spoke}
     <div class="delegate-bar">
-        <button onclick={() => studio.switchTo(/** @type {string} */ (session.parent))}>← back to {studio.sessions.find((s) => s.name === session.parent)?.title || session.parent}</button>
+        <button onclick={() => studio.switchTo(/** @type {string} */ (local?.parent))}>← back to {studio.sessions.find((s) => s.name === local?.parent)?.title || local?.parent}</button>
         <span>A delegate: {turn.busy ? 'working' : 'its transcript'}, read-only</span>
     </div>
     {:else}
