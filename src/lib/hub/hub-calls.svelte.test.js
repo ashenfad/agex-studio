@@ -1,0 +1,272 @@
+// @vitest-environment happy-dom
+// Compiled as for the page: on a server, effects never run.
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import { layout } from "../layout.svelte.js";
+import { MARKER, NO_CALL, SAID, liveCall } from "../persona-bridge.js";
+import { HubCalls } from "./hub-calls.svelte.js";
+
+beforeEach(() => vi.stubGlobal("sessionStorage", undefined));
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    liveCall.bridge = null;
+});
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+const text = (words) => ({ kind: "text", text: words });
+const run = (runId, prompt, reply, status = "completed", got = []) => ({ runId, status, messages: [
+    { role: "user", parts: [text(prompt)] },
+    ...got.map((content) => ({ role: "tool", parts: [{ kind: "tool_result", content }] })),
+    { role: "assistant", parts: [text(reply)] },
+] });
+const began = (runId) => ({ kind: "RunStarted", runId });
+const delivered = (words) => ({ kind: "Delivered", notes: [{ id: "n", kind: "principal", label: "", text: words }] });
+
+/** A call as the page has it, without a voice. */
+class Call {
+    active = $state(true);
+    phase = $state("live");
+    session = $state("one");
+    name = $state("Sabrina");
+}
+
+/** The page's sessions, without a store. */
+class Hub {
+    sync = new (class {
+        remote = $state.raw(null);
+        runs = [];
+        library = { runs: async () => this.runs };
+        bring = vi.fn(async () => {});
+    })();
+    sessions = $state.raw([{ name: "one", title: "First" }, { name: "two", title: "Second" }]);
+    current = $state.raw({ name: "one" });
+    name = "Desk";
+}
+
+function connection(fields = {}) {
+    const watches = new Map();
+    const ports = [];
+    return {
+        capabilities: ["sessions", "turns", "calls", "approvals", "activity"],
+        openSession: vi.fn(async () => {}),
+        live: null,
+        watch(name, listener) {
+            watches.set(name, listener);
+            listener({ type: "snapshot", live: this.live });
+            return () => watches.delete(name);
+        },
+        send: vi.fn(async () => ({ type: "started", runId: "r2" })),
+        approvals: vi.fn(async () => []),
+        activity: vi.fn(async () => ({ delegates: [], background: [], queued: [] })),
+        callToken: vi.fn(async () => "short"),
+        recap: vi.fn(async () => ({ fresh: true, text: "New." })),
+        recordCall: vi.fn(async () => {}),
+        callPort: vi.fn(async (name, voice) => {
+            const { port1, port2 } = new MessageChannel();
+            const got = [];
+            port1.onmessage = ({ data }) => got.push(data);
+            ports.push({ name, voice, got, port: port1 });
+            return port2;
+        }),
+        watches, ports,
+        emit: (name, update) => watches.get(name)?.(update),
+        ...fields,
+    };
+}
+
+async function open({ remote = connection(), runs = [run("r1", "Before", "Done before")] } = {}) {
+    const hub = new Hub();
+    hub.sync.runs = runs;
+    hub.sync.remote = remote;
+    const call = new Call();
+    const calls = new HubCalls(hub, call);
+    calls.deps.open();
+    onTestFinished($effect.root(() => calls.follow()));
+    const session = calls.session("one");
+    const told = [];
+    const leave = session.watchTurns((happening) => told.push(happening));
+    await settle();
+    /** Another connection, the last one gone. */
+    async function reconnect(next = connection(), away = () => {}) {
+        const old = hub.sync.remote;
+        hub.sync.remote = null;
+        old.capabilities = [];
+        await settle();
+        await away();
+        hub.sync.remote = next;
+        await settle();
+        return next;
+    }
+    return { hub, call, calls, session, told, leave, remote, reconnect };
+}
+
+it("sends what was asked as a message, and tells the turns as they come", async () => {
+    const f = await open();
+    await f.session.say("Make a clock");
+    expect(f.remote.send).toHaveBeenCalledWith("one", "Make a clock", expect.any(String));
+    f.remote.emit("one", { type: "started", prompt: "Make a clock" });
+    f.remote.emit("one", { type: "event", event: began("r2") });
+    await settle();
+    expect(f.session.running).toBe(true);
+    expect(await f.calls.deps.working("one")).toBe(true);
+    f.remote.emit("one", { type: "ended", status: "completed", reply: "It ticks.", error: null });
+    await settle();
+    expect(f.told).toEqual([
+        { type: "started", prompt: "Make a clock" },
+        { type: "event", event: began("r2") },
+        { type: "ended", status: "completed", reply: "It ticks.", error: null },
+    ]);
+    expect(await f.calls.deps.working("one")).toBe(false);
+    f.leave();
+    expect(f.remote.watches.size).toBe(0);
+});
+
+it("says why a message wasn't taken", async () => {
+    const f = await open({ remote: connection({ send: vi.fn(async () => ({ type: "not-sent", message: "Resume the turn first" })) }) });
+    await expect(f.session.say("Go")).rejects.toThrow("Resume the turn first");
+    expect(f.calls.session("gone")).toBeNull();
+});
+
+it("sends the same request again when the connection dropped before its answer", async () => {
+    const lost = connection();
+    lost.send = vi.fn(async () => {
+        lost.capabilities = [];
+        return { type: "error", message: "Hub disconnected" };
+    });
+    const f = await open({ remote: lost });
+    const said = f.session.say("Make a clock");
+    await settle();
+    const next = await f.reconnect();
+    await said;
+    expect(next.send.mock.calls).toEqual(lost.send.mock.calls);
+    expect(next.send).toHaveBeenCalledTimes(1);
+});
+
+it("tells what ended while the connection was away, once, from the record", async () => {
+    const asked = `${MARKER}\nPerson: make it blue`;
+    const f = await open();
+    f.remote.emit("one", { type: "started", prompt: "Make a clock" });
+    f.remote.emit("one", { type: "event", event: began("r2") });
+    await settle();
+    f.told.length = 0;
+    await f.reconnect(connection(), () => {
+        f.hub.sync.runs = [run("r1", "Before", "Done before"), run("r2", "Make a clock", "It's blue.", "completed", [`ok\n${asked}`]), run("r3", "And red", "", "failed")];
+    });
+    expect(f.hub.sync.bring).toHaveBeenCalledWith("one");
+    expect(f.told).toMatchObject([
+        { type: "event", event: { kind: "Delivered", notes: [{ kind: "mechanism", text: `ok\n${asked}` }] } },
+        { type: "ended", status: "completed", reply: "It's blue." },
+        { type: "started", prompt: "And red" },
+        { type: "ended", status: "failed" },
+    ]);
+    f.told.length = 0;
+    await f.reconnect();
+    expect(f.told).toEqual([]);
+});
+
+it("goes on with a turn still running after a drop, telling only what's new", async () => {
+    const f = await open();
+    f.remote.emit("one", { type: "started", prompt: "Make a clock" });
+    f.remote.emit("one", { type: "event", event: began("r2") });
+    f.remote.emit("one", { type: "event", event: delivered("first") });
+    await settle();
+    f.told.length = 0;
+    const next = connection({ live: { prompt: "Make a clock", events: [began("r2"), delivered("first"), delivered("second")] } });
+    await f.reconnect(next, () => { f.hub.sync.runs = [...f.hub.sync.runs, run("r2", "Make a clock", "", "interrupted")]; });
+    expect(f.told).toEqual([{ type: "event", event: delivered("second") }]);
+    next.emit("one", { type: "ended", status: "completed", reply: "Done.", error: null });
+    await settle();
+    expect(f.told.at(-1)).toMatchObject({ type: "ended", reply: "Done." });
+});
+
+it("says nothing of turns from before the call, or taken back during a drop", async () => {
+    const f = await open({ remote: connection({ live: { prompt: "Earlier", events: [began("r1")] } }) });
+    expect(f.told).toEqual([]);
+    expect(f.session.running).toBe(true);
+    await f.reconnect(connection(), () => { f.hub.sync.runs = [run("r0", "Older", "Old")]; });
+    expect(f.told).toEqual([{ type: "ended", status: "cancelled", reply: "", error: null }]);
+});
+
+it("does what the agent asks of the call, where the call is", async () => {
+    const f = await open();
+    const speak = vi.fn(() => SAID);
+    liveCall.bridge = /** @type {any} */ ({ speak });
+    const [line] = f.remote.ports;
+    expect(line).toMatchObject({ name: "one", voice: "Sabrina" });
+    line.port.postMessage({ id: "1", type: "say", text: "Ready." });
+    await settle();
+    expect(speak).toHaveBeenCalledWith(f.session, "Ready.");
+    layout.show("chat");
+    line.port.postMessage({ id: "2", type: "view", show: "split", hasApp: true });
+    await settle();
+    expect(layout.view).toBe("split");
+    f.hub.current = { name: "two" };
+    line.port.postMessage({ id: "3", type: "view", show: "chat", hasApp: true });
+    await settle();
+    expect(layout.view).toBe("split");
+    expect(line.got).toMatchObject([{ id: "1", text: SAID }, { id: "2", isError: false }, { id: "3", text: expect.stringContaining("another session") }]);
+
+    // Moved: a turn begun by then is still heard.
+    f.call.session = "two";
+    await settle();
+    expect(line.got.at(-1)).toEqual({ left: true });
+    expect(f.remote.ports[1]).toMatchObject({ name: "two" });
+    line.port.postMessage({ id: "4", type: "say", text: "Done here." });
+    await settle();
+    expect(line.got.at(-1)).toMatchObject({ id: "4", text: SAID });
+
+    // A new connection takes the call where it is now.
+    const next = await f.reconnect();
+    expect(next.ports.map((port) => port.name)).toEqual(["two"]);
+
+    liveCall.bridge = null;
+    next.ports[0].port.postMessage({ id: "5", type: "say", text: "Hello?" });
+    await settle();
+    expect(next.ports[0].got).toMatchObject([{ id: "5", text: NO_CALL }]);
+    f.call.active = false;
+    await settle();
+    expect(next.ports[0].got).toContainEqual({ type: "disconnect" });
+});
+
+it("tells the call of each question once, and of none after", async () => {
+    let questions = [{ id: "q1", kind: "sites", hostOnly: false, domains: ["a.example"] }];
+    const f = await open({ remote: connection({ approvals: vi.fn(async () => questions) }) });
+    const heard = [];
+    const { asks } = f.calls.deps;
+    asks.listen((name, ask) => heard.push([name, ask.kind, ask.id]));
+    expect(asks.asking.one).toMatchObject({ kind: "sites", domains: ["a.example"] });
+    questions = [{ id: "q2", kind: "handoff", hostOnly: true }];
+    await vi.waitFor(() => expect(heard).toEqual([["one", "host", "q2"]]), { timeout: 2000 });
+    await f.reconnect(connection({ approvals: vi.fn(async () => questions) }));
+    expect(heard).toHaveLength(1);
+    f.call.active = false;
+    await settle();
+    expect(asks.asking.one).toBeUndefined();
+});
+
+it("keeps a call that ended offline once the Hub is back", async () => {
+    const f = await open();
+    f.hub.sync.remote = null;
+    await settle();
+    const record = /** @type {any} */ ({ id: "call-a-b", lines: [] });
+    const kept = f.session.recordCall(record);
+    await settle();
+    const next = connection();
+    f.hub.sync.remote = next;
+    await kept;
+    expect(next.recordCall).toHaveBeenCalledWith("one", record, expect.any(String));
+});
+
+it("gets a token from the Hub, or says why not", async () => {
+    const f = await open();
+    expect(f.calls.why).toBe("");
+    expect(await f.calls.token()).toBe("short");
+    f.remote.callToken.mockRejectedValue(new Error("This Hub has no Phonic key."));
+    expect(await f.calls.check()).toEqual({ ok: false, text: "This Hub has no Phonic key." });
+    f.hub.sync.remote = connection({ capabilities: ["sessions", "turns"] });
+    expect(f.calls.why).toBe("Restart Desk on the latest version to call from here.");
+    f.hub.sync.remote = null;
+    expect(f.calls.why).toMatch(/^Reconnect/);
+    // Nobody waits for a recap: the voice says it couldn't catch up.
+    await expect(f.calls.deps.brief("one")).rejects.toThrow("isn’t connected");
+});

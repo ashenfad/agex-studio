@@ -4,12 +4,12 @@
      * Hub's share, with what only runs here (publishing, GitHub sync and
      * calls), and the settings for the model.
      */
-    import { onMount, tick, untrack } from 'svelte'
+    import { onMount } from 'svelte'
     import { errorText } from './lib/errors.js'
     import { layout } from './lib/layout.svelte.js'
     import { loadModels } from './lib/openrouter-models.js'
     import { loadPlanModels } from './lib/chatgpt-plan.js'
-    import { getSettings, settingsStore } from './lib/settings.js'
+    import { getSettings } from './lib/settings.js'
     import { appDbs } from './lib/app-db-clients.js'
     import AppPreview from './lib/AppPreview.svelte'
     import { installDevHook } from './lib/dev-hook.js'
@@ -24,19 +24,17 @@
     import { distribution } from './lib/distribution.svelte.js'
     import { studio } from './lib/studio.svelte.js'
     import { sync } from './lib/sync.svelte.js'
+    import CallAudio from './lib/CallAudio.svelte'
     import CallChip from './lib/CallChip.svelte'
+    import CallHeader from './lib/CallHeader.svelte'
+    import { CallView } from './lib/call-view.svelte.js'
     import PersonaPane from './lib/PersonaPane.svelte'
-    import PhoneIcon from './lib/PhoneIcon.svelte'
-    import { personaCall } from './lib/persona-call.svelte.js'
 
     /** @type {string | null} */
     let failed = $state(null)
     let showSettings = $state(false)
     /** The session list over the chat, on a narrow screen. */
     let drawerOpen = $state(false)
-    /** The app's pane on its own (full screen, or a phone's app pane):
-     *  the header steps aside, its bar holding the call and the way back. */
-    const appAlone = $derived(layout.appAlone)
 
     function openSettings() {
         drawerOpen = false
@@ -157,62 +155,14 @@
         return null
     })
 
-    /** Where the call's voice plays: kept while the call runs, whichever
-     *  session the person looks at. @type {HTMLAudioElement | undefined} */
-    let callAudio = $state()
-    $effect(() => {
-        if (callAudio) return personaCall.attachAudio(callAudio)
+    const call = new CallView({
+        shown: () => studio.current?.name ?? null,
+        titleOf: (name) => studio.sessions.find((s) => s.name === name)?.title || 'New session',
+        has: (name) => studio.opened(name) !== undefined,
+        leaving: (name) => studio.beingDeleted(name),
+        open: (name) => void studio.switchTo(name).catch((e) => console.warn("couldn't go back to the call's session:", e)),
     })
-    // the call holds while the person looks at another session
-    $effect(() => {
-        const name = studio.current?.name ?? null
-        untrack(() => personaCall.looking(name))
-    })
-    // a call whose session was deleted ends
-    $effect(() => {
-        const name = personaCall.session
-        if (!personaCall.active || personaCall.phase === 'ending' || name === null || studio.opened(name) !== undefined) return
-        untrack(() => void personaCall.hangUp("The call's session was deleted."))
-    })
-    /** The call shows in the call's session: while it runs, and after
-     *  an end the person didn't choose, with its transcript, until
-     *  closed. Hanging up closes it. */
-    const callHere = $derived(
-        !personaCall.closed &&
-            personaCall.session !== null &&
-            studio.current?.name === personaCall.session &&
-            (personaCall.active || personaCall.lines.length > 0 || personaCall.failure !== null || personaCall.ended !== null),
-    )
-    /** Each layout remembers its own display choice during this call. */
-    let expandedInStudio = $state(true)
-    let expandedInApp = $state(false)
-    const showCall = $derived(callHere && (appAlone ? expandedInApp : expandedInStudio))
-    const showChip = $derived(!showCall && (callHere || personaCall.active))
-    const callInHeader = $derived(!appAlone && showChip)
-    const callInBar = $derived(appAlone && showChip)
-
-    /** @param {string | null | undefined} name */
-    function startCall(name) {
-        if (name == null || personaCall.active) return
-        expandedInStudio = true
-        expandedInApp = false
-        void personaCall.start(name)
-    }
-
-    const restartCall = () => startCall(personaCall.session)
-
-    /** @type {HTMLButtonElement | undefined} */
-    let callToggle = $state()
-
-    async function toggleCallView() {
-        const focused = document.activeElement === callToggle
-        if (appAlone) expandedInApp = !expandedInApp
-        else expandedInStudio = !expandedInStudio
-        if (focused) {
-            await tick()
-            callToggle?.focus({ preventScroll: true })
-        }
-    }
+    call.follow()
 </script>
 
 {#if playing && fetchingGist}
@@ -223,26 +173,10 @@
         <button class="pill" onclick={() => (playing = false)} title="The conversation and files behind this app">agex studio · how it was made</button>
     </div>
 {:else}
-<Shell title={studio.current?.title ?? ''} mark={syncMark} calling={callInHeader} onSettings={openSettings} settingsTitle="Settings: the model, sync, publishing and keys for apps" bind:drawer={drawerOpen}>
+<Shell title={studio.current?.title ?? ''} mark={syncMark} calling={call.inHeader} onSettings={openSettings} settingsTitle="Settings: the model, sync, publishing and keys for apps" bind:drawer={drawerOpen}>
     {#snippet list(onPicked)}<SessionList {onPicked} />{/snippet}
-    {#snippet actions()}
-        {#if callInHeader}
-            <CallChip toggleView={callHere ? callViewToggle : undefined} onRestart={restartCall} />
-        {:else if !personaCall.active && $settingsStore.personaCalls}
-            <button
-                class="icon"
-                onclick={() => startCall(studio.current?.name)}
-                disabled={studio.current === null}
-                aria-label="Start a call about this session"
-                title="Talk instead of typing: a call with a live persona about this session"
-            >
-                <PhoneIcon />
-            </button>
-        {/if}
-    {/snippet}
-    {#if showCall}
-        <PersonaPane toggleView={callViewToggle} onRestart={restartCall} />
-    {/if}
+    {#snippet actions()}<CallHeader view={call} />{/snippet}
+    {#if call.expanded}<PersonaPane view={call} />{/if}
     {#if failed}
         <p class="note">The store couldn't open: {failed}</p>
     {:else if studio.current === null}
@@ -251,81 +185,20 @@
         {#if opening}
             <p class="note warn">The published session couldn't be opened: {opening}</p>
         {/if}
-        <SessionPane session={studio.current} onSettings={openSettings} call={callInBar ? callChip : undefined} />
+        <SessionPane session={studio.current} onSettings={openSettings} call={call.inBar ? callChip : undefined} />
     {/if}
 </Shell>
 {/if}
 
-{#snippet callChip()}
-    <CallChip bar toggleView={callHere ? callViewToggle : undefined} onRestart={restartCall} />
-{/snippet}
+{#snippet callChip()}<CallChip bar view={call} />{/snippet}
 
-{#snippet callViewToggle()}
-    {@const label = showCall ? 'Minimize call' : 'Expand call'}
-    <button
-        type="button"
-        class="call-toggle"
-        class:compact={!showCall}
-        bind:this={callToggle}
-        onclick={toggleCallView}
-        aria-label={label}
-        aria-expanded={showCall}
-        title={label}
-    >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d={showCall ? 'm6 9 6 6 6-6' : 'm6 15 6-6 6 6'} />
-        </svg>
-    </button>
-{/snippet}
-
-{#if personaCall.active}
-    <!-- the call's voice, heard from any session -->
-    <audio bind:this={callAudio} autoplay></audio>
-{/if}
+<CallAudio />
 
 {#if showSettings}
     <SettingsDialog onClose={() => (showSettings = false)} />
 {/if}
 
 <style>
-    .icon {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 2rem;
-        height: 2rem;
-        background: none;
-        border: none;
-        border-radius: 6px;
-        color: var(--text-muted);
-        font-size: 1.05rem;
-        cursor: pointer;
-    }
-    .icon:hover {
-        color: var(--text);
-        background: var(--surface-hover);
-    }
-    .call-toggle {
-        display: inline-flex;
-        flex: none;
-        align-items: center;
-        justify-content: center;
-        width: 1.75rem;
-        height: 1.75rem;
-        border: 1px solid var(--border);
-        border-radius: 6px;
-        background: transparent;
-        color: var(--text);
-        cursor: pointer;
-    }
-    .call-toggle.compact {
-        width: 1.45rem;
-        height: 1.45rem;
-        border-radius: 999px;
-    }
-    .call-toggle:hover {
-        background: var(--surface-hover);
-    }
     .note {
         padding: 1rem;
         color: var(--text-muted);

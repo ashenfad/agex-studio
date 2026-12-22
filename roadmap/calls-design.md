@@ -459,6 +459,28 @@ over a WebSocket, billed by the minute. A real call on it went well.
   not exercised); a real builder's minutes-long hand-offs; voices other
   than Sabrina; Safari.
 
+## Calls about a Hub's sessions
+
+At `/hub/` the call is the same (`PersonaCall`, the bridge, the band and
+chip), on Phonic. The audio stays between the device and Phonic, and the
+rest goes to the Hub (`headless/calls.mjs`, `hub/hub-calls.svelte.js`):
+
+- **The Hub mints.** It holds `PHONIC_API_KEY` and makes each call a
+  token, as the helper does. The token is read, never a mutation, so it
+  stays out of the request ledger.
+- **A hand-off is a message**, sent under one request ID however often
+  the connection drops. Its session's turns are followed whichever
+  session shows. What ended during a drop is told from the record.
+- **`say` and `view` reach the device over a port** it holds open while
+  the call is about the session. A turn has them if the port is open as
+  it starts. The port closes with the connection, and the agent is then
+  told that nothing was said. The latest device on a call takes over.
+- **The Hub makes the recap and keeps the call**, on the session's model
+  and in its workspace. A call that ends offline is kept once the Hub is
+  back, if the page is still open.
+- **Sites are allowed on screen only.** The Hub can't take one back, so
+  an undo would have nothing to do.
+
 ## Open questions
 
 - **How long a hand-off waits.** Nuance says nothing of how long a

@@ -58,7 +58,7 @@ agex.studio connects out only when you choose to:
   what the session's agent says it did, to OpenAI (api.openai.com),
   started with the OpenAI API key you've supplied. A call on Nuance
   Live sends them to Nuance, and a call on Phonic to Phonic
-  (api.phonic.ai), each started with a token the local helper mints
+  (api.phonic.ai), each started with a token the local helper (or your Hub) mints
   with your key for that service. Their policies govern that traffic.
   See [Voice calls](#calls).
 - **Web search, page reading and media.** When the agent searches

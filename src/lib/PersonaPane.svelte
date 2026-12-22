@@ -12,10 +12,11 @@
     import { personaCall } from './persona-call.svelte.js'
     import { FEW_SITES } from './call-asks.js'
     import CallMic from './CallMic.svelte'
+    import CallToggle from './CallToggle.svelte'
     import VoiceMark from './VoiceMark.svelte'
 
-    /** @type {{ toggleView: import('svelte').Snippet, onRestart: () => void }} */
-    let { toggleView, onRestart } = $props()
+    /** @type {{ view: import('./call-view.svelte.js').CallView }} */
+    let { view } = $props()
 
     /** @type {HTMLVideoElement | undefined} */
     let video = $state()
@@ -87,12 +88,12 @@
             {/each}
         </ol>
         <div class="controls">
-            {@render toggleView()}
+            <CallToggle {view} />
             {#if personaCall.active}
                 <CallMic />
                 <button class="btn hang" onclick={() => personaCall.hangUp()} disabled={personaCall.phase === 'ending'}>Hang up</button>
             {:else}
-                <button class="btn" onclick={onRestart}>Call again</button>
+                <button class="btn" onclick={() => view.restart()}>Call again</button>
                 <button class="btn secondary" onclick={() => personaCall.dismiss()}>Close</button>
             {/if}
             {#if personaCall.allowed}

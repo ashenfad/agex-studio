@@ -12,6 +12,9 @@ import { ReplicaSync, rememberedHub } from "./replica-sync.svelte.js";
 import { SessionDb, knownDbs } from "./session-db.js";
 import { titleOf } from "./title.js";
 
+/** What a session's row says while it's forked, which leaves it as it is. */
+export const FORKING = "Creating fork…";
+
 /**
  * A Hub's sessions as the list shows them: those downloaded to this
  * device, newest first, and the rest, which stay on the Hub until asked
@@ -337,6 +340,12 @@ export class HubSessions {
             this.#tell(`Couldn’t empty the trash. ${errorText(error)}`, true);
         }
         await this.sync.refresh();
+    }
+
+    /** Whether it's on its way out of the list. @param {string} name */
+    leaving(name) {
+        const doing = this.doing.get(name);
+        return doing !== undefined && doing !== FORKING;
     }
 
     /** What a download's row says. @param {string} name */
