@@ -274,7 +274,7 @@ export class HubSession {
     }
 
     /** What its app runs on, while a preview shows it. */
-    app() { return new HubApp(this, this.#hub.sync.roster?.id ?? "", () => this.#hub.sync.library); }
+    app() { return new HubApp(this, this.#hub.id, () => this.#hub.sync.library); }
 
     /** @param {(remote: RemoteHub, runId: string) => Promise<void>} act */
     async #settle(act) {
@@ -551,7 +551,6 @@ export class HubDelegate {
     /** @param {string} path */
     readPart(path) { return this.readFile(path.replace(/^\/workspace\//, "")); }
 
-    openDelegate() {}
     unsend() {}
     async refreshFiles() {}
     /** @returns {Promise<never>} */

@@ -348,3 +348,28 @@ it("reads the running turn's plots from the Hub, and earlier ones from the copy"
     expect(sync.library.readFile).toHaveBeenCalledTimes(2);
     stop();
 });
+
+it("keeps an app's connection when only the Hub's list changes", async () => {
+    const { sync, session, stop } = open();
+    const made = [];
+    const leave = $effect.root(() => {
+        const host = $derived(session.app());
+        $effect(() => { made.push(host); });
+    });
+    await settle();
+    sync.roster = { ...sync.roster, sessions: [...sync.roster.sessions, { name: "two", title: "Second", updatedAt: 9 }] };
+    await settle();
+    expect(made).toHaveLength(1);
+    sync.roster = { ...sync.roster, id: "another" };
+    await settle();
+    expect(made).toHaveLength(2);
+    leave();
+    stop();
+});
+
+it("offers no way to a delegate's own delegate, which can't be opened from here", () => {
+    const { session, stop } = open();
+    session.openDelegate("one.scout");
+    expect(/** @type {import("../session-view.js").SessionView} */ (session.delegate).openDelegate).toBeUndefined();
+    stop();
+});
