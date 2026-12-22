@@ -15,6 +15,18 @@ import { workspaceActions } from "./workspace.js";
  *   modelOptions(name: string): ModelOptions | Promise<ModelOptions>,
  *   chooseModel(name: string, spec: string, revision: string): ModelOptions | Promise<ModelOptions>
  * }} Models */
+/** Whole sessions, open on this port or not.
+ * @typedef {import("./contract.js").SessionSummary & { trashedAt: number }} Trashed
+ * @typedef {{
+ *   createSession(): Promise<string>,
+ *   renameSession(name: string, title: string): Promise<void>,
+ *   forkSession(name: string, inherit: string): Promise<string>,
+ *   trash(): Promise<{ sessions: Trashed[], gone: string[] }>,
+ *   trashSession(name: string): Promise<void>,
+ *   restoreSession(name: string): Promise<void>,
+ *   emptyTrash(names: string[]): Promise<void>,
+ *   redo(name: string, head: string): Promise<string>
+ * }} Manage */
 /**
  * The runtime must check the expected interrupted run under the session
  * lock when admitting resume or abandon. The port only checks the wire
@@ -67,6 +79,7 @@ export class PortHost {
     #workspace;
     #controls;
     #models;
+    #manage;
     #replicas;
     #limit;
     #ledger;
@@ -77,12 +90,13 @@ export class PortHost {
     #closed = false;
 
     /** @param {HostStudio} studio
-     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, models?: Models, replicas?: Replicas, replayLimit?: number }} [options] */
-    constructor(studio, { ledger = new RequestLedger(), controls = {}, models, replicas, replayLimit = 256 } = {}) {
+     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, models?: Models, manage?: Manage, replicas?: Replicas, replayLimit?: number }} [options] */
+    constructor(studio, { ledger = new RequestLedger(), controls = {}, models, manage, replicas, replayLimit = 256 } = {}) {
         this.#studio = studio;
         this.#workspace = workspaceActions(studio);
         this.#controls = controls;
         this.#models = models;
+        this.#manage = manage;
         this.#replicas = replicas;
         this.#ledger = ledger;
         this.#limit = replayLimit;
@@ -114,6 +128,7 @@ export class PortHost {
         const offered = capabilities.filter((capability) => {
             switch (capability) {
                 case "replicas": return !!this.#replicas;
+                case "manage": return capabilities.includes("sessions") && !!this.#manage;
                 case "models": return capabilities.includes("sessions") && typeof this.#models?.modelOptions === "function"
                     && typeof this.#models?.chooseModel === "function";
                 case "approvals": return this.#controls.approvals && this.#controls.answer;
@@ -159,6 +174,10 @@ export class PortHost {
                 watches.delete(id);
                 return;
             }
+            const managed = this.#managed(call);
+            if (managed) {
+                return mutation ? this.#ledger.run(/** @type {string} */ (requestId), { method, name, args }, managed) : managed();
+            }
             const entry = this.#sessions.get(name);
             if (!entry || opened.get(name) !== entry.chat || this.#studio.opened(name) !== entry.chat ||
                 !entry.chat.ws || this.#studio.beingDeleted(name)) throw new Error("open the session first");
@@ -192,6 +211,22 @@ export class PortHost {
         return dispose;
     }
 
+    /** One for a whole session, which needn't be open on this port.
+     * @param {Call} call @returns {(() => Promise<any>) | null} */
+    #managed({ method, name, args: [a] }) {
+        const manage = this.#manage;
+        switch (method) {
+            case "createSession": return async () => manage.createSession();
+            case "renameSession": return async () => manage.renameSession(name, a);
+            case "forkSession": return async () => manage.forkSession(name, a);
+            case "trash": return async () => manage.trash();
+            case "trashSession": return async () => manage.trashSession(name);
+            case "restoreSession": return async () => manage.restoreSession(name);
+            case "emptyTrash": return async () => manage.emptyTrash(a);
+            default: return null;
+        }
+    }
+
     /** @param {Call} call @param {TurnJournal} journal */
     async #operate({ method, name, requestId, args: [a, b, c] }, journal) {
         const hub = this.#studio.hub;
@@ -210,6 +245,7 @@ export class PortHost {
             case "readFile": return this.#workspace.readFile(name, a);
             case "fork": return this.#workspace.fork(name, a, b);
             case "undo": return this.#workspace.undo(name, a, b);
+            case "redo": return this.#manage.redo(name, a);
             case "approvals": return this.#controls.approvals(name);
             case "answer": return this.#controls.answer(name, a, b);
             case "schedules": return this.#controls.schedules(name);

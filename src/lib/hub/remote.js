@@ -2,7 +2,7 @@ import { cborCodec } from "@agex-ts/kvgit";
 import { decodePack } from "@agex-ts/kvgit/github";
 import { errorText } from "../errors.js";
 import { sendFailure } from "./contract.js";
-import { VERSION, checkCall, negotiate } from "./protocol.js";
+import { LATER, VERSION, checkCall, negotiate } from "./protocol.js";
 
 /** @typedef {import("./journal.js").Frame} Frame */
 /** @typedef {import("./contract.js").Observation} Observation */
@@ -10,6 +10,7 @@ import { VERSION, checkCall, negotiate } from "./protocol.js";
 /** @typedef {import("./contract.js").Hub} Hub */
 /** @typedef {ReturnType<typeof import("./workspace.js").workspaceActions>} Workspace */
 /** @typedef {ReturnType<typeof import("./controls.js").controlActions>} Controls */
+/** @typedef {import("./port-host.js").Manage} Manage */
 
 /** @typedef {{
  *   providers: {id: string, label: string, models: string[]}[],
@@ -71,7 +72,7 @@ export class RemoteHub {
         };
 
         try {
-            const hello = { type: "hello", version: VERSION, hubId, requires, supports: ["models"] };
+            const hello = { type: "hello", version: VERSION, hubId, requires, supports: LATER };
             const welcome = await this.#request("", hello);
             if (port !== this.#port) throw new Error("disconnected");
             this.#peer = negotiate(welcome.hubId, welcome.capabilities, { ...hello, version: welcome.version });
@@ -318,6 +319,27 @@ export class RemoteHub {
     fork(name, title, head, id = crypto.randomUUID()) { return this.#call("fork", name, [title, head], id); }
     /** @param {string} name @param {string} runId @param {string} head @param {string} [id] @returns {ReturnType<Workspace["undo"]>} */
     undo(name, runId, head, id = crypto.randomUUID()) { return this.#call("undo", name, [runId, head], id); }
+    /** Take back the undo that left the session at `head`.
+     * @param {string} name @param {string} head @param {string} [id] @returns {Promise<string>} */
+    redo(name, head, id = crypto.randomUUID()) { return this.#call("redo", name, [head], id); }
+
+    /** A new, empty session's name. @param {string} [id] @returns {ReturnType<Manage["createSession"]>} */
+    createSession(id = crypto.randomUUID()) { return this.#call("createSession", "", [], id); }
+    /** @param {string} name @param {string} title @param {string} [id] @returns {ReturnType<Manage["renameSession"]>} */
+    renameSession(name, title, id = crypto.randomUUID()) { return this.#call("renameSession", name, [title], id); }
+    /** With its history, as it is now, or only its files. The fork's name.
+     * @param {string} name @param {"full" | "compact" | "fresh"} inherit @param {string} [id] @returns {ReturnType<Manage["forkSession"]>} */
+    forkSession(name, inherit, id = crypto.randomUUID()) { return this.#call("forkSession", name, [inherit], id); }
+    /** @returns {ReturnType<Manage["trash"]>} */
+    trash() { return this.#call("trash", ""); }
+    /** @param {string} name @param {string} [id] @returns {ReturnType<Manage["trashSession"]>} */
+    trashSession(name, id = crypto.randomUUID()) { return this.#call("trashSession", name, [], id); }
+    /** @param {string} name @param {string} [id] @returns {ReturnType<Manage["restoreSession"]>} */
+    restoreSession(name, id = crypto.randomUUID()) { return this.#call("restoreSession", name, [], id); }
+    /** For good, on every device: the ones the person was shown.
+     * @param {string[]} names @param {string} [id] @returns {ReturnType<Manage["emptyTrash"]>} */
+    emptyTrash(names, id = crypto.randomUUID()) { return this.#call("emptyTrash", "", [names], id); }
+
     /** @param {string} name @returns {ReturnType<Controls["approvals"]>} */
     approvals(name) { return this.#call("approvals", name); }
     /** @param {string} name @param {string} key @param {boolean} allowed @param {string} [id] @returns {ReturnType<Controls["answer"]>} */

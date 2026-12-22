@@ -39,6 +39,10 @@ export class ScheduleHolds {
     // turn into permission to dispatch.
     hold = (name, spec) => reason(this.paused, !!this.#find.get(name, spec.name));
 
+    forget(name) {
+        if (name) this.#db.prepare("DELETE FROM holds WHERE session = ?").run(name);
+    }
+
     set(name, job, paused) {
         if (paused) this.#db.prepare("INSERT OR IGNORE INTO holds VALUES (?, ?)").run(name, job);
         else this.#db.prepare("DELETE FROM holds WHERE session = ? AND job = ?").run(name, job);

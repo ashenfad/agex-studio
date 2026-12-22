@@ -1,27 +1,33 @@
 // The Hub owns one log per database. Session names and grants come from
 // trusted Hub code. A Spoke receives only a scoped M3 exchange port.
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Repo } from "@agex-ts/kvgit";
-import { openLog } from "@agex-ts/kvsql";
+import { deleteLog, openLog } from "@agex-ts/kvsql";
 import { NodeDirectory } from "@agex-ts/kvsql/node";
 import { hostFactory, typedHost } from "@agex-ts/world";
 import { DatabaseTools, dbMethods } from "../../src/lib/agent-db-core.js";
-import { dbBranch, dbOf, ensureDb } from "../../src/lib/app-db.js";
+import { dbBranch, dbOf, dropDbRecord, ensureDb, nameDb, newDbId, unlinkDb } from "../../src/lib/app-db.js";
 import { announceDbChange } from "../../src/lib/hub/db-notices.js";
 import { serveGrantedDatabase } from "../../src/lib/hub/db-port.js";
 import { identifier } from "../../src/lib/hub/protocol.js";
 
+const isDatabase = ref => /^db-[0-9a-f]{16}$/.test(ref.id) && ref.branch === dbBranch(ref.id);
+
 export class HubDatabases {
     #root;
+    #trashed;
     #store;
     #hubId;
     #opening = new Map();
     #registry = Promise.resolve();
-    #connections = new Set();
+    /** What ends each device's connection, and the session it was for. */
+    #connections = new Map();
     #pending = new Set();
     #closing;
 
-    constructor({ directory, store, identity }) {
+    constructor({ directory, store, identity, trash }) {
+        this.#trashed = trash?.has ?? (() => false);
         this.#root = join(directory, "databases");
         this.#store = store;
         this.#hubId = identity.id;
@@ -34,17 +40,21 @@ export class HubDatabases {
         return task.finally(() => this.#pending.delete(task));
     }
 
+    // Different sessions can mint their first database at the same time.
+    // The registry has one shared head. Leave the lock before opening files.
+    #registered(work) {
+        const done = this.#registry.then(work);
+        this.#registry = done.catch(() => {});
+        return done;
+    }
+
     async #resolve(session, grant) {
         if (!identifier(session) || /[.@/]/.test(session) || !await this.#store.repo.branches.has(session)) {
             throw new Error("Unknown Studio session");
         }
-        // Different sessions can mint their first database at the same time.
-        // The registry has one shared head. Leave the lock before opening files.
-        const lookup = this.#registry.then(() => grant ? dbOf(this.#store, session) : ensureDb(this.#store, session));
-        this.#registry = lookup.catch(() => {});
-        const ref = await lookup;
-        if (!ref || !/^db-[0-9a-f]{16}$/.test(ref.id) || ref.branch !== dbBranch(ref.id)
-            || (grant && (grant.hubId !== this.#hubId || grant.databaseId !== ref.id))) {
+        if (this.#trashed(session)) throw new Error("This session is in the Hub’s trash.");
+        const ref = await this.#registered(() => grant ? dbOf(this.#store, session) : ensureDb(this.#store, session));
+        if (!ref || !isDatabase(ref) || (grant && (grant.hubId !== this.#hubId || grant.databaseId !== ref.id))) {
             throw new Error("Invalid Studio database grant");
         }
         let opening = this.#opening.get(ref.id);
@@ -91,6 +101,12 @@ export class HubDatabases {
         };
         return {
             client,
+            // Transactions not flushed yet included. The copy's log starts
+            // where this one stands, so later writes to either stay its own.
+            copy: async ref => log.copy({
+                dir: await NodeDirectory.at(join(this.#root, ref.id)), name: "app.db", repo, branch: ref.branch,
+            }),
+            exclusive: work => exclusive(key, work),
             portOptions: { repo, exclusive, key, db: {
                 info, flush: () => log.flush(), rebase: head => log.rebase(head),
             } },
@@ -124,12 +140,60 @@ export class HubDatabases {
             const stop = serveGrantedDatabase(port, {
                 ...portOptions, hubId, databaseId, onClose: () => this.#connections.delete(stop),
             });
-            this.#connections.add(stop);
+            this.#connections.set(stop, session);
             return stop;
         }).catch(error => {
             port.close();
             throw error;
         }).finally(() => port.removeEventListener("close", disconnect));
+    }
+
+    /** Session `name` is going to the trash. Its data stays, but installed
+     *  apps can't reach it until the session is back. */
+    disconnect(name) {
+        for (const [stop, session] of [...this.#connections]) if (session === name) stop();
+    }
+
+    /** Fork `to`, not made yet, gets a copy of `from`'s data, if any.
+     *  Returns what discards it again. */
+    copyTo(from, to) {
+        return this.#start(async () => {
+            if (!await this.#registered(() => dbOf(this.#store, from))) return async () => {};
+            const source = await this.#resolve(from);
+            const id = newDbId();
+            const ref = { id, branch: dbBranch(id) };
+            try {
+                await source.exclusive(() => source.copy(ref));
+                await this.#registered(() => nameDb(this.#store, to, ref));
+            } catch (error) {
+                await this.#erase(ref);
+                throw error;
+            }
+            return () => this.forget(to);
+        });
+    }
+
+    /** Session `name` is gone for good. So is its data, unless another
+     *  session shares it. */
+    forget(name) {
+        return this.#start(async () => {
+            const unlinked = await this.#registered(() => unlinkDb(this.#store, name));
+            if (!unlinked || unlinked.named) return;
+            const { ref } = unlinked;
+            // Its ID names a directory.
+            if (!isDatabase(ref)) throw new Error("Invalid Studio database");
+            const open = this.#opening.get(ref.id);
+            this.#opening.delete(ref.id);
+            await (await open?.catch(() => null))?.close();
+            await this.#erase(ref);
+            await this.#registered(() => dropDbRecord(this.#store, ref.id));
+        });
+    }
+
+    async #erase({ id, branch }) {
+        const repo = await Repo.open(this.#store.repo.store, { codec: "bytes" });
+        await deleteLog(repo, branch);
+        await rm(join(this.#root, id), { recursive: true, force: true });
     }
 
     close() {
@@ -138,7 +202,7 @@ export class HubDatabases {
 
     async #shutdown() {
         await Promise.allSettled(this.#pending);
-        for (const stop of this.#connections) stop();
+        for (const stop of [...this.#connections.keys()]) stop();
         const results = await Promise.allSettled([...this.#opening.values()].map(async open => (await open).close()));
         const failed = results.find(result => result.status === "rejected");
         if (failed) throw failed.reason;

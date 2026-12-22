@@ -3,9 +3,11 @@
 import { Wake, scheduleCommands } from "@agex-ts/world";
 import { Agent, RunStream, ScriptedProvider, Session, readRuns } from "agex-ts";
 import { sessionSummary } from "../src/lib/hub/contract.js";
-import { metaOf, PLANE } from "../src/lib/store.js";
+import { metaOf, newName, PLANE, settleFork } from "../src/lib/store.js";
+import { snapshotBranch } from "../src/lib/snapshot.js";
 
 const prefix = "studio/checkpoints/";
+const TITLE_LIMIT = 200;
 const encode = value => new TextEncoder().encode(JSON.stringify(value));
 const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
 
@@ -36,6 +38,8 @@ class Chat {
     #bindModel;
     #modelReady;
     #waiting = false;
+    /** What the last undo took away, while nothing has followed it. */
+    #undone = null;
 
     constructor(ws, session, calls, ledger, background, { bindModel, modelReady } = {}) {
         this.#bindModel = bindModel;
@@ -113,21 +117,79 @@ class Chat {
         return apply();
     }
 
-    async abandon(runId) {
-        if (this.#active || this.#blocked) throw new Error("Session unavailable");
-        const action = {};
+    get busy() { return !!this.#active; }
+
+    // Take the turn's place, so none starts meanwhile.
+    async hold(work) {
+        if (this.#closing || this.#blocked) throw new Error("Session unavailable");
+        if (this.#active) throw new Error("A turn is running in this session. Stop it or wait for it to finish.");
+        const action = { held: true };
         this.#active = action;
         this.#generation++;
         try {
-            action.done = (async () => {
-                assertCurrent((await this.session.runs()).at(-1), runId);
-                await this.session.abandon("set aside by the owner");
-            })();
-            await action.done;
-            this.#emit({ type: "ended", status: "failed", reply: "", error: null });
+            action.done = work();
+            return await action.done;
         } finally {
             this.#active = null;
         }
+    }
+
+    async abandon(runId) {
+        await this.hold(async () => {
+            assertCurrent((await this.session.runs()).at(-1), runId);
+            await this.session.abandon("set aside by the owner");
+        });
+        this.#emit({ type: "ended", status: "failed", reply: "", error: null });
+    }
+
+    /** Every viewer reads the history again.
+     * @param {string} commit */
+    async #checkout(commit) {
+        await this.ws.checkout(commit);
+        // What follows is the owner's. Don't wake over it.
+        await this.#wake.ended("cancelled");
+    }
+
+    /** Back to where run `runId` began, taking the later ones with it. */
+    async undo(runId, check) {
+        const head = await this.hold(async () => {
+            await check(this.ws);
+            if (!(await this.session.runs()).some(run => run.runId === runId)) throw new Error("Unknown run");
+            const turn = await this.ws.plane(PLANE).get("turns/" + runId);
+            if (!turn?.before) throw new Error("This turn’s starting point isn’t recorded, so it can’t be undone.");
+            const from = this.ws.head;
+            await this.#checkout(turn.before);
+            this.#undone = { from, at: this.ws.head };
+            return this.ws.head;
+        });
+        this.#emit({ type: "ended", status: "cancelled", reply: "", error: null });
+        return head;
+    }
+
+    /** Take back the undo that left the session at `head`. */
+    async redo(head) {
+        const next = await this.hold(async () => {
+            const undone = this.#undone;
+            if (!undone || undone.at !== head || this.ws.head !== head) throw new Error("There’s nothing to redo. The session has moved on.");
+            await this.#checkout(undone.from);
+            this.#undone = null;
+            return this.ws.head;
+        });
+        this.#emit({ type: "ended", status: "cancelled", reply: "", error: null });
+        return next;
+    }
+
+    // Beside a turn, whose commits take it in too. Not beside an undo,
+    // which moves the workspace under it.
+    async rename(title) {
+        while (this.#active?.held) await this.#active.done?.catch(() => {});
+        if (this.#closing || this.#blocked) throw new Error("Session unavailable");
+        const plane = this.ws.plane(PLANE);
+        const next = { ...await plane.get("meta"), title, named: true, updatedAt: Date.now() };
+        // The turn starting now writes the record it read before this one.
+        if (this.#active) this.#active.meta = next;
+        plane.set("meta", next);
+        await this.ws.autoCommit({ tool: "studio.rename" });
     }
 
     // A tick, a new note and a reconnect may coincide. Do not hold the
@@ -185,7 +247,8 @@ class Chat {
             if (resumeId !== undefined) assertCurrent(last, resumeId);
             else if (last?.status === "interrupted") throw new Error("Resume or abandon the interrupted turn first");
             if (this.#closing) throw new Error("Hub closing");
-            const meta = await metaOf(this.ws);
+            const meta = await this.ws.plane(PLANE).get("meta");
+            turn.meta ??= meta ?? {};
             if (this.#closing) throw new Error("Hub closing");
             // Bind once for all model calls in this run. An unavailable
             // selection must leave the inbox and wake allowance intact.
@@ -200,6 +263,7 @@ class Chat {
                 if (event.kind === "RunStarted" && resumeId === undefined) {
                     const plane = this.ws.plane(PLANE);
                     const now = Date.now();
+                    const { meta } = turn;
                     plane.set("turns/" + event.runId, { before: this.ws.head, at: now });
                     plane.set("meta", { ...meta, updatedAt: now, createdAt: meta.createdAt || now,
                         title: meta.title || prompt.slice(0, 80) });
@@ -238,7 +302,7 @@ class Chat {
     }
 }
 
-export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, browser, allowedSites = [], apps, approvals, background }) {
+export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, browser, allowedSites = [], apps, approvals, background, trash }) {
     if (typeof Session.prototype.recover !== "function") throw new Error("Session recovery requires agex-ts 0.15.2 or newer");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
@@ -291,6 +355,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
     async function open(name) {
         if (closed) throw new Error("Hub closed");
         if (chats.has(name)) return chats.get(name);
+        if (trash?.has(name)) throw new Error("This session is in the Hub’s trash.");
         if (!opening.has(name)) opening.set(name, create(name).finally(() => opening.delete(name)));
         return opening.get(name);
     }
@@ -300,14 +365,14 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
         return chats.get(name);
     }
 
-    const names = async () => (await store.sessions()).filter(name => !name.includes("."));
+    const names = async () => (await store.sessions()).filter(name => !name.includes(".") && !trash?.has(name));
 
     // Discover all top-level sessions independently of any port or view.
     async function workspaces() {
         const active = [];
         for (const name of await names()) {
             try { active.push((await open(name)).ws); }
-            catch (error) { console.warn("Unable to open scheduled session", name, error); }
+            catch (error) { if (!trash?.has(name)) console.warn("Unable to open scheduled session", name, error); }
         }
         return active;
     }
@@ -333,6 +398,94 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
         },
     };
 
+    /** @param {string} name */
+    async function known(name) {
+        if (!await store.exists(name)) throw new Error("No such session");
+        if (trash?.has(name)) throw new Error("This session is in the Hub’s trash.");
+    }
+
+    async function start() {
+        const name = newName();
+        const ws = await store.open(name);
+        try {
+            const now = Date.now();
+            ws.plane(PLANE).set("meta", { title: "", createdAt: now, updatedAt: now });
+            await ws.autoCommit({ tool: "studio.create" });
+        } finally {
+            await ws.close();
+        }
+        return name;
+    }
+
+    async function rename(name, title) {
+        const next = title.trim().slice(0, TITLE_LIMIT);
+        if (!next) throw new Error("Enter a name for the session.");
+        await known(name);
+        await (await open(name)).rename(next);
+    }
+
+    // `copyState` gives the fork what's kept outside the workspace, before
+    // it exists, so nothing can open it without its own app data.
+    async function fork(name, inherit, copyState) {
+        await known(name);
+        const suffix = { full: "fork", compact: "compact", fresh: "files" }[inherit];
+        if (!suffix) throw new Error("Unknown kind of fork");
+        const to = newName();
+        const chat = await open(name);
+        await chat.hold(async () => {
+            const { ws } = chat;
+            const title = `${(await metaOf(ws)).title || "Untitled"} (${suffix})`;
+            const discard = await copyState(to);
+            try {
+                if (ws.uncommitted) await ws.commit({ tool: "studio.fork" });
+                const now = Date.now();
+                const child = inherit === "compact" ? await compacted(ws, to) : await ws.fork(to, { inherit });
+                try { await settleFork(child, { title, createdAt: now, updatedAt: now }, undefined, "studio.fork"); }
+                finally { await child.close(); }
+            } catch (error) {
+                if (await store.exists(to)) await store.delete(to);
+                await discard();
+                throw error;
+            }
+        });
+        return to;
+    }
+
+    /** The session as it is now, without the history behind it. */
+    async function compacted(ws, to) {
+        const snapshot = `${ws.session}.snapshot-${crypto.randomUUID().slice(0, 8)}`;
+        await snapshotBranch(store, ws.head, snapshot, { session: ws.session });
+        try {
+            const from = await store.open(snapshot);
+            try { return await from.fork(to, { inherit: "full" }); }
+            finally { await from.close(); }
+        } finally {
+            await store.repo.branches.delete(snapshot);
+        }
+    }
+
+    // The caller has recorded that it's leaving, so nothing opens it again.
+    // `drain` stops its scheduled work, which uses the same workspace.
+    async function retire(name, drain) {
+        await opening.get(name)?.catch(() => {});
+        const chat = chats.get(name);
+        if (!chat) return;
+        chat.session.cancel();
+        try {
+            await drain(chat.ws);
+        } finally {
+            await chat.close();
+            chats.delete(name);
+        }
+    }
+
+    /** For good, with its delegates' and its calls' sessions. */
+    async function erase(name) {
+        const doomed = (await store.sessions()).filter(other => other === name || other.startsWith(name + "."));
+        if (doomed.length) await store.delete(doomed);
+        await store.repo.store.remove(prefix + name);
+    }
+
     async function close() {
         closed = true;
         await Promise.allSettled(opening.values());
@@ -349,10 +502,20 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             if (key !== prefix + record.snapshot.session) throw new Error("Invalid checkpoint key");
             records.push(record);
         }
-        for (const record of records) await (await open(record.snapshot.session)).recover(record);
+        for (const record of records) {
+            const name = record.snapshot.session;
+            const chat = await (trash?.has(name) ? create(name) : open(name));
+            await chat.recover(record);
+            // Stopped on its way to the trash.
+            if (trash?.has(name)) await retire(name, async () => {});
+        }
     } catch (error) {
         await close();
         throw error;
     }
-    return { hub, workspaces, opened: name => chats.get(name), beingDeleted: () => false, close };
+    return {
+        hub, workspaces, opened: name => chats.get(name), beingDeleted: name => !!trash?.has(name), close,
+        busy: () => [...chats.values()].some(chat => chat.busy),
+        summary, start, rename, fork, retire, erase, known,
+    };
 }

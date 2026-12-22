@@ -129,6 +129,7 @@ jobs:
         node headless/runtime-check.mjs
         node headless/recovery-test/check.mjs
         node headless/schedule-check.mjs
+        node --test headless/manage-check.mjs
         node headless/schedule-recovery/check.mjs
         node --test headless/cli-check.mjs
         node --test headless/providers/*-check.mjs

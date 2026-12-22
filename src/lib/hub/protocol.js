@@ -4,7 +4,11 @@
  * peer. Never accept a port from an arbitrary page or app preview.
  */
 export const VERSION = 1;
-export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models"]);
+export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage"]);
+
+/** Added since the first v1 Spokes, which reject a welcome naming any
+ *  capability they don't know. Offered only to one that says it does. */
+export const LATER = Object.freeze(["models", "manage"]);
 
 /** @param {unknown} value @returns {value is string} */
 export function identifier(value) {
@@ -42,13 +46,10 @@ export function negotiate(hubId, offered, hello) {
     if (!features(offered) || !features(hello.requires) || !hello.requires.every((name) => offered.includes(name))) {
         throw new Error("required Hub capability unavailable");
     }
-    // Earlier v1 Spokes reject a welcome containing any unknown capability.
-    // They omit supports, while earlier Hubs simply ignore that field.
-    const capabilities = new Set(offered);
-    if (!hello.requires.includes("models") && !(Array.isArray(hello.supports) && hello.supports.includes("models"))) {
-        capabilities.delete("models");
-    }
-    return { version: VERSION, hubId, capabilities: [...capabilities] };
+    // Earlier Spokes omit supports, while earlier Hubs ignore that field.
+    const known = [...hello.requires, ...(Array.isArray(hello.supports) ? hello.supports : [])];
+    const capabilities = [...new Set(offered)].filter((name) => !LATER.includes(name) || known.includes(name));
+    return { version: VERSION, hubId, capabilities };
 }
 
 /** Explicit allowlist. No lookup of arbitrary methods on host objects.
@@ -80,7 +81,21 @@ const operations = {
     schedules: ["schedules", 0, false],
     controlSchedule: ["schedules", 3, true],
     pauseBackground: ["background", 1, true],
+    redo: ["manage", 1, true],
+    createSession: ["manage", 0, true],
+    renameSession: ["manage", 1, true],
+    forkSession: ["manage", 1, true],
+    trash: ["manage", 0, false],
+    trashSession: ["manage", 0, true],
+    restoreSession: ["manage", 0, true],
+    emptyTrash: ["manage", 1, true],
 };
+
+/** About the Hub rather than one session. */
+const GLOBAL = ["listSessions", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash"];
+
+/** @param {unknown} name */
+const sessionName = (name) => identifier(name) && !/[.@/]/.test(name);
 
 /** A call ID routes a reply on this port. A request ID names a single
  *  mutation across ports. The session is scoped to the negotiated Hub.
@@ -93,8 +108,7 @@ export function checkCall(peer, call) {
     if (typeof method !== "string" || !Object.hasOwn(operations, method)) throw new Error("unknown Hub operation");
     const [capability, count, mutation] = operations[method];
     if (!peer.capabilities.includes(capability)) throw new Error("Hub capability unavailable");
-    const global = ["listSessions", "replicaRoster", "replicaRead", "replicaCancel"].includes(method);
-    if (global ? name !== "" : !identifier(name) || /[.@/]/.test(name)) throw new Error("invalid session name");
+    if (GLOBAL.includes(method) ? name !== "" : !sessionName(name)) throw new Error("invalid session name");
     if (mutation ? !identifier(requestId) : requestId !== undefined) throw new Error("invalid mutation ID");
     if (!Array.isArray(args) || args.length !== count) throw new Error("invalid arguments");
     if (method === "chooseModel" && (!isModelSpec(args[0]) || !isModelRevision(args[1]))) throw new Error("invalid model or revision");
@@ -102,7 +116,9 @@ export function checkCall(peer, call) {
     if ((method === "replicaStart" || method === "replicaChanges") && args.some((arg, i) => !(i === 1 && arg === "") &&
         (typeof arg !== "string" || !/^[a-f0-9]{40}$/.test(arg)))) throw new Error("Invalid replica hash");
     if ((method === "replicaRead" || method === "replicaCancel") && !identifier(args[0])) throw new Error("Invalid replica cursor");
-    if (method === "watch") {
+    if (method === "emptyTrash") {
+        if (!Array.isArray(args[0]) || !args[0].every(sessionName)) throw new Error("invalid session name");
+    } else if (method === "watch") {
         const cursor = args[0];
         if (cursor !== null && (cursor?.hubId !== peer.hubId || cursor.name !== name || !identifier(cursor.runId)
             || !Number.isSafeInteger(cursor.sequence) || cursor.sequence < 0)) throw new Error("invalid event cursor");
