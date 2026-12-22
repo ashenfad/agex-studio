@@ -165,7 +165,7 @@ export function planBody(body) {
 }
 
 /** How long a sign-in may take, from the authorize URL to the callback. */
-const ATTEMPT_MS = 10 * 60_000;
+export const ATTEMPT_MS = 10 * 60_000;
 /** A token this close to expiry is refreshed before it's handed out. */
 const REFRESH_MARGIN_MS = 5 * 60_000;
 /** Refresh-token errors that mean signing in again. */

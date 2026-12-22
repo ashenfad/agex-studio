@@ -13,7 +13,7 @@
  * paired with (`helper-client.js`).
  */
 
-import { createOpenAI } from "@ai-sdk/openai";
+import { planResponses } from "./plan-responses.js";
 import { get, writable } from "svelte/store";
 import { HelperError, helperBase, helperHeaders, helperUnpaired, helperUnreachable } from "./helper-client.js";
 import { readLocal, writeLocal } from "./local.js";
@@ -90,15 +90,7 @@ const network = (input, init) => fetch(input, init);
  */
 export function planModel(modelId, opts) {
     const base = opts.fetch ?? network;
-    const model = createOpenAI({ apiKey: "chatgpt-helper", baseURL: `${helperBase(opts.url)}/v1`, fetch: helperFetch(opts.url, base, opts.session) }).responses(modelId);
-    const unstored = (/** @type {any} */ options) => ({
-        ...options,
-        providerOptions: { ...options.providerOptions, openai: { ...options.providerOptions?.openai, store: false } },
-    });
-    const wrapped = Object.create(model);
-    wrapped.doStream = (/** @type {any} */ options) => model.doStream(unstored(options));
-    wrapped.doGenerate = (/** @type {any} */ options) => model.doGenerate(unstored(options));
-    return wrapped;
+    return planResponses(modelId, `${helperBase(opts.url)}/v1`, helperFetch(opts.url, base, opts.session));
 }
 
 /** @typedef {{ slug: string, name: string, context: number | null, images: boolean }} PlanModel */

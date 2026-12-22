@@ -20,8 +20,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, hostname, userInfo } from "node:os";
@@ -30,6 +29,7 @@ import { createChatGPTHandler } from "./chatgpt.js";
 import { createSockets } from "./chatgpt-ws.js";
 import { createHandler, DEFAULT_API_URL, DEFAULT_ORIGINS } from "./handler.js";
 import { createHelper } from "./helper.js";
+import { jsonFile } from "./json-file.mjs";
 import { createPairing } from "./pairing.js";
 import { createPhonicHandler } from "./phonic.js";
 
@@ -55,35 +55,6 @@ function loadSetups() {
 function localUserId() {
     const digest = createHash("sha256").update(`${userInfo().username}@${hostname()}`).digest("hex");
     return `local-${digest.slice(0, 24)}`;
-}
-
-/**
- * A JSON file in `dir`: read whole, written atomically (a temporary
- * file renamed over it), readable by this account only (0600, in a
- * 0700 directory).
- *
- * @param {string} dir @param {string} name
- */
-function jsonFile(dir, name) {
-    const file = join(dir, name);
-    return {
-        async read() {
-            try {
-                return JSON.parse(await readFile(file, "utf8"));
-            } catch (error) {
-                if (/** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT") return null;
-                throw error;
-            }
-        },
-        /** @param {any} value */
-        async write(value) {
-            await mkdir(dir, { recursive: true, mode: 0o700 });
-            await chmod(dir, 0o700);
-            const temp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
-            await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: "wx" });
-            await rename(temp, file);
-        },
-    };
 }
 
 /** Opens `url` in the system browser, its arguments never through a shell. @param {string} url */
