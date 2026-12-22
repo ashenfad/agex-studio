@@ -64,7 +64,9 @@ export function createManagedBrowser({ executablePath, dial, args = [], serveApp
                     args: [
                         "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", "--disable-quic",
                         "--block-new-web-contents",
-                        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", ...args,
+                        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                        // The headless shell draws WebGL in software unless told.
+                        ...(process.platform === "darwin" ? ["--use-angle=metal"] : []), ...args,
                     ],
                 });
                 browser.once("disconnected", () => { boot = null; });

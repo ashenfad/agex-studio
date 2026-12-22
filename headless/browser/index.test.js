@@ -103,6 +103,19 @@ describe.runIf(process.env.CHROME)("test_app", () => {
         expect(closed).toHaveBeenCalledTimes(1);
     }, 40000);
 
+    it("says what drew an app's WebGL, and shows it", async () => {
+        const shade = "const c = document.querySelector('canvas'), gl = c.getContext('webgl2', { preserveDrawingBuffer: true });"
+            + "gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);";
+        const drawn = await run({ "index.html": `<canvas></canvas><script>${shade}</script>` }, { actions: [
+            { eval: "gl.readPixels(9, 9, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, window.px = new Uint8Array(4)) ?? [...px].join()", label: "pixel" }, { screenshot: "canvas" },
+        ] });
+        expect(drawn.isError, drawn.text).toBe(false);
+        expect(drawn.text).toContain('[pixel] → "255,0,0,255"');
+        expect(drawn.images).toHaveLength(1);
+        expect(drawn.text).toMatch(process.platform === "darwin" ? /WebGL was drawn by .*Metal/ : /WebGL was drawn by /);
+        expect((await run({ "index.html": "<canvas></canvas>" }, { actions: [] })).text).not.toMatch(/WebGL/);
+    }, 40000);
+
     it("has no key for a request that needs one", async () => {
         const app = {
             "index.html": "<p>App</p>",
