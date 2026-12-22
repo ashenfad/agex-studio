@@ -48,11 +48,12 @@ export class Allowance {
 
 // World owns the child branch, the per-occurrence scope and quiet answers.
 // Each new ask or resume enters run once. There are no child wake loops.
-export function scheduledRunner({ model, allowance, hold }) {
-    const agent = new Agent({
+export function scheduledRunner({ model, modelFor, allowance, hold }) {
+    const agentFor = model => new Agent({
         model, settings: { maxTokens: 16000 }, maxToolCalls: 60,
         primer: "You are running an unattended check. Report findings in your reply. File changes stay on your branch. Database writes are live. You have no browser, approval tools, scheduling or further delegation.",
     });
+    const fixed = modelFor ? null : agentFor(model);
     return (home, spec) => ({
         async run(name, task, { signal }) {
             signal.throwIfAborted();
@@ -67,6 +68,9 @@ export function scheduledRunner({ model, allowance, hold }) {
             // paused the job, before cancellation reaches the command.
             const reason = hold?.(home.session, spec);
             if (reason) throw new Error(reason);
+            // Inherit the home choice, with separate provider affinity
+            // for the child. Pin it before opening the child branch.
+            const agent = fixed ?? agentFor(modelFor(home.session, name));
             if (!allowance(home.session).take()) throw new Error("Background start allowance exhausted");
             const child = await home.store.open(name, {
                 ...home.settings,

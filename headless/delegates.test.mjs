@@ -129,3 +129,25 @@ it("keeps the managed worker without carrying over schedule commands or nested d
     expect(messages[1].content).toContain("command not found");
     expect(messages[2].content).toContain("Managed worker unavailable");
 });
+
+it("selects once per ask from home with the child's affinity and preserves budget on failed selection", async () => {
+    const { home, budget, model } = await fixture("true", [], 2);
+    const first = new ScriptedProvider([
+        answer("", [{ name: "terminal", args: { command: "echo check" } }]), answer("one"),
+    ]);
+    const second = new ScriptedProvider([answer("two")]);
+    const modelFor = vi.fn()
+        .mockImplementationOnce(() => { throw new Error("Provider unavailable"); })
+        .mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const runner = scheduledRunner({ model, modelFor, allowance: () => budget })(home, { name: "check" });
+    const ask = task => runner.run("home.scout", task, { signal: new AbortController().signal });
+    await expect(ask("check")).rejects.toThrow("Provider unavailable");
+    expect(budget.status().left).toBe(2);
+    expect(await ask("check")).toBe("one");
+    expect(await ask("continue")).toBe("two");
+    expect(modelFor.mock.calls).toEqual(Array(3).fill(["home", "home.scout"]));
+    expect(first.seen).toHaveLength(2);
+    expect(second.seen[0].flatMap(m => m.parts).map(p => p.text)).toContain("one");
+    expect(model.seen).toHaveLength(0);
+    expect(budget.status().left).toBe(0);
+});
