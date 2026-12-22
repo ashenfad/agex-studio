@@ -442,7 +442,8 @@
         max-width: 100%;
         background: var(--surface);
         border: 1px solid var(--border);
-        border-radius: 999px;
+        /* round ends on one line, and clear of the text on more */
+        border-radius: 1.1rem;
         padding: 0.3rem 0.45rem 0.3rem 0.9rem;
         font-size: 0.8rem;
         color: var(--text-muted);

@@ -3,7 +3,6 @@
 class Draft {
     #key;
     #text = $state("");
-    sending = $state(false);
 
     /** @param {string} key */
     constructor(key) {
@@ -20,23 +19,6 @@ class Draft {
             if (value) sessionStorage.setItem(this.#key, value);
             else sessionStorage.removeItem(this.#key);
         } catch { /* Keep this tab's copy. */ }
-    }
-
-    /** @param {import("./spoke.svelte.js").Spoke} view */
-    async send(view) {
-        const sent = this.text;
-        this.sending = true;
-        this.text = "";
-        try {
-            const result = await view.send(sent.trim());
-            // An uncertain result may already have started a turn.
-            if (result.type === "not-sent") {
-                this.text = this.text ? sent + "\n\n" + this.text : sent;
-            }
-            return result;
-        } finally {
-            this.sending = false;
-        }
     }
 }
 

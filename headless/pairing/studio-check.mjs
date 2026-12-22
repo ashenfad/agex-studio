@@ -90,7 +90,13 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
             };
         });
         const button = name => page.getByRole("button", { name, exact: true });
-        const connected = page.getByText("Connected", { exact: true });
+        // The Hub's tab in Settings says how the connection stands.
+        const settings = page.getByRole("dialog", { name: "Settings" });
+        const connected = settings.getByText("Connected", { exact: true });
+        const openHub = async () => {
+            await button("Settings").click();
+            await settings.getByRole("tab", { name: "Hub" }).click();
+        };
         await page.goto(calendar.origin + "/hub/");
         await button("Pair with GitHub").click();
         await page.getByLabel("Device name").fill("Phone");
@@ -111,9 +117,13 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         await page.getByText(/^[12]:\d\d left to approve$/).waitFor();
         if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
         input.write("approve 1 " + code + "\n");
+        await button("Download calendar").waitFor();
+        await openHub();
         await connected.waitFor();
+        await page.keyboard.press("Escape");
         assert.equal(admitted, 1);
         fixture.offline = true;
+        await page.locator("li", { hasText: "calendar" }).hover();
         await button("Download calendar").click();
         await page.getByLabel("Message", { exact: true }).fill("Can we talk?");
         await button("Send").click();
@@ -121,6 +131,7 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         await calendar.edit();
         await until(async () => (await db.query("SELECT title FROM events")).rows[0]?.title === "Dentist", "Calendar sync");
         fixture.offline = false;
+        await openHub();
         await page.evaluate(() => window.dropTransport());
         await until(() => admitted === 2, "automatic reconnection");
         await connected.waitFor();
@@ -133,7 +144,7 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         const replacement = await openPairing(root);
         resources.defer(() => replacement.close());
         stop = start(replacement);
-        await page.getByText(/Hub key changed/).waitFor();
+        await settings.getByText(/Hub key changed/).waitFor();
         assert.equal(admitted, 2);
         await stop();
         stop = start(owner);
@@ -144,9 +155,10 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         input.write("revoke 1\n");
         await connected.waitFor({ state: "hidden" });
         await until(() => fixture.requests.slice(atRevoke).filter(r => r.method === "PUT").length >= 2, "fresh signaling");
-        await page.getByText("Waiting to reconnect…", { exact: true }).waitFor();
+        await settings.getByText(/Waiting to reconnect…$/).waitFor();
         assert.equal(admitted, 3);
         assert.equal(terminal.match(/Pair request/g)?.length, 1);
+        await page.keyboard.press("Escape");
         assert.ok(await button("Send").isDisabled());
     } catch (error) {
         if (page && !page.isClosed()) console.error((await page.locator("body").innerText()).slice(0, 800));

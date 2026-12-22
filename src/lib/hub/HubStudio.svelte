@@ -1,100 +1,69 @@
 <script>
+    /**
+     * Studio at /hub/: the same frame, chat and workbench as on this
+     * device, over the sessions a Hub runs. It never starts what local
+     * Studio does (its writers, clocks and GitHub sync).
+     */
     import { onMount } from 'svelte'
-    import HubConnection from './HubConnection.svelte'
-    import { readLocal, writeLocal } from '../local.js'
     import { errorText } from '../errors.js'
-    import { formatDate } from '../format-time.js'
-    import { HubDrafts } from './drafts.svelte.js'
-    import HostPicker from './HostPicker.svelte'
-    import HubSession from './HubSession.svelte'
-    import { ReplicaSync, rememberedHub } from './replica-sync.svelte.js'
+    import { layout } from '../layout.svelte.js'
+    import SessionPane from '../SessionPane.svelte'
+    import Shell from '../Shell.svelte'
+    import { HubSessions } from './hub-sessions.svelte.js'
+    import HubConnect from './HubConnect.svelte'
+    import HubSessionList from './HubSessionList.svelte'
+    import HubSettings from './HubSettings.svelte'
+    import { HubLink } from './link.svelte.js'
+    import { rememberedHub } from './replica-sync.svelte.js'
+    import SiteApproval from './SiteApproval.svelte'
 
-    const sync = new ReplicaSync()
-    const drafts = new HubDrafts()
+    const hub = new HubSessions()
+    const { sync } = hub
+    const link = new HubLink(sync, () => hub.restore())
     let ready = $state(false)
     let problem = $state('')
-    let busy = $state('')
     let drawer = $state(false)
-    let selected = $state('')
-    let removing = $state('')
-    /** The last download asked for opens when it's done, unless the
-     *  person has gone to another session since. */
-    let opening = ''
-    /** Closed to start with. A device with nothing on it yet has only
-     *  this list to offer, so there it starts open.
-     *  @type {boolean | null} */
-    let hubOpen = $state(null)
-    let offline = $state('Preparing offline access…')
-    const sessions = $derived(sync.roster?.sessions ?? [])
-    const current = $derived(sync.copies.find(c => c.name === selected))
-    const info = $derived(sessions.find(s => s.name === selected))
-    const cloud = $derived(sessions.filter(s => !sync.copies.some(c => c.name === s.name)))
-    const lastKey = $derived('agex-hub-session:' + sync.roster?.id)
+    /** The settings tab open, if any. @type {'model' | 'hub' | null} */
+    let settings = $state(null)
+    /** What offline use waits for, or empty once it works. */
+    let install = $state('Preparing offline access…')
 
-    /** @param {string} label @param {() => Promise<void>} work */
-    async function act(label, work) {
-        if (busy) return
-        problem = ''
-        busy = label
-        try { await work() }
-        catch (error) { problem = errorText(error) }
-        finally { busy = '' }
-    }
+    const session = $derived(hub.current)
+    $effect(() => session?.follow())
 
-    /** @param {string} name */
-    function select(name) {
-        selected = name
-        opening = removing = ''
-        drawer = false
-        writeLocal(lastKey, name)
-    }
+    const mark = $derived.by(() => {
+        const act = () => { settings = 'hub' }
+        if (link.problem) return { glyph: '⚠', title: link.problem, act }
+        if (sync.problem) return { glyph: '⚠', title: sync.problem }
+        if (!link.ready || link.online) return null
+        return { glyph: '⊘', title: link.connecting ? 'Connecting to the Hub…' : 'Offline: showing the copies on this device', act }
+    })
 
-    function restoreSelection() {
-        const last = readLocal(lastKey)
-        if (!current && sync.copies.length) select(sync.copies.find(c => c.name === last)?.name ?? sync.copies[0].name)
-    }
-
-    /** @param {string} name */
-    async function download(name) {
-        problem = ''
-        hubOpen = true
-        opening = name
-        try {
-            await sync.download(name)
-            if (opening === name) select(name)
-        } catch (error) {
-            const title = sessions.find(s => s.name === name)?.title || name
-            problem = `Couldn’t download ${title}. ${errorText(error)}`
-        }
-    }
-
-    /** @param {number | null} done */
-    const progress = done => done === null ? 'Waiting to download…' : `Downloading · ${Math.floor(done * 100)}%`
-
-    /** @param {string} name */
-    function remove(name) {
-        return act('Removing', async () => {
-            await sync.remove(name)
-            if (selected === name) select(sync.copies[0]?.name ?? '')
-            removing = ''
-        })
-    }
+    // a phone with no session open has only the list to show
+    $effect(() => {
+        if (ready && layout.narrow && sync.roster && !session) drawer = true
+    })
 
     onMount(() => {
-        if (!import.meta.env.PROD) offline = 'Cold offline launch requires a production build.'
-        else if (!('serviceWorker' in navigator)) offline = 'Offline launch is unavailable in this browser.'
+        const unavailable = 'Opening Studio offline isn’t available in this browser.'
+        if (!import.meta.env.PROD) install = 'Opening Studio offline needs a production build.'
+        else if (!('serviceWorker' in navigator)) install = unavailable
         else {
-            void navigator.serviceWorker.ready.then(() => { offline = '' })
-            void navigator.serviceWorker.getRegistration().then(reg => {
-                if (!reg && offline) offline = 'Waiting for the offline page to install…'
-            }).catch(() => { offline = 'Offline launch is unavailable in this browser.' })
+            void navigator.serviceWorker.ready.then(() => { install = '' })
+            void navigator.serviceWorker.getRegistration().catch(() => { install = unavailable })
         }
-        void act('Opening', async () => {
+        let stop = () => {}
+        let closed = false
+        void (async () => {
             try {
                 await sync.restore()
-                restoreSelection()
-            } finally { ready = true }
-        })
+                hub.restore()
+            } catch (error) {
+                problem = errorText(error)
+            }
+            ready = true
+            if (!closed) stop = link.start()
+        })()
         // Observe committed changes even for a different session or a
         // silent schedule. Live events request a refresh immediately.
         const poll = () => {
@@ -102,154 +71,71 @@
         }
         const timer = setInterval(poll, 10000)
         const changed = () => {
-            if (sync.roster && rememberedHub() !== sync.roster.id) {
-                location.reload()
-            }
+            if (sync.roster && rememberedHub() !== sync.roster.id) location.reload()
         }
         window.addEventListener('storage', changed)
         window.addEventListener('focus', poll)
         document.addEventListener('visibilitychange', poll)
         return () => {
+            closed = true
             clearInterval(timer)
             window.removeEventListener('storage', changed)
             window.removeEventListener('focus', poll)
             document.removeEventListener('visibilitychange', poll)
+            stop()
             void sync.close()
         }
     })
 </script>
 
-<svelte:window onkeydown={e => { if (e.key === 'Escape') drawer = false }} />
-
-<div class="shell">
-    <header>
-        {#if current}
-            <button class="toggle" onclick={() => drawer = !drawer} aria-label="Toggle sessions" aria-expanded={drawer}>☰</button>
+<!-- the roster is read before the copies: wait for both -->
+{#if ready && sync.roster}
+    <Shell title={session?.title ?? hub.name} {mark} onSettings={() => (settings = session ? 'model' : 'hub')} settingsTitle="Settings: the model and the Hub" bind:drawer>
+        {#snippet list(onPicked)}<HubSessionList {hub} {onPicked} />{/snippet}
+        {#if session}
+            <SessionPane {session} onSettings={() => (settings = 'model')}>
+                {#snippet asks()}
+                    {#if session.remote?.capabilities.includes('approvals')}<SiteApproval hub={session.remote} name={session.name} />{/if}
+                {/snippet}
+            </SessionPane>
+        {:else}
+            <div class="welcome">
+                <h1>{hub.name}</h1>
+                <p>{problem || (hub.cloud.length ? 'Choose a session to download to this device.' : 'This Hub has no sessions yet.')}</p>
+            </div>
         {/if}
-        <span class="brand">agex studio</span>
-        <span class="title">{info?.title || current?.name || sync.roster?.name || 'Studio Hub'}</span>
-        <span class="status" class:online={!!sync.remote}>
-            <span></span>{sync.remote ? 'Connected' : 'Offline'}
-        </span>
-    </header>
-    {#if problem || sync.problem}
-        <p class="alert" role="alert">{problem || sync.problem}
-            <button onclick={() => { problem = ''; sync.problem = '' }} aria-label="Dismiss">×</button>
-        </p>
-    {/if}
-    <div class="body">
-        {#if current && drawer}<button class="scrim" aria-label="Close sessions" onclick={() => drawer = false}></button>{/if}
-        <aside class:drawer class:landing={!current}>
-            <HostPicker connected name={sync.roster?.name} />
-            {#if ready}
-                <HubConnection {sync} {busy} restored={restoreSelection} warn={text => problem = text} />
-                {#if sync.roster}
-                    <h2>Downloaded</h2>
-                    {#each sync.copies as copy (copy.name)}
-                        {@const row = sessions.find(s => s.name === copy.name)}
-                        {@const title = row?.title || copy.name}
-                        <div class="row" class:selected={copy.name === selected}>
-                            <button class="session" onclick={() => select(copy.name)}>{title}</button>
-                            <button class="quiet" aria-label={'Remove download for ' + title} title="Remove download" onclick={() => removing = copy.name}>×</button>
-                        </div>
-                        {#if removing === copy.name}
-                            <p>Remove this copy from this device? The session stays on the Hub.</p>
-                            <div class="tools">
-                                <button class="btn" disabled={!!busy} onclick={() => remove(copy.name)}>Remove copy</button>
-                                <button class="btn secondary" onclick={() => removing = ''}>Cancel</button>
-                            </div>
-                        {/if}
-                    {:else}
-                        <p>Download a session to read its chat and files offline.</p>
-                    {/each}
-                    {#if cloud.length}
-                        <details class="cloud" open={hubOpen ?? !sync.copies.length} ontoggle={e => { hubOpen = e.currentTarget.open }}>
-                            <summary>On Hub ({cloud.length})</summary>
-                            {#each cloud as row (row.name)}
-                                {@const title = row.title || row.name}
-                                {@const done = sync.downloading[row.name]}
-                                {#if done !== undefined}
-                                    <div class="row download">
-                                        <span>{title}<small role="progressbar" aria-label={'Downloading ' + title} aria-valuenow={done === null ? undefined : Math.floor(done * 100)}>{progress(done)}</small></span>
-                                    </div>
-                                {:else}
-                                    <button class="row download" disabled={!sync.remote} aria-label={'Download ' + title}
-                                        title="Download to this device" onclick={() => download(row.name)}>
-                                        <span>{title}<small>{formatDate(row.updatedAt)}</small></span>
-                                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-                                            <path d="M5 17a5 5 0 0 1 1-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8M12 10v11m-4-4 4 4 4-4"/>
-                                        </svg>
-                                    </button>
-                                {/if}
-                            {/each}
-                            {#if !sync.remote}<p>Reconnect to download these sessions.</p>{/if}
-                        </details>
-                    {/if}
-                {/if}
-            {/if}
-            {#if busy}<p role="status">{busy}…</p>{/if}
-            {#if offline}<p role="status">{offline}</p>{/if}
-        </aside>
+    </Shell>
+    {#if settings}<HubSettings {link} {hub} {install} bind:tab={settings} onClose={() => (settings = null)} />{/if}
+{:else if ready && link.ready && !sync.roster}
+    <div class="landing">
         <main>
-            {#if current && sync.library && sync.roster}
-                {#key sync.roster.id + '/' + current.name}
-                    <HubSession name={selected} head={current.head} syncedAt={current.syncedAt}
-                        draft={drafts.get(sync.roster.id, current.name)} available={!!info} {sync} library={sync.library} />
-                {/key}
+            <span class="brand">agex studio</span>
+            <h1>Connect to a Studio Hub</h1>
+            <p>A Hub is a computer of yours that runs the agent and its schedules. You choose which sessions to keep on this device.</p>
+            {#if problem || link.problem}<p role="alert">{problem || link.problem}</p>{/if}
+            {#if link.status}<p role="status">{link.status}</p>{/if}
+            {#if link.damaged}
+                <button class="btn" onclick={() => link.forget().catch((error) => (problem = errorText(error)))}>Forget this pairing</button>
+            {:else if link.profile}
+                <button class="btn" disabled={link.connecting} onclick={() => link.reconnect()}>Reconnect</button>
+                <button class="btn secondary" onclick={() => link.forget().catch((error) => (problem = errorText(error)))}>Forget this pairing</button>
             {:else}
-                <div class="welcome">
-                    <h1>{sync.roster?.name || 'Connect to a Studio Hub'}</h1>
-                    <p>{sync.roster ? 'Choose a session to download to this device.' : 'Your Hub runs the agent and schedules. You choose which conversations and files to keep here.'}</p>
-                </div>
+                <HubConnect {link} />
             {/if}
+            <p><a href="/">Use this browser on its own</a></p>
         </main>
     </div>
-</div>
+{/if}
 
 <style>
-    .shell, main, aside { display:flex; flex-direction:column; min-height:0; min-width:0; }
-    .shell { height:100%; }
-    header, .row, .tools, .status { display:flex; align-items:center; gap:.5rem; }
-    header { border-bottom:1px solid var(--border); padding:.55rem 1rem; gap:1rem; }
-    .brand { font-family:var(--font-display); font-size:1.2rem; white-space:nowrap; }
-    .title, .session, .download span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .title, p, .quiet, .status { color:#aeb5ca; }
-    .status { font-size:.85rem; }
-    .status span { height:.5rem; width:.5rem; border-radius:50%; background:#acb4ce; }
-    .online span { background:#6dcc84; }
-    .body { flex:1; display:flex; position:relative; min-height:0; }
-    main { flex:1; }
-    aside { width:17rem; flex:none; padding:.8rem; overflow:auto; gap:.5rem; background:var(--surface); border-right:1px solid var(--border); }
-    aside > * { flex-shrink:0; }
-    .row { border-radius:6px; }
-    .row:hover { background:var(--surface-hover); }
-    .row.selected { background:var(--input-bg); }
-    .tools { justify-content:space-between; }
-    button { font:inherit; }
-    button:not(.btn) { color:inherit; border:none; background:none; cursor:pointer; padding:.45rem; }
-    button:disabled { cursor:default; opacity:.6; }
-    button.btn { padding:.5rem .7rem; }
-    button { font-size:.88rem; }
-    .session, .download { text-align:left; }
-    h2, summary { font:600 .8rem var(--font-body); color:#afb8cf; margin-top:.75rem; }
-    summary { cursor:pointer; padding:.3rem 0; }
-    .cloud .row { width:100%; margin-top:.15rem; }
-    div.download { padding:.45rem; font-size:.88rem; }
-    .download svg { flex:none; opacity:0; transition:opacity .15s; }
-    .download:hover svg, .download:focus-visible svg { opacity:1; }
-    /* where there's no hovering (a touch screen), it stays */
-    @media (hover: none) { .download svg { opacity:1; } }
-    small { display:block; color:#aeb5ca; }
-    p { font-size:.84rem; line-height:1.5; }
-    .welcome { margin:auto; width:min(30rem,85%); text-align:center; }
-    .welcome p { margin:.7rem auto; font-size:1rem; }
-    .alert { display:flex; align-items:center; justify-content:space-between; color:#ffd098; background:var(--surface); padding:.2rem .8rem; }
-    .toggle, .scrim { display:none; }
-    @media (max-width: 760px) {
-        .brand, aside, aside.landing + main { display:none; }
-        .toggle { display:block; }
-        aside.landing { display:flex; width:100%; }
-        aside.drawer:not(.landing) { display:flex; position:absolute; inset:0 auto 0 0; z-index:2; width:min(90vw,20rem); }
-        button.scrim { display:block; position:absolute; inset:0; z-index:1; background:#0008; }
-    }
+    a { color: var(--accent); }
+    .welcome { margin: auto; width: min(30rem, 85%); text-align: center; }
+    .welcome h1 { font-family: var(--font-display); font-size: 1.6rem; font-weight: 400; }
+    .welcome p { margin: 0.7rem auto; color: var(--text-muted); }
+    .landing { height: 100%; overflow: auto; display: flex; }
+    .landing main { margin: auto; width: min(26rem, 100%); padding: 1.5rem; display: flex; flex-direction: column; gap: 0.8rem; }
+    .landing .brand { font-family: var(--font-display); font-size: 1.2rem; color: var(--text-muted); }
+    .landing h1 { font-family: var(--font-display); font-size: 1.6rem; font-weight: 400; }
+    .landing p { color: var(--text-muted); font-size: 0.92rem; line-height: 1.5; overflow-wrap: anywhere; }
+    .landing [role='alert'] { color: var(--caution); }
 </style>

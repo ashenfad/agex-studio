@@ -1,9 +1,10 @@
 # Read Hub conversations offline
 
 Open **Settings → Sync & sharing → Remote Hub**. After pairing,
-switch between **This device** and the saved Hub above the session
-list. **Open Hub** leads to the connected Studio page at `/hub/`. Bookmark that page for offline use. It keeps a separate list
-of downloaded chats and files for one Hub per browser profile.
+**Open Hub** leads to the connected Studio page at `/hub/`, as does the
+menu above Local Studio's session list. Bookmark that page for offline
+use. It looks like Local Studio, and keeps a separate list of downloaded
+chats and files for one Hub per browser profile.
 
 ## Try it locally
 
@@ -27,20 +28,20 @@ node headless/cli.mjs serve --scripted --dir "$HOME/.studio-replica-demo" --orig
 ```
 
 1. Open [Studio](http://127.0.0.1:4173/). Choose **Settings → Sync & sharing
-   → Open Hub view** and enter the URL and
+   → Open Hub view → Use a Hub on this computer** and enter the URL and
    token printed by the Hub. Keep the token private. The current test
    connection requires both processes on the same computer.
 2. Choose **home** under **On Hub**. The list starts closed once this
    device has a session. Several can download at once. Send `demo`, wait for the saved
    response and open **Files** to read `hello.txt`. Downloaded sessions
-   follow the Hub while connected. **Sync now** checks immediately.
+   follow the Hub while connected.
 3. Wait for offline preparation to finish. Close the tab and reopen
    [the connected page](http://127.0.0.1:4173/hub/) with the network
    offline. Read the saved reply and file. Undownloaded sessions remain
    listed and require a connection. You can draft a prompt in the open
    tab. It stays in that tab through a reload if session storage is
    available. Only pressing Send or submitting the composer sends it.
-4. Reconnect with the Hub URL and token. A restarted Hub prints a new
+4. Reconnect from **Settings → Hub** with the Hub URL and token. A restarted Hub prints a new
    token and may change ports. The saved installation ID survives.
    The Hub can run schedules throughout a Spoke disconnection.
 
@@ -56,9 +57,9 @@ An update that fails leaves the prior revision readable. Scheduled work
 and active turns stay on the Hub. The last sync time refers to the saved
 revision. Live progress may be newer.
 
-Use **×** and **Remove copy** to drop a session from this device. The
-Hub retains its original. To switch installations, remove downloads,
-disconnect and choose **Forget Hub**. These controls do not revoke
+Use **⋯ → Remove from this device** to drop a session. The Hub retains
+its original. To switch installations, choose **Settings → Hub → Forget
+Hub**, which removes every download too. These controls do not revoke
 credentials, remove installed apps or erase their pending database edits.
 Browser storage can be cleared or evicted. Keep the Hub's own backups.
 
@@ -71,9 +72,11 @@ package and database paths.
 
 ## Verification
 
-After building, run `node scripts/check-hub-shell.mjs` and
-`node headless/replicas-check.mjs` with a sandbox-capable Chromium
-(`CHROME` can point to an installed binary). The latter uses two real Hub
+After building, run `node scripts/check-hub-shell.mjs`,
+`node headless/studio-check.mjs` and `node headless/replicas-check.mjs`
+with a sandbox-capable Chromium (`CHROME` can point to an installed
+binary). The second drives a session's chat, schedules and settings
+against a scripted Hub. The last uses two real Hub
 directories, a scripted model and a persistent browser profile. It
 checks cold offline reads, a colliding session name on a different Hub,
 a connection cut during a pull, draft retention and removal.

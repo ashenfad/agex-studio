@@ -1,7 +1,8 @@
-// Mount the Studio pane with only the saved record, no local session.
+// Mount the Studio chat with only the saved record, no Hub to ask.
 import { mount } from "svelte";
 import { HubDrafts } from "../../src/lib/hub/drafts.svelte.js";
-import HubChat from "../../src/lib/hub/HubChat.svelte";
+import { HubSession } from "../../src/lib/hub/hub-session.svelte.js";
+import Chat from "../../src/lib/Chat.svelte";
 
 export function mountReplica() {
     const parts = [
@@ -12,8 +13,12 @@ export function mountReplica() {
     const runs = [{ runId: "saved", status: "completed", messages: [{ role: "assistant", parts }] }];
     const draft = new HubDrafts().get("fixture", "chat");
     draft.text = "Unsent";
-    mount(HubChat, {
+    const library = { runs: async () => runs, files: async () => [] };
+    const sync = { remote: null, library, roster: { sessions: [] }, copies: [], refresh: async () => {} };
+    const session = new HubSession({ name: "Fixture", sync }, "chat", draft);
+    void session.load();
+    mount(Chat, {
         target: document.body.appendChild(document.createElement("aside")),
-        props: { name: "chat", hub: null, draft, runs, refresh: async () => {} },
+        props: { session },
     });
 }

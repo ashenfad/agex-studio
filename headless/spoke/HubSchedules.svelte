@@ -1,11 +1,11 @@
 <script>
     import { onMount } from "svelte";
-    import { errorText } from "../errors.js";
+    import { errorText } from "../../src/lib/errors.js";
     import { SvelteSet } from "svelte/reactivity";
 
-    /** @type {{ hub: import("./remote.js").RemoteHub, name: string }} */
+    /** @type {{ hub: import("../../src/lib/hub/remote.js").RemoteHub, name: string }} */
     let { hub, name } = $props();
-    /** @typedef {Awaited<ReturnType<import("./remote.js").RemoteHub["schedules"]>>} Report */
+    /** @typedef {Awaited<ReturnType<import("../../src/lib/hub/remote.js").RemoteHub["schedules"]>>} Report */
     /** @type {Report | null} */
     let snapshot = $state.raw(null);
     let budget = $derived(snapshot?.budget);

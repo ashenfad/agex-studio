@@ -76,20 +76,47 @@ async function onHub() {
     if (!await list.evaluate(element => element.open)) await list.locator("summary").click();
 }
 const message = () => page.getByLabel("Message", { exact: true });
+// The first time on the landing page, then from Settings.
 async function connect() {
+    if (await button("Settings").count()) {
+        await button("Settings").click();
+        await page.getByRole("tab", { name: "Hub" }).click();
+    }
+    const form = page.locator("details", { has: page.getByLabel("Hub URL") });
+    if (!await form.evaluate(element => element.open)) await form.locator("summary").click();
     await page.getByLabel("Hub URL").fill(server.url);
     await page.getByLabel("Token").fill(token);
     await button("Connect").click();
 }
+// A phone shows the chat or the workbench, a wide window both.
+const narrow = () => page.viewportSize().width < 769;
+async function sessions() {
+    if (narrow()) await button("Show the sessions").click();
+}
+async function settled() {
+    await page.getByRole("dialog", { name: "Settings" }).getByText("Connected", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+}
+// A row's tools show, and take clicks, once the pointer is over it.
+async function download(title) {
+    await page.locator("li", { hasText: title }).hover();
+    await button("Download " + title).click();
+}
+async function remove(title) {
+    await page.locator("li", { hasText: title }).hover();
+    await button("More for " + title).click();
+    await button("Remove from this device").click();
+}
 async function file(word) {
-    await button("Files").click();
+    if (narrow()) await button("Show the app, files and schedules").click();
+    await page.getByRole("tab", { name: /^Files/ }).click();
     await button("greeting.txt").click();
     const dialog = page.getByRole("dialog", { name: "greeting.txt" });
     await dialog.waitFor();
     await dialog.locator("pre").waitFor();
     assert.equal((await dialog.locator("pre").innerText()).trim(), word);
     await page.keyboard.press("Escape");
-    await button("Chat").click();
+    if (narrow()) await button("Show the chat").click();
 }
 
 try {
@@ -112,7 +139,7 @@ try {
     await button("Download home").waitFor();
     await button("Download other").waitFor();
     assert.deepEqual(transfers, []);
-    await button("Download home").click();
+    await download("home");
     await message().fill("Write a greeting");
     await button("Send").click();
     await text("First reply").waitFor();
@@ -129,10 +156,11 @@ try {
     await file("first");
     await message().fill("Offline idea");
     assert.ok(await button("Send").isDisabled());
-    await button("Toggle sessions").click();
+    await sessions();
     assert.equal(await button("Download other").isVisible(), false);
     await onHub();
     assert.ok(await button("Download other").isDisabled());
+    await button("Close the sessions").click({ position: { x: 380, y: 400 } });
     for (let i = 0; i < 100 && (await runtime.studio.hub.getRuns("home")).length < 2; i++) await delay(50);
     assert.equal((await runtime.studio.hub.getRuns("home")).length, 2);
     await stop();
@@ -140,24 +168,24 @@ try {
 
     await start("different", true);
     await connect();
-    await page.getByText(/Different Hub/).waitFor();
+    await page.getByRole("dialog", { name: "Settings" }).getByText(/Different Hub/).waitFor();
+    await page.keyboard.press("Escape");
     await stop();
     await start("desktop");
     interrupt = true;
     await connect();
-    await page.waitForFunction(() => document.body.innerText.includes("Connection lost"));
+    await page.getByRole("dialog", { name: "Settings" }).getByText(/Connection lost/).waitFor();
     assert.equal(interrupted, true);
     await page.reload({ waitUntil: "domcontentloaded" });
     await text("First reply").waitFor();
     assert.equal(await text("Second reply").count(), 0);
     await file("first");
-    await button("Toggle sessions").click();
     await connect();
+    await settled();
     await text("Second reply").waitFor();
     assert.equal(await text("Second reply").count(), 1);
     assert.equal(await message().inputValue(), "Offline idea");
     assert.equal(model.seen.length, 4);
-    await button("Toggle sessions").click();
     await file("second");
     assert.deepEqual([...new Set(transfers)], ["home"]);
 
@@ -166,30 +194,30 @@ try {
     runtime.studio.hub.sendTracked = () => refusal.promise;
     await button("Send").click();
     await message().fill("Next thought");
-    await button("Toggle sessions").click();
+    await sessions();
     await onHub();
-    await button("Download other").click();
+    await download("other");
     await page.waitForFunction(() => document.querySelector("textarea")?.value === "");
     await message().fill("Other draft");
     refusal.resolve({ type: "not-sent", message: "Session busy" });
     const restored = "Offline idea\n\nNext thought";
     await page.waitForFunction(value => Object.values(sessionStorage).includes(value), restored, { timeout: 5000 });
     assert.equal(await message().inputValue(), "Other draft");
-    await button("Toggle sessions").click();
-    await button("Write a greeting").click();
+    await sessions();
+    await page.getByRole("button", { name: /^Write a greeting/ }).click();
     assert.equal(await message().inputValue(), restored);
     assert.equal(model.seen.length, 4);
 
-    await button("Toggle sessions").click();
-    await button("Remove download for other").click();
-    await button("Remove copy").click();
+    await sessions();
+    await remove("other");
     await onHub();
     await button("Download other").waitFor();
-    await button("Remove download for Write a greeting").click();
-    await button("Remove copy").click();
+    await remove("Write a greeting");
     await button("Download Write a greeting").waitFor();
     assert.equal((await runtime.studio.hub.getRuns("home")).length, 2);
-    await page.getByLabel("Studio host").selectOption("/");
+    await page.keyboard.press("Escape");
+    await button("Settings").click();
+    await page.getByRole("link", { name: "Use this browser on its own" }).click();
     await page.waitForURL(origin + "/");
     await button("Show the sessions").click();
     await page.getByLabel("Studio host").selectOption("/hub/");

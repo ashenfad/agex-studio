@@ -81,7 +81,7 @@ provider. Prompts, history and scheduled work can incur charges.
 | Negotiated `models` capability | `src/lib/hub/protocol.js`, `port-host.js`, `remote.js` | [#389](https://github.com/ashenfad/agex-studio/pull/389) |
 | Local plan login and Responses | `headless/providers/chatgpt.mjs`, private `chatgpt.json` | [#390](https://github.com/ashenfad/agex-studio/pull/390) |
 | Provider routing and safe errors | `headless/providers/registry.mjs` | [#391](https://github.com/ashenfad/agex-studio/pull/391) |
-| Connected Studio picker | `src/lib/hub/HubModel.svelte`, `session-model.svelte.js` | [#392](https://github.com/ashenfad/agex-studio/pull/392) |
+| Connected Studio picker | `src/lib/hub/ModelPanel.svelte`, `session-model.svelte.js` | [#392](https://github.com/ashenfad/agex-studio/pull/392) |
 | Hub startup, controls and configuration | `headless/cli.mjs`, `headless/runtime.mjs`, `headless/store.mjs` | [#393](https://github.com/ashenfad/agex-studio/pull/393) |
 
 Run these checks from the checkout. They use fixtures and temporary Hub

@@ -65,10 +65,15 @@
 
     /** @param {number} seconds @param {string} timeZone */
     function time(seconds, timeZone) {
-        return new Intl.DateTimeFormat(undefined, {
-            month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-            second: seconds % 60 ? '2-digit' : undefined, timeZoneName: 'short', timeZone,
-        }).format(seconds * 1000)
+        try {
+            return new Intl.DateTimeFormat(undefined, {
+                month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+                second: seconds % 60 ? '2-digit' : undefined, timeZoneName: 'short', timeZone,
+            }).format(seconds * 1000)
+        } catch {
+            // a Hub may know a time zone this browser doesn't
+            return new Date(seconds * 1000).toUTCString()
+        }
     }
 </script>
 
@@ -85,7 +90,7 @@
     {#if loadError || actionError}
         <p class="issue" role="alert">{actionError || loadError}</p>
     {/if}
-    {#if snapshot && !names.length}
+    {#if snapshot && !snapshot.unknown && !names.length}
         <p>No schedules yet. Ask the agent to schedule a reminder or a command.</p>
     {/if}
 
