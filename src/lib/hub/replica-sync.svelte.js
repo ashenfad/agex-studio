@@ -173,7 +173,8 @@ export class ReplicaSync {
                 if (remote !== this.#connection) return;
                 if (roster.id !== this.roster?.id || roster.id !== rememberedHub()) {
                     this.disconnect();
-                    throw new Error("Hub changed. Reload Studio.");
+                    this.problem = "Hub changed. Reload Studio.";
+                    return;
                 }
                 // Another tab may have written an older roster while
                 // this page was hidden. Reconcile the shared record too.
@@ -183,7 +184,8 @@ export class ReplicaSync {
                 if (JSON.stringify(this.roster) !== next) this.roster = roster;
                 await this.#update(library, remote, roster);
             } catch (error) {
-                this.problem = errorText(error);
+                // A lost connection shows as one, and isn't a problem of its own.
+                if (remote === this.#connection) this.problem = errorText(error);
             }
         });
     }
@@ -340,6 +342,7 @@ export class ReplicaSync {
         this.#pending = null;
         this.trash = [];
         this.running = new Set();
+        this.problem = "";
         remote?.disconnect();
     }
 

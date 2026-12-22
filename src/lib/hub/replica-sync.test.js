@@ -299,6 +299,21 @@ it("brings the session being looked at up to date without waiting for a large on
     await device.close();
 });
 
+it("says nothing of a refresh that a lost connection ended", async () => {
+    const device = new ReplicaSync(async () => cache());
+    const remote = hub();
+    await device.attach(remote);
+    const lost = Promise.withResolvers();
+    remote.replicaRoster.mockReturnValue(lost.promise);
+    const refreshing = device.refresh();
+    await vi.waitFor(() => expect(remote.replicaRoster).toHaveBeenCalledTimes(2));
+    lost.reject(new Error("Hub disconnected"));
+    device.disconnect();
+    await refreshing;
+    expect(device.problem).toBe("");
+    await device.close();
+});
+
 it("says nothing of a scan that a session brought here first got ahead of", async () => {
     const library = cache();
     const device = new ReplicaSync(async () => library);
