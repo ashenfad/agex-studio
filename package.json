@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest",
+    "hub:check": "node headless/check/run.mjs",
     "typecheck": "tsc --noEmit -p jsconfig.json && svelte-check --fail-on-warnings=false",
     "drive": "node scripts/drive.mjs",
     "helper": "node --env-file-if-exists=.env minter/serve.mjs",

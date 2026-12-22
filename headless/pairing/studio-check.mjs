@@ -1,4 +1,4 @@
-// Run after a production build. A browser and the real Hub share a fake
+// A browser and the real Hub share a fake
 // private GitHub mailbox. No provider, public STUN or GitHub access.
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { ScriptedProvider } from "agex-ts";
+import { noWorker } from "../check/scripted.mjs";
 import { githubFixture } from "../../scripts/github-fixture.mjs";
 import { githubMailbox } from "../../src/lib/hub/pairing/github.js";
 import { pairedCalendar } from "../apps/paired-calendar.mjs";
@@ -56,8 +57,7 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         const model = new ScriptedProvider([{
             kind: "model", text: "Direct reply", thinking: "", tool_calls: [], fail: "", input_tokens: 0,
         }]);
-        const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
-        const runtime = await openRuntime({ ...hub, model, runner });
+        const runtime = await openRuntime({ ...hub, model, runner: noWorker });
         resources.defer(() => runtime.close());
         const db = await runtime.apps.database(session);
         await db.query("CREATE TABLE events(id TEXT PRIMARY KEY NOT NULL, day TEXT NOT NULL, title TEXT NOT NULL)");

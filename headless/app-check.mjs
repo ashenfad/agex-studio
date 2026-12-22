@@ -1,19 +1,12 @@
-// Run after vite build. A Hub session's app, shown on a device from its
+// A Hub session's app, shown on a device from its
 // copy: its data both ways, its tables, its model, offline and removal.
 // A scripted model, loopback only.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { chromium } from "playwright";
-import { preview } from "vite";
 import { ScriptedProvider } from "agex-ts";
 import { settleFork } from "../src/lib/store.js";
 import { appsFile, serveAppsSite } from "./apps/apps-page.mjs";
-import { createChromiumRunner } from "./chromium/index.js";
-import { listenHub } from "./transport/server.mjs";
-import { openHubStore } from "./store.mjs";
-import { openRuntime } from "./runtime.mjs";
+import { step } from "./check/scripted.mjs";
+import { download, shot, until, withStudio } from "./check/studio.mjs";
 
 const app = title => `<h1>${title}</h1><ul id="notes"></ul><p id="out"></p><p id="visits"></p>
 <button id="add">Add</button><button id="grow">Grow</button><button id="task">Task</button><button id="ask">Ask</button>
@@ -46,7 +39,6 @@ on("price", async () => "Price: " + (await (await agex.fetch("https://shop.examp
 on("cache", async () => "Cache: " + (await getCacheValue("total")).sum)
 on("keep", async () => { const kv = agex.kvStore(); await kv.set("k", new Uint8Array([7])); return "Kept " + (await kv.get("k"))[0] })
 </script>`;
-const step = fields => ({ kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0, ...fields });
 // What an agent writes to show a chart and a table in its reply.
 const plot = `const months = ['Jan', 'Feb', 'Mar'];
 const s = { Northern: [-2, 0, 4], Southern: [23, 23, 21] };
@@ -66,54 +58,36 @@ const model = new ScriptedProvider(messages => JSON.stringify(messages).includes
     : JSON.stringify(messages).includes("Double n.")
     ? step({ tool_calls: [{ name: "run_ts", args: { code: "await task.success(n * 2)" } }] })
     : step({ text: "Hello from the Hub" }));
-const resources = new AsyncDisposableStack();
-let page;
-try {
-    const root = await mkdtemp(join(tmpdir(), "app-check-"));
-    resources.defer(() => rm(root, { recursive: true, force: true }));
-    const vite = await preview({ preview: { port: 0, host: "127.0.0.1" }, logLevel: "error" });
-    resources.defer(() => vite.close());
-    const origin = "http://127.0.0.1:" + vite.httpServer.address().port;
-    const launch = { executablePath: process.env.CHROME };
-    const runner = createChromiumRunner(launch);
-    resources.defer(() => runner.close?.());
-    const storage = await openHubStore(join(root, "desk"), { init: true, name: "Desk" });
-    resources.defer(() => storage.close());
+// The apps site as it was before it had a page that works offline,
+// then with it. A server of its own, since full Chrome fetches a
+// service worker past Playwright's routes.
+let offlinePage = false;
+let internet = true;
+let origin = "";
+const asked = [];
+const apps = await serveAppsSite(async (path) => {
+    if (!internet) return null;
+    asked.push(path);
+    const file = path === "/" || offlinePage ? await appsFile(path, origin) : null;
+    return file ?? { status: 404, contentType: "text/html", body: "Not here" };
+});
+async function seed(store) {
     for (const [name, source] of [["home", undefined], ["found", { kind: "bundle", name: "found" }]]) {
-        const ws = await storage.store.open(name);
+        const ws = await store.open(name);
         await ws.files.write("app/index.html", app(name === "home" ? "Notes" : "Found"));
         await ws.files.write("app/agex.json", JSON.stringify({ needs: { secrets: [{ name: "SHOP_KEY", origins: ["https://shop.example"], in: "header:Authorization", why: "to show prices" }] } }));
         await settleFork(ws, { title: name, createdAt: 1, updatedAt: 1 }, source, "test");
         await ws.close();
     }
-    const runtime = await openRuntime({ ...storage, model, runner, browser: { tools: () => [] } });
-    resources.defer(() => runtime.close());
+}
+
+await withStudio({ model, worker: true, seed, args: apps.args }, async ({ runtime, newPage, open, connect: connectPage, listen, hangUp, origin: at }) => {
+    origin = at;
     const data = await runtime.apps.database("home");
     await data.query("CREATE TABLE notes (id INTEGER PRIMARY KEY NOT NULL, text TEXT)");
     await data.query("CREATE INDEX by_text ON notes (text)");
     await data.query("INSERT INTO notes (text) VALUES ('From the Hub')");
-    const token = crypto.randomUUID();
-    let server;
-    const listen = async () => { server = await listenHub({ origin, token, serve: port => runtime.serve(port) }); };
-    await listen();
-    resources.defer(() => server.close());
-    // The apps site as it was before it had a page that works offline,
-    // then with it. A server of its own, since full Chrome fetches a
-    // service worker past Playwright's routes.
-    let offlinePage = false;
-    let internet = true;
-    const asked = [];
-    const apps = await serveAppsSite(async (path) => {
-        if (!internet) return null;
-        asked.push(path);
-        const file = path === "/" || offlinePage ? await appsFile(path, origin) : null;
-        return file ?? { status: 404, contentType: "text/html", body: "Not here" };
-    });
-    resources.defer(() => apps.close());
-    const browser = await chromium.launch({ chromiumSandbox: true, ...launch, args: apps.args });
-    resources.defer(() => browser.close());
-
-    page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
+    const page = await newPage({ allow: "https://apps.agex.studio" });
     // Notifications kept, not shown.
     await page.addInitScript(() => {
         window.shown = [];
@@ -123,11 +97,6 @@ try {
             constructor(title, { body }) { window.shown.push(`${title}: ${body}`); }
         };
     });
-    page.setDefaultTimeout(15000);
-    const errors = [];
-    page.on("pageerror", error => errors.push(error.message));
-    if (process.env.VERBOSE) page.on("console", line => console.log("·", line.text()));
-    await page.context().route(url => url.protocol === "https:" && url.origin !== "https://apps.agex.studio", route => route.abort());
     async function connected(yes) {
         internet = yes;
         await page.context().setOffline(!yes);
@@ -138,38 +107,16 @@ try {
     const note = value => frame.locator("#notes").getByText(value, { exact: true }).waitFor();
     const click = id => frame.locator("#" + id).click();
     const rows = async (db = data) => (await db.query("SELECT text FROM notes ORDER BY id")).rows.map(row => row.text);
-    async function until(work, message) {
-        for (let tries = 0; !await work(); tries++) {
-            assert.ok(tries < 100, message);
-            await new Promise(resolve => setTimeout(resolve, 100));
-        }
-    }
-    async function connect() {
-        if (await button("Settings").count()) {
-            await button("Settings").click();
-        }
-        const form = page.locator("details", { has: page.getByLabel("Hub URL") });
-        if (!await form.evaluate(element => element.open)) await form.locator("summary").click();
-        await page.getByLabel("Hub URL").fill(server.url);
-        await page.getByLabel("Token").fill(token);
-        await button("Connect").click();
-    }
-    async function download(name) {
-        const list = page.locator("details", { has: page.getByText(/^On Hub \(\d+\)$/) });
-        if (await list.count() && !await list.evaluate(element => element.open)) await list.locator("summary").click();
-        await page.locator("li", { hasText: name }).hover();
-        await button("Download " + name).click();
-    }
+    const connect = () => connectPage(page);
 
     // It opens at the app, with the Hub's data in it.
-    await page.goto(origin + "/hub/", { waitUntil: "domcontentloaded" });
-    await connect();
-    await download("home");
+    await open(page);
+    await download(page, "home");
     await frame.getByRole("heading", { name: "Notes" }).waitFor();
     await out("Ready");
     await note("From the Hub");
     assert.deepEqual(asked, ["/installed/v1/", "/"]);
-    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+    await shot(page, "app");
 
     // Data goes both ways.
     await click("add");
@@ -220,7 +167,8 @@ try {
     await page.locator(".artifact").getByRole("cell", { name: "Feb", exact: true }).waitFor();
     assert.equal(await page.locator(".artifact").count(), 2);
     assert.equal(await page.locator(".artifact").getByText(/isn't in the workspace/).count(), 0);
-    if (process.env.SHOT) await page.waitForTimeout(3000).then(() => page.screenshot({ path: process.env.SHOT.replace(".png", "-ui.png") }));
+    if (process.env.SHOT) await page.waitForTimeout(3000);
+    await shot(page, "ui");
 
     // One the agent places in its text shows while its turn still runs.
     await page.getByLabel("Message", { exact: true }).fill("Place it");
@@ -244,7 +192,7 @@ try {
     await connected(false);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.getByText(/can’t open without a connection yet/).waitFor();
-    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace(".png", "-offline.png") });
+    await shot(page, "offline");
     // It opens by itself once there is, and is saved for the next time.
     offlinePage = true;
     await connected(true);
@@ -254,7 +202,7 @@ try {
     await until(async () => await saved() === "activated", "The apps site's page was never saved");
 
     // Without the Hub or any network, from a page opened anew.
-    await server.close();
+    await hangUp();
     await connected(false);
     asked.length = 0;
     await page.reload({ waitUntil: "domcontentloaded" });
@@ -288,14 +236,14 @@ try {
     await page.keyboard.press("Escape");
 
     // One from elsewhere, whose tables aren't there yet, asks first.
-    await download("found");
+    await download(page, "found");
     await frame.getByRole("heading", { name: "Found" }).waitFor();
     await out("Ready");
     await click("add");
     await until(async () => (await rows(await runtime.apps.database("found"))).length === 1, "The new database stayed empty");
     await click("ask");
     await page.getByText(/came from elsewhere/).waitFor();
-    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace(".png", "-ask.png") });
+    await shot(page, "ask");
     await button("Not now").click();
     await page.getByText("This app’s model calls are stopped.").waitFor();
     await button("Let them go on").click();
@@ -316,9 +264,9 @@ try {
     assert.equal((await rows()).length, 4);
 
     // So does forgetting the Hub, which says what would be lost.
-    await download("home");
+    await download(page, "home");
     await out("Ready");
-    await server.close();
+    await hangUp();
     await page.getByText(/^Offline/).first().waitFor({ state: "attached" });
     await click("add");
     await out("Added");
@@ -327,16 +275,5 @@ try {
     await page.getByText(/changes the Hub doesn’t have yet/).waitFor();
     await button("Forget Hub").click();
     await until(async () => { const left = await kept(); return !left.databases && !left.saved; }, "Forgetting the Hub left its apps' data");
-    assert.deepEqual(errors, []);
     console.log("An app's data, tables, cache, model, tasks, new revisions, removal, and use with no network passed.");
-} catch (error) {
-    console.error(error); // before what follows, which may hang on the same cause
-    if (page && !page.isClosed()) {
-        console.error((await page.locator("body").innerText()).slice(0, 900));
-        for (const inner of page.frames().slice(1)) console.error("frame:", (await inner.locator("body").innerText().catch(() => "")).slice(0, 300));
-        await page.screenshot({ path: join(tmpdir(), "app-check-failed.png") }).catch(() => {});
-    }
-    throw error;
-} finally {
-    await resources.disposeAsync();
-}
+}).finally(() => apps.close());

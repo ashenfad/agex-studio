@@ -1,4 +1,4 @@
-// After pnpm build, run CHROME=/usr/bin/chromium node scripts/check-hub-shell.mjs
+// The Hub's page, kept by its service worker, opens offline. Needs a build.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

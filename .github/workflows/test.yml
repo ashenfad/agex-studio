@@ -26,9 +26,6 @@ jobs:
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
 
-    - name: Reopen the headless Hub store
-      run: node --test headless/store-check.mjs
-
     - name: Typecheck
       run: pnpm typecheck
 
@@ -79,22 +76,6 @@ jobs:
       if: steps.chromium.outputs.cache-hit == 'true'
       run: pnpm exec playwright install-deps chromium
 
-    # The system Chrome installation has a sandbox approved by the
-    # runner's AppArmor policy. Never fall back to --no-sandbox.
-    - name: Run the world worker in sandboxed Chromium
-      run: CHROME="$(command -v google-chrome)" node --test headless/chromium/check.mjs
-
-    - name: Reconnect isolated Spokes to a running Studio turn
-      run: node scripts/reconnect.mjs
-
-    - name: Cold start an installed app with both sites offline
-      timeout-minutes: 5
-      run: node scripts/check-offline.mjs
-
-    - name: Sync Calendar across three isolated device stores
-      timeout-minutes: 5
-      run: node scripts/calendar.mjs
-
     - name: Run the extension's tests
       run: pnpm extension:test
 
@@ -121,36 +102,7 @@ jobs:
       run: |
         pnpm install --frozen-lockfile
         pnpm exec playwright install --with-deps chromium
-    - name: Exercise the Hub and Spoke together
-      run: |
-        export CHROME="$(command -v google-chrome)"
-        test -x "$CHROME"
-        pnpm vitest run headless/browser
-        node headless/runtime-check.mjs
-        node --test headless/world-check.mjs
-        node headless/recovery-test/check.mjs
-        node headless/schedule-check.mjs
-        node --test headless/manage-check.mjs
-        node headless/schedule-recovery/check.mjs
-        node --test headless/cli-check.mjs
-        node --test headless/providers/*-check.mjs
-        node --test headless/pairing/rtc-check.mjs
-        node --test headless/pairing/listener-check.mjs
-        node headless/apps/test.mjs
-        node headless/apps/calendar.mjs
-        node headless/spoke/check.mjs
-        node headless/integration.mjs
-    - name: Reopen the production Studio offline and reconnect to the Hub
-      run: |
-        export CHROME="$(command -v google-chrome)"
-        test -x "$CHROME"
-        pnpm build
-        node scripts/check-hub-shell.mjs
-        node headless/studio-check.mjs
-        node headless/sessions-check.mjs
-        node headless/calls-check.mjs
-        node headless/app-check.mjs
-        node headless/replicas-check.mjs
-        node headless/delegates-check.mjs
-        node headless/providers/studio.mjs
-        node --test headless/pairing/studio-check.mjs
+    # The system Chrome has a sandbox approved by the runner's AppArmor
+    # policy. Never fall back to --no-sandbox.
+    - name: Run every check of the Hub
+      run: CHROME="$(command -v google-chrome)" pnpm hub:check

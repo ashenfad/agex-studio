@@ -1,4 +1,4 @@
-// After pnpm build. Exercise the real CLI, provider adapters and two
+// Exercise the real CLI, provider adapters and two
 // independent browser profiles. Only loopback fixture servers are used.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";

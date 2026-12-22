@@ -7,14 +7,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ScriptedProvider } from "agex-ts";
+import { noWorker, step } from "./check/scripted.mjs";
 import { RemoteHub } from "../src/lib/hub/remote.js";
 import { openHubStore } from "./store.mjs";
 import { openRuntime } from "./runtime.mjs";
 
 const due = Date.parse("2026-04-01T12:00:00Z");
 const hour = 3600000;
-const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
-const reply = text => ({ kind: "model", text, thinking: "", tool_calls: [], fail: "", input_tokens: 0 });
+const reply = text => step({ text });
 
 async function setup(t, steps, jobs, capacity = 10) {
     const root = await mkdtemp(join(tmpdir(), "hub-schedules-"));
@@ -44,7 +44,7 @@ async function setup(t, steps, jobs, capacity = 10) {
         await ws.close();
     }
     async function start(interval = 0) {
-        runtime = await openRuntime({ ...storage, model, runner, scheduling: { now: () => now, interval, capacity } });
+        runtime = await openRuntime({ ...storage, model, runner: noWorker, scheduling: { now: () => now, interval, capacity } });
     }
     await start();
     return {

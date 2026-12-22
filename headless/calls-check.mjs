@@ -1,25 +1,17 @@
-// Run after vite build. A voice call about a Hub's session, with a stand-in
+// A voice call about a Hub's session, with a stand-in
 // for Phonic: the Hub mints its token, what the person says becomes a
 // message, the agent speaks and changes the view, the connection drops while
 // it works, the call moves to another session, and both keep their part. Then
 // one with GPT-Live, over WebRTC with another page as OpenAI, and one Nuance
 // is asked for with the token the Hub got. Loopback only. SHOT=dir keeps screenshots.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { chromium } from "playwright";
-import { preview } from "vite";
 import { ScriptedProvider } from "agex-ts";
-import { listenHub } from "./transport/server.mjs";
-import { openHubStore } from "./store.mjs";
-import { openRuntime } from "./runtime.mjs";
+import { step, use } from "./check/scripted.mjs";
+import { shot as shotOf, withStudio } from "./check/studio.mjs";
 
 const KEY = "ph_fake_long_lived";
 const [OPENAI, NUANCE] = ["sk-fake-long-lived", "nk_fake_long_lived"];
 const VOICE = "[via: voice call]";
-const step = fields => ({ kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0, ...fields });
-const use = (name, args) => step({ tool_calls: [{ name, args }] });
 /** What the agent does next, by what it was last given. */
 const red = Promise.withResolvers();
 const model = new ScriptedProvider(async sent => {
@@ -32,7 +24,6 @@ const model = new ScriptedProvider(async sent => {
         : words.includes("The voice will tell") ? use("view", { show: "split" }) : step({ text: "Answered: " + words });
     return words.startsWith(VOICE) && words.includes("clock") ? use("say", { text: "Your clock is ready." }) : step({ text: "Answer to " + words.split("\n").at(-1) });
 });
-const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
 const minted = [];
 /** Whether Phonic lists its voices. */
 let listed = false;
@@ -84,28 +75,13 @@ async function answerCall(offer) {
     });
     return peer.localDescription.sdp;
 }
-const resources = new AsyncDisposableStack();
-const errors = [];
-let page;
-try {
-    const root = await mkdtemp(join(tmpdir(), "calls-check-"));
-    resources.defer(() => rm(root, { recursive: true, force: true }));
-    const vite = await preview({ preview: { port: 0, host: "127.0.0.1" }, logLevel: "error" });
-    resources.defer(() => vite.close());
-    const origin = "http://127.0.0.1:" + vite.httpServer.address().port;
-    const storage = await openHubStore(join(root, "desk"), { init: true, name: "Desk" });
-    resources.defer(() => storage.close());
-    const runtime = await openRuntime({ ...storage, model, runner, phonicKey: KEY, openaiKey: OPENAI, nuanceKey: NUANCE, fetch: services });
-    resources.defer(() => runtime.close());
-    const token = crypto.randomUUID();
-    let server = await listenHub({ origin, token, serve: port => runtime.serve(port) });
-    let serving = true;
-    resources.defer(() => serving && server.close());
-    const browser = await chromium.launch({ chromiumSandbox: true, executablePath: process.env.CHROME });
-    resources.defer(() => browser.close());
-    const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, colorScheme: "dark" });
+
+const hub = { phonicKey: KEY, openaiKey: OPENAI, nuanceKey: NUANCE, fetch: services };
+// Sound goes nowhere, on a clock of the browser's own: the computer's can
+// stall while other checks run, and the microphone with it.
+await withStudio({ model, hub, args: ["--disable-audio-output"] }, async ({ origin, storage, runtime, newPage, open, connect: connectPage, listen, hangUp }) => {
     // A microphone that needs no device, nor the system's permission for one.
-    await context.addInitScript(() => {
+    const microphone = context => context.addInitScript(() => {
         navigator.mediaDevices.getUserMedia = async () => {
             const audio = new AudioContext();
             const [tone, out] = [audio.createOscillator(), audio.createMediaStreamDestination()];
@@ -114,11 +90,14 @@ try {
             return out.stream;
         };
     });
-    openai = await context.newPage();
-    page = await context.newPage();
-    page.setDefaultTimeout(15000);
-    page.on("pageerror", error => errors.push(error.message));
-    await page.route("https://**/*", route => route.abort());
+    const page = await newPage({
+        viewport: { width: 1200, height: 800 },
+        async before(context) {
+            await microphone(context);
+            // Before Studio's page, which stays in front.
+            openai = await context.newPage();
+        },
+    });
 
     /** Phonic's end of the call. */
     const voice = { url: "", heard: [], audio: 0, send: () => {} };
@@ -160,17 +139,11 @@ try {
         return found().system_message;
     }
     const button = name => page.getByRole("button", { name, exact: true });
-    const shot = async name => { if (process.env.SHOT) await page.screenshot({ path: join(process.env.SHOT, name + ".png") }); };
+    const shot = name => shotOf(page, name);
     const message = page.getByLabel("Message", { exact: true });
 
-    await page.goto(origin + "/hub/", { waitUntil: "domcontentloaded" });
-    async function connect() {
-        await page.getByText("Use a Hub on this computer").click();
-        await page.getByLabel("Hub URL").fill(server.url);
-        await page.getByLabel("Token").fill(token);
-        await button("Connect").click();
-    }
-    await connect();
+    const connect = () => connectPage(page);
+    await open(page);
     await button("+ New session").click();
     await message.fill("Plan a clock");
     await button("Send").click();
@@ -229,13 +202,11 @@ try {
     // told how it ended once it's back.
     ask("Make the hands red");
     await page.locator(".bubble").getByText("Make the hands red").waitFor();
-    serving = false;
-    await server.close();
+    await hangUp();
     red.resolve();
     for (let tries = 0; (await runtime.studio.hub.getRuns(first.name)).at(-1).status !== "completed" && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 50));
     assert.ok(!voice.heard.some(({ system_message }) => String(system_message).includes("The hands are red")));
-    server = await listenHub({ origin, token, serve: port => runtime.serve(port) });
-    serving = true;
+    await listen();
     await button("Settings").click();
     await connect();
     await told("generate_reply", "The hands are red now.");
@@ -320,8 +291,7 @@ try {
     assert.ok(!stored.includes(KEY) && !stored.includes("short-lived") && !voice.url.includes(KEY));
 
     // Away from the Hub, or before it's back, the button keeps its place.
-    serving = false;
-    await server.close();
+    await hangUp();
     await page.reload();
     await button("Start a call about this session").waitFor();
     assert.ok(await button("Start a call about this session").isDisabled() && await button("Call options").isDisabled());
@@ -339,12 +309,5 @@ try {
     await button("Call options").click();
     await page.getByLabel("Voice").waitFor();
     await shot("local");
-    assert.deepEqual(errors, []);
     console.log("calls-check: passed");
-} catch (error) {
-    if (process.env.SHOT && page) await page.screenshot({ path: join(process.env.SHOT, "failed.png") }).catch(() => {});
-    console.error(errors);
-    throw error;
-} finally {
-    await resources.disposeAsync();
-}
+});
