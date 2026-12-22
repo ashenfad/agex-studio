@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { chromium } from "playwright";
 import { createChromiumRunner } from "./index.js";
 import { createPackages } from "./packages.js";
+import { openPdf } from "./pdf.js";
 
 function run(handle, code, runId = 1, receive = assert.fail) {
     return new Promise((resolve, reject) => {
@@ -103,4 +105,44 @@ test("real world Web Worker", { timeout: 30000 }, async (t) => {
     await interrupted;
     busy.terminate();
     await assert.rejects(factory(url, target), /Chromium runner closed/);
+});
+
+// Stand-ins for pdf.js, whose own release comes from the CDN.
+const pdfjs = `
+export const GlobalWorkerOptions = {};
+export const getDocument = ({ data }) => ({ promise: data[0] === 0x25 ? Promise.resolve({
+    numPages: 2, destroy: async () => {},
+    async getPage(n) {
+        if (n === 2) await new Promise(() => {});
+        const reached = await fetch("https://example.org/").then(() => "network", () => "sealed");
+        return {
+            getTextContent: async () => ({ items: [{ str: GlobalWorkerOptions.workerSrc + " " + reached, transform: [10, 0, 0, 10, 0, 0] }] }),
+            getViewport: ({ scale }) => ({ width: 10 * scale, height: 20 * scale }),
+            render: () => ({ promise: Promise.resolve() }),
+        };
+    },
+}) : Promise.reject(new Error("Invalid PDF structure")) });`;
+
+test("PDFs, each in an offline browser of its own", { timeout: 30000 }, async (t) => {
+    const packages = createPackages({ fetch: async () => new Response(pdfjs, { headers: { "content-type": "text/javascript" } }) });
+    const runner = createChromiumRunner({ executablePath: process.env.CHROME, packages });
+    t.after(() => runner.close());
+    const pdf = await runner.openPdf(new Uint8Array([0x25, 0x50]));
+    assert.equal(pdf.count, 2);
+    assert.equal(await pdf.text(1), "/pdf.worker.mjs sealed");
+    const { png, width, height } = await pdf.render(1, 2);
+    assert.deepEqual([...png.slice(1, 4)], [0x50, 0x4e, 0x47]);
+    assert.deepEqual([width, height], [20, 40]);
+    await pdf.close();
+    await assert.rejects(runner.openPdf(new Uint8Array([1])), { message: "Invalid PDF structure" });
+
+    const browser = await chromium.launch({ executablePath: process.env.CHROME, chromiumSandbox: true });
+    t.after(() => browser.close());
+    const stuck = await openPdf(browser, packages, new Uint8Array([0x25]), 500);
+    await assert.rejects(stuck.text(2), { message: "it took too long" });
+    while (browser.contexts().length) await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const away = createChromiumRunner({ executablePath: process.env.CHROME, packages: createPackages({ fetch: async () => { throw new Error("offline"); } }) });
+    t.after(() => away.close());
+    await assert.rejects(away.openPdf(new Uint8Array([0x25])), /couldn't download pdf\.js/);
 });

@@ -57,7 +57,8 @@ describe.runIf(process.env.CHROME)("test_app", () => {
         },
     };
     beforeAll(() => { hub = createManagedBrowser({ executablePath: process.env.CHROME, serveApps }); });
-    afterAll(() => hub?.close());
+    // Closing Chrome is slow on a busy machine.
+    afterAll(() => hub?.close(), 30_000);
     const run = (files, args, options) => hub.tools({ ws: appOf(files), reach })[0].call(args, options);
 
     it("runs the app as its preview does, fresh each call", async () => {

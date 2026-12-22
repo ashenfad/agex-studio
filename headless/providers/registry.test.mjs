@@ -1,6 +1,7 @@
 import { aiSdk } from "agex-ts";
 import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULTS } from "../../src/lib/settings.js";
+import { Web } from "../../src/lib/web.js";
 import { createRegistry } from "./registry.mjs";
 
 const prompt = [{ role: "user", content: [{ type: "text", text: "hello" }] }];
@@ -216,4 +217,23 @@ it("folds at Studio's default unless the owner sets another budget or turns it o
     for (const bad of ["-1", "9999", "1e4.5", "20000.5", "150k", "Infinity"]) {
         expect(() => budget(bad)).toThrow("HUB_FOLD_BUDGET");
     }
+});
+
+it("runs the agent's web searches on the Hub's OpenRouter key, never relaying a refusal's body", async () => {
+    const sent = [];
+    let answer = () => Response.json({ choices: [{ message: { content: "Oslo" } }] });
+    const fetch = async (url, init) => { sent.push({ url, ...init }); return answer(); };
+    const base = { HUB_MODEL: "demo", OPENAI_API_KEY: "secret" };
+    const { router } = createRegistry({ ...base, OPENROUTER_API_KEY: "secret-router" }, { fetch });
+    expect(router.ready).toBe(true);
+    const web = new Web(router.options);
+    expect(await web.search("capital of Norway?")).toBe("Oslo");
+    expect(sent[0]).toMatchObject({ url: "https://openrouter.ai/api/v1/chat/completions", redirect: "error", headers: { Authorization: "Bearer secret-router" } });
+    answer = () => new Response("your key secret-router is out of credit", { status: 402 });
+    await expect(web.search("again")).rejects.toThrow(/^web\.search: HTTP 402$/);
+
+    const without = createRegistry(base, { fetch }).router;
+    expect(without.ready).toBe(false);
+    await expect(new Web(without.options).search("x")).rejects.toThrow("OPENROUTER_API_KEY");
+    expect(sent).toHaveLength(2);
 });

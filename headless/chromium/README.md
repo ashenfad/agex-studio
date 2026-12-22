@@ -27,6 +27,13 @@ context stays offline: code has no `fetch` or socket. The Hub keeps what
 it fetched for ten minutes. An import's address is still something code
 can send out, to esm.sh alone.
 
+**PDFs** for the agent's `pdf` open in this browser too (`pdf.js`), each in
+an offline context of its own, with the pdf.js release local Studio uses.
+
+**The network** is the kernel's, not the worker's: `http` and `curl` run in
+the Hub's process on `headless/browser/public-fetch.js`, which connects only
+to public addresses, on port 443.
+
 Local world modules travel over the kernel protocol. The Hub must
 authorize every host operation independently, including calls that could
 access the network, and only send public profile values to code. Keep

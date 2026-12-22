@@ -28,16 +28,23 @@ export function hasRouterKey(s = getSettings()) {
     return s.routerKey.trim() !== "";
 }
 
-/** The OpenRouter key, or a refusal naming what to change.
- *  @param {string} label the call, as code wrote it */
-function routerKey(label) {
+/**
+ * Whose account a request runs on: its key, or null with none, and the
+ * provider preferences sent with it. On a Hub, the Hub's own.
+ *
+ * @typedef {{ key: string | null, provider?: Record<string, any>, missing: string }} RouterAccount
+ * `missing`: what a call says without a key.
+ */
+
+/** This browser's settings' account. @returns {RouterAccount} */
+function settingsAccount() {
     const s = getSettings();
-    if (!hasRouterKey(s)) {
-        throw new Error(
-            `${label}: this runs on OpenRouter, and the settings hold no OpenRouter key; the person can add one in settings (beside any model)`,
-        );
-    }
-    return s.routerKey.trim();
+    return {
+        key: hasRouterKey(s) ? s.routerKey.trim() : null,
+        // the privacy settings hold for these requests too
+        provider: privacyOf(s),
+        missing: "the settings hold no OpenRouter key; the person can add one in settings (beside any model)",
+    };
 }
 
 /**
@@ -45,14 +52,13 @@ function routerKey(label) {
  * the response, once it is a 200. A failure is an error naming `label`
  * and what went wrong, the start of an error page at most.
  *
- * @param {{ label: string, path: string, body: Record<string, any>, timeout: number, fetchImpl?: typeof fetch }} opts
+ * @param {{ label: string, path: string, body: Record<string, any>, timeout: number, fetchImpl?: typeof fetch, account?: () => RouterAccount }} opts
  */
-export async function routerPost({ label, path, body, timeout, fetchImpl = fetch }) {
-    const key = routerKey(label);
-    // the privacy settings hold for this request too, beside any
-    // provider preferences the call sets itself
-    const privacy = privacyOf(getSettings());
-    const sent = Object.keys(privacy).length === 0 ? body : { ...body, provider: { ...body.provider, ...privacy } };
+export async function routerPost({ label, path, body, timeout, fetchImpl = fetch, account = settingsAccount }) {
+    const { key, provider = {}, missing } = account();
+    if (key === null) throw new Error(`${label}: this runs on OpenRouter, and ${missing}`);
+    // beside any provider preferences the call sets itself
+    const sent = Object.keys(provider).length === 0 ? body : { ...body, provider: { ...body.provider, ...provider } };
     let r;
     try {
         r = await fetchImpl(`${OPENROUTER_API}${path}`, {

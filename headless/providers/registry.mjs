@@ -89,6 +89,21 @@ function protectedModel(model) {
     return wrapped;
 }
 
+/** OpenRouter for the agent's own tools (`web`), on the Hub's key.
+ *  A refusal keeps its status, never its body, as a model's does. */
+function routerFor(key, send) {
+    return {
+        ready: key !== undefined,
+        options: {
+            account: () => ({ key: key ?? null, missing: "the Hub has no OpenRouter key; the person can set OPENROUTER_API_KEY in the Hub's .env and restart it" }),
+            async fetchImpl(url, init) {
+                const response = await send(url, init);
+                return response.ok ? response : new Response(null, { status: response.status });
+            },
+        },
+    };
+}
+
 /** The Hub's private .env and optional signed-in ChatGPT adapter. Only
  * defaultModel and providers are public. compaction applies to every model. Suggestions are not an allowlist. */
 export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
@@ -200,5 +215,5 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
             throw safeProviderError(error);
         }
     }
-    return { defaultModel, providers, compaction, supports, model };
+    return { defaultModel, providers, compaction, supports, model, router: routerFor(key("OPENROUTER_API_KEY"), send) };
 }

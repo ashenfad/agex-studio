@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Pdf, _setPdfjsForTesting, pageText } from "./pdf.js";
+import { Pdf, _setPdfjsForTesting } from "./pdf.js";
+import { pageText } from "./pdf-document.js";
 
 /** A stand-in for pdf.js: a document of `texts.length` pages, each
  *  page's text its entry, rendered 100x150 per unit of scale. */
@@ -10,6 +11,7 @@ function fakePdfjs(/** @type {string[]} */ texts) {
                 data[0] === 0x25
                     ? Promise.resolve({
                           numPages: texts.length,
+                          destroy: async () => {},
                           getPage: async (/** @type {number} */ n) => ({
                               getViewport: ({ scale }) => ({ width: 100 * scale, height: 150 * scale }),
                               render: () => ({ promise: Promise.resolve() }),

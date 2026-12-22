@@ -25,6 +25,10 @@ const MEDIA = `\`media\` makes images, speech and music and writes them into the
 
 const NO_ROUTER = `\`web\` and \`media\` (web search and generated images, speech and music) run on OpenRouter, and the settings hold no OpenRouter key now, so their calls fail. If the person asks for either, say they can add an OpenRouter key in settings, beside whichever model they use.`;
 
+const NO_ROUTER_HUB = `\`web\` (web search and page reading) runs on OpenRouter, and this Hub has no OpenRouter key, so its calls fail. If the person asks for it, say they can set OPENROUTER_API_KEY in the Hub's .env and restart it.`;
+
+const NETWORK_HUB = `\`await http.fetch(url, { method, headers, body, as: 'json' })\` from run_ts gives \`{ status, ok, headers, body }\`, and \`curl\` does the same in the terminal. Requests go from the Hub, not from a page, so a service needn't allow other sites (CORS), unlike in an app you build. They reach public sites over HTTPS on the usual port only: nothing on the person's own network, and no plain http. \`fetch\` itself isn't there. For a page that needs a real browser, use the browser tool.`;
+
 const SCHEDULES_TAB = "For reminders and recurring checks, read the scheduling skill before using ws-at or ws-cron in the terminal. Tell the person that the session must stay open in a Studio tab on this device and browser timers can run late. Only the person's next message enables automatic turns after reopening. A scheduled command may use ws-wake to leave a note or ws-sessions to delegate.";
 
 const SCHEDULES_HUB = "For reminders and recurring checks, read the scheduling skill before using ws-at or ws-cron in the terminal. They run on this Hub, with no device connected. Use --help for syntax. A scheduled command may use ws-wake to leave a note or ws-sessions to delegate. Automatic turns and scheduled delegates share a limited allowance. Identify scheduled alerts as background reports.";
@@ -88,7 +92,10 @@ export function primerFor({ hub = false, hosts, tools, router = false, browser =
     if (hosts.length > 0) parts.push(HOSTS);
     if (heard || voice !== null) parts.push(HEARD);
     if (voice !== null) parts.push(ON_CALL(voice));
-    if (hosts.includes("web")) parts.push(...(router ? [WEB, MEDIA] : [NO_ROUTER]));
+    if (router && hosts.includes("web")) parts.push(WEB);
+    if (router && hosts.includes("media")) parts.push(MEDIA);
+    if (!router && hosts.includes("web")) parts.push(hub ? NO_ROUTER_HUB : NO_ROUTER);
+    if (hub && hosts.includes("http")) parts.push(NETWORK_HUB);
     if (hosts.includes("pdf")) parts.push(PDF);
     if (hosts.includes("db")) parts.push(DB(restore));
     // the session's browser tabs, from code

@@ -59,7 +59,7 @@ history and tool results. Custom URLs require HTTPS except on loopback.
 | Prefix | Hub configuration |
 | --- | --- |
 | `meridian:` | `MERIDIAN_BASE_URL` and optional `MERIDIAN_API_KEY`. Use the server root or its `/v1` path. The Hub sends Anthropic Messages with conversation affinity once a tool call is in history. |
-| `openrouter:` | `OPENROUTER_API_KEY`. Use the full model slug including its vendor and any suffix. |
+| `openrouter:` | `OPENROUTER_API_KEY`. Use the full model slug including its vendor and any suffix. The agent's web searches run on this key too, whichever model it uses. |
 | `chatgpt:` | `CHATGPT_ENABLED=true` and a local sign-in with plan access. |
 | `openai:` | `OPENAI_API_KEY` for direct Chat Completions. |
 | `anthropic:` | `ANTHROPIC_API_KEY` for direct Messages. |
