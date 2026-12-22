@@ -165,6 +165,34 @@ export class ReplicaSync {
         });
     }
 
+    /** Bring one downloaded session up to date beside the others' scan,
+     * so a turn that ended shows without waiting for them. They follow.
+     * @param {string} name */
+    async bring(name) {
+        const { remote, library } = this;
+        if (!remote || !library || !this.copies.some(row => row.name === name)) return this.refresh();
+        try {
+            for (let tries = 0; ; tries++) {
+                const roster = await remote.replicaRoster();
+                const row = roster.sessions.find(s => s.name === name);
+                if (remote !== this.#connection || roster.id !== this.#id || !row) return this.refresh();
+                await library.saveRoster(roster);
+                try {
+                    await library.pull(remote, row, { refresh: true });
+                    break;
+                } catch (error) {
+                    // It moved on, or a scan brought it here first.
+                    if (tries === 2) throw error;
+                }
+            }
+            await this.#recount(library);
+        } catch {
+            // The scan tries again, and says what's wrong.
+            return this.refresh();
+        }
+        void this.refresh();
+    }
+
     /**
      * Drop the copies of sessions deleted from any device. Only of those
      * the Hub names: one merely missing from its roster stays here. Read
@@ -209,16 +237,24 @@ export class ReplicaSync {
             try {
                 await library.pull(remote, row, { refresh: true });
             } catch (error) {
+                // `bring` was ahead of this scan.
+                const now = (await library.downloads()).find(copy => copy.name === row.name);
+                if (now && now.head !== saved.get(row.name)) continue;
                 // Leave the last complete copy readable. A later scan
                 // will retry this session even if no more turns arrive.
                 problem ||= (row.title || row.name) + " · " + errorText(error);
             }
         }
-        // A chat subscribes and refreshes when first opened. Preserve
-        // its selection on a no-op refresh to avoid re-subscribing.
+        await this.#recount(library);
+        if (remote === this.#connection) this.problem = problem;
+    }
+
+    /** A chat subscribes and refreshes when first opened. Preserve its
+     * selection on a no-op refresh to avoid re-subscribing.
+     * @param {Library} library */
+    async #recount(library) {
         const updated = await library.downloads();
         if (JSON.stringify(updated) !== JSON.stringify(this.copies)) this.copies = updated;
-        if (remote === this.#connection) this.problem = problem;
     }
 
     /** Asking again for one under way joins it. @param {string} name */
