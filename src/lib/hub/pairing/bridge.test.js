@@ -3,7 +3,7 @@ import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { dbBranch } from "../../app-db.js";
 import { exchangeRemote, serveExchange } from "../exchange.js";
-import { ReconnectHost } from "../host.js";
+import { PortHost } from "../port-host.js";
 import { RemoteHub } from "../remote.js";
 import { bridgePeer } from "./bridge.js";
 
@@ -50,7 +50,7 @@ it("round trips Hub RPC through fragmented CBOR frames and releases the host", a
     const view = { files: { read: () => bytes }, close() {} };
     const chat = { ws: { store: { resolve: async () => view } } };
     const hub = { openSession: async (name) => ({ name }), watch: () => () => {} };
-    const host = new ReconnectHost({ hub, opened: () => chat, beingDeleted: () => false });
+    const host = new PortHost({ hub, opened: () => chat, beingDeleted: () => false });
     onTestFinished(() => host.close());
     const [left, right] = pair();
     const { port1, port2 } = new MessageChannel();

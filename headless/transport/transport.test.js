@@ -1,6 +1,6 @@
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { WebSocket as Socket } from "ws";
-import { ReconnectHost } from "../../src/lib/hub/host.js";
+import { PortHost } from "../../src/lib/hub/port-host.js";
 import { RemoteHub } from "../../src/lib/hub/remote.js";
 import { connectHub } from "./client.js";
 import { listenHub } from "./server.mjs";
@@ -54,7 +54,7 @@ it("passes sessions, bytes and ordered turn events through the existing Hub prot
         },
         sendTracked: vi.fn(async () => ({ type: "started", runId: "r" })),
     };
-    const host = new ReconnectHost({ hub, opened: () => chat, beingDeleted: () => false });
+    const host = new PortHost({ hub, opened: () => chat, beingDeleted: () => false });
     onTestFinished(() => host.close());
     const { url } = await setup((port) => host.serve(port));
     const remote = new RemoteHub();

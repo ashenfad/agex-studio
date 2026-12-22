@@ -15,7 +15,7 @@ import { uploadProblem } from "./uploads.js";
 /** @typedef {import("../session-view.js").ScheduleReport} ScheduleReport */
 /** @typedef {import("./remote.js").RemoteHub} RemoteHub */
 
-/** What the Node Hub doesn't offer a device yet.
+/** What a Hub that doesn't say otherwise can't do for a device.
  *  @type {Readonly<import("../session-view.js").Abilities>} */
 const CAN = Object.freeze({ undo: false, attach: false, queue: false, deleteFiles: false });
 /** How often a session's activity is read: while something goes on, and

@@ -13,7 +13,6 @@ import { uploadParts } from "./uploads.js";
 /** @typedef {import("./contract.js").Hub} Hub */
 /** @typedef {import("./port-host.js").Services} Services */
 /** @typedef {typeof operations} Operations */
-/** @typedef {ReturnType<typeof import("./controls.js").controlActions>} Controls */
 /** @typedef {{
  *   providers: {id: string, label: string, models: string[]}[],
  *   defaultModel: string, current: string, revision: string, available: boolean

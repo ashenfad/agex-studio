@@ -52,9 +52,12 @@ Local Studio's own chat speaks the same contract (`contract.js`) through
 
 ### Operations and capabilities
 
-Operations are declared in `protocol.js`, each with its capability, its
-scope and its argument check. It is an explicit allowlist: nothing looks
-up a method by a name from the wire. Both ends run the check
+Each operation is one entry in `operations` (`protocol.js`): its
+capability, the service that answers it, its scope and what its arguments
+may be. The rest comes from there: `PortHost` asks the service, `RemoteHub`
+has a method for it, and a capability is offered when the Hub has what
+answers all of it. It is an explicit allowlist: nothing looks up a method
+by a name from the wire unless it's listed. Both ends run the check
 (`checkCall`), so a Spoke fails before it sends.
 
 A connection opens with `hello` and `welcome`. The Spoke says its
@@ -352,16 +355,19 @@ can't start an empty Hub.
 
 ## Adding an operation
 
-1. Declare it in `src/lib/hub/protocol.js`: its capability, its scope and
-   its argument check. If earlier Spokes can't know the capability, offer
-   it only to those that say they do.
-2. If it changes something, make it a mutation, so it goes through the
+1. Add it to `operations` in `src/lib/hub/protocol.js`. An operation the
+   Hub answers and nothing more needs no other line at either end. One the
+   ports see to themselves is `own`, with a case in `PortHost` and a method
+   on `RemoteHub`.
+2. If it changes something, mark it `changes`, so it goes through the
    ledger. If it carries a secret or bulk data, keep it out.
-3. Add the method to `RemoteHub` and the case to `PortHost`.
-4. Give `PortHost` what it calls, and offer a new capability, in
-   `headless/runtime.mjs`.
+3. Add the method to its service: its type in `port-host.js`, and what
+   `headless/runtime.mjs` passes for it.
+4. A new method in an old capability takes that capability away from
+   Hubs that lack it. Give it a capability of its own, in `capabilities`,
+   when older Hubs and Spokes should keep the rest.
 5. Use it from `HubSession` or `HubSessions`, behind its capability.
-6. Test the check, the dispatch and a Hub without the capability.
+6. Test the arguments and a Hub without the capability.
 
 ## Testing
 

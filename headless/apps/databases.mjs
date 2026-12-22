@@ -1,5 +1,5 @@
 // The Hub owns one log per database. Session names and grants come from
-// trusted Hub code. A Spoke receives only a scoped M3 exchange port.
+// trusted Hub code. A Spoke receives only a scoped exchange port.
 import { rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
