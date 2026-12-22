@@ -16,7 +16,7 @@
     <p class="page">On <strong>{question.title || 'a tab'}</strong> · <code>{question.url}</code></p>
     {#snippet note()}
         {#if hub}
-            It acts in the Hub’s browser, signed out, with what it typed there: a booking, a payment or a message it sends is yours. If you're not sure, say No and ask it for a screenshot first.
+            It acts in the Hub’s browser, as you wherever you've signed in there: a booking, a payment or a message it sends is yours. If you're not sure, say No and ask it for a screenshot first.
         {:else}
             It acts in your browser, signed in as you: a booking, a payment or a message it sends is yours. Look at the tab first if you're not sure.
         {/if}

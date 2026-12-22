@@ -1,7 +1,7 @@
 /**
  * Acting in a page, by the refs of an outline, and scrolling it: what the
  * extension does in the person's tabs (`act.js`, `pages.js`) and a Hub in
- * its own browser's (`headless/browser/pages.js`), through whichever
+ * its own browser's (`extension/hub`), through whichever
  * debugger each has (`Page`). The checks a step goes through are here
  * too, so a stale ref or a step that commits is refused alike on both.
  */

@@ -1,10 +1,13 @@
-// Node-only Hub tools. No extension, browser profile, Playwright binding
-// or Hub credentials are available inside a rendered document.
+// Node-only Hub tools: `browser`, in the Hub's own browser
+// (`own-browser.js`), and `test_app`, in a Chromium apart from it that
+// keeps nothing. No Playwright binding or Hub credential is available
+// inside a rendered document.
 import { chromium } from "playwright";
 import { browserSteps } from "../../src/lib/browser-steps.js";
 import { Browser } from "../../src/lib/browser-tabs.js";
-import { Pages } from "./pages.js";
+import { OwnBrowser } from "./own-browser.js";
 import { openProxy } from "./proxy.js";
+import { SessionTabs } from "./tabs.js";
 import { testAppTool } from "./test-app.mjs";
 
 /** Who a tab's agent asks. @typedef {import("../approvals.mjs").SiteApprovals} SiteApprovals */
@@ -15,16 +18,16 @@ import { testAppTool } from "./test-app.mjs";
  * commits (book, pay, send) waits for the owner's yes from `asks`, or is
  * refused without anyone to ask.
  *
- * @param {string} name @param {Pages} pages @param {Pick<SiteApprovals, "confirm">} [asks]
+ * @param {string} name @param {SessionTabs} tabs @param {Pick<SiteApprovals, "confirm">} [asks]
  * @returns {import("@agex-ts/world").Tool}
  */
-function browsing(name, pages, asks) {
+function browsing(name, tabs, asks) {
     const reads = new Map();
     const session = { name, delegate: !asks };
     /** @param {AbortSignal} [signal] */
     const steps = (signal) => browserSteps(session, {
-        browser: new Browser(pages.port(signal)), reads, hub: true,
-        asks: { confirm: (_, question, stop) => pages.keep(question.tab, () => asks.confirm(name, question, stop)) },
+        browser: new Browser(tabs.port(signal)), reads, hub: true,
+        asks: { confirm: (_, question, stop) => tabs.keep(question.tab, () => asks.confirm(name, question, stop)) },
     });
     return {
         ...steps(),
@@ -37,12 +40,14 @@ function browsing(name, pages, asks) {
     };
 }
 
-/** `dial`, `resolve`, `args`, `idle` and `serveApps` are for tests.
+/** `directory` is the Hub's, where its browser's profile is kept, and
+ * `window` whether that has a window for a person to sign in to sites in.
+ * `dial`, `resolve`, `args`, `idle` and `serveApps` are for tests.
  * @param {{
- *   executablePath?: string, dial?: import("./proxy.js").Dial, args?: string[],
  *   serveApps?: Parameters<typeof testAppTool>[0]["serveApps"],
- * } & ConstructorParameters<typeof Pages>[2]} [options] */
-export function createManagedBrowser({ executablePath, dial, args = [], serveApps, ...options } = {}) {
+ * } & ConstructorParameters<typeof OwnBrowser>[0] & ConstructorParameters<typeof SessionTabs>[3]} [options] */
+export function createManagedBrowser({ directory, window, executablePath, dial, args = [], serveApps, ...options } = {}) {
+    const own = new OwnBrowser({ directory, window, executablePath, dial, args });
     /** @type {Promise<import("playwright").Browser> | null | undefined} */
     let boot;
     /** @type {Awaited<ReturnType<typeof openProxy>> | undefined} */
@@ -86,20 +91,20 @@ export function createManagedBrowser({ executablePath, dial, args = [], serveApp
     return {
         /** `reach` is what an app under test may call (`test-app.mjs`), and
          *  `asks` asks the session's owner (`../approvals.mjs`). `tabs`
-         *  keeps the session's, for its code (`browserOf` in `pages.js`).
+         *  keeps the session's, for its code (`browserOf` in `tabs.js`).
          *  @param {{
          *    ws: import("@agex-ts/world").Workspace, allowedSites?: () => string[],
-         *    reach?: import("./test-app.mjs").Reach, asks?: SiteApprovals, tabs?: import("./pages.js").Tabs,
+         *    reach?: import("./test-app.mjs").Reach, asks?: SiteApprovals, tabs?: import("./tabs.js").Tabs,
          *  }} session */
         tools({ ws, allowedSites = () => [], reach, asks, tabs }) {
             const name = ws?.session ?? "";
-            const pages = new Pages(newContext, allowedSites, options);
-            tabs?.set(name, pages);
-            return [testAppTool({ newContext, ws, reach, serveApps }), browsing(name, pages, asks)];
+            const mine = new SessionTabs(name, own, allowedSites, options);
+            tabs?.set(name, mine);
+            return [testAppTool({ newContext, ws, reach, serveApps }), browsing(name, mine, asks)];
         },
         async close() {
             closed = true;
-            await (await boot)?.close();
+            await Promise.all([own.close(), boot?.then((browser) => browser.close(), () => {})]);
             proxy?.close();
         },
     };

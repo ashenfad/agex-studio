@@ -66,7 +66,8 @@ agex.studio tab ──port──▶ extension ──▶ the session's tabs (a ta
 | | `skills/browsing/SKILL.md` | how the agent should go about it |
 
 A Hub's agent has the same tool, working in tabs of the Hub's own
-browser instead (`headless/browser`). Its
+browser instead (`headless/browser`), through this extension's code with
+an entry of its own (`extension/hub`). Its
 [README](../../headless/browser/README.md) says what differs.
 
 ## Tabs, woken by the debugger

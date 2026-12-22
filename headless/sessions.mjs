@@ -15,7 +15,7 @@ import { snapshotBranch } from "../src/lib/snapshot.js";
 import { VARIABLES_KEY, applyVariables, namesTaken, variablesOf } from "../src/lib/variables.js";
 import { DEFAULTS } from "../src/lib/settings.js";
 import { hubPrimer, hubProfile, hubTools } from "./agent.mjs";
-import { browserOf } from "./browser/pages.js";
+import { browserOf } from "./browser/tabs.js";
 import { createPublicFetch } from "./browser/public-fetch.js";
 import { Delegates, codeTasks } from "./delegation.mjs";
 
@@ -637,7 +637,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
         // Its delegates have the same ones. The profile reads them live.
         /** @type {Record<string, string>} */
         let variables = {};
-        /** @type {import("./browser/pages.js").Tabs} */
+        /** @type {import("./browser/tabs.js").Tabs} */
         const tabs = new Map();
         const profile = hubProfile({
             worker, db: apps?.dbHost(name), agex, hold: background?.hold, network, openPdf: runner.openPdf, opus: runner.opus,

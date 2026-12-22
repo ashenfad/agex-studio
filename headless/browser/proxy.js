@@ -20,8 +20,11 @@ export async function dialPublic(host) {
     });
 }
 
-/** Tunnels to port 443 (HTTPS and secure WebSockets), and nothing else. */
-export async function openProxy(dial = dialPublic) {
+/** Tunnels to port 443 (HTTPS and secure WebSockets), and nothing else.
+ *  `inside`: names that lead to the Hub itself, on port 80, each with what
+ *  takes the connection.
+ *  @param {Dial} [dial] @param {Record<string, (socket: import("node:stream").Duplex) => void>} [inside] */
+export async function openProxy(dial = dialPublic, inside = {}) {
     /** @type {Set<import("node:stream").Duplex>} */
     const sockets = new Set();
     /** @template {import("node:stream").Duplex} S @param {S} socket */
@@ -37,6 +40,11 @@ export async function openProxy(dial = dialPublic) {
     server.on("connect", async (request, client, head) => {
         const refuse = () => client.destroy();
         const [, host, port] = /^([^:\s]+):(\d+)$/.exec(request.url) ?? [];
+        if (port === "80" && Object.hasOwn(inside, host)) {
+            client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+            if (head.length) client.unshift(head);
+            return inside[host](client);
+        }
         if (port !== "443") return refuse();
         try {
             const site = keep(await dial(host.toLowerCase()));

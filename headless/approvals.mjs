@@ -77,7 +77,7 @@ export class SiteApprovals {
     tool(name) {
         return {
             name: "request_sites",
-            description: "Ask the owner to allow the listed domains and their subdomains in this session's browser tabs, which are signed out. Give a short reason. All requested sites share one decision. Ask again after a Hub restart.",
+            description: "Ask the owner to allow the listed domains and their subdomains in this session's browser tabs, which are signed in only where the owner has signed in there. Give a short reason. All requested sites share one decision. Ask again after a Hub restart.",
             parameters: {
                 type: "object", required: ["domains", "why"], additionalProperties: false,
                 properties: {

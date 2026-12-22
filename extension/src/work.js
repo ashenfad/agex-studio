@@ -72,6 +72,17 @@ async function attach(tab) {
         throw new ProtocolError("failed", `can't work in tab ${tab}: ${e instanceof Error ? e.message : String(e)}`);
     }
     await send(tab, "Emulation.setFocusEmulationEnabled", { enabled: true });
+    for (const fn of attaching) await fn(tab);
+}
+
+/** Called with each tab as the debugger attaches to it, before any work.
+ *  @type {Set<(tab: number) => Promise<unknown>>} */
+const attaching = new Set();
+
+/** Call `fn` with each tab the debugger attaches to, before the agent's
+ *  work in it. @param {(tab: number) => Promise<unknown>} fn */
+export function onAttached(fn) {
+    attaching.add(fn);
 }
 
 /**

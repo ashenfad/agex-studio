@@ -87,6 +87,25 @@ separately. Generated pages stay away from privileged IPC.
   with its app's data, from one to the other. One list of both would mix
   sessions with different owners, models and offline behaviour.
 
+## The Hub's browser
+
+- **Seeing it.** A live view of a tab in the page, so a person can watch,
+  take over for a login or a CAPTCHA, and hand it back. The page takes
+  the device's size while they drive. An icon there, to hover or tap,
+  explains that the profile holds real sign-ins an agent can use.
+- **Browsing there oneself.** The same view as a browser of the person's
+  own: open a tab from Studio, go to a page, then share it with a session
+  and ask about it, on a phone too and with no extension. The extension's
+  code for a shared tab (only read, or acted in too) would serve.
+- **Which sign-ins a session may use.** One profile serves every session,
+  held to the sites each was allowed.
+- **An ad blocker.** Lighter pages, less for the agent to read, and fewer
+  places for text aimed at it. Some sites turn blockers away, and a
+  third-party extension would see every signed-in page.
+- **Filters on request (undecided).** The site-filter extension
+  ([site-filters.md](site-filters.md)) has an agent that writes a filter
+  for a site. A session's agent could ask it for one.
+
 ## Isolation
 
 The agent's code runs in a sandboxed, offline browser context. Before a
@@ -101,7 +120,7 @@ and disk, and a review of the boundary.
 - Restoring a database checkpoint, which needs a way for the owner to
   approve it.
 - `test_app` with `live`.
-- Handing a browser tab to the person, for a login.
+- Handing a browser tab to the person, for a login (seeing it, below).
 - A delegate's files and app on a device.
 - An earlier reply's chart once a later one reuses its name.
 - Allowing a site by voice

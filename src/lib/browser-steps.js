@@ -2,7 +2,7 @@
  * `browser`, the agent's steps in the session's own browser tabs: in
  * local Studio (`browser-tool.js`) real tabs in the person's browser, in
  * the background, through the extension; on a Hub (`headless/browser`)
- * tabs of the Hub's own browser, signed out. One call works in one tab,
+ * tabs of the Hub's own browser. One call works in one tab,
  * a list of actions in order, as `test_app` does in the app's page; it
  * stops at the first that fails, with what came before.
  *
@@ -37,7 +37,7 @@ const KINDS = ["open", "read", "click", "type", "select", "press", "scroll", "go
 
 /** What the tool says of itself. @param {boolean} hub */
 export const browserDescription = (hub) => `${hub
-    ? "Work in the session's own browser tabs: tabs of the Hub's own browser, which nobody is at, signed out everywhere, on the domains you were allowed (request_sites; each covers its subdomains), over https. A page runs only while you work in it"
+    ? "Work in the session's own browser tabs: tabs of the Hub's own browser, on the computer it runs on, which nobody may be at. They're signed in only where the person has signed in there, on the domains you were allowed (request_sites; each covers its subdomains), over https"
     : "Work in the session's own browser tabs: real tabs in the person's browser, in the background, signed in wherever they are, on the domains you were allowed (request_sites; each covers its subdomains)"}.
 
 tab: the tab to work in (an id from open or tabs); actions: a list, run in order, each a plain object:
@@ -52,7 +52,7 @@ tab: the tab to work in (an id from open or tabs); actions: a list, run in order
 - {tabs: true}: the session's tabs · {close: true}: close the tab
 ${hub
     ? `
-A CAPTCHA, a login or a second factor stops you here: the person can't reach these tabs. Use another source, or tell them. Close the tabs you're done with; one unused for 15 minutes closes by itself. A page's own dialogs are answered for you, a question with no, and a step says so.`
+A CAPTCHA, a login or a second factor stops you here: the person can't reach these tabs from the chat. Use another source, or tell them; a login they make themselves in that browser's own window, at the Hub, stays for your tabs too. Close the tabs you're done with; one unused for 15 minutes closes by itself. A page's own dialogs are answered for you, a question with no, and a step says so.`
     : `- {handoff: "what the person should do"}: a step only the person can take (a CAPTCHA, a login, a second factor): the tab comes to the front for them, and the call waits until they say it's done (read the tab again then) or skip it
 
 A tab the person shared with the session (marked shared in tabs) stays theirs, signed in as they are, and is worked in only while it's on the site they shared it on. One shared to read is only read, scrolled, waited on or screenshot; one they let you act in takes the other actions too (goto within that site or the domains you were allowed), but is never closed: leave it as you found it where you can.`}

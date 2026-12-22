@@ -119,6 +119,7 @@ export function zip(dir, folder = "") {
         const data = readFileSync(path);
         const packed = deflateRawSync(data);
         // version 2.0, UTF-8 names, deflated, 1980-01-01 00:00, then crc and sizes
+        /** @type {[number, number][]} */
         const common = [[20, 2], [0x0800, 2], [8, 2], [0, 2], [33, 2], [crc32(data), 4], [packed.length, 4], [data.length, 4], [name.length, 2], [0, 2]];
         const head = fields([[0x04034b50, 4], ...common]);
         local.push(head, name, packed);

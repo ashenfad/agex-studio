@@ -106,7 +106,23 @@ jobs:
         cache: pnpm
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
-    # The system Chrome has a sandbox approved by the runner's AppArmor
-    # policy. Never fall back to --no-sandbox.
+    # As above. Google's own Chrome won't load the extension the Hub's
+    # browser works through.
+    - name: Cache Chromium
+      id: chromium
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+    - name: Install Chromium
+      if: steps.chromium.outputs.cache-hit != 'true'
+      run: pnpm exec playwright install --with-deps chromium
+    - name: Install Chromium's system libraries
+      if: steps.chromium.outputs.cache-hit == 'true'
+      run: pnpm exec playwright install-deps chromium
+    # The runner's AppArmor policy otherwise denies Chromium its sandbox.
+    # Never fall back to --no-sandbox.
+    - name: Let Chromium have its sandbox
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
     - name: Run this part of the Hub's checks
-      run: CHROME="$(command -v google-chrome)" pnpm hub:check --part ${{ matrix.part }}
+      run: pnpm hub:check --part ${{ matrix.part }}

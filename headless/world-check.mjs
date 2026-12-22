@@ -152,12 +152,12 @@ test("an agent's code and terminal", { timeout: 80000 }, async (t) => {
     await t.test("the browser from code, in the browser tool's tabs, and a delegate in its own", async () => {
         const visit = `const tab = await browser.open("https://example.org/");
             const page = await tab.read();`;
-        assert.match(await code(`${visit}
+        const said = await code(`${visit}
             const failed = async (work) => work().then(() => "taken", (e) => e.message);
             return [tab.id, page.title, page.text.includes("Free"), await failed(() => tab.click(page.find("Reserve", { after: "$706" }))),
-                await failed(() => browser.open("https://other.example/"))].join(" | ");`),
-        /1 \| Rooms \| true \| .*\(confirm\): code never takes a step that commits.* \| .*no grant for other\.example \(not-granted\)/);
-        assert.match(await use("browser", { tab: 1, actions: [{ read: true }] }), /Rooms · https:\/\/example\.org\/[\s\S]*Free/);
+                await failed(() => browser.open("https://other.example/"))].join(" | ");`);
+        assert.match(said, /\d+ \| Rooms \| true \| .*\(confirm\): code never takes a step that commits.* \| .*no grant for other\.example \(not-granted\)/);
+        assert.match(await use("browser", { tab: Number(/(\d+) \| Rooms/.exec(said)[1]), actions: [{ read: true }] }), /Rooms · https:\/\/example\.org\/[\s\S]*Free/);
         await use("terminal", { command: "ws-sessions ask --wait --name scout 'Look'" }, { name: "run_ts", args: { code:
             `const before = (await browser.tabs()).length;
             ${visit}

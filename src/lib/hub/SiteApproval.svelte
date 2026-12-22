@@ -68,7 +68,7 @@
             <AskCard why={why ?? ""}>
                 {#snippet title()}Your agent asks to open {domains.length === 1 ? "a site" : `${domains.length} sites`} in the Hub’s browser{/snippet}
                 <ul>{#each domains as domain (domain)}<li><code>{domain}</code></li>{/each}</ul>
-                {#snippet note()}For this session until the Hub restarts: pages on {domains.length === 1 ? "this domain and its" : "these domains and their"} subdomains, signed out.{/snippet}
+                {#snippet note()}For this session until the Hub restarts: pages on {domains.length === 1 ? "this domain and its" : "these domains and their"} subdomains. <strong>If you’ve signed in there in the Hub’s browser, your agent can see and do what you can.</strong>{/snippet}
                 {#snippet actions()}
                     <button class="btn" disabled={pending} onclick={() => answer(id, true)}>Allow {domains.length === 1 ? "it" : "them"}</button>
                     <button class="btn secondary" disabled={pending} onclick={() => answer(id, false)}>Not now</button>

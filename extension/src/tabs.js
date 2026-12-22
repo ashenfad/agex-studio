@@ -87,23 +87,7 @@ export const tabOps = {
         if (typeof url !== "string" || hostOf(url) === null) throw bad("url: an http or https URL");
         const windowId = port.sender?.tab?.windowId;
         if (windowId === undefined) throw new ProtocolError("failed", "the port has no window to open a tab in");
-        const tab = await change(async (state) => {
-            const s = known(state, session);
-            if (!granted(url, s.domains)) throw new ProtocolError("not-granted", `this session holds no grant for ${hostOf(url)}`);
-            // blank, and held to the grants, before it loads anything
-            const { id } = await chrome.tabs.create({ url: "about:blank", active: false, windowId });
-            if (id === undefined) throw new ProtocolError("failed", "the new tab has no id");
-            try {
-                await hold(id, s.domains);
-                await group(state, session, id, windowId);
-            } catch (e) {
-                await chrome.tabs.remove(id).catch(() => {});
-                await release(id);
-                throw e;
-            }
-            state.tabs[id] = { session };
-            return id;
-        });
+        const tab = await openBlank(session, url, windowId);
         await chrome.tabs.update(tab, { url });
         return { tab };
     },
@@ -319,6 +303,32 @@ export const tabOps = {
 };
 
 /**
+ * A blank tab for `session`, held to its grants, `url` among them, before
+ * it loads anything.
+ *
+ * @param {string} session @param {string} url @param {number} windowId
+ * @returns {Promise<number>}
+ */
+export function openBlank(session, url, windowId) {
+    return change(async (state) => {
+        const s = known(state, session);
+        if (!granted(url, s.domains)) throw new ProtocolError("not-granted", `this session holds no grant for ${hostOf(url)}`);
+        const { id } = await chrome.tabs.create({ url: "about:blank", active: false, windowId });
+        if (id === undefined) throw new ProtocolError("failed", "the new tab has no id");
+        try {
+            await hold(id, s.domains);
+            await group(state, session, id, windowId);
+        } catch (e) {
+            await chrome.tabs.remove(id).catch(() => {});
+            await release(id);
+            throw e;
+        }
+        state.tabs[id] = { session };
+        return id;
+    });
+}
+
+/**
  * Follow the session's tabs as the browser changes them. Called once, as
  * the worker starts: listeners added later wouldn't wake a stopped worker.
  */
@@ -459,9 +469,12 @@ const SHOWN = 10;
  * open, and the ones gone since dropped; and the tab each window shows
  * now, and the focused window, since the browser told of none before
  * the worker ran. When the browser itself has just started, every tab
- * id the registry kept is stale, and it starts empty.
+ * id the registry kept is stale, and it starts empty (`starts`: unless
+ * the caller sees to that itself).
+ *
+ * @param {{ starts?: boolean }} [opts]
  */
-export function start() {
+export function start({ starts = true } = {}) {
     void change(async (state) => {
         const rules = await chrome.declarativeNetRequest.getSessionRules();
         for (const [key, { session, shared }] of Object.entries(state.tabs)) {
@@ -484,14 +497,18 @@ export function start() {
         // an update or a reload of the extension clears its badges
         for (const key of [...Object.keys(state.tabs), ...Object.keys(state.shares)]) void badgeShared(Number(key));
     });
-    chrome.runtime.onStartup.addListener(() => {
-        void change(async (state) => {
-            const rules = await chrome.declarativeNetRequest.getSessionRules();
-            await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: rules.map((r) => r.id) });
-            state.sessions = {};
-            state.tabs = {};
-            state.shares = {};
-        });
+    if (starts) chrome.runtime.onStartup.addListener(() => void forgetAll());
+}
+
+/** Forget every session, tab and share, for a browser that has just
+ *  started: the tab ids kept from its last run are stale. */
+export function forgetAll() {
+    return change(async (state) => {
+        const rules = await chrome.declarativeNetRequest.getSessionRules();
+        await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: rules.map((r) => r.id) });
+        state.sessions = {};
+        state.tabs = {};
+        state.shares = {};
     });
 }
 

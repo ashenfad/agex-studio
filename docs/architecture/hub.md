@@ -16,7 +16,8 @@ See [CLI.md](../../headless/CLI.md) to run one,
 | Turns | the agent loop, delegates, schedules | shows them live |
 | Models | calls, keys, the choice per session | the picker |
 | The agent's code | a sandboxed Chromium | |
-| The agent's browser, `test_app` | another Chromium, signed out | questions about sites and steps |
+| The agent's browser | a Chromium with a window and a lasting profile | questions about sites and steps |
+| `test_app` | another Chromium, which keeps nothing | |
 | Sessions | the only writable copy | a read-only copy of those downloaded |
 | Apps | database, model calls, tasks | the preview, a replica of the database |
 | Calls | starts them, keeps their record | microphone, playback, the voice's connection |
@@ -207,7 +208,8 @@ allowance (`allowance.js`), the primer's text (`primer-text.js`) and
   Hub. There is no folding on request.
 - **Recovery.** Checkpoints and a ledger, below. A page that closes loses
   its delegates.
-- **Browser tabs** are signed out and can't be handed to the person.
+- **Browser tabs** are in the Hub's own browser, signed in only where the
+  person signed in there. They can't be handed to the person.
 - **Database checkpoints** can be taken by the agent, not restored.
 - **Export and publishing** are local Studio's only.
 
@@ -267,13 +269,13 @@ what the Hub's lacks, and `src/lib/hub/abilities.test.js` holds both to
 it. The two have the same tools and skills. A skill's text can have
 passages for one only, between `<!--tab-->` or `<!--hub-->` marks.
 
-Three separate Chromium processes keep three kinds of trust apart:
+Separate Chromium processes keep kinds of trust apart:
 
 - **The agent's code** ([chromium](../../headless/chromium/README.md))
   runs offline, in a new context per run. Host objects run in the Hub's
   process and are checked there.
-- **Sites and tests** ([browser](../../headless/browser/README.md)) run
-  through a proxy that refuses private addresses. Opening a site needs a
+- **Sites, and app tests** ([browser](../../headless/browser/README.md)),
+  each in one of its own, run through a proxy that refuses private addresses. Opening a site needs a
   grant, and a step that commits needs the owner's yes
   (`headless/approvals.mjs`). Grants last until the Hub restarts.
 - **WebRTC** runs only the pairing page.
@@ -337,6 +339,7 @@ and be closed to others (0700).
 | `models.sqlite` | each session's model |
 | `pairing.sqlite` | the Hub's signing key, approved and revoked devices |
 | `chatgpt.json` | the ChatGPT plan's sign-in |
+| `browser/` | the Hub's own browser: its profile, with any sign-ins made there |
 | `owner.sqlite` | the lock that keeps it to one process, freed even by a crash |
 
 `serve` refuses a folder without a store, so a typo or a missing disk
@@ -351,6 +354,10 @@ can't start an empty Hub.
 - **A service's errors are rewritten** (`safeProviderError`). The history
   and the device get a status, never a body, which could echo a key or a
   request.
+- **The Hub's browser holds real sign-ins,** in one profile for every
+  session. A session's tabs load only the sites it was allowed, and that
+  is what keeps it from the others. On a site it was allowed, an agent
+  can do what the person can.
 - **A paired device acts as the owner.** There are no roles. Its own
   credentials are encrypted in IndexedDB, under a secret its page can
   read and a worker can't.
