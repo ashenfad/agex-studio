@@ -1,14 +1,15 @@
 <script>
     /** The session overview and the options and confirmation for each action. */
-    import { onMount, tick, untrack } from 'svelte'
+    import { onMount, tick } from 'svelte'
     import { appDbs } from './app-db-clients.js'
     import { formatBytes } from './bytes.js'
     import { formatDate } from './format-time.js'
     import { errorText } from './errors.js'
     import { runUrl } from './gist.js'
     import { askPersist, isPersisted } from './persist.js'
-    import Dialog from './Dialog.svelte'
+    import Choices from './Choices.svelte'
     import { distribution } from './distribution.svelte.js'
+    import SessionSheet from './SessionSheet.svelte'
     import { PLANE } from './store.js'
     import { studio } from './studio.svelte.js'
     import { sync } from './sync.svelte.js'
@@ -19,9 +20,6 @@
     let { name, onClose, onPicked = () => {} } = $props()
 
     const entry = $derived(studio.sessions.find((s) => s.name === name))
-    /** The name as it was when the dialog opened; the person edits from there. */
-    let title = $state(untrack(() => entry?.title ?? ''))
-
     const headings = {
         overview: 'Session details',
         fork: 'Fork session',
@@ -33,10 +31,8 @@
     /** @typedef {keyof typeof headings} View */
     /** @type {View} */
     let view = $state('overview')
-    /** @type {HTMLHeadingElement | undefined} */
-    let viewHeading = $state()
-    /** @type {HTMLDivElement | undefined} */
-    let panel = $state()
+    /** @type {SessionSheet | undefined} */
+    let sheet = $state()
     let variablesOpen = $state(false)
     let databaseOpen = $state(false)
 
@@ -52,6 +48,17 @@
     let deleteScope = $state(null)
     const synced = $derived(sync.synced(name))
     const sessionTitle = $derived(entry?.title || 'New session')
+
+    /** Files alone make a fork, not something to share. */
+    const shareable = contents.filter((c) => c.value !== 'files')
+    const destinations = [
+        { value: 'existing', label: 'Update existing link', detail: 'People can keep using the link they already have.' },
+        { value: 'new', label: 'Create new link', detail: 'Publish a separate copy with its own link.' },
+    ]
+    const scopes = [
+        { value: 'device', label: 'This device only', detail: 'Download it again from Cloud. Local changes that have yet to sync will be lost.' },
+        { value: 'all', label: 'All devices', detail: 'Move it to the sync repo’s trash. You can restore it until the trash is emptied.' },
+    ]
 
     /** @type {import('./gist.js').GistRef | null | undefined} */
     let prior = $state(undefined)
@@ -69,8 +76,8 @@
     /** @type {string | null} */
     let failed = $state(null)
 
-    /** @param {Exclude<View, 'overview'>} next */
-    async function openAction(next) {
+    /** A page starts afresh each time. @param {string} next */
+    function reset(next) {
         failed = null
         included = next === 'fork' ? 'history' : 'current'
         deleteScope = null
@@ -81,20 +88,6 @@
         publishDestination = 'existing'
         understood = false
         copied = null
-        view = next
-        await tick()
-        panel?.scrollIntoView({ block: 'start' })
-        viewHeading?.focus({ preventScroll: true })
-    }
-
-    async function back() {
-        const previous = view
-        failed = null
-        view = 'overview'
-        await tick()
-        const opener = /** @type {HTMLButtonElement | null | undefined} */ (panel?.querySelector(`[data-view="${previous}"]`))
-        if (opener) opener.focus()
-        else viewHeading?.focus()
     }
 
     $effect(() => {
@@ -124,9 +117,8 @@
         }
     }
 
-    async function rename() {
-        const next = title.trim()
-        if (next === '' || next === entry?.title) return
+    /** @param {string} next */
+    async function rename(next) {
         await act(async () => {
             await studio.switchTo(name)
             await studio.current?.rename(next)
@@ -226,7 +218,7 @@
         }, { doing: 'Publishing…' })
         if (published) {
             await tick()
-            viewHeading?.focus()
+            sheet?.focusHeading()
         }
     }
 
@@ -332,6 +324,22 @@
         })
     }
 
+    /** The page's own button. */
+    const submit = $derived.by(() => {
+        switch (view) {
+            case 'fork': return { label: 'Create fork', run: fork }
+            case 'export': return { label: 'Download .agex', run: exportBundle }
+            case 'publish': return { label: updatingLink ? 'Update link' : 'Publish', disabled: !understood || prior === undefined, run: publish }
+            case 'delete': return {
+                label: !synced ? 'Delete permanently' : deleteScope === 'all' ? 'Move to trash' : deleteScope === 'device' ? 'Remove from this device' : 'Delete session',
+                disabled: synced && deleteScope === null,
+                run: removeSession,
+            }
+            case 'restore': return { label: 'Restore app data', disabled: checkpoint === null, run: restore }
+            default: return null
+        }
+    })
+
     /** Where the database's sync stands. */
     const dbSync = $derived(db ? sync.dbState(name) : undefined)
 
@@ -351,20 +359,35 @@
     }
 </script>
 
-<Dialog label={published ? 'Session published' : headings[view]} onClose={() => { if (!doing) onClose() }} width="30rem">
-    {#snippet heading()}
-        <h2 bind:this={viewHeading} tabindex="-1">{published ? 'Session published' : headings[view]}</h2>
-    {/snippet}
-
-    <div class="view" bind:this={panel}>
-        {#if view === 'overview'}
-            {@render overview()}
-        {:else if view === 'fork'}
+<SessionSheet
+    bind:this={sheet}
+    label={published ? 'Session published' : headings[view]}
+    title={entry?.title ?? ''}
+    bind:view
+    menu={[
+        { view: 'fork', label: 'Fork…' },
+        { view: 'export', label: 'Export…' },
+        { view: 'publish', label: 'Publish…' },
+        { view: 'delete', label: 'Delete…', danger: true },
+    ]}
+    {submit}
+    settled={published !== null}
+    {working}
+    {doing}
+    {failed}
+    onRename={rename}
+    onAction={reset}
+    onBack={() => (failed = null)}
+    {onClose}
+    more={details}
+>
+    {#snippet page()}
+        {#if view === 'fork'}
             <p class="hint">Create a new session from “{sessionTitle}”.{#if db} Its app gets a separate copy of the database.{/if}</p>
-            {@render contentChoices(true)}
+            <Choices legend="Include" options={contents} bind:value={included} disabled={working} />
         {:else if view === 'export'}
             <p class="hint">Download “{sessionTitle}” as an importable .agex file.{#if db} You can download the SQLite database separately under App database.{/if}</p>
-            {@render contentChoices(false)}
+            <Choices legend="Include" options={shareable} bind:value={included} disabled={working} />
         {:else if view === 'publish'}
             {#if published}
                 <p class="hint">{published.replaced ? 'The previous gist was gone, so this publication has new links.' : 'Anyone with a link can open this session.'} ({formatBytes(published.size)})</p>
@@ -378,21 +401,11 @@
                 <p class="hint"><a href={published.url} target="_blank" rel="noreferrer">View gist on GitHub</a></p>
             {:else}
                 <p class="hint">Share “{sessionTitle}” through a GitHub gist.</p>
-                {@render contentChoices(false)}
+                <Choices legend="Include" options={shareable} bind:value={included} disabled={working} />
                 {#if prior === undefined && !failed}
                     <p class="hint" role="status">Checking for an existing link…</p>
                 {:else if prior}
-                    <fieldset class="choices" disabled={working}>
-                        <legend>Publish to</legend>
-                        <label class="choice">
-                            <input type="radio" bind:group={publishDestination} value="existing" />
-                            {@render choiceText('Update existing link', 'People can keep using the link they already have.')}
-                        </label>
-                        <label class="choice">
-                            <input type="radio" bind:group={publishDestination} value="new" />
-                            {@render choiceText('Create new link', 'Publish a separate copy with its own link.')}
-                        </label>
-                    </fieldset>
+                    <Choices legend="Publish to" options={destinations} bind:value={publishDestination} disabled={working} />
                 {/if}
                 <label class="acknowledgment">
                     <input type="checkbox" bind:checked={understood} disabled={working} />
@@ -401,79 +414,28 @@
             {/if}
         {:else if view === 'delete'}
             {#if synced}
-                <fieldset class="choices" disabled={working}>
-                    <legend>Remove “{sessionTitle}” from</legend>
-                    <label class="choice">
-                        <input type="radio" bind:group={deleteScope} value="device" />
-                        {@render choiceText('This device only', 'Download it again from Cloud. Local changes that have yet to sync will be lost.')}
-                    </label>
-                    <label class="choice">
-                        <input type="radio" bind:group={deleteScope} value="all" />
-                        {@render choiceText('All devices', 'Move it to the sync repo’s trash. You can restore it until the trash is emptied.')}
-                    </label>
-                </fieldset>
+                <Choices legend={`Remove “${sessionTitle}” from`} options={scopes} bind:value={deleteScope} disabled={working} />
             {:else}
                 <p class="hint">Permanently delete “{sessionTitle}” from this browser?</p>
             {/if}
         {:else}
             <p class="hint">Restoring discards changes to the app’s saved data made after the selected point.{#if sharing.length > 0} This database is shared with {sharing.join(', ')}.{/if}</p>
             {#if restored}<p class="hint" role="status">{restored}</p>{/if}
-            <fieldset class="choices" disabled={working}>
-                <legend>Restore point</legend>
-                {#each checkpoints as cp (cp.id)}
-                    <label class="choice">
-                        <input type="radio" bind:group={checkpoint} value={cp.id} />
-                        {@render choiceText(cp.label || 'Checkpoint', `${cp.auto ? 'Automatic' : 'Saved'} · ${formatDate(new Date(cp.time).toISOString())}`)}
-                    </label>
-                {/each}
-            </fieldset>
-        {/if}
-
-        {#if doing}<p class="hint under-way" role="status">{doing}</p>{/if}
-        {#if failed}<p class="failed" role="alert">{failed}</p>{/if}
-    </div>
-
-    {#snippet actions()}
-        {#if view === 'overview' || (view === 'publish' && published)}
-            <button onclick={onClose}>Done</button>
-        {:else}
-            <button disabled={working} onclick={back}>Back</button>
-            {#if view === 'fork'}
-                <button class="primary" disabled={working} onclick={fork}>Create fork</button>
-            {:else if view === 'export'}
-                <button class="primary" disabled={working} onclick={exportBundle}>Download .agex</button>
-            {:else if view === 'publish'}
-                <button class="primary" disabled={working || !understood || prior === undefined} onclick={publish}>{updatingLink ? 'Update link' : 'Publish'}</button>
-            {:else if view === 'delete'}
-                <button class="primary" disabled={working || (synced && deleteScope === null)} onclick={removeSession}>
-                    {synced ? (deleteScope === 'all' ? 'Move to trash' : deleteScope === 'device' ? 'Remove from this device' : 'Delete session') : 'Delete permanently'}
-                </button>
-            {:else}
-                <button class="primary" disabled={working || checkpoint === null} onclick={restore}>Restore app data</button>
-            {/if}
+            <Choices
+                legend="Restore point"
+                options={checkpoints.map((cp) => ({
+                    value: cp.id,
+                    label: cp.label || 'Checkpoint',
+                    detail: `${cp.auto ? 'Automatic' : 'Saved'} · ${formatDate(new Date(cp.time).toISOString())}`,
+                }))}
+                bind:value={checkpoint}
+                disabled={working}
+            />
         {/if}
     {/snippet}
-</Dialog>
+</SessionSheet>
 
-{#snippet overview()}
-    <label class="field">
-        <span>Name</span>
-        <input
-            class="input"
-            bind:value={title}
-            placeholder="New session"
-            onkeydown={(e) => e.key === 'Enter' && rename()}
-            onblur={rename}
-        />
-    </label>
-
-    <div class="action-list">
-        <button data-view="fork" onclick={() => openAction('fork')}>Fork…</button>
-        <button data-view="export" onclick={() => openAction('export')}>Export…</button>
-        <button data-view="publish" onclick={() => openAction('publish')}>Publish…</button>
-        <button class="delete-action" data-view="delete" onclick={() => openAction('delete')}>Delete…</button>
-    </div>
-
+{#snippet details()}
     <details bind:open={variablesOpen}>
         <summary>Variables</summary>
         <div class="details-body">
@@ -558,7 +520,7 @@
                         <button disabled={working} onclick={keep} title="Ask the browser not to clear the studio's data when space runs low">Keep it on this device</button>
                     {/if}
                     {#if checkpoints.length > 0}
-                        <button data-view="restore" onclick={() => openAction('restore')}>Restore app data…</button>
+                        <button data-view="restore" onclick={() => sheet?.open('restore')}>Restore app data…</button>
                     {/if}
                 </div>
             </div>
@@ -566,82 +528,11 @@
     {/if}
 {/snippet}
 
-{#snippet choiceText(label, description)}
-    <span>
-        <strong>{label}</strong>
-        <small>{description}</small>
-    </span>
-{/snippet}
-
-{#snippet contentChoices(includeFiles)}
-    <fieldset class="choices" disabled={working}>
-        <legend>Include</legend>
-        {#each contents as option (option.value)}
-            {#if includeFiles || option.value !== 'files'}
-                <label class="choice">
-                    <input type="radio" bind:group={included} value={option.value} />
-                    {@render choiceText(option.label, option.detail)}
-                </label>
-            {/if}
-        {/each}
-    </fieldset>
-{/snippet}
-
 <style>
-    h2 {
-        flex: 1;
-        min-width: 0;
-        font-size: 1.2rem;
-        overflow-wrap: anywhere;
-    }
-    h2:focus {
-        outline: none;
-    }
-    .view {
-        display: flex;
-        flex-direction: column;
-        gap: 0.8rem;
-    }
-    .field {
-        display: flex;
-        flex-direction: column;
-        gap: 0.3rem;
-        font-size: 0.75rem;
-        color: var(--text-muted);
-    }
-    .field .input {
-        padding: 0.45rem 0.6rem;
-        font-size: 0.95rem;
-    }
-    .hint {
-        font-size: 0.8rem;
-        color: var(--text-muted);
-        margin: 0;
-    }
-    .action-list,
     .details-body {
         display: flex;
         flex-direction: column;
         gap: 0.4rem;
-    }
-    .action-list button {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        text-align: left;
-        padding: 0.55rem 0.7rem;
-    }
-    .action-list button::after {
-        content: '';
-        width: 0.4rem;
-        height: 0.4rem;
-        border-right: 1px solid currentColor;
-        border-top: 1px solid currentColor;
-        transform: rotate(45deg);
-        margin-right: 0.25rem;
-    }
-    .action-list .delete-action {
-        color: var(--error);
     }
     details {
         border-top: 1px solid var(--border);
@@ -659,20 +550,6 @@
         font-size: 0.75rem;
         margin-left: 0.35rem;
     }
-    .choices {
-        display: flex;
-        flex-direction: column;
-        gap: 0.35rem;
-        border: 0;
-        min-width: 0;
-        padding: 0;
-    }
-    .choices legend {
-        font-size: 0.8rem;
-        color: var(--text-muted);
-        padding: 0 0 0.35rem;
-    }
-    .choice,
     .acknowledgment {
         display: flex;
         align-items: flex-start;
@@ -680,25 +557,9 @@
         font-size: 0.85rem;
         cursor: pointer;
     }
-    .choice {
-        padding: 0.5rem 0.65rem;
-        border: 1px solid var(--border);
-        border-radius: 6px;
-    }
-    .choice:has(input:checked) {
-        border-color: var(--accent);
-        background: var(--surface-hover);
-    }
-    .choice input,
     .acknowledgment input {
         margin-top: 0.15rem;
         accent-color: var(--accent);
-    }
-    .choice small {
-        display: block;
-        font-size: 0.75rem;
-        color: var(--text-muted);
-        overflow-wrap: anywhere;
     }
     .input.small {
         flex: 1;
@@ -737,16 +598,6 @@
     .attention p {
         margin: 0 0 0.5rem;
         font-size: 0.8rem;
-    }
-    .primary {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: white;
-        padding: 0.4rem 0.75rem;
-    }
-    .primary:hover:not(:disabled) {
-        background: var(--accent-hover);
-        border-color: var(--accent-hover);
     }
     .failed {
         color: var(--error);

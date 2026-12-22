@@ -21,6 +21,7 @@
     import CloudSessions from './CloudSessions.svelte'
     import SessionRow from './SessionRow.svelte'
     import SessionDialog from './SessionDialog.svelte'
+    import TrashSection from './TrashSection.svelte'
     import { distribution } from './distribution.svelte.js'
     import { studio } from './studio.svelte.js'
     import { sync } from './sync.svelte.js'
@@ -35,7 +36,6 @@
         return { glyph: '⚠', title: st.detail }
     }
 
-    let emptying = $state(false)
     /** What is under way in the sync rows, by session name (or `trash`), for the person to see.
      *  @type {Record<string, string>} */
     let busy = $state({})
@@ -221,31 +221,13 @@
             />
         {/if}
         {#if sync.trash.length > 0}
-            <details class="sync-section">
-                <summary>Trash ({sync.trash.length})</summary>
-                <ul>
-                    {#each sync.trash as t (t.name)}
-                        <SessionRow title={t.title || 'Untitled'} doing={busy[t.name]}>
-                            {#snippet badges()}
-                                {#if !busy[t.name]}
-                                    <button class="small" disabled={busy.trash !== undefined} onclick={() => busyWith(t.name, 'Restoring…', () => sync.restore(t.name))}>Restore</button>
-                                {/if}
-                            {/snippet}
-                        </SessionRow>
-                    {/each}
-                </ul>
-                <div class="menu">
-                    {#if busy.trash}
-                        <span class="under-way" role="status">{busy.trash}</span>
-                    {:else if emptying}
-                        <span>Delete these for good, on every device?</span>
-                        <button class="danger" onclick={() => busyWith('trash', 'Emptying the trash…', () => sync.emptyTrash()).then(() => (emptying = false))}>Empty the trash</button>
-                        <button onclick={() => (emptying = false)}>Keep</button>
-                    {:else}
-                        <button onclick={() => (emptying = true)}>Empty the trash…</button>
-                    {/if}
-                </div>
-            </details>
+            <TrashSection
+                sessions={sync.trash}
+                doing={(name) => busy[name]}
+                emptying={busy.trash}
+                onRestore={(name) => busyWith(name, 'Restoring…', () => sync.restore(name))}
+                onEmpty={() => busyWith('trash', 'Emptying the trash…', () => sync.emptyTrash())}
+            />
         {/if}
     {/if}
     <div class="footer">
@@ -361,16 +343,5 @@
         font-size: 0.75rem;
         cursor: pointer;
         margin-right: 0.4rem;
-    }
-    .sync-section {
-        font-size: 0.85rem;
-        color: var(--text-muted);
-    }
-    .sync-section:first-of-type {
-        margin-top: 0.6rem;
-    }
-    .sync-section summary {
-        cursor: pointer;
-        padding: 0.25rem 0.5rem;
     }
 </style>
