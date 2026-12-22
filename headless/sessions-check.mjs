@@ -38,6 +38,16 @@ try {
 
     async function device() {
         const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, colorScheme: "dark" });
+        // Notifications kept, not shown.
+        await context.addInitScript(() => {
+            window.shown = [];
+            window.Notification = class {
+                static permission = sessionStorage.getItem("allowed") ?? "default";
+                static async requestPermission() { sessionStorage.setItem("allowed", "granted"); return (this.permission = "granted"); }
+                constructor(title, { body }) { this.title = title; this.body = body; window.shown.push(this); }
+                close() {}
+            };
+        });
         const page = await context.newPage();
         pages.push(page);
         page.setDefaultTimeout(15000);
@@ -116,6 +126,27 @@ try {
     await b.button("Download Lisbon in May").click();
     await b.current("Lisbon in May");
     await b.answer("Add a museum").waitFor();
+
+    // A turn that ends in one the person isn't looking at marks its row,
+    // and tells them once they've asked for that.
+    await a.button("Settings").click();
+    await a.page.getByRole("tab", { name: "Notifications" }).click();
+    await a.page.getByLabel(/Notify me when/).check();
+    await a.page.getByText("Your apps can show their own, even with this off.").waitFor();
+    await a.shot("notifications");
+    await a.page.keyboard.press("Escape");
+    await b.message.fill("Add a tram ride");
+    await b.button("Send").click();
+    await b.answer("Add a tram ride").waitFor();
+    await a.look();
+    await a.row("Lisbon in May").getByLabel("Finished while you were away").waitFor();
+    assert.deepEqual(await a.page.evaluate(() => window.shown.map(({ title, body }) => [title, body])), [["Lisbon in May", "Answer to Add a tram ride"]]);
+    await a.page.evaluate(() => window.shown[0].onclick());
+    await a.current("Lisbon in May");
+    await a.row("Lisbon in May").getByLabel("Finished while you were away").waitFor({ state: "detached" });
+    assert.equal(await b.page.evaluate(() => window.shown.length), 0);
+    await a.row("Lisbon in May (fork)").locator("button.row").click();
+
     await a.tool("Lisbon in May", /^More/);
     await a.button("Delete…").click();
     assert.ok(await a.button("Delete session").isDisabled());

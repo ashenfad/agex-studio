@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { HubSession } from "./hub-session.svelte.js";
 import { HubSessions } from "./hub-sessions.svelte.js";
+import { updateSettings } from "../settings.js";
 
 beforeEach(() => vi.stubGlobal("sessionStorage", undefined));
 afterEach(() => vi.unstubAllGlobals());
@@ -372,4 +373,54 @@ it("offers no way to a delegate's own delegate, which can't be opened from here"
     session.openDelegate("one.scout");
     expect(/** @type {import("../session-view.js").SessionView} */ (session.delegate).openDelegate).toBeUndefined();
     stop();
+});
+
+it("tells of a turn that ended in a session the person isn't looking at", async () => {
+    const shown = [];
+    vi.stubGlobal("Notification", class {
+        static permission = "granted";
+        constructor(title, { body }) { shown.push(`${title}: ${body}`); }
+    });
+    updateSettings({ notifyOnFinish: true });
+    const sync = new Sync();
+    sync.roster = { ...sync.roster, sessions: [...sync.roster.sessions, { name: "two", title: "Second", updatedAt: 1 }] };
+    const said = (runId, text, endedAt, status = "completed") => ({ ...run(runId, status), endedAt, messages: [{ role: "assistant", parts: [{ kind: "text", text }] }] });
+    const later = Date.now() + 1000;
+    let runs = [said("r1", "Long ago", 5)];
+    sync.library.runs = vi.fn(async () => runs);
+    const { hub, stop } = open(sync);
+    const leave = $effect.root(() => hub.followEndings());
+    /** The copy of session `two` comes to hold `next`. */
+    const moves = async (head, ...next) => {
+        runs = next;
+        sync.copies = [{ name: "one", head: "a", syncedAt: 1 }, { name: "two", head, syncedAt: 1 }];
+        await settle();
+    };
+    try {
+        await moves("a", runs[0]); // downloaded: nothing new
+        await moves("b", runs[0], said("r2", "Under way", later, "interrupted"));
+        expect(shown).toEqual([]);
+        expect(hub.statusOf("two")).toBeNull();
+        const done = said("r2", "Your tide table\nis ready", later);
+        await moves("c", runs[0], done);
+        expect(shown).toEqual(["Second: Your tide table"]);
+        expect(hub.statusOf("two")).toBe("unseen");
+        await moves("d", runs[0]); // undone, then redone
+        await moves("e", runs[0], done);
+        expect(shown).toHaveLength(1);
+        const looking = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+        hub.switchTo("two");
+        await settle();
+        expect(hub.statusOf("two")).toBeNull();
+        await moves("f", done, said("r3", "Seen as it ended", later + 1));
+        expect(shown).toHaveLength(1);
+        looking.mockReturnValue(false);
+        await moves("g", done, said("r4", "", later + 2, "failed"));
+        expect(shown[1]).toBe("Second: The turn ended failed.");
+        expect(hub.statusOf("two")).toBe("attention");
+    } finally {
+        updateSettings({ notifyOnFinish: false });
+        leave();
+        stop();
+    }
 });

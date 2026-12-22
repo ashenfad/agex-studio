@@ -12,7 +12,8 @@
     import { HUB_NAME_LIMIT, hubIdentity, renameHub } from './hub/identity.js'
     import { GIST_TOKEN_URL } from './gist.js'
     import { IMAGES_BY_REFERENCE } from './image-compact.js'
-    import { notificationPermission, requestNotificationPermission } from './notify.js'
+    import NotifySettings from './NotifySettings.svelte'
+    import { notificationPermission } from './notify.js'
     import { NEW_REPO_URL, NEW_TOKEN_URL, connectSync, preferredRepo } from './sync-connect.js'
     import { studio } from './studio.svelte.js'
     import { VaultError, sessionsOf, vault } from './vault.svelte.js'
@@ -56,10 +57,8 @@
         sharedTabs = studio.shares.sharedNow()
     }
 
-    const initialPermission = notificationPermission()
-    let permission = $state(initialPermission)
     const original = getSettings()
-    const initial = { ...original, notifyOnFinish: original.notifyOnFinish && initialPermission === 'granted' }
+    const initial = { ...original, notifyOnFinish: original.notifyOnFinish && notificationPermission() === 'granted' }
     let saved = $state.raw(initial)
     let s = $state({ ...initial })
     /** @type {Partial<import('./settings.js').Settings>} */
@@ -105,19 +104,6 @@
     }
 
     let requestingNotifications = $state(false)
-
-    /** Notifications turned on ask the browser first, from this click:
-     *  refused, they stay off. */
-    async function notifyChanged() {
-        if (!s.notifyOnFinish || permission === 'granted') return
-        requestingNotifications = true
-        try {
-            permission = await requestNotificationPermission()
-            s.notifyOnFinish = permission === 'granted'
-        } finally {
-            requestingNotifications = false
-        }
-    }
 
     let token = $state('')
     /** @type {{ repo: string, private: boolean, ready: boolean }[]} */
@@ -312,17 +298,7 @@
         {#if tab === 'model'}
             <ModelSettings bind:settings={s} />
         {:else if tab === 'notify'}
-            <label class="check">
-                <input type="checkbox" bind:checked={s.notifyOnFinish} onchange={notifyChanged} disabled={requestingNotifications || permission === 'unsupported' || permission === 'denied'} />
-                Notify me when a turn ends while I’m away
-            </label>
-            {#if permission === 'denied'}
-                <p class="hint warn" role="status">Allow notifications for this site in your browser settings, then reopen Settings.</p>
-            {:else if permission === 'unsupported'}
-                <p class="hint">This browser doesn’t support notifications.</p>
-            {:else}
-                <p class="hint">Notifications arrive while Studio is open.</p>
-            {/if}
+            <NotifySettings bind:on={s.notifyOnFinish} bind:requesting={requestingNotifications} />
         {:else if tab === 'calls'}
             <CallSettings bind:settings={s} />
         {:else if tab === 'keys'}
@@ -735,13 +711,6 @@
         .under {
             margin-left: 0;
         }
-    }
-    .check {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        font-size: 0.85rem;
-        cursor: pointer;
     }
     .hint {
         font-size: 0.8rem;

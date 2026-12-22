@@ -1,5 +1,6 @@
 import { untrack } from "svelte";
 import { dbError } from "../app-db-bridge.js";
+import { appNotify } from "../notify.js";
 import { appPortClient } from "./app-port.js";
 import { SessionDb } from "./session-db.js";
 
@@ -129,7 +130,8 @@ export class HubApp {
     model() { return (call, options) => this.#ask("model", call, options); }
 
     fetch() { return null; }
-    notify() { return { shown: false, reason: "the app of a Hub's session can't show notifications yet" }; }
+    /** In this browser, which is what allows them. @param {Record<string, any>} data */
+    notify(data) { return appNotify({ session: this.#session.name, title: String(data.title ?? ""), body: String(data.body ?? "") }); }
 
     get asking() { return this.#question !== null && this.#question.kind !== "stopped"; }
 

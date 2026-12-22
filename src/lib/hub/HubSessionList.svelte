@@ -77,7 +77,7 @@
                 title={s.title}
                 updatedAt={s.updatedAt}
                 current={hub.current?.name === s.name}
-                status={hub.opened(s.name)?.busy ? 'working' : null}
+                status={hub.statusOf(s.name)}
                 {doing}
                 deleting={doing !== undefined && doing !== 'Creating fork…'}
                 onOpen={() => { hub.switchTo(s.name); onPicked() }}
