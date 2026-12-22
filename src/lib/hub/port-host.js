@@ -2,6 +2,7 @@ import { errorText } from "../errors.js";
 import { RequestLedger } from "./admission.js";
 import { replicaTransfers } from "./replica-source.js";
 import { TurnJournal } from "./journal.js";
+import { portChannels } from "./port-channels.js";
 import { CAPABILITIES, checkCall, identifier, isModelRevision, isModelSpec, negotiate } from "./protocol.js";
 import { workspaceActions } from "./workspace.js";
 
@@ -27,6 +28,9 @@ import { workspaceActions } from "./workspace.js";
  *   emptyTrash(names: string[]): Promise<void>,
  *   redo(name: string, head: string): Promise<string>
  * }} Manage */
+/** What a session's app asks of the Hub, on a port of its own: its calls,
+ *  or with a database's ID, the exchange with a device's copy of it.
+ *  @typedef {{ open(port: MessagePort, name: string, databaseId: string): Promise<void> }} Apps */
 /**
  * The runtime must check the expected interrupted run under the session
  * lock when admitting resume or abandon. The port only checks the wire
@@ -81,6 +85,7 @@ export class PortHost {
     #models;
     #manage;
     #replicas;
+    #apps;
     #limit;
     #ledger;
     /** @type {Map<string, { chat: ChatSession, journal: TurnJournal }>} */
@@ -90,14 +95,15 @@ export class PortHost {
     #closed = false;
 
     /** @param {HostStudio} studio
-     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, models?: Models, manage?: Manage, replicas?: Replicas, replayLimit?: number }} [options] */
-    constructor(studio, { ledger = new RequestLedger(), controls = {}, models, manage, replicas, replayLimit = 256 } = {}) {
+     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, models?: Models, manage?: Manage, replicas?: Replicas, apps?: Apps, replayLimit?: number }} [options] */
+    constructor(studio, { ledger = new RequestLedger(), controls = {}, models, manage, replicas, apps, replayLimit = 256 } = {}) {
         this.#studio = studio;
         this.#workspace = workspaceActions(studio);
         this.#controls = controls;
         this.#models = models;
         this.#manage = manage;
         this.#replicas = replicas;
+        this.#apps = apps;
         this.#ledger = ledger;
         this.#limit = replayLimit;
     }
@@ -128,6 +134,7 @@ export class PortHost {
         const offered = capabilities.filter((capability) => {
             switch (capability) {
                 case "replicas": return !!this.#replicas;
+                case "apps": return !!this.#apps;
                 case "manage": return capabilities.includes("sessions") && !!this.#manage;
                 case "models": return capabilities.includes("sessions") && typeof this.#models?.modelOptions === "function"
                     && typeof this.#models?.chooseModel === "function";
@@ -144,12 +151,14 @@ export class PortHost {
         const opened = new Map();
         /** @type {Map<string, () => void>} */
         const watches = new Map();
+        const channels = portChannels((message) => port.postMessage(message));
         const transfers = this.#replicas && replicaTransfers(this.#replicas);
         const dispose = () => {
             if (!this.#links.delete(dispose)) return;
             for (const leave of watches.values()) leave();
             watches.clear();
             transfers?.close();
+            channels.close();
             port.onmessage = null;
             port.removeEventListener("close", dispose);
             port.postMessage({ type: "disconnect" });
@@ -163,6 +172,17 @@ export class PortHost {
             const { mutation } = checkCall(peer, call);
             const { method, args, name, id, requestId } = call;
             if (method.startsWith("replica")) return transfers.dispatch(method, name, args);
+            if (method === "appPort") {
+                // Named by its call. It goes with this connection.
+                const inner = channels.open(id);
+                try {
+                    await this.#apps.open(inner, name, args[0]);
+                } catch (error) {
+                    channels.drop(id);
+                    throw error;
+                }
+                return;
+            }
             if (method === "listSessions") return this.#studio.hub.listSessions();
             if (method === "openSession") {
                 const { chat, row } = await this.#open(name);
@@ -195,6 +215,7 @@ export class PortHost {
         port.onmessageerror = dispose;
         port.onmessage = async ({ data }) => {
             if (data?.type === "disconnect") return dispose();
+            if (data?.type === "port") return channels.receive(data);
             try {
                 if (data?.type === "hello") {
                     if (peer) throw new Error("already connected");

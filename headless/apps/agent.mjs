@@ -1,0 +1,140 @@
+// An app's agent calls (`agex.task`, `agex.model`), run on the model of
+// its session. The person at the app is asked before an app from
+// elsewhere spends it, and when one calls so often it may be a loop.
+import { Agent, aiSdk, isLanguageModel } from "agex-ts";
+import { AppModelError, TASK_STEPS, TASK_TOKENS, checkModelCall, checkSpec, modelSettings, taskOf } from "../../src/lib/app-agent-core.js";
+import { RATE, overRate } from "../../src/lib/app-meter.js";
+import { Questions } from "../../src/lib/questions.js";
+import { metaOf } from "../../src/lib/store.js";
+
+const STOPPED = "The person stopped this app's agent calls. They can let it go on from the app's preview.";
+const ON_PLAN = "Apps' agents don't run on a ChatGPT plan: it pays for the studio's own agent only. Choose another model for this session.";
+
+export class HubAppAgent {
+    #store;
+    #worker;
+    #modelFor;
+    #modelOf;
+    #now;
+    /** What each session's app may do, until the Hub restarts. */
+    #apps = new Map();
+    #watchers = new Set();
+    /** Told of here as they open and close. */
+    #asking = new Proxy({}, {
+        set: (table, name, question) => {
+            table[name] = question;
+            this.#tell(name);
+            return true;
+        },
+        deleteProperty: (table, name) => {
+            delete table[name];
+            this.#tell(name);
+            return true;
+        },
+    });
+    #questions = new Questions(this.#asking);
+
+    constructor({ store, worker, modelFor, modelOf, now = Date.now }) {
+        this.#store = store;
+        this.#worker = worker;
+        this.#modelFor = modelFor;
+        this.#modelOf = modelOf;
+        this.#now = now;
+    }
+
+    #app(name) {
+        let app = this.#apps.get(name);
+        if (!app) this.#apps.set(name, app = { allowed: false, stopped: false, tasks: [], models: [] });
+        return app;
+    }
+
+    #tell(name) {
+        for (const watcher of this.#watchers) if (watcher.name === name) watcher.listener(this.question(name));
+    }
+
+    /** What the person at session `name`'s app is asked. */
+    question(name) {
+        const open = this.#asking[name];
+        if (open) return { kind: open.kind, calls: open.calls, model: open.model };
+        return this.#apps.get(name)?.stopped ? { kind: "stopped", calls: 0, model: false } : null;
+    }
+
+    watch(name, listener) {
+        const watcher = { name, listener };
+        this.#watchers.add(watcher);
+        listener(this.question(name));
+        return () => this.#watchers.delete(watcher);
+    }
+
+    /** Their answer: go on, counting afresh, or stop. */
+    answer(name, yes) {
+        const app = this.#app(name);
+        app.stopped = !yes;
+        if (yes) {
+            app.allowed = true;
+            app.tasks = [];
+            app.models = [];
+        }
+        const open = this.#asking[name];
+        if (open) open.answer(yes);
+        else this.#tell(name);
+    }
+
+    forget(name) {
+        this.#asking[name]?.answer(false);
+        this.#apps.delete(name);
+    }
+
+    async #fromElsewhere(name) {
+        const view = await this.#store.resolve(name);
+        try { return (await metaOf(view)).source !== undefined; }
+        finally { await view.close(); }
+    }
+
+    /** Hold a call until it may go. Counted as it goes, so calls that
+     *  start together can't all pass on one count. */
+    async #admit(name, model, signal) {
+        if (this.#modelOf(name).startsWith("chatgpt:")) throw new Error(ON_PLAN);
+        const app = this.#app(name);
+        const ask = async (kind, calls) => {
+            if (!await this.#questions.wait(name, { kind, calls, model }, signal)) throw new Error(STOPPED);
+        };
+        if (app.stopped) throw new Error(STOPPED);
+        if (!app.allowed) {
+            if (await this.#fromElsewhere(name)) await ask("allow", 0);
+            app.allowed = true;
+        }
+        signal.throwIfAborted();
+        const kind = model ? "models" : "tasks";
+        const now = this.#now();
+        app[kind] = app[kind].filter(at => now - at < RATE.windowMs);
+        if (overRate(app[kind], now, model ? RATE.modelCalls : RATE.calls)) await ask("pause", app[kind].length);
+        app[kind].push(this.#now());
+    }
+
+    async task(name, { spec, inputs } = {}, { signal }) {
+        const task = checkSpec(spec);
+        if (inputs === null || typeof inputs !== "object" || Array.isArray(inputs)) {
+            throw new Error(`agex.task ${task.name}: call it with an object of its inputs`);
+        }
+        await this.#admit(name, false, signal);
+        const agent = new Agent({
+            model: this.#modelFor(name, `${name}:app`), settings: { maxTokens: TASK_TOKENS }, maxSteps: TASK_STEPS,
+            // A world of its own. Nothing of the session is in it.
+            profile: { code: { worker: this.#worker } },
+        });
+        return agent.task(taskOf(task))(inputs, { signal });
+    }
+
+    async model(name, call, { signal, onEvent }) {
+        const { messages, tools, settings } = checkModelCall(call ?? {});
+        await this.#admit(name, true, signal);
+        const base = this.#modelFor(name, `${name}:app`);
+        const provider = isLanguageModel(base) ? aiSdk(base) : base;
+        try {
+            for await (const event of provider.stream(messages, tools, modelSettings(settings), { signal })) onEvent(event);
+        } catch (error) {
+            throw new AppModelError(error, provider);
+        }
+    }
+}

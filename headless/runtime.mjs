@@ -2,7 +2,9 @@ import { join } from "node:path";
 import { replicaSource } from "../src/lib/hub/replica-source.js";
 import { PortHost } from "../src/lib/hub/port-host.js";
 import { DurableRequestLedger } from "./ledger.mjs";
+import { HubAppAgent } from "./apps/agent.mjs";
 import { HubDatabases } from "./apps/databases.mjs";
+import { HubPreviews } from "./apps/previews.mjs";
 import { SiteApprovals } from "./approvals.mjs";
 import { HubClock } from "./clock.mjs";
 import { Allowance, scheduledRunner } from "./delegates.mjs";
@@ -45,6 +47,12 @@ export async function openRuntime(options) {
         const studio = await openSessions({ ...options, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash });
         resources.defer(() => studio.close());
         resources.defer(() => approvals.close());
+        const agent = new HubAppAgent({
+            store: options.store, worker: options.runner.worker, now,
+            modelFor: modelFor ?? (() => model), modelOf: name => choices?.modelOptions(name).current ?? "",
+        });
+        const previews = new HubPreviews({ apps, agent, studio, store: options.store, identity: options.identity });
+        resources.defer(() => previews.close());
 
         let live = [];
         const clock = new HubClock({
@@ -66,7 +74,7 @@ export async function openRuntime(options) {
         });
         resources.defer(() => clock.close());
         const { manage, close } = manageSessions({
-            store: options.store, studio, trash, apps, holds, approvals, clock, choices, budgets,
+            store: options.store, studio, trash, apps, previews, holds, approvals, clock, choices, budgets,
         });
         resources.defer(close);
         const controls = {
@@ -80,9 +88,9 @@ export async function openRuntime(options) {
                 return studio.opened(name).changeModel(() => choices.chooseModel(name, spec, revision));
             },
         };
-        const capabilities = ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas", "undo", "manage"];
+        const capabilities = ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas", "undo", "manage", "apps"];
         if (models) capabilities.push("models");
-        const host = new PortHost(studio, { ledger, controls, replicas, models, manage });
+        const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews });
         resources.defer(() => host.close());
         const { hub } = studio;
         const command = (method, execute) => (name, arg, requestId) =>
