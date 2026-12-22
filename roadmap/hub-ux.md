@@ -64,7 +64,8 @@ first. Neither is chosen to start with.
 **Workbench.** The same App, Files and Schedules tabs. Pausing all
 background work moves to Settings, since it covers every session.
 
-**Settings.** *Model* shows the Hub's choices for this session. A new
+**Settings.** *Model* shows the Hub's choices for this session, and
+*Notifications* is local Studio's, since a browser shows them. A new
 **Hub** tab holds its name, last sync, *Reconnect*, *Update token*,
 *Pause background work* and *Forget Hub*.
 
@@ -195,7 +196,7 @@ to see them).
 
 In the chat, a Hub session also lacks attachments, deleting files, the context meter, voice calls, workspace file links and
 diagrams in replies, and an earlier reply's chart once a later one reuses
-its name. An app there has no secrets or notifications.
+its name. An app there has no secrets.
 
 ## Steps
 

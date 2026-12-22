@@ -1,7 +1,10 @@
+import { untrack } from "svelte";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { remove as removeAppStorage } from "../app-storage.js";
 import { errorText } from "../errors.js";
 import { readLocal, writeLocal } from "../local.js";
+import { lastReply, notifyTurnEnded } from "../notify.js";
+import { looking, statusOf } from "../status.js";
 import { HubDrafts } from "./drafts.svelte.js";
 import { appStorageName } from "./hub-app.svelte.js";
 import { HubSession } from "./hub-session.svelte.js";
@@ -119,9 +122,72 @@ export class HubSessions {
         }
     }
 
+    /** When this page began to look for turns that end. */
+    #since = Date.now();
+    /** The head each copy was last looked over at, and when the last turn
+     *  known to have ended in it did. @type {Map<string, { head: string, ended: number }>} */
+    #looked = new Map();
+    #looking = Promise.resolve();
+    /** Those a turn ended in while the person wasn't looking, and whether
+     *  it went wrong. @type {SvelteMap<string, boolean>} */
+    #unseen = new SvelteMap();
+
+    /** Notice turns that end in any downloaded session, whoever started
+     *  them. Call from an effect. */
+    followEndings() {
+        $effect(() => {
+            const { copies, library } = this.sync;
+            untrack(() => {
+                for (const { name, head } of copies) {
+                    const before = this.#looked.get(name);
+                    if (before?.head === head) continue;
+                    this.#looked.set(name, { head, ended: before?.ended ?? this.#since });
+                    if (before && library) this.#looking = this.#looking.then(() => this.#lookOver(library, name)).catch((error) => console.warn(`${name}: looking for a turn's end failed`, error));
+                }
+            });
+        });
+        $effect(() => {
+            void this.current;
+            untrack(() => this.seen());
+        });
+    }
+
+    /** @param {NonNullable<ReplicaSync["library"]>} library @param {string} name */
+    async #lookOver(library, name) {
+        // One still running reads as interrupted. An undo brings back one that ended before.
+        const run = (await library.runs(name)).findLast((r) => r.status && r.status !== "interrupted");
+        const looked = this.#looked.get(name);
+        if (!run?.endedAt || !looked || run.endedAt <= looked.ended) return;
+        looked.ended = run.endedAt;
+        if (looking(this.current?.name === name)) return;
+        this.#unseen.set(name, run.status === "failed");
+        const title = titleOf(this.sync.roster?.sessions.find((s) => s.name === name) ?? { name });
+        notifyTurnEnded({ session: name, title, status: run.status ?? "", reply: lastReply(run), error: null });
+    }
+
+    /** The person is looking at the session shown, if the page is. */
+    seen() {
+        const name = this.current?.name;
+        if (name !== undefined && looking(true)) this.#unseen.delete(name);
+    }
+
+    /** What a session's row says of it. @param {string} name */
+    statusOf(name) { return statusOf(this.#stateOf(name)); }
+
+    /** Every session's, for the tab's icon. */
+    get states() { return this.sessions.map(({ name }) => this.#stateOf(name)); }
+
+    /** @param {string} name */
+    #stateOf(name) {
+        const wrong = this.#unseen.get(name);
+        return { busy: this.#open.get(name)?.busy ?? false, folding: false, attention: wrong === true, unseen: wrong !== undefined };
+    }
+
     /** @param {string} name */
     #leave(name) {
         this.#open.delete(name);
+        this.#looked.delete(name);
+        this.#unseen.delete(name);
         if (this.#selected === name) this.#selected = "";
     }
 
@@ -293,6 +359,8 @@ export class HubSessions {
     /** Another Hub's session may share a name. */
     #clear() {
         this.#open.clear();
+        this.#looked.clear();
+        this.#unseen.clear();
         this.notices = [];
         this.#selected = this.#opening = "";
     }

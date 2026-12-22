@@ -6,7 +6,11 @@
      */
     import { onMount, untrack } from 'svelte'
     import { errorText } from '../errors.js'
+    import { setFaviconStatus } from '../favicon.js'
     import { layout } from '../layout.svelte.js'
+    import { onNotificationClick } from '../notify.js'
+    import { getSettings } from '../settings.js'
+    import { overall } from '../status.js'
     import Chat from '../Chat.svelte'
     import SessionPane from '../SessionPane.svelte'
     import Shell from '../Shell.svelte'
@@ -24,7 +28,7 @@
     let ready = $state(false)
     let problem = $state('')
     let drawer = $state(false)
-    /** The settings tab open, if any. @type {'model' | 'hub' | null} */
+    /** The settings tab open, if any. @type {import('./HubSettings.svelte').HubTab | null} */
     let settings = $state(null)
     /** What offline use waits for, or empty once it works. */
     let install = $state('Preparing offline access…')
@@ -33,6 +37,19 @@
     /** One of its delegates, looked at in its place. */
     const delegate = $derived(session?.delegate ?? null)
     $effect(() => session?.follow())
+    hub.followEndings()
+    // the tab's icon carries the sessions' status, for a person in another tab
+    $effect(() => { void setFaviconStatus(overall(hub.states)) })
+    // as in local Studio: a turn's opens its chat, an app's its app
+    onNotificationClick((name, kind) => {
+        const shown = hub.current?.name === name
+        drawer = false
+        if (kind === 'turn') {
+            layout.fullscreen = false
+            layout.mobileView = 'chat'
+        } else if (!shown) layout.mobileView = 'app'
+        if (!shown) hub.switchTo(name)
+    })
     $effect(() => {
         const { remote } = sync
         if (remote) untrack(() => void hub.sendUnsent(remote))
@@ -74,7 +91,9 @@
         // Observe committed changes even for a different session or a
         // silent schedule. Live events request a refresh immediately.
         const poll = () => {
-            if (!document.hidden && !sync.syncing) void sync.refresh()
+            hub.seen()
+            // out of sight, only to say when a turn ends
+            if ((!document.hidden || getSettings().notifyOnFinish) && !sync.syncing) void sync.refresh()
         }
         const timer = setInterval(poll, 10000)
         const changed = () => {
@@ -97,7 +116,7 @@
 
 <!-- the roster is read before the copies: wait for both -->
 {#if ready && sync.roster}
-    <Shell title={session?.title ?? hub.name} {mark} onSettings={() => (settings = session ? 'model' : 'hub')} settingsTitle="Settings: the model and the Hub" bind:drawer>
+    <Shell title={session?.title ?? hub.name} {mark} onSettings={() => (settings = session ? 'model' : 'hub')} settingsTitle="Settings: the model, notifications and the Hub" bind:drawer>
         {#snippet list(onPicked)}<HubSessionList {hub} {onPicked} />{/snippet}
         {#if delegate}
             {#key delegate}<Chat session={delegate} />{/key}

@@ -17,7 +17,7 @@ import { openRuntime } from "./runtime.mjs";
 
 const app = title => `<h1>${title}</h1><ul id="notes"></ul><p id="out"></p><p id="visits"></p>
 <button id="add">Add</button><button id="grow">Grow</button><button id="task">Task</button><button id="ask">Ask</button>
-<button id="cache">Cache</button><button id="keep">Keep</button>
+<button id="cache">Cache</button><button id="keep">Keep</button><button id="tell">Tell</button>
 <script type="module">
 const out = (value) => { document.querySelector("#out").textContent = value }
 const on = (id, work) => { document.getElementById(id).onclick = () => { out("…"); work().then(out, (e) => out("Failed: " + e.message)) } }
@@ -41,6 +41,7 @@ on("ask", async () => {
     for await (const event of agex.model().stream([{ id: "m", role: "user", parts: [{ kind: "text", text: "hi" }] }], [], {}, {})) if (event.kind === "TextDelta") text += event.text
     return "Model: " + text
 })
+on("tell", async () => "Shown: " + await notify("Dentist", "In ten minutes"))
 on("cache", async () => "Cache: " + (await getCacheValue("total")).sum)
 on("keep", async () => { const kv = agex.kvStore(); await kv.set("k", new Uint8Array([7])); return "Kept " + (await kv.get("k"))[0] })
 </script>`;
@@ -111,6 +112,15 @@ try {
     resources.defer(() => browser.close());
 
     page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
+    // Notifications kept, not shown.
+    await page.addInitScript(() => {
+        window.shown = [];
+        window.Notification = class {
+            static permission = "default";
+            static async requestPermission() { return (this.permission = "granted"); }
+            constructor(title, { body }) { window.shown.push(`${title}: ${body}`); }
+        };
+    });
     page.setDefaultTimeout(15000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -174,6 +184,16 @@ try {
     await until(async () => (await data.query("SELECT count(*) AS n FROM notes WHERE done = 1")).rows[0].n === 3, "The new column never filled");
     await click("keep");
     await out("Kept 7");
+    // A notification, once the browser allows them.
+    await click("tell");
+    await out("Shown: false");
+    await button("Settings").click();
+    await page.getByRole("tab", { name: "Notifications" }).click();
+    await page.getByLabel(/Notify me when/).check();
+    await page.keyboard.press("Escape");
+    await click("tell");
+    await out("Shown: true");
+    assert.deepEqual(await page.evaluate(() => window.shown), ["Dentist: In ten minutes"]);
 
     // What only the Hub has: its cache, its model and a task's own world.
     await runtime.studio.hub.openSession("home");
