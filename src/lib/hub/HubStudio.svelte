@@ -4,7 +4,7 @@
      * device, over the sessions a Hub runs. It never starts what local
      * Studio does (its writers, clocks and GitHub sync).
      */
-    import { onMount } from 'svelte'
+    import { onMount, untrack } from 'svelte'
     import { errorText } from '../errors.js'
     import { layout } from '../layout.svelte.js'
     import SessionPane from '../SessionPane.svelte'
@@ -30,6 +30,10 @@
 
     const session = $derived(hub.current)
     $effect(() => session?.follow())
+    $effect(() => {
+        const { remote } = sync
+        if (remote) untrack(() => void hub.sendUnsent(remote))
+    })
 
     const mark = $derived.by(() => {
         const act = () => { settings = 'hub' }
@@ -115,10 +119,10 @@
             {#if problem || link.problem}<p role="alert">{problem || link.problem}</p>{/if}
             {#if link.status}<p role="status">{link.status}</p>{/if}
             {#if link.damaged}
-                <button class="btn" onclick={() => link.forget().catch((error) => (problem = errorText(error)))}>Forget this pairing</button>
+                <button class="btn" onclick={() => hub.forget(link).catch((error) => (problem = errorText(error)))}>Forget this pairing</button>
             {:else if link.profile}
                 <button class="btn" disabled={link.connecting} onclick={() => link.reconnect()}>Reconnect</button>
-                <button class="btn secondary" onclick={() => link.forget().catch((error) => (problem = errorText(error)))}>Forget this pairing</button>
+                <button class="btn secondary" onclick={() => hub.forget(link).catch((error) => (problem = errorText(error)))}>Forget this pairing</button>
             {:else}
                 <HubConnect {link} />
             {/if}

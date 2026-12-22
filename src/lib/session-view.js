@@ -59,7 +59,7 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  * What only a Hub's session has: `view` follows its turns, `replica` says
  * its record is a copy to render passively, `configured` whether its
  * model can be used, `interruption` what a turn cut short means there,
- * and `offline` why the Hub can't be asked for anything, or empty.
+ * `app` what its app's preview runs on, and `offline` why the Hub can't be asked for anything, or empty.
  *
  * @typedef {Pick<import("./session.svelte.js").ChatSession,
  *   "name" | "title" | "readonly" | "busy" | "folding" | "historyStamp" | "error" | "notice" |
@@ -74,6 +74,7 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  *   configured?: boolean,
  *   interruption?: string,
  *   offline?: string,
+ *   app?(): import("./app-host.js").AppHost,
  *   controlSchedule(spec: ScheduleSpec, action: "pause" | "resume" | "run" | "grant" | "revoke"): Promise<{ error?: string } | null | undefined>,
  * }} SessionView
  */

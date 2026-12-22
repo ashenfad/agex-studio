@@ -1,6 +1,6 @@
 # One Studio UI for this device and the Hub
 
-Spike, December 2026. Steps 1 to 3 are built, and the rest is a design.
+Spike, December 2026. Steps 1 to 4 are built, and the rest is a design.
 Before them, the connected view at `/hub/` was a second, smaller app. It
 lacked things people use every day in Studio, and each one would have
 had to be built and polished twice.
@@ -135,28 +135,36 @@ With a copy of the test Hub, over loopback, five sessions started
 together (Weather, Math, People, Calendar, Ring) were ready in 4.9 s.
 Weather took 1.1 s.
 
-An app preview that calls `getCacheValue` needs the cache, which a
-snapshot leaves out. Ask the Hub for those values when that lands.
+A snapshot leaves the cache out, so an app preview that calls
+`getCacheValue` asks the Hub.
 
 ## App preview
 
-The page itself is easy. The downloaded copy already has the app's
-files, and `buildAppPage` and the separate apps origin work as they are.
-What the app calls is the work:
+`AppPreview.svelte` takes an `AppHost` (`src/lib/app-host.js`), which
+answers what the app calls. `LocalApp` is local Studio's. `HubApp` is a
+Hub session's, and builds the page from the copy on the device.
 
-- **Database.** Ten of the fifteen sessions in the test Hub have one,
-  so a preview without it would look broken. Reuse the device replica
-  and exchange built for installed apps (`installation.js`, `follow.js`),
-  which also works offline. Today the Hub shares only the databases
-  named with `--share-db` when it starts, up to 32. A paired device needs
-  to ask for the database of a session it has open.
-- **Model and tasks.** Route to the Hub with its approvals and budget.
-  `serveAppCalls` does this in the browser but isn't wired into Node.
-  Offline, return the explicit unavailable result.
-- **Preferences.** Stay on the device, as for installed apps.
-- **Secrets, fetch and notifications.** Say they're unavailable at first.
+- **Database.** The device keeps a replica, the one an installed app of
+  the session would use (`src/lib/hub/session-db.js`). The app reads and
+  writes it with or without the Hub, and rows sync both ways. A device can
+  open the database of any session it can see. `--share-db` is still what
+  lets an app be installed.
+- **Tables.** Only the Hub changes them. A device sends such a statement
+  there once its own rows are in, then syncs before the app goes on.
+  `CREATE … IF NOT EXISTS` of something already there runs on the device, so
+  an app that sets up its tables at start opens offline.
+- **Model and tasks.** They run on the Hub, on the session's model
+  (`headless/apps/agent.mjs`). The Hub asks at the preview before an app
+  from elsewhere uses it, and when one calls so often it may be a loop.
+  Offline they say so.
+- **Preferences.** They stay on the device.
+- **Secrets and notifications.** Not available yet, and the app is told so.
+- **Refresh.** A new revision, or data another device changed, shows once
+  the turn ends.
 
-Refresh the preview when a new revision arrives, not during a turn.
+A session's app calls aren't metered on the Hub. The page that holds an
+app comes from the apps origin, so a preview works without the Hub but not
+without internet.
 
 ## Steps
 
@@ -177,7 +185,8 @@ Each is useful alone and can land separately.
    capability. It is negotiated as `models` is, since earlier Spokes
    reject capabilities they don't know. Both lists share `SessionSheet`
    and `TrashSection`. Export and publish stay in local Studio.
-4. **App preview.** Pages with their database, then model and tasks.
+4. **App preview (built).** Pages with their database, model and tasks,
+   behind the `apps` capability. See above.
 5. **Composer parity.** Attachments, queued notes, context meter,
    editing files.
 

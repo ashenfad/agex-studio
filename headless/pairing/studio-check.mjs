@@ -15,6 +15,7 @@ import { openHubStore } from "../store.mjs";
 import { openRuntime } from "../runtime.mjs";
 import { createResponder } from "./rtc.mjs";
 import { openPairing } from "./owner.mjs";
+import { appsPage } from "../apps/apps-page.mjs";
 import { databaseGrants, listenOffers } from "./listener.mjs";
 
 async function until(check, label) {
@@ -25,6 +26,19 @@ async function until(check, label) {
     throw new Error("Timed out waiting for " + label);
 }
 
+// The session's own app, shown from the downloaded copy.
+const app = `<ul></ul><button>Add checkup</button><script type="module">
+async function show() {
+    const { rows } = await agex.db.query("SELECT title FROM events ORDER BY id")
+    document.querySelector("ul").innerHTML = rows.map((r) => "<li>" + r.title + "</li>").join("")
+}
+document.querySelector("button").onclick = async () => {
+    await agex.db.query("INSERT INTO events VALUES (?, '2030-02-02', 'Checkup')", [crypto.randomUUID()])
+    await show()
+}
+await show()
+</script>`;
+
 test("approve once, work without GitHub, reconnect and revoke", { timeout: 240000 }, async () => {
     const resources = new AsyncDisposableStack();
     let page;
@@ -34,7 +48,10 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         const hub = await openHubStore(join(root, "home"), { init: true, name: "Desktop" });
         resources.defer(() => hub.close());
         const session = "calendar";
-        await (await hub.store.open(session)).close();
+        const ws = await hub.store.open(session);
+        await ws.files.write("app/index.html", app);
+        await ws.commit({});
+        await ws.close();
         const model = new ScriptedProvider([{
             kind: "model", text: "Direct reply", thinking: "", tool_calls: [], fail: "", input_tokens: 0,
         }]);
@@ -70,6 +87,7 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         page.setDefaultTimeout(30000);
         page.on("pageerror", error => console.error(error.message));
         await page.route("https://**/*", route => route.abort());
+        await page.route("https://apps.agex.studio/**", route => route.fulfill({ contentType: "text/html", body: appsPage }));
         await page.route("https://api.github.com/**", fixture.route);
         await page.route("https://api.github.com/graphql", route => route.fulfill({
             headers: { "access-control-allow-origin": "*" },
@@ -130,6 +148,13 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         await page.getByText("Direct reply", { exact: true }).waitFor();
         await calendar.edit();
         await until(async () => (await db.query("SELECT title FROM events")).rows[0]?.title === "Dentist", "Calendar sync");
+        // The same database, in the session's preview: the installed app's
+        // edit shows there, and an edit there reaches the Hub.
+        const preview = page.frameLocator('iframe[title="App preview"]');
+        const checkups = async () => (await db.query("SELECT title FROM events WHERE title = 'Checkup'")).rows.length;
+        await preview.getByText("Dentist", { exact: true }).waitFor();
+        await preview.getByRole("button", { name: "Add checkup" }).click();
+        await until(async () => await checkups() === 1, "the preview's edit");
         fixture.offline = false;
         await openHub();
         await page.evaluate(() => window.dropTransport());
@@ -137,6 +162,10 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         await connected.waitFor();
         assert.equal(model.seen.length, 1);
         assert.equal(terminal.match(/Pair request/g)?.length, 1);
+        await page.keyboard.press("Escape");
+        await preview.getByRole("button", { name: "Add checkup" }).click();
+        await until(async () => await checkups() === 2, "the preview's edit after reconnecting");
+        await openHub();
 
         // Keep the UUID and mailbox. A different Hub key must fail before
         // a new approval request or access to the downloaded library.

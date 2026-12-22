@@ -98,6 +98,25 @@ export async function openDeviceDb({ hubId, databaseId: id }) {
                 return withDbLock(key, fn);
             },
 
+            /** Delete this device's copy, unless something else here has
+             *  it open. Instead of `close`. */
+            async remove() {
+                await withDbLock(key, async () => {
+                    if (release) throw new Error("Database handle closed");
+                    if (held.users > 1) throw new Error("The app is open.");
+                    release = Promise.resolve();
+                    open.delete(key);
+                    try {
+                        await held.db.delete();
+                    } finally {
+                        held.worker.terminate();
+                        held.store.close();
+                    }
+                    // Goes once other tabs let go of it.
+                    indexedDB.deleteDatabase(key);
+                });
+            },
+
             close() {
                 return release ??= withDbLock(key, async () => {
                     if (--held.users) return;

@@ -1,6 +1,7 @@
 import { untrack } from "svelte";
 import { errorText } from "../errors.js";
 import { sendFailure } from "./contract.js";
+import { HubApp } from "./hub-app.svelte.js";
 import { Spoke } from "./spoke.svelte.js";
 import { titleOf } from "./title.js";
 
@@ -184,6 +185,9 @@ export class HubSession {
         const spoke = remote?.capabilities.includes("turns") ? new Spoke(remote, this.name, () => this.refresh()) : null;
         return new HubView(this, spoke);
     }
+
+    /** What its app runs on, while a preview shows it. */
+    app() { return new HubApp(this, this.#hub.sync.roster?.id ?? "", () => this.#hub.sync.library); }
 
     /** @param {(remote: RemoteHub, runId: string) => Promise<void>} act */
     async #settle(act) {

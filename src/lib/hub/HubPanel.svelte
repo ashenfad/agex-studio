@@ -70,8 +70,7 @@
     }
 
     const forget = () => act(async () => {
-        await link.forget()
-        hub.clear()
+        await hub.forget(link)
         onForgotten()
     })
 </script>
@@ -124,6 +123,7 @@
             To stop the device from pairing again, revoke it in the Hub’s terminal.
         </p>
         {#if orphans}<p role="alert">{orphans === 1 ? 'One of them is' : `${orphans} of them are`} no longer on the Hub, and will be gone for good.</p>{/if}
+        {#if hub.unsent()}<p role="alert">Apps here have changes the Hub doesn’t have yet. Those will be gone for good.</p>{/if}
         <div class="tools">
             <button class="btn" disabled={working} onclick={forget}>{working ? 'Forgetting…' : 'Forget Hub'}</button>
             <button class="btn secondary" disabled={working} onclick={() => (forgetting = false)}>Cancel</button>
