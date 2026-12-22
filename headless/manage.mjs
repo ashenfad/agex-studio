@@ -1,6 +1,8 @@
 // What an owner does to whole sessions from any device: create, rename,
 // fork, trash and restore. Everything kept outside a session's workspace
 // moves with it here, so no caller has to remember which stores there are.
+import { SWEEP_EVERY, sweepStore } from "../src/lib/retention.js";
+import { DEFAULTS } from "../src/lib/settings.js";
 import { Sweeper } from "../src/lib/store-sweep.js";
 
 export function manageSessions({ store, studio, trash, apps, previews, holds, approvals, clock, choices, budgets }) {
@@ -14,7 +16,22 @@ export function manageSessions({ store, studio, trash, apps, previews, holds, ap
 
     // Deleted sessions leave commits nothing names. Collecting them holds
     // up every commit, so wait until nothing is running.
-    const sweeper = new Sweeper(() => store.clean(), { idle: () => !studio.busy() && !clock.busy });
+    const sweeper = new Sweeper(() => store.clean(), { idle: async () => !clock.busy && await studio.idle() });
+
+    // A delegate left idle goes, as in local Studio. What the trash holds
+    // stays whole until it's emptied.
+    const retention = setInterval(() => void queued(retain), SWEEP_EVERY);
+    retention.unref();
+    async function retain() {
+        try {
+            const binned = trash.names();
+            const open = (await store.sessions()).filter(name => binned.includes(name.split(".")[0]));
+            const gone = await sweepStore(store, { idle: DEFAULTS.retentionHours * 3_600_000, open });
+            if (gone.length) sweeper.request();
+        } catch (error) {
+            console.warn("The Hub's retention sweep failed. The next one tries again.", error);
+        }
+    }
 
     const manage = {
         createSession: () => studio.start(),
@@ -70,5 +87,5 @@ export function manageSessions({ store, studio, trash, apps, previews, holds, ap
             }
         }),
     };
-    return { manage, async close() { sweeper.clear(); await tail; } };
+    return { manage, async close() { clearInterval(retention); sweeper.clear(); await tail; } };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { delegateTask, deliveredAnswers, depthOf, keepEvent, retentionNote } from "./delegation.svelte.js";
+import { delegateTask, deliveredAnswers, depthOf, keepEvent, retentionNote } from "./delegates.js";
 
 const block = (/** @type {string} */ body) => {
     const b = `\n\n---- inbox ----\n${body}`;

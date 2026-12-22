@@ -7,6 +7,7 @@
     import { onMount, untrack } from 'svelte'
     import { errorText } from '../errors.js'
     import { layout } from '../layout.svelte.js'
+    import Chat from '../Chat.svelte'
     import SessionPane from '../SessionPane.svelte'
     import Shell from '../Shell.svelte'
     import { HubSessions } from './hub-sessions.svelte.js'
@@ -29,6 +30,8 @@
     let install = $state('Preparing offline access…')
 
     const session = $derived(hub.current)
+    /** One of its delegates, looked at in its place. */
+    const delegate = $derived(session?.delegate ?? null)
     $effect(() => session?.follow())
     $effect(() => {
         const { remote } = sync
@@ -96,7 +99,9 @@
 {#if ready && sync.roster}
     <Shell title={session?.title ?? hub.name} {mark} onSettings={() => (settings = session ? 'model' : 'hub')} settingsTitle="Settings: the model and the Hub" bind:drawer>
         {#snippet list(onPicked)}<HubSessionList {hub} {onPicked} />{/snippet}
-        {#if session}
+        {#if delegate}
+            {#key delegate}<Chat session={delegate} />{/key}
+        {:else if session}
             <SessionPane {session} onSettings={() => (settings = 'model')}>
                 {#snippet asks()}
                     {#if session.remote?.capabilities.includes('approvals')}<SiteApproval hub={session.remote} name={session.name} />{/if}

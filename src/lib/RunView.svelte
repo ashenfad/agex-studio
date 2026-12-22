@@ -91,7 +91,7 @@
 </script>
 
 {#if opening.text !== null}
-    <TurnOpening {session} text={opening.text} {onUndo} {onEdit} />
+    <TurnOpening {session} {view} text={opening.text} {onUndo} {onEdit} />
 {/if}
 <div class="agent">
     <AgentItems {session} {view} {at} {items} />

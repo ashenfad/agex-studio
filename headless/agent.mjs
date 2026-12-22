@@ -4,7 +4,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { scheduleCommands } from "@agex-ts/world";
+import { scheduleCommands, wsGit, wsPs } from "@agex-ts/world";
 import { HUB_LACKS } from "../src/lib/abilities.js";
 import { primerFor } from "../src/lib/primer-text.js";
 import { readmeFiles, skillsFrom } from "../src/lib/skills/files.js";
@@ -27,21 +27,26 @@ function readSkills() {
 let skills;
 
 /** What a session's world opens with. `db` is its database's host
- *  object, `hold` says why a schedule may not run. */
-export function hubProfile({ worker, db, hold }) {
+ *  object, `agex` its code's helpers, `hold` says why a schedule may not
+ *  run. */
+export function hubProfile({ worker, db, agex, hold }) {
     return {
         // `ui.chart = spec`: shown in the reply
         code: { worker, resolve: name => ESM + "/" + name, ui: true },
-        commands: hold ? scheduleCommands({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, hold }) : {},
-        hostObjects: db ? { db } : {},
+        commands: {
+            "ws-git": wsGit, "ws-ps": wsPs,
+            ...(hold && scheduleCommands({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, hold })),
+        },
+        hostObjects: { ...(db && { db }), ...(agex && { agex }) },
         skills: skills ??= readSkills(),
     };
 }
 
-/** What its agent is told first. @param {ReturnType<typeof hubProfile>} profile */
-export function hubPrimer(profile, tools) {
+/** What its agent is told first. A delegate can't set schedules.
+ *  @param {ReturnType<typeof hubProfile>} profile */
+export function hubPrimer(profile, tools, { delegate = false } = {}) {
     return primerFor({
         hub: true, hosts: Object.keys(profile.hostObjects), tools: tools.map(({ name }) => name),
-        schedules: Object.hasOwn(profile.commands, "ws-cron"),
+        delegates: true, schedules: !delegate && Object.hasOwn(profile.commands, "ws-cron"),
     });
 }

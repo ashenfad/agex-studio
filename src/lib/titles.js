@@ -10,7 +10,7 @@
  */
 
 import { messageText, thinkingOptions } from "agex-ts";
-import { deliveredAnswers } from "./delegation.svelte.js";
+import { deliveredAnswers } from "./delegates.js";
 import { attachmentsOf, notesIn, notesOf, openingNotes, sharesOf, turnOpening } from "./notes.js";
 
 /** The person's turns between one name and the next. */

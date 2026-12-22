@@ -2,6 +2,14 @@ import { newName, settleFork } from "../store.js";
 
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
 
+/** Where a workspace-relative path is. @param {string} path */
+export function workspacePath(path) {
+    if (typeof path !== "string" || /[\\\0]/.test(path) || path.split("/").some((part) => !part || part === "." || part === "..")) {
+        throw new Error("Expected a workspace-relative file path");
+    }
+    return `/workspace/${path}`;
+}
+
 /**
  * Workspace operations for a Spoke that has opened a top-level session.
  * Reads see committed files, independently of a running turn or selection.
@@ -45,10 +53,8 @@ export function workspaceActions(studio) {
         files: (name) => read(name, (view) => view.files.list("/workspace", { recursive: true })),
         /** @param {string} name @param {string} path */
         async readFile(name, path) {
-            if (typeof path !== "string" || /[\\\0]/.test(path) || path.split("/").some((part) => !part || part === "." || part === "..")) {
-                throw new Error("Expected a workspace-relative file path");
-            }
-            return read(name, (view) => view.files.read(`/workspace/${path}`));
+            const at = workspacePath(path);
+            return read(name, (view) => view.files.read(at));
         },
         /** @param {string} name @param {string} title @param {string} expectedHead */
         async fork(name, title, expectedHead) {

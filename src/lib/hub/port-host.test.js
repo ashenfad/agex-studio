@@ -133,3 +133,44 @@ it("exposes safe refusals while hiding provider errors and malformed choices", a
     await expect(remote.chooseModel("chat", options.defaultModel, "r1")).rejects.toThrow("The model choice changed");
     await expect(remote.chooseModel("chat", options.defaultModel, "r1")).rejects.toThrow("Hub model options unavailable");
 });
+
+it("serves what goes on beside a turn, and only a session's own delegates", async () => {
+    const report = { delegates: [], background: [], queued: [{ id: "q.1", text: "Also this" }] };
+    const run = { runId: "d1" };
+    let tell;
+    const left = vi.fn();
+    const activity = {
+        activity: vi.fn(async () => report),
+        withdraw: vi.fn(async () => true),
+        stopCall: vi.fn(async () => {}),
+        delegateRuns: vi.fn(async () => [run]),
+        delegateFile: vi.fn(async () => new Uint8Array([1])),
+        watchDelegate: vi.fn((name, child, listener) => {
+            tell = listener;
+            listener({ type: "snapshot", live: { prompt: "Count", events: [] } });
+            return left;
+        }),
+    };
+    const old = await open({});
+    expect(old.capabilities).not.toContain("activity");
+    const remote = await open({}, { activity });
+    await expect(remote.activity("chat")).resolves.toEqual(report);
+    await expect(remote.withdraw("chat", "q.1", "w")).resolves.toBe(true);
+    await expect(remote.withdraw("chat", "q.1", "w")).resolves.toBe(true);
+    expect(activity.withdraw).toHaveBeenCalledExactlyOnceWith("chat", "q.1");
+
+    const delegates = remote.delegatesOf("chat");
+    await expect(delegates.getRuns("chat.scout")).resolves.toEqual([run]);
+    for (const name of ["chat", "other.scout", "chat.scout.notes", "chat.", "chat.a/b", "chat.scout@1"]) {
+        await expect(delegates.getRuns(name)).rejects.toThrow("Invalid delegate");
+    }
+    expect(activity.delegateRuns).toHaveBeenCalledOnce();
+
+    const seen = [];
+    const leave = delegates.watch("chat.scout", (update) => seen.push(update));
+    await vi.waitFor(() => expect(seen).toEqual([{ type: "snapshot", live: { prompt: "Count", events: [] } }]));
+    tell({ type: "ended", status: "completed", reply: "Three", error: null });
+    await vi.waitFor(() => expect(seen.at(-1)).toMatchObject({ type: "ended", reply: "Three" }));
+    leave();
+    await vi.waitFor(() => expect(left).toHaveBeenCalledOnce());
+});

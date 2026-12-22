@@ -37,11 +37,7 @@ export const HUB_LACKS = [
     { kind: "commands", name: "curl" },
     { kind: "hosts", name: "browser", say: "`browser` from code (work through the browser tool)" },
     { kind: "skills", name: "browsing" },
-    { kind: "hosts", name: "agex", say: "`agex.task` from your code (an app's own works)" },
     { kind: "commands", name: "esbuild", say: "`esbuild`: write apps without JSX, with htm" },
     { kind: "tools", name: "request_secret", say: "secrets (request_secret, or an app's `agex.fetch` with a key)" },
     { kind: "tools", name: "set_variables", say: "set_variables (an app still gets the variables already set)" },
-    { kind: "commands", name: "ws-git", say: "delegates (`ws-sessions`), except from a schedule" },
-    { kind: "commands", name: "ws-ps" },
-    { kind: "skills", name: "delegation" },
 ];

@@ -6,7 +6,7 @@
      * with a button that stops it.
      */
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession }} */
+    /** @type {{ session: import('./session-view.js').SessionView }} */
     let { session } = $props()
 
     let now = $state(Date.now())

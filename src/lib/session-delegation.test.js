@@ -2,7 +2,8 @@ import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store, renderAnswer } from "@agex-ts/world";
 import { ScriptedProvider } from "agex-ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatSession, answerShown, answersRead } from "./session.svelte.js";
+import { answerShown, answersRead } from "./delegate-answers.js";
+import { ChatSession } from "./session.svelte.js";
 import { sweepStore } from "./retention.js";
 
 /** @typedef {readonly (readonly [string, string])[]} Sent */

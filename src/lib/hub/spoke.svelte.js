@@ -23,10 +23,13 @@ export class Spoke {
     prompt = $state("");
     /** @type {import("../live-parts.js").LivePart[]} */
     live = $state([]);
+    /** The notes this turn has given the agent, by id.
+     *  @type {readonly string[]} */
+    delivered = $state.raw([]);
     /** Why a message can't go now: here, one always can. */
     hold = "";
 
-    /** @param {import("./contract.js").Hub} hub @param {string} name
+    /** @param {Pick<import("./contract.js").Hub, "getRuns" | "watch" | "send" | "stop">} hub @param {string} name
      *  @param {() => Promise<void>} [sync] Refresh a parent-owned replica instead of fetching the full history. */
     constructor(hub, name, sync) {
         this.#hub = hub;
@@ -83,11 +86,13 @@ export class Spoke {
         this.#runId = null;
         this.prompt = prompt;
         this.live = [];
+        this.delivered = [];
     }
 
     /** @param {import("./contract.js").TurnEvent} event */
     #apply(event) {
         if (event.kind === "RunStarted") this.#runId = event.runId;
+        if (event.kind === "Delivered") this.delivered = [...this.delivered, ...event.notes.map((note) => note.id)];
         appendPart(this.live, event);
     }
 

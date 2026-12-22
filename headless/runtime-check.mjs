@@ -27,7 +27,7 @@ async function fixture(t, model) {
         runtime.serve(port1);
         const spoke = new RemoteHub();
         await spoke.connect(port2);
-        assert.deepEqual(spoke.capabilities, ["sessions", "turns", "files", "recovery", "schedules", "background", "replicas", "undo", "manage", "apps"]);
+        assert.deepEqual(spoke.capabilities, ["sessions", "turns", "files", "recovery", "schedules", "background", "replicas", "undo", "manage", "apps", "activity"]);
         await spoke.openSession("home");
         return spoke;
     };
@@ -44,7 +44,11 @@ test("the host keeps a turn and its admission across disconnected Spokes", { tim
     const second = await connect();
     const duplicate = await second.send("home", "Test", "request");
     assert.deepEqual(duplicate, result);
-    assert.equal((await second.send("home", "Other", "different")).type, "not-sent");
+    // Another message waits for the turn running, until it's taken back.
+    const other = await second.send("home", "Other", "different");
+    assert.equal(other.type, "queued");
+    assert.deepEqual((await second.activity("home")).queued, [{ id: other.id, text: "Other" }]);
+    assert.equal(await second.withdraw("home", other.id), true);
     const live = Promise.withResolvers();
     const end = Promise.withResolvers();
     second.watch("home", update => {

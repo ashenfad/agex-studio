@@ -164,6 +164,7 @@ export class HubSessions {
     switchTo(name) {
         this.#opening = "";
         this.#selected = name;
+        this.#open.get(name)?.closeDelegate();
         writeLocal(this.#lastKey, name);
     }
 

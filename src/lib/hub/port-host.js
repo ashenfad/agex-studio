@@ -31,6 +31,22 @@ import { workspaceActions } from "./workspace.js";
 /** What a session's app asks of the Hub, on a port of its own: its calls,
  *  or with a database's ID, the exchange with a device's copy of it.
  *  @typedef {{ open(port: MessagePort, name: string, databaseId: string): Promise<void> }} Apps */
+/** What goes on in a session beside its turn: its delegates, the calls
+ * running on in the background and the messages waiting.
+ * @typedef {{ name: string, task: string, status: import("@agex-ts/world").Job["status"], started: number, unread: boolean, doing: string | null }} DelegateRow
+ * @typedef {{
+ *   delegates: DelegateRow[],
+ *   background: { id: string, tool: string, summary: string, started: number }[],
+ *   queued: { id: string, text: string }[]
+ * }} ActivityReport
+ * @typedef {{
+ *   activity(name: string): Promise<ActivityReport>,
+ *   withdraw(name: string, id: string): Promise<boolean>,
+ *   stopCall(name: string, id: string): Promise<void>,
+ *   delegateRuns(name: string, child: string): Promise<readonly import("./contract.js").StoredRun[]>,
+ *   delegateFile(name: string, child: string, path: string): Promise<Uint8Array>,
+ *   watchDelegate(name: string, child: string, listener: (update: import("./contract.js").Observation) => void): () => void
+ * }} Activity */
 /**
  * The runtime must check the expected interrupted run under the session
  * lock when admitting resume or abandon. The port only checks the wire
@@ -86,6 +102,7 @@ export class PortHost {
     #manage;
     #replicas;
     #apps;
+    #activity;
     #limit;
     #ledger;
     /** @type {Map<string, { chat: ChatSession, journal: TurnJournal }>} */
@@ -95,8 +112,8 @@ export class PortHost {
     #closed = false;
 
     /** @param {HostStudio} studio
-     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, models?: Models, manage?: Manage, replicas?: Replicas, apps?: Apps, replayLimit?: number }} [options] */
-    constructor(studio, { ledger = new RequestLedger(), controls = {}, models, manage, replicas, apps, replayLimit = 256 } = {}) {
+     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, models?: Models, manage?: Manage, replicas?: Replicas, apps?: Apps, activity?: Activity, replayLimit?: number }} [options] */
+    constructor(studio, { ledger = new RequestLedger(), controls = {}, models, manage, replicas, apps, activity, replayLimit = 256 } = {}) {
         this.#studio = studio;
         this.#workspace = workspaceActions(studio);
         this.#controls = controls;
@@ -104,6 +121,7 @@ export class PortHost {
         this.#manage = manage;
         this.#replicas = replicas;
         this.#apps = apps;
+        this.#activity = activity;
         this.#ledger = ledger;
         this.#limit = replayLimit;
     }
@@ -135,6 +153,7 @@ export class PortHost {
             switch (capability) {
                 case "replicas": return !!this.#replicas;
                 case "apps": return !!this.#apps;
+                case "activity": return capabilities.includes("turns") && !!this.#activity;
                 case "manage": return capabilities.includes("sessions") && !!this.#manage;
                 case "models": return capabilities.includes("sessions") && typeof this.#models?.modelOptions === "function"
                     && typeof this.#models?.chooseModel === "function";
@@ -207,6 +226,16 @@ export class PortHost {
                 watches.set(id, journal.watch(args[0], (frame) => port.postMessage({ type: "frame", id, frame })));
                 return;
             }
+            if (method === "watchDelegate") {
+                if (watches.has(id)) throw new Error("duplicate watch");
+                const child = args[0];
+                // One per view: a delegate's turns are few and short, so a
+                // device that reconnects starts from the turn as it is.
+                const turns = new TurnJournal(this.#id, child, { watch: (_, listener) => this.#activity.watchDelegate(name, child, listener) }, 0);
+                watches.set(id, () => turns.close());
+                turns.watch(null, (frame) => port.postMessage({ type: "frame", id, frame }));
+                return;
+            }
             const execute = () => this.#operate(call, journal);
             return mutation ? this.#ledger.run(/** @type {string} */ (requestId), { method, name, args }, execute) : execute();
         };
@@ -267,6 +296,11 @@ export class PortHost {
             case "fork": return this.#workspace.fork(name, a, b);
             case "undo": return this.#workspace.undo(name, a, b);
             case "redo": return this.#manage.redo(name, a);
+            case "activity": return this.#activity.activity(name);
+            case "withdraw": return this.#activity.withdraw(name, a);
+            case "stopCall": return this.#activity.stopCall(name, a);
+            case "delegateRuns": return this.#activity.delegateRuns(name, a);
+            case "delegateFile": return this.#activity.delegateFile(name, a, b);
             case "approvals": return this.#controls.approvals(name);
             case "answer": return this.#controls.answer(name, a, b);
             case "schedules": return this.#controls.schedules(name);

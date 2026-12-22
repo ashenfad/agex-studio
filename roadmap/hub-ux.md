@@ -20,7 +20,7 @@ that can't be reached.
 | Files, Schedules | Tabs beside the chat | A toggle that replaces the chat, and a card above it |
 | App | Preview tab, fullscreen | None |
 | Model | Settings | A button in a bar above the chat |
-| Composer | Attachments, drop, queued notes, context meter | Plain text |
+| Composer | Attachments, drop, queued notes, context meter | Text and queued notes |
 | Connection | A mark only when something needs attention | Host menu, Sync now, Disconnect, status, last sync time |
 
 ## The seam
@@ -183,18 +183,17 @@ too, and the Hub's agent is told what it lacks from that same list.
 | `http`, `curl` | Yes | No |
 | `pdf` | Yes | No |
 | `esbuild` (JSX apps) | Yes | No |
-| `agex.task` in its code | Yes | No. An app's own calls work |
+| `agex.task` in its code | Yes | Yes, but not in a schedule's own command |
 | Secrets and variables | `request_secret`, `set_variables` | No. An app still gets variables already set |
-| Delegates (`ws-sessions`, `ws-git`) | Yes | From schedules only |
+| Delegates (`ws-sessions`, `ws-git`) | Yes | Yes. A device shows a delegate's transcript, not its files or app |
+| Notes mid-turn, background calls (`ws-ps`) | Yes | Yes |
 | Browser | Yes, signed in, from code too | The same tool, signed out. Not from code, and no handing a tab over |
 
-These aren't on the list, since they aren't tools: long calls going to
-the background, restoring a database checkpoint, `test_app` with `live`,
-a thinking level, and models that take no images (every model is taken
+These aren't on the list, since they aren't tools: restoring a database
+checkpoint, `test_app` with `live`, a thinking level, and models that take no images (every model is taken
 to see them).
 
-In the chat, a Hub session also lacks attachments, notes during a turn,
-deleting files, the context meter, voice calls, workspace file links and
+In the chat, a Hub session also lacks attachments, deleting files, the context meter, voice calls, workspace file links and
 diagrams in replies, and an earlier reply's chart once a later one reuses
 its name. An app there has no secrets or notifications.
 
@@ -219,7 +218,7 @@ Each is useful alone and can land separately.
    and `TrashSection`. Export and publish stay in local Studio.
 4. **App preview (built).** Pages with their database, model and tasks,
    behind the `apps` capability. See above.
-5. **Composer parity.** Attachments, queued notes, context meter,
+5. **Composer parity.** Attachments, context meter,
    editing files.
 
 Steps 3 and 4 don't depend on each other. Step 2 is the largest and the

@@ -25,7 +25,7 @@
 </script>
 
 <!-- a woken turn's opening comes as it starts: until then, nothing -->
-{#if prompt !== ''}<TurnOpening {session} text={prompt} />{/if}
+{#if prompt !== ''}<TurnOpening {session} {view} text={prompt} />{/if}
 <div class="agent">
     <AgentItems {session} {view} {items} streaming />
 </div>
