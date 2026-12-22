@@ -386,7 +386,8 @@ it("tells of a turn that ended in a session the person isn't looking at", async 
     sync.roster = { ...sync.roster, sessions: [...sync.roster.sessions, { name: "two", title: "Second", updatedAt: 1 }] };
     const said = (runId, text, endedAt, status = "completed") => ({ ...run(runId, status), endedAt, messages: [{ role: "assistant", parts: [{ kind: "text", text }] }] });
     const later = Date.now() + 1000;
-    let runs = [said("r1", "Long ago", 5)];
+    // Ended while this page was open, before it was downloaded here.
+    let runs = [said("r1", "Already read", later - 1)];
     sync.library.runs = vi.fn(async () => runs);
     const { hub, stop } = open(sync);
     const leave = $effect.root(() => hub.followEndings());
@@ -397,7 +398,8 @@ it("tells of a turn that ended in a session the person isn't looking at", async 
         await settle();
     };
     try {
-        await moves("a", runs[0]); // downloaded: nothing new
+        await moves("a", runs[0]);
+        await moves("a2", runs[0]); // a file changed, say
         await moves("b", runs[0], said("r2", "Under way", later, "interrupted"));
         expect(shown).toEqual([]);
         expect(hub.statusOf("two")).toBeNull();
