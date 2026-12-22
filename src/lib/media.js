@@ -14,7 +14,7 @@ import { hostFactory, typedHost, withCall } from "@agex-ts/world";
 import { z } from "zod";
 import { base64ToBytes, bytesToBase64 } from "./bytes.js";
 import { costOf, routerJson, routerPost } from "./openrouter-api.js";
-import { canEncodeOpus, encodeOpus } from "./ogg-opus.js";
+import { speechToOpus } from "./ogg-opus.js";
 import { inWorkspace, writeFile } from "./ws-paths.js";
 
 /** Real transparency (an alpha channel, not a painted checkerboard) is
@@ -89,6 +89,11 @@ const MUSIC_TIMEOUT = 150;
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
 /** @typedef {import("@agex-ts/world").HostCall} HostCall */
 
+/** @typedef {{ fetchImpl?: typeof fetch, account?: () => import("./openrouter-api.js").RouterAccount, opus?: typeof speechToOpus, reasons?: boolean }} MediaOptions
+ *  `account`: whose OpenRouter account it runs on, the settings' unless said.
+ *  `opus`: the Opus encoder, this page's unless said.
+ *  `reasons`: false to leave out a provider's own words for a failure. */
+
 /**
  * Generate images, speech and music into one session's workspace.
  * Each method takes its arguments by name, as one object.
@@ -96,13 +101,13 @@ const MUSIC_TIMEOUT = 150;
 export class Media {
     /**
      * @param {Workspace} ws
-     * @param {{ fetchImpl?: typeof fetch, opus?: { can: typeof canEncodeOpus, encode: typeof encodeOpus } }} [opts]
-     *   `opus`: the Opus encoder (the browser's by default)
+     * @param {MediaOptions} [opts]
      */
-    constructor(ws, { fetchImpl, opus = { can: canEncodeOpus, encode: encodeOpus } } = {}) {
+    constructor(ws, { fetchImpl, account, opus = speechToOpus, reasons = true } = {}) {
         this._ws = ws;
-        this._fetch = fetchImpl;
+        this._router = { fetchImpl, account };
         this._opus = opus;
+        this._reasons = reasons;
     }
 
     /**
@@ -133,7 +138,7 @@ export class Media {
             if (refs.length > 0) {
                 body.input_references = await Promise.all(refs.map((r) => this._reference(fs, r)));
             }
-            const data = await routerJson({ label: "media.image", path: "/images", body, timeout: IMAGE_TIMEOUT, fetchImpl: this._fetch });
+            const data = await routerJson({ label: "media.image", path: "/images", body, timeout: IMAGE_TIMEOUT, ...this._router });
             const b64 = data?.data?.[0]?.b64_json;
             if (typeof b64 !== "string") throw new Error("media.image: the response held no image");
             const png = base64ToBytes(b64);
@@ -163,15 +168,12 @@ export class Media {
             const body = { model: SPEECH_MODEL, input: text, voice: spec.voice ?? "Kore", response_format: "pcm" };
             const style = spec.style?.trim();
             if (style) body.provider = { options: { [SPEECH_PROVIDER]: { speech_metadata: { style } } } };
-            const r = await routerPost({ label: "media.speech", path: "/audio/speech", body, timeout: SPEECH_TIMEOUT, fetchImpl: this._fetch });
+            const r = await routerPost({ label: "media.speech", path: "/audio/speech", body, timeout: SPEECH_TIMEOUT, ...this._router });
             const pcm = new Uint8Array(await r.arrayBuffer());
             if (pcm.length === 0) throw new Error("media.speech: the response held no audio");
             const { rate, channels } = pcmFormat(r.headers.get("content-type") ?? "");
-            /** @type {Uint8Array} */
-            let audio;
-            if (dest.toLowerCase().endsWith(".ogg") && (await this._opus.can(rate, channels))) {
-                audio = await this._opus.encode(pcm, rate, channels);
-            } else {
+            let audio = dest.toLowerCase().endsWith(".ogg") ? await this._opus(pcm, rate, channels) : null;
+            if (audio === null) {
                 dest = dest.replace(/\.ogg$/i, ".wav");
                 audio = wav(pcm, rate, channels);
             }
@@ -204,9 +206,9 @@ export class Media {
                     stream: true,
                 },
                 timeout: MUSIC_TIMEOUT,
-                fetchImpl: this._fetch,
+                ...this._router,
             });
-            const { audio, text, usage } = await gatherStream("media.music", r);
+            const { audio, text, usage } = await gatherStream("media.music", r, this._reasons);
             if (audio.length === 0) {
                 throw new Error("media.music: the model answered without music; reword the prompt and try again");
             }
@@ -257,9 +259,9 @@ const round2 = (n) => Math.round(n * 100) / 100;
  * A streamed chat completion, gathered: its audio, its text and its
  * usage. Audio output is only offered streamed.
  *
- * @param {string} label @param {Response} r
+ * @param {string} label @param {Response} r @param {boolean} [reasons] see {@link MediaOptions}
  */
-export async function gatherStream(label, r) {
+export async function gatherStream(label, r, reasons = true) {
     /** @type {string[]} */
     const audio = [];
     let text = "";
@@ -276,6 +278,7 @@ export async function gatherStream(label, r) {
             return; // a keepalive, or a partial line
         }
         if (event?.error) {
+            if (!reasons) throw new Error(`${label}: the provider failed it; try again`);
             throw new Error(`${label}: ${typeof event.error === "object" ? (event.error.message ?? JSON.stringify(event.error)) : event.error}`);
         }
         usage = event?.usage ?? usage;
@@ -428,7 +431,7 @@ export function lyricsOf(text) {
 const nullableNumber = z.number().nullable();
 
 /** `media` as the profile grants it: one per session, its arguments
- *  checked. @param {{ fetchImpl?: typeof fetch }} [opts] */
+ *  checked. @param {MediaOptions} [opts] */
 export function mediaHost(opts) {
     return typedHost(
         hostFactory((ws) => new Media(ws, opts)),

@@ -3,7 +3,8 @@
  * searching many sites at once from code (`Promise.all` over the sites,
  * each page read in a variable rather than the agent's context). The
  * `browser` tool is for steps taken one at a time; both work in the same
- * tabs (`browser.js`), the top session's.
+ * tabs (`browser-tabs.js`): the top session's, or on a Hub the calling
+ * agent's own, in the Hub's browser (`headless/browser`).
  *
  * Code never asks the person: a step that commits (book, pay, send) is
  * refused, as is a domain the session may not open, and the error says so,
@@ -24,8 +25,8 @@
 
 import { hostFactory, typedHost, withStub } from "@agex-ts/world";
 import { z } from "zod";
-import { browser as deviceBrowser, findRefs } from "./browser.js";
-import { ExtensionError } from "./browser-extension.svelte.js";
+import { ExtensionError } from "./browser-error.js";
+import { findRefs } from "./browser-tabs.js";
 import { errorText } from "./errors.js";
 
 /**
@@ -61,7 +62,7 @@ export function codeError(e) {
 /** The host's half: each method a call of the session's browser, by tab id. */
 export class BrowserHost {
     /** @param {string} session the calling workspace's (a delegate's works in its top session's tabs)
-     *  @param {import("./browser.js").Browser} browser */
+     *  @param {import("./browser-tabs.js").Browser} browser */
     constructor(session, browser) {
         this._session = session;
         this._browser = browser;
@@ -180,12 +181,13 @@ const url = z.string().regex(/^https?:\/\//, "an http or https URL");
 /**
  * Make the `browser` host object for a profile's `hostObjects`.
  *
- * @param {{ browser?: import("./browser.js").Browser }} [deps]
+ * @param {(ws: import("@agex-ts/world").Workspace) => import("./browser-tabs.js").Browser} browserFor
+ *   the browser that a workspace's code works in
  */
-export function browserHost({ browser = deviceBrowser } = {}) {
+export function browserHost(browserFor) {
     return withStub(
         typedHost(
-            hostFactory((ws) => new BrowserHost(ws.session, browser)),
+            hostFactory((ws) => new BrowserHost(ws.session, browserFor(ws))),
             {
                 tabs: {},
                 open: { args: { url } },

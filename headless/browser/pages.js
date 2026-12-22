@@ -10,6 +10,7 @@ import { outlinePage, pageHas } from "../../extension/src/outline.js";
 import { ProtocolError } from "../../extension/src/protocol.js";
 import { inPage, scrollPage, stillness, takeStep } from "../../extension/src/steps.js";
 import { ExtensionError } from "../../src/lib/browser-error.js";
+import { Browser } from "../../src/lib/browser-tabs.js";
 import { checkSite, publicAddresses } from "./sites.js";
 
 const TABS_MAX = 8;
@@ -50,6 +51,8 @@ function ownRequest(request, page) {
 export class Pages {
     #tabs = new Map();
     #serial = 0;
+    /** Tabs on their way, which code may ask for many of at once. */
+    #opening = 0;
     #newContext;
     #allowed;
     #resolve;
@@ -201,10 +204,33 @@ export class Pages {
     }
 
     async #open(address, signal) {
-        if (this.#tabs.size >= TABS_MAX) throw new ProtocolError("failed", `${TABS_MAX} tabs are open, the most there can be: close one first`);
-        const url = await this.#address(address);
-        const context = await this.#newContext();
+        if (this.#tabs.size + this.#opening >= TABS_MAX) throw new ProtocolError("failed", `${TABS_MAX} tabs are open, the most there can be: close one first`);
+        let url, tab;
+        this.#opening++;
+        try {
+            url = await this.#address(address);
+            tab = await this.#blank();
+        } finally {
+            this.#opening--;
+        }
         const id = ++this.#serial;
+        this.#tabs.set(id, tab);
+        tab.context.once("close", () => {
+            clearTimeout(tab.idle);
+            this.#tabs.delete(id);
+        });
+        try {
+            await this.#using(id, signal, () => this.#go(tab, url));
+            return { tab: id };
+        } catch (error) {
+            this.#tabs.delete(id);
+            await tab.context.close();
+            throw error;
+        }
+    }
+
+    async #blank() {
+        const context = await this.#newContext();
         const tab = {
             context, page: null, cdp: null, view: null, title: "", reads: 0, frames: [], using: 0, kept: 0, idle: null,
             // The load under way, or the last: where to, whether it's still
@@ -213,10 +239,6 @@ export class Pages {
             // What the page did as a step was taken.
             opened: null, dialogs: [],
         };
-        context.once("close", () => {
-            clearTimeout(tab.idle);
-            this.#tabs.delete(id);
-        });
         try {
             tab.page = await context.newPage();
             tab.page.once("crash", () => void context.close().catch(() => {}));
@@ -224,9 +246,7 @@ export class Pages {
             const send = (method, params) => tab.cdp.send(method, params);
             tab.view = { send, inWorld: (fn, args) => inPage(send, fn, args), work: async () => {} };
             await this.#hold(tab);
-            this.#tabs.set(id, tab);
-            await this.#using(id, signal, () => this.#go(tab, url));
-            return { tab: id };
+            return tab;
         } catch (error) {
             await context.close();
             throw error;
@@ -400,3 +420,18 @@ export class Pages {
         }
     }
 }
+
+/**
+ * For `browserHost`: a session's code works in the tabs its browser tool
+ * does. `tabs` holds each agent's by its session, a delegate's its own.
+ * A call runs on a fork of the session, named under it.
+ */
+export const browserOf = (tabs) => ({ session }) => new Browser({
+    status: "found",
+    async call(op, args) {
+        let name = session;
+        while (name && !tabs.has(name)) name = name.slice(0, Math.max(0, name.lastIndexOf(".")));
+        if (!name) throw new Error("a task's helper has no browser tabs: read the page first, and give the task its text");
+        return tabs.get(name).port().call(op, args);
+    },
+});

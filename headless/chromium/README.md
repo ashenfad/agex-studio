@@ -28,7 +28,14 @@ it fetched for ten minutes. An import's address is still something code
 can send out, to esm.sh alone.
 
 **PDFs** for the agent's `pdf` open in this browser too (`pdf.js`), each in
-an offline context of its own, with the pdf.js release local Studio uses.
+an offline context of its own (`page.js`), with the pdf.js release local
+Studio uses. **Speech** from `media` is encoded as Opus in one too
+(`opus.js`). It stays a WAV if that fails.
+
+**`esbuild`** bundles an app's JSX in one as well (`esbuild.js`): local
+Studio's own bridge and esbuild-wasm, at the pinned release. It's handed the
+source under `app/` and `helpers/`, and has no files or network to reach
+beyond that. Each build starts it afresh, in about half a second.
 
 **The network** is the kernel's, not the worker's: `http` and `curl` run in
 the Hub's process on `headless/browser/public-fetch.js`, which connects only

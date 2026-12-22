@@ -1,6 +1,7 @@
 import { aiSdk } from "agex-ts";
 import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULTS } from "../../src/lib/settings.js";
+import { Media } from "../../src/lib/media.js";
 import { Web } from "../../src/lib/web.js";
 import { createRegistry } from "./registry.mjs";
 
@@ -219,7 +220,7 @@ it("folds at Studio's default unless the owner sets another budget or turns it o
     }
 });
 
-it("runs the agent's web searches on the Hub's OpenRouter key, never relaying a refusal's body", async () => {
+it("runs the agent's web searches and music on the Hub's OpenRouter key, never relaying a refusal's body", async () => {
     const sent = [];
     let answer = () => Response.json({ choices: [{ message: { content: "Oslo" } }] });
     const fetch = async (url, init) => { sent.push({ url, ...init }); return answer(); };
@@ -231,6 +232,10 @@ it("runs the agent's web searches on the Hub's OpenRouter key, never relaying a 
     expect(sent[0]).toMatchObject({ url: "https://openrouter.ai/api/v1/chat/completions", redirect: "error", headers: { Authorization: "Bearer secret-router" } });
     answer = () => new Response("your key secret-router is out of credit", { status: 402 });
     await expect(web.search("again")).rejects.toThrow(/^web\.search: HTTP 402$/);
+    const media = new Media({ root: "/workspace", files: { fs: {} } }, router.options);
+    answer = () => new Response('data: {"error":{"message":"secret-router is out of credit"}}\n');
+    await expect(media.music({ prompt: "lo-fi", path: "a.mp3" })).rejects.toThrow(/^media\.music: the provider failed it; try again$/);
+    expect(sent.pop().headers.Authorization).toBe("Bearer secret-router");
 
     const without = createRegistry(base, { fetch }).router;
     expect(without.ready).toBe(false);

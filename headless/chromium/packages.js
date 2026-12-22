@@ -1,4 +1,4 @@
-// npm packages for the agent's code, and pdf.js, from the CDNs local
+// npm packages for the agent's code, pdf.js and esbuild, from the CDNs local
 // Studio uses. The Hub fetches them itself, so the code's own browser stays
 // offline: an import is all it can ask for, and only from esm.sh.
 import { PDFJS_URL } from "../../src/lib/cdn.js";

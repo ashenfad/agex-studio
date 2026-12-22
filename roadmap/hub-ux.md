@@ -204,15 +204,15 @@ too, and the Hub's agent is told what it lacks from that same list.
 | --- | --- | --- |
 | Charts, `test_app`, npm packages, instructions | Yes | Yes, since December 2026 |
 | `web` (search, reading pages) | With an OpenRouter key | With the Hub's own |
-| `media` (images, speech, music) | With an OpenRouter key | No |
+| `media` (images, speech, music) | With an OpenRouter key | With the Hub's own |
 | `http`, `curl` | Yes, where a site allows it (CORS) | Yes, any public HTTPS site |
 | `pdf` | Yes | Yes |
-| `esbuild` (JSX apps) | Yes | No |
+| `esbuild` (JSX apps) | Yes | Yes |
 | `agex.task` in its code | Yes | Yes, but not in a schedule's own command |
 | Secrets and variables | `request_secret`, `set_variables` | Yes. Keys stay on the Hub, which sends an app's requests that need one |
 | Delegates (`ws-sessions`, `ws-git`) | Yes | Yes. A device shows a delegate's transcript, not its files or app |
 | Notes mid-turn, background calls (`ws-ps`) | Yes | Yes |
-| Browser | Yes, signed in, from code too | The same tool, signed out. Not from code, and no handing a tab over |
+| Browser | Yes, signed in, from code too | The same, signed out, eight tabs an agent. No handing a tab over |
 
 These aren't on the list, since they aren't tools: restoring a database
 checkpoint, `test_app` with `live`, a thinking level, and models that take no images (every model is taken

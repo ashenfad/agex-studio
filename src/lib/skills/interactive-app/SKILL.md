@@ -90,7 +90,6 @@ render(html`<${App} />`, document.getElementById('app'))
 
 For a trivial UI, plain DOM is fine too.
 
-<!--tab-->
 ## The JSX path: `esbuild`
 
 For real JSX (a tutorial component verbatim, a big tree), write `.jsx`
@@ -107,7 +106,6 @@ errors point at your source. The first run downloads esbuild (~10 MB);
 later ones take under a second. **Re-run it after every change**: the
 page loads the bundle, not your source. `esbuild --help` lists the flags.
 
-<!--/tab-->
 ## Data from you to the app
 
 There's no server, so nothing to fetch the agent's data from. Use the

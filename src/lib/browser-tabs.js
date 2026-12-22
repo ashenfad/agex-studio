@@ -2,7 +2,7 @@
  * The agent's browser: a session's tabs, reached through the studio's
  * extension (`browser-extension.svelte.js`), for the `browser` tool and
  * the `browser` host object alike. On a Hub its own browser's tabs answer
- * the same calls (`headless/browser/pages.js`), for the tool.
+ * the same calls (`headless/browser/pages.js`), for both too.
  *
  * Tabs belong to the top session: a delegate's calls are its top
  * session's, so a tab it opens outlives it, and a delegate resumed later

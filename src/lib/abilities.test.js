@@ -17,7 +17,7 @@ const listed = (profile, tools) => ({
 });
 const sorted = (lists) => Object.fromEntries(Object.entries(lists).map(([kind, names]) => [kind, [...names].sort()]));
 
-const profile = hubProfile({ worker: {}, db: {}, agex: {}, hold: () => null });
+const profile = hubProfile({ worker: {}, db: {}, agex: {}, browser: () => /** @type {any} */ (null), hold: () => null });
 const tools = [...createManagedBrowser().tools({ ws: null }), new SiteApprovals().tool("home"), ...hubTools({ name: "home" })];
 
 it("local Studio's agent has everything listed", () => {
@@ -41,13 +41,16 @@ it("the Hub's agent is told of what it has, and of nothing it lacks but as lacki
     expect(text).toContain("await http.fetch(url");
     expect(text).toContain("pdf.pages(path)");
     expect(text).toContain("OPENROUTER_API_KEY");
+    expect(text).toContain("await browser.open(url)");
     expect(text).toContain("ask for it with request_secret");
     expect(text).toContain("set them with set_variables");
-    expect(hubPrimer(profile, tools, { router: true })).toContain("await web.search(query)");
+    for (const call of ["await web.search(query)", "await media.image({"]) expect(hubPrimer(profile, tools, { router: true })).toContain(call);
     const [has, lacks] = text.split("Here you don't have:");
-    expect(has).not.toMatch(/media\.image|\(CORS\) can't be reached|Studio tab|db\.restore/);
+    expect(has).not.toMatch(/media\.image|\(CORS\) can't be reached|Studio tab|shared tab|db\.restore/);
     for (const { say } of HUB_LACKS) if (say) expect(lacks).toContain(say);
     const skills = Object.fromEntries(profile.skills.map((skill) => [skill.name, skill.files["SKILL.md"]]));
-    expect(skills["interactive-app"]).not.toMatch(/<!--\/?(tab|hub)-->|live: true|esbuild app\/index\.jsx/);
+    expect(skills["interactive-app"]).not.toMatch(/<!--\/?(tab|hub)-->|live: true/);
+    expect(skills["interactive-app"]).toContain("esbuild app/index.jsx --outfile=app/bundle.js");
+    expect(skills.browsing).not.toMatch(/<!--\/?(tab|hub)-->|handoff|extension|shared|signed in/);
     expect(skills.scheduling).not.toMatch(/<!--\/?(tab|hub)-->|Studio tab|browser-accessible/);
 });

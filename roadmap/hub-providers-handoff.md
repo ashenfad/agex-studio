@@ -136,7 +136,8 @@ checklist](../docs/operations/deploy.md#the-checklist).
 
 ## Next
 
-Next: the rest of `HUB_LACKS`. Each is its own pull request.
+The Hub's agent has all that local Studio's has (`HUB_LACKS` is empty).
+[hub-ux.md](hub-ux.md) lists what its chat still lacks.
 
 Voice comes separately. Keep microphone, playback and live media on the
 Spoke with a direct provider connection. Investigate Hub-mediated session

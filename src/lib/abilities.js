@@ -28,10 +28,4 @@ export const LOCAL = {
  *
  * @type {readonly { kind: keyof typeof LOCAL, name: string, say?: string }[]}
  */
-export const HUB_LACKS = [
-    { kind: "hosts", name: "media", say: "`media` (making images, speech and music)" },
-    { kind: "skills", name: "media" },
-    { kind: "hosts", name: "browser", say: "`browser` from code (work through the browser tool)" },
-    { kind: "skills", name: "browsing" },
-    { kind: "commands", name: "esbuild", say: "`esbuild`: write apps without JSX, with htm" },
-];
+export const HUB_LACKS = [];
