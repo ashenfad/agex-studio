@@ -149,5 +149,6 @@ jobs:
         node headless/sessions-check.mjs
         node headless/app-check.mjs
         node headless/replicas-check.mjs
+        node headless/delegates-check.mjs
         node headless/providers/studio.mjs
         node --test headless/pairing/studio-check.mjs
