@@ -11,10 +11,6 @@ The studio was rebuilt on agex-ts's world and loop;
 behind it, and what is designed but not built yet (variables, secrets
 and services).
 
-[Hub and Spoke](../roadmap/hub-spoke.md) proposes how to keep the local
-browser experience, run a workspace on a desktop or headless host, and
-use its apps offline on another device.
-
 ## Architecture
 
 - [overview.md](architecture/overview.md): the shape of the system,
@@ -39,6 +35,10 @@ use its apps offline on another device.
 - [errors-and-recovery.md](architecture/errors-and-recovery.md):
   what happens when something goes wrong, and what the person can do
   about it.
+- [hub.md](architecture/hub.md): sessions run on another computer, and
+  the page that shows them: what runs where, the protocol and its
+  transports, copies kept offline, the Hub's turn, what keeps keys on the
+  Hub, and how to add an ability or an operation.
 
 ## Operations
 

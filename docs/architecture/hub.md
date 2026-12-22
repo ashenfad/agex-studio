@@ -1,0 +1,373 @@
+# The Hub
+
+A Hub is a Node process that runs sessions on one computer, so that
+their turns go on with every browser closed. A Spoke is a browser page
+that shows those sessions and sends it what the person does. This is how
+the two are built and where the boundary between them lies.
+
+See [CLI.md](../../headless/CLI.md) to run one,
+[pairing](../../headless/pairing/README.md) to pair a device and
+[REPLICAS.md](../../headless/REPLICAS.md) to use one offline.
+
+## What runs where
+
+| | Hub (`headless/`) | Spoke (`/hub/`, `src/lib/hub/`) |
+|---|---|---|
+| Turns | the agent loop, delegates, schedules | shows them live |
+| Models | calls, keys, the choice per session | the picker |
+| The agent's code | a sandboxed Chromium | |
+| The agent's browser, `test_app` | another Chromium, signed out | questions about sites and steps |
+| Sessions | the only writable copy | a read-only copy of those downloaded |
+| Apps | database, model calls, tasks | the preview, a replica of the database |
+| Calls | starts them, keeps their record | microphone, playback, the voice's connection |
+
+**One Hub owns a session.** It has one writer, and any number of Spokes
+can watch and act on it. A Spoke syncs with its Hub only, never with
+GitHub, so there is one answer to what a session holds.
+
+**Local Studio and the connected page are two entry points.** `main.js`
+mounts `App.svelte` at `/` and `HubStudio.svelte` at `/hub/`. The second
+must never start local Studio's store writers, clocks or GitHub sync.
+Both compose the same `Shell`, `SessionPane`, `Chat` and `Workbench`,
+which take any session with the members in `session-view.js`:
+`ChatSession` for one this page runs, `HubSession` for one a Hub runs.
+`session.can` hides what a session doesn't offer.
+
+## The path of a request
+
+A person presses Send at `/hub/`:
+
+1. The composer calls the session's chat, in `hub-session.svelte.js`.
+2. That calls `RemoteHub` (`remote.js`), which gives the call an ID, and
+   a mutation a request ID, and posts it to a `MessagePort`.
+3. A transport carries it to the Hub's end of the port.
+4. `PortHost` (`port-host.js`) checks the call, admits it to the ledger
+   and dispatches it to what `headless/runtime.mjs` put together.
+5. `Chat` in `headless/sessions.mjs` starts the turn or queues the
+   message, and the reply says which. The turn itself arrives through a
+   watch.
+
+Local Studio's own chat speaks the same contract (`contract.js`) through
+`LocalHub`, with no port.
+
+### Operations and capabilities
+
+Operations are declared in `protocol.js`, each with its capability, its
+scope and its argument check. It is an explicit allowlist: nothing looks
+up a method by a name from the wire. Both ends run the check
+(`checkCall`), so a Spoke fails before it sends.
+
+A connection opens with `hello` and `welcome`. The Spoke says its
+protocol version, the capabilities it needs and those it knows, and,
+on reconnecting, which Hub it expects. `negotiate` runs at both ends. A
+capability added since the first Spokes is offered only to one that says
+it knows it, because those reject a name they don't. `HubSession` reads
+the capabilities it got and hides the controls for the rest, so an older
+Hub and a newer page work together.
+
+**Capabilities narrow what a port offers. They do not authenticate
+anyone.** The transport decides who gets a port.
+
+### Mutations and the ledger
+
+Every mutation carries a request ID. The ledger (`headless/ledger.mjs`,
+`admissions.sqlite`) writes the call down before it runs and its reply
+after. The same ID with the same call returns the recorded reply. The
+same ID with another call is refused. One still pending when the Hub
+stopped is reported as uncertain. A reply is the admission, not how the
+turn ended.
+
+**Nothing uncertain is retried by itself.** A dropped connection resumes
+its watches, never a prompt. The Spoke says to check the history before
+sending again. A turn may have spent money or written somewhere outside
+the session, and neither can be taken back.
+
+Calls that carry a secret or a lot of data aren't mutations, so that the
+ledger never holds them: call tokens, WebRTC offers and upload parts.
+
+### Watches and journals
+
+Each open session has one `TurnJournal` (`journal.js`) for all its
+Spokes. A watch starts with the turn so far, then follows it with no gap
+or overlap. The journal keeps the last 256 updates, so a Spoke that
+reconnects within them picks up from its cursor. Otherwise it gets a
+fresh snapshot. The cursor names the Hub process, since a restart starts
+a new sequence.
+
+`Spoke` (`spoke.svelte.js`) is one view of a turn. When it ends, the
+device's copy is updated before the live view goes.
+
+### Port channels
+
+`port-channels.js` opens further `MessagePort`s over the same
+connection, for an app (`appPort`) and for a voice call (`callPort`).
+Messages go in small acknowledged parts, so a large one doesn't hold up
+the chat.
+
+## Transports
+
+Both end in a `MessagePort` that carries CBOR frames, 16 MB at most.
+Past its backlog a transport closes. It never drops a frame silently.
+
+**Loopback** (`headless/transport/`). A WebSocket on 127.0.0.1 only. The
+Hub checks the exact `Host` and `Origin`, then takes a token as the
+first frame, before it decodes anything else. The token is new at each
+launch and the page keeps it in memory only.
+
+**WebRTC** (`headless/pairing/`, `src/lib/hub/pairing/`). A data channel
+straight between the device and the Hub. It uses STUN to find a route.
+There is no relay, so some networks can't connect. The Hub's end runs in
+a Chromium of its own, whose page holds no key and no token.
+
+**Signaling** finds the peer. A private GitHub repository holds one file
+with the Hub's name and a few short-lived offers and answers. The Hub
+looks every five seconds. **GitHub access grants nothing on the Hub.**
+What does is a key pair on each side, whose proofs are bound to that one
+offer and answer. The first time, both ends show the same eight digits
+and the owner approves the device in the Hub's terminal. After that the
+device reconnects unattended. GitHub being down doesn't drop a live
+connection.
+
+A lost device needs revoking twice: its key in the Hub's terminal, and
+its token on GitHub.
+
+`HubLink` (`link.svelte.js`) holds the page's connection and reconnects
+it while the page is visible and online.
+
+## Replicas
+
+A Spoke reads from its own copy, so what it has opens offline.
+`ReplicaSync` (`replica-sync.svelte.js`) keeps it:
+
+- **The roster**, every session's name, title and head, comes by itself.
+- **A session** comes once the person downloads it, and is kept up to
+  date from then on: at a turn's end, on focus and every ten seconds.
+- **A copy is dropped** only when the Hub names its session as deleted.
+  One that is merely missing is kept. It may be the last copy.
+
+A download is the current state, not the history: the device only reads
+the chat and the files, and one session's history can be many times
+their size. kvgit has no partial history, so the Hub sends keys, not
+commits (`replica-source.js`). The device names the revision it has, the
+Hub streams what differs, and the device commits that to a branch of its
+own and publishes it once complete (`session-replicas.js`). A digest over
+every key and its stored size checks the result. It leaves the values
+out, since covering them would mean reading the whole session after each
+turn. A copy that fails the check is fetched whole. Undo, fork and
+anything else that needs the history run on the Hub.
+
+One browser profile keeps one Hub. Drafts stay in the tab.
+
+**Changes go to the Hub, never into the copy.** Uploads (`uploads.js`)
+go in parts of 1 MB, stay in the Hub's memory with the connection, and
+are committed together at the end under `uploads/`. A dropped connection
+leaves no part of a file. The Hub refuses edits during a turn, whose
+commits would take them in as the agent's.
+
+The production build's service worker (`scripts/hub-worker.js`), scoped
+to `/hub/`, caches the page and no session data.
+
+## A turn on the Hub
+
+`Chat` in `headless/sessions.mjs` holds one session: its workspace, its
+turn and its inbox. A turn outlives everyone watching it.
+
+**Local Studio has a turn loop of its own**, `ChatSession` in
+`src/lib/session.svelte.js` ([agent-loop.md](agent-loop.md)). The two are
+separate. A change to how a turn runs usually has to be made in both.
+They share agex-ts's `Agent` and `Session`, the delegate runner
+(`delegates.js`), its answers (`delegate-answers.js`), the start
+allowance (`allowance.js`), the primer's text (`primer-text.js`) and
+`abilities.js`. What differs on the Hub:
+
+- **Names.** A session is named after its first prompt. Local Studio has
+  the model name it (`titles.js`).
+- **Model settings.** There is no thinking level, every model is taken to
+  see images, and one fold budget, `HUB_FOLD_BUDGET`, covers the whole
+  Hub. There is no folding on request.
+- **Recovery.** Checkpoints and a ledger, below. A page that closes loses
+  its delegates.
+- **Browser tabs** are signed out and can't be handed to the person.
+- **Database checkpoints** can be taken by the agent, not restored.
+- **Export and publishing** are local Studio's only.
+
+### Queue and wakes
+
+A message sent during a turn goes to the session's inbox. It rides the
+next tool result or starts a turn of its own. Until then any device can
+take it back.
+
+A turn also starts with nobody writing, when a note is waiting: an answer
+from a delegate, the end of a background call, or a schedule. Answers
+start at most ten turns until the owner writes, and none after a restart
+until some turn has run. Schedules, and answers to work a schedule began,
+draw on the session's allowance: ten starts, one back each hour, full
+again when the owner writes or the Hub restarts. **This limits starts,
+not cost.** One start can make many model calls.
+
+### Checkpoints and recovery
+
+As a turn runs, `Chat` stores a checkpoint of its record beside the
+session. The final commit replaces it. On startup the Hub recovers every
+checkpoint before it accepts a connection. The turn then shows as
+interrupted, and the owner chooses to resume it or set it aside. The Hub
+never resumes one by itself, for the reason above.
+
+### Undo and delegates
+
+Each turn records where it began. Undo checks that out as a new commit,
+takes back what the turn asked of delegates and hands back the answers it
+read. The Spoke passes the head it shows, and the Hub refuses if the
+session has moved on. Redo is held in memory, so a restart loses it.
+
+A delegate is a forked session with a dotted name. It makes at most 60
+tool calls a turn, has tabs of its own and can't ask the owner anything.
+A device reads its transcript from the Hub and keeps no copy.
+
+### Schedules and the clock
+
+One `HubClock` (`headless/clock.mjs`) runs every session's committed
+schedules, every three seconds, whoever is connected. Pauses are kept
+outside the workspace in `schedules.sqlite`, so that the agent can't lift
+one and neither an undo nor an edit does. **Pausing stops what comes next
+and cancels a running command. It can't undo what one already did
+elsewhere.** The rules are in
+[agent-loop.md](agent-loop.md#resident-hub).
+
+Deleting a session everywhere records it in the trash first, then stops
+its turn, schedules and app, so that nothing starts it again if that is
+cut short. Emptying the trash is for good, though the ledger still holds
+the text of past messages.
+
+## What the agent can do
+
+`headless/agent.mjs` puts together the Hub's agent: its profile, primer
+and tools. `src/lib/abilities.js` lists what local Studio's agent has and
+what the Hub's lacks, and `src/lib/hub/abilities.test.js` holds both to
+it. The two have the same tools and skills. A skill's text can have
+passages for one only, between `<!--tab-->` or `<!--hub-->` marks.
+
+Three separate Chromium processes keep three kinds of trust apart:
+
+- **The agent's code** ([chromium](../../headless/chromium/README.md))
+  runs offline, in a new context per run. Host objects run in the Hub's
+  process and are checked there.
+- **Sites and tests** ([browser](../../headless/browser/README.md)) run
+  through a proxy that refuses private addresses. Opening a site needs a
+  grant, and a step that commits needs the owner's yes
+  (`headless/approvals.mjs`). Grants last until the Hub restarts.
+- **WebRTC** runs only the pairing page.
+
+## Apps
+
+The Spoke builds an app's page from its copy and shows it on the apps
+origin, as local Studio does ([app-preview.md](app-preview.md)).
+`HubApp` (`hub-app.svelte.js`) answers the app's calls:
+
+- **Database.** The device has a replica (`session-db.js`) that the app
+  reads and writes with or without the Hub. Rows sync both ways. **Only
+  the Hub changes tables**, so that every replica agrees on the schema: a
+  device sends such a statement once its own rows are in. Rows that
+  conflict are refused as a whole batch, after the device sets aside a
+  copy the person can recover.
+- **Model and tasks** run on the Hub, on the session's model
+  (`headless/apps/agent.mjs`). The person is asked in the preview when
+  the app came from elsewhere or calls too often. An app can't use a
+  ChatGPT plan.
+- **Keys for services.** A Hub keeps none for apps, so a request that
+  names a secret is refused.
+- **Preferences and notifications** are the device's own.
+
+On the Hub, `HubDatabases` owns the databases and `HubPreviews` serves
+the open apps. `test_app` runs on a copy that is then deleted.
+
+## Models
+
+`headless/providers/registry.mjs` builds the providers the Hub's `.env`
+enables. `HUB_MODEL` is the default. `choices.mjs` keeps each session's
+own choice with a revision, so that two devices can't overwrite each
+other unseen. A turn keeps the model it started with, and the choice
+can't change during one. `catalog.mjs` asks each provider for its models
+with the Hub's key and keeps the list a day. A device gets
+only the fields it shows, and errors in the Hub's own words.
+
+## Voice calls
+
+The Hub (`headless/calls.mjs`) keeps the services' keys and starts each
+call: a short-lived token for Phonic and Nuance, or the device's WebRTC
+offer passed to OpenAI. The device (`hub-calls.svelte.js`) has the
+microphone and the voice, straight to the service, so a call survives
+losing the Hub. While they're connected the turn has `say` and `view`
+tools that reach the device over a `callPort`. The Hub writes the recap
+and keeps the call's record. Sites can be allowed on screen only. See
+[calls-design.md](../../roadmap/calls-design.md#calls-about-a-hubs-sessions).
+
+## The Hub's folder
+
+`~/.studio-hub` unless `--dir` says otherwise. It must belong to the user
+and be closed to others (0700).
+
+| File | Holds |
+|---|---|
+| `.env` | the configuration, and the keys for providers and services |
+| `workspace.sqlite` | the kvgit store: sessions, the Hub's ID and name, checkpoints, the trash, app database logs |
+| `databases/<id>/` | each app's database |
+| `admissions.sqlite` | the request ledger, message text included |
+| `schedules.sqlite` | pauses |
+| `models.sqlite` | each session's model |
+| `pairing.sqlite` | the Hub's signing key, approved and revoked devices |
+| `chatgpt.json` | the ChatGPT plan's sign-in |
+| `owner.sqlite` | the lock that keeps it to one process, freed even by a crash |
+
+`serve` refuses a folder without a store, so a typo or a missing disk
+can't start an empty Hub.
+
+## Security boundaries
+
+- **Keys stay in the Hub's process.** None may go to a Spoke, a session,
+  the agent's code, the ledger or a log. The `.env` is parsed without
+  being put in the environment, and only the names the Hub knows are
+  read.
+- **A service's errors are rewritten** (`safeProviderError`). The history
+  and the device get a status, never a body, which could echo a key or a
+  request.
+- **A paired device acts as the owner.** There are no roles. Its own
+  credentials are encrypted in IndexedDB, under a secret its page can
+  read and a worker can't.
+- **Generated apps** run on another origin and get only the ports for
+  their own session. A database ID from the wire is a label. The grant
+  comes from the Hub.
+
+## Adding an ability
+
+1. Build it for local Studio and add its name to `LOCAL` in
+   `src/lib/abilities.js`.
+2. Give it to the Hub in `headless/agent.mjs`, or in `sessions.mjs` when
+   it needs the session. Or list it in `HUB_LACKS`, with what to tell the
+   agent.
+3. Share its text. Mark a passage that holds on one side only.
+4. If it reaches the network, use the Hub's public fetch, which refuses
+   private addresses. If it needs a key, keep it in the Hub's process.
+5. Run `abilities.test.js`.
+
+## Adding an operation
+
+1. Declare it in `src/lib/hub/protocol.js`: its capability, its scope and
+   its argument check. If earlier Spokes can't know the capability, offer
+   it only to those that say they do.
+2. If it changes something, make it a mutation, so it goes through the
+   ledger. If it carries a secret or bulk data, keep it out.
+3. Add the method to `RemoteHub` and the case to `PortHost`.
+4. Give `PortHost` what it calls, and offer a new capability, in
+   `headless/runtime.mjs`.
+5. Use it from `HubSession` or `HubSessions`, behind its capability.
+6. Test the check, the dispatch and a Hub without the capability.
+
+## Testing
+
+`pnpm test` runs the unit tests, the Hub's included. It skips those that
+need a browser.
+
+`pnpm hub:check` runs every Hub check, on a build of its own, against
+real Hub processes with a scripted model. Name some to run only those
+(`pnpm hub:check app sessions`). It finds Chrome by itself.

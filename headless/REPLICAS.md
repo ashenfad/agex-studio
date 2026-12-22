@@ -1,5 +1,8 @@
 # Read Hub conversations offline
 
+How copies are made and checked is in
+[hub.md](../docs/architecture/hub.md#replicas). This is how to use them.
+
 Open **Settings → Sync & sharing → Remote Hub**. After pairing,
 **Open Hub** leads to the connected Studio page at `/hub/`, as does the
 menu above Local Studio's session list. Bookmark that page for offline
@@ -29,8 +32,8 @@ node headless/cli.mjs serve --scripted --dir "$HOME/.studio-replica-demo" --orig
 
 1. Open [Studio](http://127.0.0.1:4173/). Choose **Settings → Sync & sharing
    → Open Hub view → Use a Hub on this computer** and enter the URL and
-   token printed by the Hub. Keep the token private. The current test
-   connection requires both processes on the same computer.
+   token printed by the Hub. Keep the token private. This connection
+   needs both on the same computer.
 2. Choose **home** under **On Hub**. The list starts closed once this
    device has a session. Several can download at once. Send `demo`, wait for the saved
    response and open **Files** to read `hello.txt`. Downloaded sessions
@@ -41,14 +44,16 @@ node headless/cli.mjs serve --scripted --dir "$HOME/.studio-replica-demo" --orig
    listed and require a connection. You can draft a prompt in the open
    tab. It stays in that tab through a reload if session storage is
    available. Only pressing Send or submitting the composer sends it.
-4. Reconnect from **Settings → Hub** with the Hub URL and token. A restarted Hub prints a new
-   token and may change ports. The saved installation ID survives.
-   The Hub can run schedules throughout a Spoke disconnection.
+4. Reconnect from **Settings** with the Hub URL and token. A restarted
+   Hub prints a new token and may change ports. The saved installation
+   ID survives. The Hub can run schedules throughout a Spoke
+   disconnection.
 
 ## Managing sessions
 
 Sessions are made and changed on the Hub, so these need a connection and
-a Hub that offers them (restart one started from an older checkout).
+a Hub that offers them (restart one started from an older checkout). So
+do adding files, deleting them and changing the session's model.
 
 - **+ New session** makes one on the Hub and opens it here.
 - Rename, fork, undo and redo work as in local Studio. An undo is refused
@@ -78,34 +83,29 @@ An update that fails leaves the prior revision readable. Scheduled work
 and active turns stay on the Hub. The last sync time refers to the saved
 revision. Live progress may be newer.
 
-To switch installations, choose **Settings → Hub → Forget
-Hub**, which removes every download too. These controls do not revoke
+To switch installations, choose **Settings → Forget Hub**, which removes
+every download too. These controls do not revoke
 credentials, remove installed apps or erase their pending database edits.
 Browser storage can be cleared or evicted. Keep the Hub's own backups.
 
 The loopback token stays in memory. Enter it again on a fresh connection.
-For paired access, see [Hub pairing](pairing/README.md). This reader
-supports hosted chat, schedule controls, read-only files and the session's
-app. The app has a copy of its database here, which syncs with the Hub.
-Once one app has opened online, they open with no network too. Libraries
-they load come from the browser's cache, which can drop them.
-A download can't be removed while the Hub lacks the app's changes here.
-Forgetting the Hub drops them, and says so first.
-It does not run hosted workspaces in the local agent or install apps
-from the session cache. Existing installed apps keep their separate
-package and database paths.
+For paired access, see [Hub pairing](pairing/README.md).
+
+A session's app opens here too. The app has a copy of its database here,
+which syncs with the Hub. Once one app has opened online, they open with
+no network too. Libraries they load come from the browser's cache, which
+can drop them. A download can't be removed while the Hub lacks the app's
+changes here. Forgetting the Hub drops them, and says so first. The
+local agent never runs in a downloaded session.
 
 ## Verification
 
-After building, run `node scripts/check-hub-shell.mjs`,
-`node headless/studio-check.mjs`, `node headless/sessions-check.mjs`,
-`node headless/app-check.mjs` and
-`node headless/replicas-check.mjs`
-with a sandbox-capable Chromium (`CHROME` can point to an installed
-binary). The second drives a session's chat, schedules and settings
-against a scripted Hub. The third has two devices make, undo, fork,
-delete and restore sessions on one Hub. The fourth uses a session's app,
-online and off. The last uses two real Hub
-directories, a scripted model and a persistent browser profile. It
-checks cold offline reads, a colliding session name on a different Hub,
-a connection cut during a pull, draft retention and removal.
+`pnpm hub:check` runs the Hub's checks
+([Testing](../docs/architecture/hub.md#testing)). Among them,
+`studio-check.mjs` drives a session's chat, schedules and settings.
+`sessions-check.mjs` has two devices make, undo, fork, delete and restore
+sessions on one Hub. `app-check.mjs` uses a session's app, online and
+off. `replicas-check.mjs` uses two Hub directories and a persistent
+browser profile. It checks cold offline reads, a colliding
+session name on a different Hub, a connection cut during a pull, draft
+retention and removal.

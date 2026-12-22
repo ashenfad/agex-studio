@@ -278,8 +278,8 @@ aborted signal posts `agex-fetch-cancel`, and a page replaced or
 closed has its requests aborted (`cancelFetches`), as its model calls
 are. A hidden test uses the keys typed too, and fails a request with
 none rather than asking. It is unmetered: it spends the viewer's
-key with a service, not their model. On a Hub, which keeps no keys, a
-request that names a secret is refused.
+key with a service, not their model. On a [Hub](hub.md#apps), which
+keeps no keys for services, a request that names a secret is refused.
 
 ### The app's database
 
@@ -382,7 +382,7 @@ page posts: nothing syncs its copy of the database.
 
 Its description is in `test-app-spec.js` and the test itself in
 `test-app-run.js`. A Hub runs the same test on a page of its own browser
-(`headless/browser/README.md`).
+([headless/browser](../../headless/browser/README.md)).
 
 `testAppTool` (`test-app.js`) acts on the app in a browser:
 

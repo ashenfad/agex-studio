@@ -1,6 +1,7 @@
-# Running a development Hub
+# Running a Hub
 
-Use Node 24. From the Studio checkout, run these commands in a private
+How a Hub works is in [hub.md](../docs/architecture/hub.md). To run one,
+use Node 24. From the Studio checkout, run these commands in a private
 terminal.
 
 ```sh
@@ -16,25 +17,25 @@ location. Give each installation a new directory outside any served
 source tree. Init refuses existing directories and serve refuses a
 missing store.
 
-Set the exact origin of the trusted development Spoke, including its
-port and without a trailing slash. The server binds only to 127.0.0.1.
-Use `--port 8877` for a fixed port. Each launch prints one JSON line
-with the WebSocket URL and a new secret token. Enter them separately
-in the Spoke. Keep the token out of URLs and shared logs. This is a
-local test connection, with no device pairing or public listener.
-Use [connected Studio](REPLICAS.md) to download selected chats and
-files for offline reading. The [development Spoke](spoke/README.md)
-is also available for testing a connection without retaining sessions.
+Set the exact origin of the Studio page you'll use, including its port
+and without a trailing slash. This one is the dev server's
+(`pnpm dev --host 127.0.0.1`). The Hub binds only to 127.0.0.1. Use
+`--port 8877` for a fixed port. Each launch prints one JSON line
+with the WebSocket URL and a new secret token. Open `/hub/` on that
+origin and enter them under **Use a Hub on this computer**. Keep the
+token out of URLs and shared logs. This connection works on the Hub's
+computer only. [Pair](pairing/README.md) any other device.
+[REPLICAS.md](REPLICAS.md) covers what the page keeps for offline use.
 
 With `--scripted` the model is a local fixture. Pairing still reads the Hub's
 `.env`. Sending `demo` exercises the Chromium worker through `run_ts`.
 It creates `hello.txt` if missing and returns 42.
 
-Send `schedule demo` for a one-shot reminder.
-Once the schedule appears in the [development Spoke](spoke/README.md),
-close the page. Leave the Hub running. Reconnect after about 20 seconds
-to see the reminder in the saved conversation and nine starts left in
-**Schedules**. Other prompts get a fixed greeting.
+Send `schedule demo` for a one-shot reminder. Once it appears in the
+session's **Schedules** tab, close the page. Leave the Hub running.
+Reconnect after about 20 seconds to see the reminder in the saved
+conversation and nine starts left in **Schedules**. Other prompts get a
+fixed greeting.
 
 Set `CHROME` in the shell to use an installed Chromium
 executable instead of Playwright's. Its sandbox must work.
@@ -158,16 +159,15 @@ work while all Spokes are closed. New wakes and scheduled delegates use
 the session's selection, including catch-up after a restart. A run in
 progress keeps the model it started with. Use a separate `--dir` for scripted experiments.
 
-Open **Schedules** to inspect the next run, pause a job or pause background
-work across the Hub. Holds survive restart. The shared allowance of ten
-starts per session refills gradually and resets on restart. It limits
-how often agents start, with no limit on total charges. See
-[resident Hub scheduling](../docs/architecture/agent-loop.md#resident-hub)
-for the exact rules.
+Open a session's **Schedules** tab to inspect the next run or pause a
+job. Pause background work across the Hub in **Settings**. Holds survive
+restart. The shared allowance of ten starts per session refills
+gradually and resets on restart. It limits how often agents start, with
+no limit on total charges. See [resident Hub
+scheduling](../docs/architecture/agent-loop.md#resident-hub) for the
+exact rules.
 
-Stop with Ctrl+C. This ends the development Hub. Closing a connected
-Spoke leaves the Hub running.
+Stop with Ctrl+C. Closing a connected page leaves the Hub running.
 
-To check initialization, model configuration and a scripted reminder through
-the authenticated loopback transport and sandboxed Chromium worker, run
-`node --test headless/cli-check.mjs`.
+`pnpm hub:check` runs every check of the Hub. It takes names to run some
+([Testing](../docs/architecture/hub.md#testing)).

@@ -7,8 +7,9 @@ done.
 
 - [Scheduled delegation budgets](scheduled-delegation.md): what the
   limit of ten starts doesn't cover yet, chiefly cost.
-- [hub-ux.md](hub-ux.md): one Studio UI for this device and a paired
-  Hub, in place of the separate connected view.
+- [hub.md](hub.md): what a Hub doesn't do yet: installed apps, moving a
+  Studio to one, backup, a desktop app, networks with no direct route,
+  and the gaps beside local Studio.
 - [rebuild.md](rebuild.md): the studio rebuilt on the new agex-ts (one
   TypeScript kernel, the world's sessions and tools): what goes, what
   stays, and the steps.
