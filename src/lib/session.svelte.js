@@ -9,6 +9,7 @@
 
 import { Policy, Sessions, Wake, scheduleStatuses } from "@agex-ts/world";
 import { Agent, RunStream, ScriptedProvider } from "agex-ts";
+import { localAllowance, startsLeft } from "./allowance.js";
 import { dbRestores } from "./db-restore.svelte.js";
 import { DelegateAnswers } from "./delegate-answers.js";
 import { CollectingSessions, DELEGATE_TOOL_CALLS, WAKES, cancelRunning, delegationOptions, keepEvent, unreadOf } from "./delegates.js";
@@ -146,6 +147,7 @@ function runnerHost(owner) {
         toolOptions: () => interactiveOptions(owner),
         // a delegate's run keeps the browser extension's port up, as a turn does
         hold: () => browserExtension.hold(),
+        allowance: owner.allowance,
     };
 }
 
@@ -342,10 +344,14 @@ export class ChatSession {
      *  @type {Pick<import("./studio.svelte.js").Studio, "current" | "opened"> & Partial<Pick<import("./studio.svelte.js").Studio, "beingDeleted" | "sessions">>} */
     studio;
 
+    /** What its schedules' delegates start out of. */
+    allowance;
+
     /** @param {string} name @param {ChatSession["studio"]} studio */
     constructor(name, studio) {
         this.name = name;
         this.studio = studio;
+        this.allowance = localAllowance(name);
         this.#answers = new DelegateAnswers(name, () => ({ ws: this.ws, inbox: this.inbox, calls: this.#calls }));
         this.#gate.onChange = (holder) => (this.holding = holder);
     }
@@ -455,7 +461,8 @@ export class ChatSession {
         if (this.ws === null) return null;
         const issue = this.scheduleIssue;
         const { commit, schedules, errors } = await scheduleStatuses(this.ws, { hold: issue ? () => issue : scheduleHold });
-        return { commit, schedules, errors, issue, note: "Scheduling active on this device while this chat is open in Studio." };
+        const note = ["Scheduling active on this device while this chat is open in Studio.", startsLeft(this.allowance.status())];
+        return { commit, schedules, errors, issue, note: note.filter(Boolean).join(" ") };
     }
 
     /** A schedule's file as it was committed, an invalid one's too.
@@ -849,6 +856,7 @@ export class ChatSession {
         if (this.#leaving()) throw new NotSent(new Error("the session is being deleted"));
         // the person spoke (a note mid-turn too): answers may wake the session again
         this.#wake.heard();
+        this.allowance.heard();
         this.#nudge();
         this.notice = null;
         this.#sent += 1;

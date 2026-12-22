@@ -5,6 +5,7 @@
  */
 
 import { SvelteMap } from "svelte/reactivity";
+import { forgetAllowance } from "./allowance.js";
 import { appDbs } from "./app-db-clients.js";
 import { appAgent } from "./app-tasks.svelte.js";
 import { LocalHub } from "./hub/local.js";
@@ -641,6 +642,7 @@ export class Studio {
         if (!this.sessions.some((s) => appKeyOf(s) === appKey)) vault.forgetApp(appKey);
         vault.forgetAgent(name);
         forgetLiveVariables(name);
+        forgetAllowance(name);
         // the session looked at goes, or a delegate's below it
         const looked = this.current?.name;
         if (looked === name || below.includes(looked ?? "")) {

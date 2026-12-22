@@ -364,6 +364,27 @@ describe("a session's schedule clock", () => {
         expect(calls).toBe(2);
     });
 
+    it("starts ten delegates from schedules, over every tab, until the person writes", async () => {
+        const kv = new Memory();
+        const a = await (await tab(kv)).open("s1", profile);
+        const b = await (await tab(kv)).open("s1", profile);
+        const spec = await futureSchedule(a, "ws-sessions ask --wait check");
+        let calls = 0;
+        respond = () => { calls++; return step({ text: "Checked" }); };
+        for (let i = 0; i < 9; i++) expect(a.allowance.take()).toBe(true);
+        expect((await b.readSchedules()).note).toMatch(/ 1 of 10 automatic starts left, one more /);
+        expect((await a.controlSchedule(spec, "run")).state).toBe("ok");
+        const refused = await b.controlSchedule(spec, "run");
+        expect(refused.state).toBe("failed");
+        expect(refused.outputTail).toContain("allowance exhausted");
+        expect(calls).toBe(1);
+        await b.say("hello");
+        expect((await a.readSchedules()).note).not.toContain("automatic starts");
+        await until(() => !b.busy);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect((await a.controlSchedule(spec, "run")).state).toBe("ok");
+    });
+
     it("keeps a scheduled quiet reason in a JSON file without a second wake", async () => {
         const chat = await (await tab(new Memory())).open("s1", profile);
         const spec = await futureSchedule(chat, "ws-sessions ask --wait --json --allow-nothing inspect | cat > report");

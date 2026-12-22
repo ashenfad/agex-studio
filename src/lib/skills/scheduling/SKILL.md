@@ -143,7 +143,9 @@ ws-cron add --name review @daily 'ws-sessions ask --allow-nothing "Read report.m
 
 This needs no approval, and works with **Run now** in Schedules too.
 Each run can spend model credits, so keep it as infrequent as the job
-allows. A terminal preview with `ws-cron run` cannot start a delegate.
+allows. A session has ten such starts. It regains one an hour, and all
+ten when the person writes. With none left the ask fails, so a check that
+runs more than hourly should ask only when its script finds something. A terminal preview with `ws-cron run` cannot start a delegate.
 <!--hub-->
 A scheduled command's own code cannot call `agex.task`.
 <!--/hub-->

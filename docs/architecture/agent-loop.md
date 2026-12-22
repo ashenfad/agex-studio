@@ -483,7 +483,17 @@ The run waits for its delegates. Uncollected reports join the schedule's
 note. Quiet replies stay in the job history. Inspect them with
 `ws-sessions list -a` and `ws-sessions result NAME`. A cancelled run
 discards staged reports. A timeout still follows failure notification
-policy. [Budgeting](../../roadmap/scheduled-delegation.md) is future work.
+policy.
+
+Each session has ten delegate starts for its schedules, counted as [the
+Hub's](#resident-hub) are by the same `Allowance` (`src/lib/allowance.js`):
+quiet and resumed delegates and **Run now** each spend one, one returns
+each hour, and a message from the person restores all ten. An ask with
+none left fails and says so. The count is in `localStorage`, so every tab
+shares it and neither a reload nor an undo refills it. Schedules shows
+what's left once any is spent. Turns that a note wakes have their own
+limit (above). A limit on [cost](../../roadmap/scheduled-delegation.md)
+is future work.
 
 ### Local availability
 

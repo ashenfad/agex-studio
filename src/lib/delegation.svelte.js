@@ -33,7 +33,7 @@ export const turnSoFar = {};
  * What the page's runner needs from the studio: `DelegateHost`'s, and
  * the chat session open on a delegate, if one is.
  *
- * @typedef {Pick<import("./delegates.js").DelegateHost, "agent" | "tools" | "toolOptions" | "hold"> & { observe: (name: string) => Observer | undefined }} RunnerHost
+ * @typedef {Pick<import("./delegates.js").DelegateHost, "agent" | "tools" | "toolOptions" | "hold" | "allowance"> & { observe: (name: string) => Observer | undefined }} RunnerHost
  */
 
 /** Runs the delegates of the session on `ws`, streaming their turns: to
@@ -46,6 +46,7 @@ export class StudioRunner extends DelegateRunner {
             tools: host.tools,
             toolOptions: host.toolOptions,
             hold: host.hold,
+            allowance: host.allowance,
             follow: (session) => follow(session, host),
             // its tools' images by reference, as its parent's are
             media: () => sessionMedia({ store: fullImages }),

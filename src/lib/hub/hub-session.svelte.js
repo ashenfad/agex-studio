@@ -1,4 +1,5 @@
 import { untrack } from "svelte";
+import { startsLeft } from "../allowance.js";
 import { Replaced, artifactsOf } from "../artifacts.js";
 import { errorText } from "../errors.js";
 import { sendFailure } from "./contract.js";
@@ -20,9 +21,6 @@ const ACTIVE_MS = 1000;
 const QUIET_MS = 10_000;
 /** @type {import("./port-host.js").ActivityReport} */
 const NO_ACTIVITY = { delegates: [], background: [], queued: [] };
-
-/** @param {number} ms */
-const at = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 /** `now`, or `before` while they say the same, so nothing redraws.
  *  @param {Readonly<import("../session-view.js").Abilities>} before @param {import("../session-view.js").Abilities} now */
@@ -385,13 +383,11 @@ export class HubSession {
         if (!remote) return { ...none, note: this.offline ? "Schedules run on the Hub. Reconnect to see them." : "Connecting to the Hub…" };
         if (!remote.capabilities.includes("schedules")) return { ...none, note: "This Hub doesn’t share its schedules." };
         const report = await remote.schedules(this.name);
-        const { budget } = report;
         const note = [report.globalPaused
             ? "All background work on the Hub is paused. Resume it in Settings."
             : `Schedules run on ${this.#hub.name}, whether or not Studio is open here.`];
-        if (budget && budget.left < budget.capacity) {
-            note.push(`${budget.left} of ${budget.capacity} automatic starts left${budget.nextAt === null ? "" : `, one more ${at(budget.nextAt)}`}.`);
-        }
+        const left = startsLeft(report.budget);
+        if (left) note.push(left);
         return {
             commit: report.commit,
             issue: report.issue,

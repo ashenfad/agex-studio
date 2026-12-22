@@ -2,7 +2,8 @@ import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store, runFire, scheduleCommands } from "@agex-ts/world";
 import { Policy, ScriptedProvider } from "agex-ts";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { Allowance, scheduledRunner } from "./delegates.mjs";
+import { Allowance } from "../src/lib/allowance.js";
+import { scheduledRunner } from "./delegates.mjs";
 
 const due = 1767225600;
 const answer = (text = "", tool_calls = []) => ({ kind: "model", text, thinking: "", tool_calls, fail: "", input_tokens: 0 });
