@@ -1,5 +1,6 @@
 <script>
-    import { onDestroy } from 'svelte'
+    /** Pairs this browser with a Hub, through a private GitHub repository. */
+    import { onDestroy, untrack } from 'svelte'
     import { errorText } from '../errors.js'
     import { connectSync, NEW_TOKEN_URL, preferredRepo } from '../sync-connect.js'
     import { rememberedHub } from './replica-sync.svelte.js'
@@ -8,11 +9,11 @@
     import { showPaired } from './pairing/label.svelte.js'
 
     /** @typedef {Awaited<ReturnType<typeof pairHub>>} Connection */
-    /** @type {{syncRepo?: string, syncToken?: string, connected?: (result: Connection, controller: AbortController) => void, cancel: () => void}} */
+    /** @type {{syncRepo?: string, syncToken?: string, connected: (result: Connection, controller: AbortController) => void, cancel: () => void}} */
     let { syncRepo = '', syncToken = '', connected, cancel } = $props()
     let token = $state('')
     let name = $state('')
-    let reuse = $state(false)
+    let reuse = $state(untrack(() => syncRepo !== '' && syncToken !== ''))
     let repo = $state('')
     /** @type {import('../sync-connect.js').RepoChoice[]} */
     let choices = $state.raw([])
@@ -89,13 +90,8 @@
             // Hand off ownership before the form unmounts. A Svelte
             // teardown can see the prior snapshot of reactive state.
             attempt = null
-            if (connected && !signal.aborted) connected(result, controller)
-            else {
-                // Local Studio only enrolls. Opening /hub/ establishes a
-                // new live connection without mounting both runtimes.
-                result.ports.close()
-                controller.abort()
-            }
+            if (!signal.aborted) connected(result, controller)
+            else result.ports.close()
         } catch (error) {
             if (!signal.aborted) {
                 problem = approving

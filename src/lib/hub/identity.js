@@ -20,7 +20,7 @@ function validName(name) {
  * @returns {Promise<HubIdentity>}
  */
 export async function storeIdentity(store, name) {
-    if (name !== undefined && !validName(name)) throw new Error(`Enter a Hub name of 1 to ${HUB_NAME_LIMIT} characters on one line.`);
+    if (name !== undefined && !validName(name)) throw new Error(`Enter a name of 1 to ${HUB_NAME_LIMIT} characters on one line.`);
     const kv = store.repo.store;
     for (;;) {
         const prior = await kv.get(KEY);
@@ -47,6 +47,6 @@ export async function hubIdentity() {
 
 /** Change only the local Hub's display name. @param {string} name */
 export async function renameHub(name) {
-    if (!validName(name)) throw new Error(`Enter a Hub name of 1 to ${HUB_NAME_LIMIT} characters on one line.`);
+    if (!validName(name)) throw new Error(`Enter a name of 1 to ${HUB_NAME_LIMIT} characters on one line.`);
     return storeIdentity(await openStore(), name);
 }

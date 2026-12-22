@@ -133,7 +133,7 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         await page.getByText(/Now approve this device in the Hub’s terminal/).waitFor();
         assert.equal(await page.getByLabel("Pairing code").innerText(), code);
         await page.getByText(/^[12]:\d\d left to approve$/).waitFor();
-        if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+        if (process.env.SHOT) await page.screenshot({ path: join(process.env.SHOT, "pairing.png") });
         input.write("approve 1 " + code + "\n");
         await button("Download calendar").waitFor();
         await openHub();

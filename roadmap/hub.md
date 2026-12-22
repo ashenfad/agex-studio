@@ -18,7 +18,7 @@ Hub offers those named with `--share-db`, but nothing can install one.
 
 To finish it, or to remove it:
 
-- **Say whether it's still wanted.** The app preview at `/hub/` opens
+- **Say whether it's still wanted.** The app preview of a Hub's session opens
   offline and has its own replica of the same database. What an install
   adds is a pinned revision and a list apart from the sessions.
 - **Install and update are explicit.** A preview follows the workspace.
@@ -79,11 +79,13 @@ separately. Generated pages stay away from privileged IPC.
   a TURN server or HTTPS over a private network such as Tailscale would
   cover them. The second needs a look at certificates, origin checks and
   local network prompts.
-- **Which page a paired browser opens.** `/` opens local Studio, with a
-  menu that leads to the Hub. It could open the Hub instead. One list of
-  both would look simpler, but would mix sessions with different owners,
-  models and offline behaviour, and would run local Studio's writers
-  beside the Hub.
+- **Faster pairing.** The Hub could print a link or a QR code to open on
+  the device. It needs a careful look at what the link gives away, and a
+  new device still needs a GitHub token of its own.
+- **Moving a session to the Hub.** A session in this browser stays there.
+  The menu switches between the two lists, and nothing takes a session,
+  with its app's data, from one to the other. One list of both would mix
+  sessions with different owners, models and offline behaviour.
 
 ## Isolation
 
@@ -109,7 +111,7 @@ and disk, and a review of the boundary.
 ## To check by hand
 
 - Pairing from a phone on Wi-Fi and on cellular, and moving between them.
-- Opening `/hub/` and an app offline in Safari and Firefox.
+- Opening Studio and an app offline in Safari and Firefox.
 - Each model provider and call service with a real account.
 - Download speed over a paired connection.
 

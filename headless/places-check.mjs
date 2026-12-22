@@ -1,0 +1,143 @@
+// This browser's sessions and a Hub's on one page: connecting from the menu,
+// switching while either works, what each says of the other, notifications
+// that find their way back, and which place opens. Two sessions share a name,
+// one in each. Loopback only. SHOT=dir keeps screenshots.
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { ScriptedProvider } from "agex-ts";
+import { step } from "./check/scripted.mjs";
+import { goTo, shot, until, withStudio } from "./check/studio.mjs";
+
+/** Lets each turn go, in its place, once the check has looked. */
+let [localTurn, hubTurn] = [Promise.withResolvers(), Promise.withResolvers()];
+const model = new ScriptedProvider(async () => {
+    await hubTurn.promise;
+    return step({ text: "From the Hub" });
+});
+
+// The person's own model, for this browser's sessions.
+const own = createServer(async (request, response) => {
+    const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" };
+    if (request.method !== "POST") return response.writeHead(200, headers).end("{}");
+    request.resume();
+    await localTurn.promise;
+    response.writeHead(200, { ...headers, "Content-Type": "text/event-stream" });
+    for (const [delta, finish_reason] of [[{ role: "assistant", content: "From this browser" }, null], [{}, "stop"]]) {
+        response.write("data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + "\n\n");
+    }
+    response.end("data: [DONE]\n\n");
+});
+own.listen(0, "127.0.0.1");
+await once(own, "listening");
+const baseUrl = "http://127.0.0.1:" + own.address().port + "/v1";
+
+await withStudio({ model }, async ({ origin, storage, newPage, connect }) => {
+    const page = await newPage();
+    await page.addInitScript(baseUrl => {
+        localStorage.setItem("agex-studio-settings", JSON.stringify({
+            accessMode: "custom", wire: "openai", baseUrl, endpointModel: "own", endpointKey: "test", notifyOnFinish: true,
+        }));
+        window.shown = [];
+        window.Notification = class {
+            static permission = "granted";
+            constructor(title) { window.shown.push(this); this.title = title; }
+            close() {}
+        };
+    }, baseUrl);
+    const button = name => page.getByRole("button", { name, exact: true });
+    const message = page.getByLabel("Message", { exact: true });
+    const send = async text => { await message.fill(text); await button("Send").click(); };
+    const menu = page.getByTitle("Where these sessions run");
+    const reply = words => page.locator("main").getByText(words, { exact: true });
+    const click = () => page.evaluate(() => window.shown.at(-1).onclick());
+    const notices = () => page.evaluate(() => window.shown.length);
+
+    await page.goto(origin, { waitUntil: "domcontentloaded" });
+    await send("Ask here");
+    await menu.getByText("This browser").waitFor();
+    const name = await page.evaluate(() => localStorage.getItem("agex-studio-current"));
+    assert.ok(name, "the session's name isn't kept where the check looks");
+
+    // Connected from the menu while a turn runs here, and shown at once.
+    await menu.click();
+    await shot(page, "menu-first");
+    await page.keyboard.press("Escape");
+    await goTo(page, /Connect a Hub/);
+    const dialog = page.getByRole("dialog", { name: "Connect a Hub" });
+    await dialog.waitFor();
+    await shot(page, "connect");
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await (await storage.store.open(name)).close();
+    await goTo(page, /Connect a Hub/);
+    await dialog.getByText("Use a Hub on this computer").click();
+    await connect(page);
+    await dialog.waitFor({ state: "detached" });
+    await menu.getByText("Desk").waitFor();
+    await menu.getByLabel("This browser: Working").waitFor();
+    await page.locator("nav li", { hasText: "New session" }).first().hover();
+    await page.getByRole("button", { name: /^Download / }).first().click();
+    await message.waitFor();
+    assert.equal(await message.inputValue(), "");
+
+    // Its turn ends out of sight: marked, and told, though both share a name.
+    localTurn.resolve();
+    await menu.getByLabel("This browser: Finished while you were away").waitFor();
+    await until(async () => await notices() === 1, "no notification for this browser's turn");
+    assert.equal(await page.locator("nav li.current").getByRole("img").count(), 0);
+    await shot(page, "hub");
+    await click();
+    await menu.getByText("This browser").waitFor();
+    await reply("From this browser").waitFor();
+    await menu.click();
+    await page.getByRole("dialog", { name: "Where sessions run" }).getByText("Connected").waitFor();
+    assert.equal(await page.getByRole("dialog", { name: "Where sessions run" }).getByRole("img").count(), 0);
+    await page.keyboard.press("Escape");
+
+    // And the other way round.
+    await goTo(page, /^Desk/);
+    await send("Ask the Hub");
+    await page.locator("nav li.current").getByLabel("Working").waitFor();
+    await goTo(page, /^This browser/);
+    await reply("From this browser").waitFor();
+    await menu.getByLabel("Desk: Working").waitFor();
+    hubTurn.resolve();
+    await menu.getByLabel("Desk: Finished while you were away").waitFor({ timeout: 25000 });
+    await until(async () => await notices() === 2, "no notification for the Hub's turn");
+    await menu.click();
+    await shot(page, "menu");
+    await page.keyboard.press("Escape");
+    await click();
+    await reply("From the Hub").waitFor();
+    assert.equal(await reply("From this browser").count(), 0);
+
+    // One Settings, which says whose each part is.
+    await button("Settings").click();
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await settings.getByText("Connected", { exact: true }).waitFor();
+    await shot(page, "settings-hub");
+    for (const tab of ["Model", "Notifications", "Sync & sharing", "Calls", "Browser"]) {
+        await page.getByRole("tab", { name: tab }).click();
+        assert.equal(await settings.getByText(/^For the sessions in this browser/).count(), tab === "Notifications" ? 0 : 1);
+        await shot(page, "settings-" + tab.split(" ")[0].toLowerCase());
+    }
+    await page.keyboard.press("Escape");
+
+    // The place used last is the one that opens. A Hub's is no reason to
+    // start this browser's own.
+    await page.reload();
+    await menu.getByText("Desk").waitFor();
+    await reply("From the Hub").waitFor();
+    await goTo(page, /^This browser/);
+    await reply("From this browser").waitFor();
+    await page.reload();
+    await reply("From this browser").waitFor();
+    await menu.getByText("This browser").waitFor();
+
+    await page.setViewportSize({ width: 390, height: 780 });
+    await button("Show the sessions").click();
+    await menu.click();
+    await shot(page, "phone");
+    console.log("Connecting, switching, marks, notifications, Settings and where Studio opens passed.");
+}).finally(() => { own.closeAllConnections(); own.close(); });

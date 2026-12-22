@@ -78,12 +78,12 @@ export const NO_CALL = "The call has ended: nothing was said. The person reads y
 
 /**
  * The call in progress, while there is one: its bridge, what the turns
- * of its session speak through, and its session's name. Set and cleared
- * by the call.
+ * of its session speak through, its session's name, and whether that
+ * session is a Hub's. Set and cleared by the call.
  *
- * @type {{ bridge: PersonaBridge | null, session: string | null, name: string }}
+ * @type {{ bridge: PersonaBridge | null, session: string | null, name: string, hosted: boolean }}
  */
-export const liveCall = { bridge: null, session: null, name: "" };
+export const liveCall = { bridge: null, session: null, name: "", hosted: false };
 
 /**
  * @typedef {import("./session.svelte.js").TurnHappening} TurnHappening

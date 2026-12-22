@@ -509,7 +509,7 @@ drops the earliest entries, logs first, and says so).
 ## Play mode
 
 `/run/?gist=<owner>/<id>/<slug>&play=1` opens a published session and
-shows its app alone (`App.svelte`: `playing`), with a pill back to the
+shows its app alone (`LocalStudio.svelte`: `playing`), with a pill back to the
 full view; until the gist's session is open it shows a loading line,
 not the session last looked at. See
 [sessions-and-storage.md](sessions-and-storage.md).

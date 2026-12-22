@@ -97,6 +97,7 @@ export class HubCalls {
     /** @type {import("../persona-call.svelte.js").CallDeps} */
     get deps() {
         return {
+            hosted: true,
             open: () => {
                 this.#sessions = new Map();
                 this.#told = "";
@@ -195,10 +196,10 @@ export class HubCalls {
     }
 
     /** Keep up with the call and the connection. Call from a component. */
-    follow() {
+    follow(ours = () => true) {
         const call = this.#call;
         const { sync } = this.#hub;
-        const active = $derived(call.active && call.phase !== "ending");
+        const active = $derived(ours() && call.active && call.phase !== "ending");
         const name = $derived(active ? call.session : null);
         const voice = $derived(call.name);
         $effect(() => {
@@ -314,7 +315,7 @@ export class HubCalls {
                 && await session.inOrder(() => liveCall.bridge?.speak(session, text));
             return { text: said || NO_CALL, isError: false };
         }
-        if (type === "view") return showView(name, show, hasApp === true, { layout, onScreen: async () => this.#hub.current?.name ?? null });
+        if (type === "view") return showView(name, show, hasApp === true, { layout, onScreen: async () => (this.#hub.away ? null : this.#hub.current?.name ?? null) });
         return { text: "This device can't do that.", isError: true };
     }
 

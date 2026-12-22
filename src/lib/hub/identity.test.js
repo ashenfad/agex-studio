@@ -33,7 +33,7 @@ it("keeps the same ID through renames and a reopened store, isolated from other 
 it("rejects invalid names without changing the stored identity", async () => {
     const first = await hubIdentity();
     for (const name of [" ", "one\ntwo", "x".repeat(81), null, 1]) {
-        await expect(renameHub(name)).rejects.toThrow(/Hub name/);
+        await expect(renameHub(name)).rejects.toThrow(/Enter a name/);
     }
     expect(await hubIdentity()).toEqual(first);
 });

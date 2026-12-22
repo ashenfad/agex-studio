@@ -182,5 +182,20 @@ describe("appNotify", () => {
         shown.at(-1)?.onclick?.();
         expect(opened).toEqual(["s-2:app"]);
     });
+
+    it("keeps this browser's session apart from the Hub's of the same name", async () => {
+        stubNotification("granted");
+        const { appNotify, APP_NOTIFY_MAX, notifyTurnEnded, onNotificationClick } = await load();
+        const opened = /** @type {string[]} */ ([]);
+        onNotificationClick((name) => opened.push(`here ${name}`));
+        onNotificationClick((name) => opened.push(`hub ${name}`), "hub");
+        notifyTurnEnded(turn);
+        notifyTurnEnded({ ...turn, place: "hub" });
+        for (const notice of shown) notice.onclick?.();
+        expect(opened).toEqual(["here s-1", "hub s-1"]);
+        for (let i = 0; i < APP_NOTIFY_MAX; i++) appNotify(ask, 1000);
+        expect(appNotify(ask, 1000).shown).toBe(false);
+        expect(appNotify({ ...ask, place: "hub" }, 1000).shown).toBe(true);
+    });
 });
 

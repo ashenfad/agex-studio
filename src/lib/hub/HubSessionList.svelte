@@ -7,14 +7,15 @@
     import CloudSessions from '../CloudSessions.svelte'
     import CallMark from '../CallMark.svelte'
     import { errorText } from '../errors.js'
+    import PlaceMenu from '../PlaceMenu.svelte'
     import SessionRow from '../SessionRow.svelte'
     import TrashSection from '../TrashSection.svelte'
     import { FORKING } from './hub-sessions.svelte.js'
     import HubSessionDialog from './HubSessionDialog.svelte'
     import { titleOf } from './title.js'
 
-    /** @type {{ hub: import('./hub-sessions.svelte.js').HubSessions, onPicked: () => void }} */
-    let { hub, onPicked } = $props()
+    /** @type {{ hub: import('./hub-sessions.svelte.js').HubSessions, call: import('../call-view.svelte.js').CallView, onPicked: () => void }} */
+    let { hub, call, onPicked } = $props()
 
     let failed = $state('')
     /** The session whose dialog is open. */
@@ -64,6 +65,7 @@
 </script>
 
 <nav class="sessions">
+    <PlaceMenu />
     <button class="new" disabled={!hub.manage || creating} title={hub.manage ? undefined : hub.unmanaged} onclick={create}>{creating ? 'Creating…' : '+ New session'}</button>
     {#if failed || hub.sync.problem}<p class="failed" role="alert">{failed || hub.sync.problem}</p>{/if}
     {#each hub.notices as n (n.id)}
@@ -85,7 +87,7 @@
                 onOpen={() => { hub.switchTo(s.name); onPicked() }}
                 onRename={hub.manage ? (title) => act(() => hub.rename(s.name, title)) : undefined}
             >
-                {#snippet badges()}<CallMark name={s.name} />{/snippet}
+                {#snippet badges()}<CallMark name={s.name} view={call} />{/snippet}
                 {#snippet tools()}
                     {#if hub.manage}<button class="tool" aria-label="Fork {s.title}" title="Create a fork with history" onclick={() => fork(s.name)}>⑂</button>{/if}
                     <button class="tool" aria-label="More for {s.title}" title={hub.manage ? 'Rename, fork, delete' : 'More for this session'} onclick={() => (dialogFor = s.name)}>⋯</button>

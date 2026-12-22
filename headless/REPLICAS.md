@@ -3,11 +3,11 @@
 How copies are made and checked is in
 [hub.md](../docs/architecture/hub.md#replicas). This is how to use them.
 
-Open **Settings → Sync & sharing → Remote Hub**. After pairing,
-**Open Hub** leads to the connected Studio page at `/hub/`, as does the
-menu above Local Studio's session list. Bookmark that page for offline
-use. It looks like Local Studio, and keeps a separate list of downloaded
-chats and files for one Hub per browser profile.
+The menu above the session list says where the sessions shown run. Choose
+**Connect a Hub** there, and later switch between **This browser** and
+the Hub. Studio opens at the one used last, with or without a network.
+The Hub's list is separate, with downloaded chats and files for one Hub
+per browser profile.
 
 ## Try it locally
 
@@ -30,17 +30,17 @@ node headless/cli.mjs init "My desktop" --dir "$HOME/.studio-replica-demo"
 node headless/cli.mjs serve --scripted --dir "$HOME/.studio-replica-demo" --origin http://127.0.0.1:4173
 ```
 
-1. Open [Studio](http://127.0.0.1:4173/). Choose **Settings → Sync & sharing
-   → Open Hub view → Use a Hub on this computer** and enter the URL and
+1. Open [Studio](http://127.0.0.1:4173/). Choose **Connect a Hub** in the
+   menu above the sessions, then **Use a Hub on this computer**, and enter the URL and
    token printed by the Hub. Keep the token private. This connection
    needs both on the same computer.
 2. Choose **home** under **On Hub**. The list starts closed once this
    device has a session. Several can download at once. Send `demo`, wait for the saved
    response and open **Files** to read `hello.txt`. Downloaded sessions
    follow the Hub while connected.
-3. Wait for offline preparation to finish. Close the tab and reopen
-   [the connected page](http://127.0.0.1:4173/hub/) with the network
-   offline. Read the saved reply and file. Undownloaded sessions remain
+3. Wait until **Settings → Hub** no longer says it's preparing offline
+   access. Close the tab and reopen
+   [Studio](http://127.0.0.1:4173/) with the network offline. Read the saved reply and file. Undownloaded sessions remain
    listed and require a connection. You can draft a prompt in the open
    tab. It stays in that tab through a reload if session storage is
    available. Only pressing Send or submitting the composer sends it.

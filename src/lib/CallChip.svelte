@@ -56,7 +56,7 @@
         {:else}
             <span class="what">{personaCall.held ? 'On hold' : 'Calling'}<span class="wide"> · <span class="title" title={title}>{title}</span></span></span>
             <button onclick={back} disabled={leaving} title={leaving ? "The call's session is being deleted" : "Back to the call's session"}>Back</button>
-            <button class="move" onclick={moveHere} title="Move the call to this session: what you ask goes here from now on">Move here</button>
+            {#if page.shown() !== null}<button class="move" onclick={moveHere} title="Move the call to this session: what you ask goes here from now on">Move here</button>{/if}
         {/if}
         {#if !personaCall.held}<CallMic small />{/if}
         {#if here && personaCall.allowed}

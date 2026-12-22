@@ -49,19 +49,19 @@ rate limits and retries can add delay. Avoid frequent manual reconnects.
 
 ## Connect from Studio
 
-Choose **Settings → Sync & sharing → Remote Hub → Pair a Hub**.
-Name this device. Use the existing sync token only if that repository
+Choose **Connect a Hub** in the menu above the sessions, then **Pair
+with GitHub**. Name this device. Use the existing sync token only if that repository
 is also the Hub's private signaling repo. Otherwise enter a fine-grained
 token scoped to the signaling repository with Contents read and write.
 Studio checks writable repositories and offers a choice if needed.
 Choose **Request pairing**, compare both codes and confirm on both
-devices. Use **Open Hub**. You can also pair from `/hub/` directly.
+devices. Studio then shows the Hub's sessions.
 
 Pairing saves a separate credential. It never enables GitHub session
 sync. If already enabled, that feature continues working independently
-for Local Studio. The Hub view connects directly and caches only the
-roster and requested sessions. Bookmark `/hub/` for offline access.
-The menu above Local Studio's session list appears after connecting.
+for the sessions in this browser. The Hub's connects directly and caches
+only the roster and requested sessions. The menu above the sessions
+switches between the two.
 
 The Spoke reconnects in the foreground with the saved device key.
 Closing the tab disconnects. Choose **Settings → Update token** to

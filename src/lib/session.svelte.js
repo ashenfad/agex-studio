@@ -342,7 +342,7 @@ export class ChatSession {
 
     /** The studio the session is open in: what the person is looking at,
      *  the sessions open beside it, and whether this one is being deleted.
-     *  @type {Pick<import("./studio.svelte.js").Studio, "current" | "opened"> & Partial<Pick<import("./studio.svelte.js").Studio, "beingDeleted" | "sessions">>} */
+     *  @type {Pick<import("./studio.svelte.js").Studio, "current" | "opened"> & Partial<Pick<import("./studio.svelte.js").Studio, "away" | "beingDeleted" | "sessions">>} */
     studio;
 
     /** What its schedules' delegates start out of. */
@@ -807,7 +807,7 @@ export class ChatSession {
      *  session: one runs, and this is its session, where its hand-offs
      *  go (on hold or not). */
     #onCall() {
-        return liveCall.bridge !== null && liveCall.session === this.name;
+        return liveCall.bridge !== null && !liveCall.hosted && liveCall.session === this.name;
     }
 
     /** The agent a delegate of this session runs on: this one's, its
@@ -1119,7 +1119,7 @@ export class ChatSession {
      *  person wasn't looking at waits for them, and tells them if they
      *  asked to be told. */
     #ended() {
-        if (looking(this.studio.current?.name === this.name)) return;
+        if (looking(!this.studio.away && this.studio.current?.name === this.name)) return;
         this.unseen = true;
         if (this.#lastStatus === "failed" || this.#lastStatus === "interrupted") this.attention = true;
         notifyTurnEnded({ session: this.name, title: this.title, status: this.#lastStatus, reply: lastReply(this.runs.at(-1)), error: this.error });

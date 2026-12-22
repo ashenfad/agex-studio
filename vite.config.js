@@ -11,51 +11,43 @@ import { dataModule, ecosystemPackages, packageReadmes } from './scripts/ecosyst
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'))
 const extension = JSON.parse(readFileSync('./extension/manifest.json', 'utf-8'))
 
-// Only the connected page uses the authenticated development socket.
-// Match the literal loopback address accepted by connectHub.
-const hubPage = html => html.replace("connect-src 'self'", "connect-src 'self' ws://127.0.0.1:*")
 const digest = bytes => createHash('sha256').update(bytes).digest('base64')
 
 /** Keep the worker's manifest closed over this build's assets. Never
  *  include gallery data, downloads or URLs observed at runtime. */
-function hubShell(dir, files) {
-  const html = hubPage(readFileSync(resolve(dir, 'index.html'), 'utf8'))
+function offlineShell(dir, files) {
+  const html = readFileSync(resolve(dir, 'index.html'), 'utf8')
   const assets = files.filter(file => /^assets\/[^/]+\.(js|css|wasm)$/.test(file)).sort()
-  const manifest = { '/hub/': digest(html) }
+  const manifest = { '/': digest(html), '/hub/': digest(html) }
   for (const file of [...assets, 'favicon.svg']) {
     manifest['/' + file] = digest(readFileSync(resolve(dir, file)))
   }
-  mkdirSync(resolve(dir, 'hub'), { recursive: true })
-  // The service worker covers a worker only by its own address, so the
-  // device database's starts from one under /hub/ (`hub/device-db.js`).
-  const starters = assets.filter(file => /\/device-db-worker-/.test(file))
-  if (!starters.length) throw new Error('The device database has no worker to start under /hub/')
-  for (const file of starters) {
-    const starter = file.replace(/^assets\//, 'hub/')
-    writeFileSync(resolve(dir, starter), `import "/${file}";\n`)
-    manifest['/' + starter] = digest(readFileSync(resolve(dir, starter)))
-  }
-  const worker = readFileSync('scripts/hub-worker.js', 'utf8')
+  const worker = readFileSync('scripts/shell-worker.js', 'utf8')
   const version = digest(JSON.stringify(manifest) + worker)
-  writeFileSync(resolve(dir, 'hub/index.html'), html)
-  writeFileSync(resolve(dir, 'hub/worker.js'),
+  writeFileSync(resolve(dir, 'worker.js'),
     `const version = ${JSON.stringify(version)}, manifest = ${JSON.stringify(manifest)};\n${worker}`)
 }
 
-/** Static aliases of the Studio page. Only /hub/ installs a worker. */
+/** In place of the worker `/hub/` had while it was a page of its own:
+ *  the browser runs this once that page's last tab closes. */
+const RETIRED = `self.onactivate = event => event.waitUntil((async () => {
+    for (const key of await caches.keys()) if (key.startsWith("agex-hub-shell-")) await caches.delete(key);
+    await self.registration.unregister();
+})());
+`
+
+/** Static aliases of the Studio page, and the worker that keeps it. */
 function entryPoints() {
   return {
     name: 'entry-points',
-    transformIndexHtml(html, { originalUrl }) {
-      if (originalUrl?.split('?')[0] === '/hub/') return hubPage(html)
-    },
     writeBundle({ dir }, bundle) {
       if (!dir || !bundle['index.html']) return
-      for (const alias of ['run', 'docs']) {
+      for (const alias of ['run', 'docs', 'hub']) {
         mkdirSync(resolve(dir, alias), { recursive: true })
         copyFileSync(resolve(dir, 'index.html'), resolve(dir, alias, 'index.html'))
       }
-      hubShell(dir, Object.keys(bundle))
+      writeFileSync(resolve(dir, 'hub/worker.js'), RETIRED)
+      offlineShell(dir, Object.keys(bundle))
     },
   }
 }

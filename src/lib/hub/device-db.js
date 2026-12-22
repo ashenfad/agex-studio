@@ -28,15 +28,6 @@ async function replicaKey(hubId, id) {
     return "agex-replica-" + Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** The page's service worker has the database's files with no network,
- *  but serves only a worker whose own script is under `/hub/`. The build
- *  puts one there that starts the real one (`vite.config.js`).
- *  @param {string} url */
-function covered(url) {
-    const by = navigator.serviceWorker?.controller?.scriptURL;
-    return by && new URL(by).pathname === "/hub/worker.js" ? url.replace(/^\/assets\//, "/hub/") : url;
-}
-
 /** @param {string} key @param {string} id */
 async function start(key, id) {
     const store = await IndexedDB.open({ dbName: key });
@@ -45,7 +36,7 @@ async function start(key, id) {
     try {
         const repo = await Repo.open(store, { codec: "bytes" });
         const { default: workerUrl } = await import("./device-db-worker.js?worker&url");
-        worker = new Worker(covered(workerUrl), { type: "module", name: key });
+        worker = new Worker(workerUrl, { type: "module", name: key });
         // Detect a missing worker asset before transferring kvsql's port.
         // A client waiting for a worker that never loaded won't get a reply.
         await new Promise((resolve, reject) => {

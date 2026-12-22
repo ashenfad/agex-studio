@@ -132,12 +132,8 @@ async function hubSite() {
     const dist = config.build.outDir;
     const files = new Map([
         ["/hub/", ["text/html", await readFile(`${dist}/hub/index.html`)]],
-        ["/hub/worker.js", ["text/javascript", await readFile(`${dist}/hub/worker.js`)]],
         ["/favicon.svg", ["image/svg+xml", await readFile(`${dist}/favicon.svg`)]],
     ]);
-    for (const name of await readdir(`${dist}/hub`)) {
-        if (name.startsWith("device-db-worker-")) files.set("/hub/" + name, ["text/javascript", await readFile(`${dist}/hub/${name}`)]);
-    }
     for (const name of await readdir(`${dist}/assets`)) {
         if (!/\.(js|css|wasm)$/.test(name)) continue;
         const mime = name.endsWith(".wasm") ? "application/wasm" :

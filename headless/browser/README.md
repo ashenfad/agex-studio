@@ -46,7 +46,7 @@ extension's code for reading a page and taking a step in it (`outline.js`,
   `agex.task` helper has none. Give each `tools()` of a session the same
   `tabs` map, and `browserHost(browserOf(tabs))` finds them.
 - **A step that commits** (book, pay, send, …) waits for the owner's yes on
-  a card in `/hub/` (`../approvals.mjs`). It's the extension's guard rail, by
+  a card in its chat (`../approvals.mjs`). It's the extension's guard rail, by
   the control's name, with the same gaps. The tab stays open and asleep
   until they answer.
 - **What a step opens in a new tab** opens as a tab of the session's, if its

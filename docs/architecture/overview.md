@@ -9,8 +9,8 @@ person's key, and storage is the browser's IndexedDB, with GitHub (a
 repo for sync, gists for publishing) as the only shared place.
 
 A person can also run a **Hub**, a Node process on a computer of theirs
-that holds sessions and runs their turns. The page at `/hub/` is then a
-**Spoke**: the same interface, showing the Hub's sessions and keeping
+that holds sessions and runs their turns. The page, switched to the Hub
+in the menu above its sessions, is then a **Spoke**: the same interface, showing the Hub's sessions and keeping
 copies to read offline. [hub.md](hub.md) describes it. The rest of this
 page is about the studio on its own, unless it says otherwise.
 
@@ -19,7 +19,7 @@ page is about the studio on its own, unless it says otherwise.
 ```
 agex.studio (static SPA)                         apps.agex.studio
 ┌──────────────────────────────────────────┐    ┌──────────────────┐
-│ App.svelte                               │    │ bootloader       │
+│ App.svelte · LocalStudio.svelte          │    │ bootloader       │
 │  SessionList · Chat · SplitPane ·        │    │ (the app's page, │
 │  Workbench (AppPreview ──────────────────┼───►│  another origin) │
 │   · FilesPanel) · SettingsDialog         │◄───┤                  │
@@ -88,7 +88,7 @@ from a separate origin (`APPS_ORIGIN`, `apps.agex.studio` in
 production), so an app's code can't reach the studio's storage, DOM or
 keys. The app talks back to the studio by `postMessage`: its storage,
 cached values, notifications, and agent tasks. An `AppHost`
-(`app-host.js`) answers it: this page's session, or on `/hub/`, a Hub's.
+(`app-host.js`) answers it: this page's session, or a Hub's.
 `test_app` builds the same page in a hidden iframe, loaded from another
 site (`TEST_APPS_ORIGIN`) so it runs in a process apart from the
 studio's. See [app-preview.md](app-preview.md).
@@ -99,7 +99,7 @@ studio's. See [app-preview.md](app-preview.md).
   one, and its hover tray forks it (⑂) or opens its **SessionDialog**
   (⋯: name, fork full / files only / as it is now, export, publish,
   delete); import a bundle; with sync on, each session's sync state, the
-  repo's other sessions, and its trash. The connected page's
+  repo's other sessions, and its trash. A Hub's
   `HubSessionList` and `HubSessionDialog` are built from the same rows,
   dialog frame (`SessionSheet`) and `TrashSection`. A dot before a title is the
   session's status (`status.js`): the accent, pulsing, while a turn or
@@ -168,8 +168,9 @@ studio's. See [app-preview.md](app-preview.md).
   notifications. **Sync & sharing**: a repo and a token (Connect acts
   at once), and a token for publishing. **Calls**: the keys voice calls
   need. **Browser**: the extension, and the sites and tabs agents may
-  use. On a Hub (`hub/HubSettings.svelte`) settings are one page:
-  notifications and the Hub's connection. Settings live in
+  use. **Hub** (`hub/HubPanel.svelte`): the connection to one. All but
+  that and the notifications are for this browser's own sessions, which
+  a line says while the Hub's are shown. Settings live in
   `localStorage` (`settings.js`), never in a session.
 - **A delegate's view**: a delegate's session (a dotted name) opens
   read-only, live while it runs.

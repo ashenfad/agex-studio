@@ -9,6 +9,7 @@ import { chromium } from "playwright";
 import { preview } from "vite";
 import { ScriptedProvider } from "agex-ts";
 import { noWorker, step } from "./check/scripted.mjs";
+import { goTo } from "./check/studio.mjs";
 import { listenHub } from "./transport/server.mjs";
 import { openHubStore } from "./store.mjs";
 import { openRuntime } from "./runtime.mjs";
@@ -122,15 +123,13 @@ async function file(word) {
 try {
     await start("desktop", true);
     await launch(false);
-    // A fresh installation starts pairing in Settings. A saved Hub
-    // later appears in the host switcher, verified below.
+    // A fresh installation connects from the menu above its sessions,
+    // where a saved Hub then is, verified below.
     const local = await context.browser().newPage();
     await local.route("https://**/*", route => route.abort());
     await local.goto(origin + "/", { waitUntil: "domcontentloaded" });
-    await local.getByRole("button", { name: "Settings", exact: true }).click();
-    assert.equal(await local.getByLabel("Studio host").count(), 0);
-    await local.getByRole("tab", { name: "Sync & sharing" }).click();
-    await local.getByRole("button", { name: "Pair a Hub" }).click();
+    await goTo(local, /^\+? ?Connect a Hub/);
+    await local.getByRole("dialog", { name: "Connect a Hub" }).getByRole("button", { name: "Pair with GitHub" }).click();
     await local.getByLabel("Device name", { exact: true }).fill("Phone");
     await local.getByLabel("GitHub token", { exact: true }).fill("test-only");
     assert.ok(await local.getByRole("button", { name: "Request pairing" }).isEnabled());
@@ -215,17 +214,18 @@ try {
     await remove("Write a greeting");
     await button("Download Write a greeting").waitFor();
     assert.equal((await runtime.studio.hub.getRuns("home")).length, 2);
-    await page.keyboard.press("Escape");
-    await button("Settings").click();
-    await page.getByRole("link", { name: "Use this browser on its own" }).click();
-    await page.waitForURL(origin + "/");
+    // `/hub/` was an address of its own once. Now it's a place on the page.
+    assert.equal(page.url(), origin + "/");
+    await goTo(page, /^This browser/);
+    await message().waitFor();
     await button("Show the sessions").click();
-    await page.getByLabel("Studio host").selectOption("/hub/");
-    await page.waitForURL(origin + "/hub/");
+    assert.equal(await page.getByText(/^On Hub \(\d+\)$/).count(), 0);
+    await goTo(page, /^My desktop/);
     await page.getByText(/^On Hub \(\d+\)$/).waitFor();
     await onHub();
     await button("Download Write a greeting").waitFor();
-    assert.ok(await button("Download Write a greeting").isDisabled());
+    // It stayed connected meanwhile.
+    assert.ok(await button("Download Write a greeting").isEnabled());
     console.log("Selective downloads, cold offline chat and files, draft, wrong Hub, interruption, retry and removal passed.");
 } catch (error) {
     if (page && !page.isClosed()) console.error((await page.locator("body").innerText()).slice(0, 900));

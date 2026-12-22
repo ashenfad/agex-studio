@@ -21,8 +21,9 @@ Set the exact origin of the Studio page you'll use, including its port
 and without a trailing slash. This one is the dev server's
 (`pnpm dev --host 127.0.0.1`). The Hub binds only to 127.0.0.1. Use
 `--port 8877` for a fixed port. Each launch prints one JSON line
-with the WebSocket URL and a new secret token. Open `/hub/` on that
-origin and enter them under **Use a Hub on this computer**. Keep the
+with the WebSocket URL and a new secret token. Open that origin, choose
+**Connect a Hub** in the menu above the sessions and enter them under
+**Use a Hub on this computer**. Keep the
 token out of URLs and shared logs. This connection works on the Hub's
 computer only. [Pair](pairing/README.md) any other device.
 [REPLICAS.md](REPLICAS.md) covers what the page keeps for offline use.

@@ -357,7 +357,7 @@ so in the inbox, which the strip shows as lost and the next turn
 reads. A page just opened starts no model turn on its own. Waiting notes
 stay in the inbox until the person writes. While a turn or a delegate runs, leaving
 the page asks first (`Studio.working()`, a `beforeunload` handler in
-`App.svelte`).
+`LocalStudio.svelte`).
 
 ### On the Hub
 

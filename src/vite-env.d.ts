@@ -45,7 +45,7 @@ interface Window {
   google?: any
   /** Google API client — loaded on demand by `google-picker.js`. */
   gapi?: any
-  /** Plotly.js — pre-fetched on the parent origin, see `App.svelte`. */
+  /** Plotly.js — pre-fetched on the parent origin. */
   Plotly?: any
   /** pdf.js — loaded on demand by `pdf-render.js`. */
   pdfjsLib?: any

@@ -14,9 +14,9 @@
      * a delete that failed says so above the list until dismissed.
      */
     import { errorText } from './errors.js'
-    import HostPicker from './hub/HostPicker.svelte'
     import CallMark from './CallMark.svelte'
     import { statusOf } from './status.js'
+    import PlaceMenu from './PlaceMenu.svelte'
     import CloudSessions from './CloudSessions.svelte'
     import SessionRow from './SessionRow.svelte'
     import SessionDialog from './SessionDialog.svelte'
@@ -57,8 +57,8 @@
         }
     }
 
-    /** @type {{ onPicked?: () => void }} */
-    let { onPicked = () => {} } = $props()
+    /** @type {{ call: import('./call-view.svelte.js').CallView, onPicked?: () => void }} */
+    let { call, onPicked = () => {} } = $props()
 
     /** The session whose dialog is open. @type {string | null} */
     let dialogFor = $state(null)
@@ -113,7 +113,7 @@
 </script>
 
 <nav class="sessions">
-    <HostPicker />
+    <PlaceMenu />
     <button class="new" onclick={() => act(() => studio.create()).then(onPicked)}>+ New session</button>
     {#if failed}<p class="failed">{failed}</p>{/if}
     {#each studio.deleteFailures as f (f.id)}
@@ -145,7 +145,7 @@
                             <span class="delegates" title={`${working} delegate(s) working, ${waiting} answer(s) unread`}>⑂{working || waiting}</span>
                         {/if}
                     {/if}
-                    <CallMark name={s.name} />
+                    <CallMark name={s.name} view={call} />
                     {#if mark(s.name)}
                         {@const m = mark(s.name)}
                         <span class="sync" title={m?.title}>{m?.glyph}</span>

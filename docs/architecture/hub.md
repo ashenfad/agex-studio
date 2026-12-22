@@ -11,7 +11,7 @@ See [CLI.md](../../headless/CLI.md) to run one,
 
 ## What runs where
 
-| | Hub (`headless/`) | Spoke (`/hub/`, `src/lib/hub/`) |
+| | Hub (`headless/`) | Spoke (`src/lib/hub/`) |
 |---|---|---|
 | Turns | the agent loop, delegates, schedules | shows them live |
 | Models | calls, keys, the choice per session | the picker |
@@ -25,9 +25,23 @@ See [CLI.md](../../headless/CLI.md) to run one,
 can watch and act on it. A Spoke syncs with its Hub only, never with
 GitHub, so there is one answer to what a session holds.
 
-**Local Studio and the connected page are two entry points.** `main.js`
-mounts `App.svelte` at `/` and `HubStudio.svelte` at `/hub/`. The second
-must never start local Studio's store writers, clocks or GitHub sync.
+**One page shows both, one at a time.** `App.svelte` mounts
+`LocalStudio.svelte` for this browser's own sessions and
+`HubStudio.svelte` for the Hub's, and `places` (`places.svelte.js`) says
+which is shown. The menu above the session list (`PlaceMenu.svelte`)
+switches, and connects a Hub. Studio opens at the one used last, and
+`/hub/`, once the Spoke's own address, opens the Hub's.
+
+- **Each keeps running once started.** One that isn't shown draws
+  nothing, but its turns, connection and marks go on, and the menu says
+  how it's doing.
+- **Local Studio starts the first time it's shown**, so a page only ever
+  used for a Hub starts no store writers, clocks or GitHub sync. Local
+  schedules wait with it.
+- **A session can have the same name in both.** What the two share says
+  which place it means: a notification, `liveCall`, a call (`CallView`)
+  and what counts as looked at (`away` on `studio` and `HubSessions`).
+
 Both compose the same `Shell`, `SessionPane`, `Chat` and `Workbench`,
 which take any session with the members in `session-view.js`:
 `ChatSession` for one this page runs, `HubSession` for one a Hub runs.
@@ -35,7 +49,7 @@ which take any session with the members in `session-view.js`:
 
 ## The path of a request
 
-A person presses Send at `/hub/`:
+A person presses Send in a session on the Hub:
 
 1. The composer calls the session's chat, in `hub-session.svelte.js`.
 2. That calls `RemoteHub` (`remote.js`), which gives the call an ID, and
@@ -167,8 +181,11 @@ are committed together at the end under `uploads/`. A dropped connection
 leaves no part of a file. The Hub refuses edits during a turn, whose
 commits would take them in as the agent's.
 
-The production build's service worker (`scripts/hub-worker.js`), scoped
-to `/hub/`, caches the page and no session data.
+The production build's service worker (`scripts/shell-worker.js`) keeps
+the page and no session data, so Studio opens with no network, for this
+browser's sessions too. The page itself comes from the network when there
+is one, so a deploy shows at the next load, and its assets, named by their
+hash, from the cache. `/docs/` and published links don't install it.
 
 ## A turn on the Hub
 

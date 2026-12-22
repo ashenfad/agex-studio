@@ -71,6 +71,8 @@ export class Studio {
     sessions = $state([]);
     /** @type {ChatSession | null} */
     current = $state(null);
+    /** The person is looking at their Hub's sessions instead. */
+    away = $state(false);
     /** Sessions being deleted (`deleteInBackground`), each with what is
      *  under way, for the list to show on its row.
      *  @type {SvelteMap<string, string>} */
@@ -312,7 +314,7 @@ export class Studio {
 
     /** The page came back on screen: the session shown is seen. */
     backOnScreen() {
-        if (onScreen()) this.current?.seen();
+        if (!this.away && onScreen()) this.current?.seen();
     }
 
     /**
@@ -420,7 +422,7 @@ export class Studio {
         if (!session || this.beingDeleted(name) || this.#retiring.has(name)) throw new Error("that session was deleted while it opened");
         if (choice !== this.#selection) throw new Error("another session was selected");
         this.current = session;
-        if (onScreen()) session.seen();
+        if (!this.away && onScreen()) session.seen();
         writeLocal(CURRENT_KEY, name);
     }
 
