@@ -18,10 +18,11 @@
     import ContextMeter from './ContextMeter.svelte'
     import { isDriveImportAvailable, pickFromDrive } from './drive-import.js'
     import { sendDraft } from './send-draft.js'
+    import { ChatSession } from './session.svelte.js'
     import { studio } from './studio.svelte.js'
     import { isConfigured, settingsStore } from './settings.js'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession, spoke: import('./hub/spoke.svelte.js').Spoke }} */
+    /** @type {{ session: import('./session-view.js').SessionView, spoke: import('./session-view.js').ChatView }} */
     let { session, spoke } = $props()
 
     /** @type {HTMLTextAreaElement | undefined} */
@@ -35,7 +36,9 @@
     const attaching = $derived(pending > 0)
     const drive = isDriveImportAvailable()
 
-    const configured = $derived(isConfigured($settingsStore))
+    const configured = $derived(session.configured ?? isConfigured($settingsStore))
+    /** A turn runs, and the session takes no notes meanwhile. */
+    const waiting = $derived(spoke.busy && !session.can.queue)
     const written = $derived(session.draft.trim() !== '' || session.attached.length > 0 || session.sharedTabs.length > 0)
 
     // the box grows with the message, up to a point, then scrolls
@@ -89,7 +92,7 @@
     }
 
     function send() {
-        if (!written || !configured || attaching) return
+        if (!written || !configured || attaching || waiting || spoke.hold) return
         void sendDraft(spoke, session, studio.shares)
     }
 
@@ -109,7 +112,7 @@
      *  @param {ClipboardEvent} e */
     function onPaste(e) {
         const files = [...(e.clipboardData?.files ?? [])]
-        if (files.length === 0) return
+        if (files.length === 0 || !session.can.attach) return
         e.preventDefault()
         const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')
         void attach(files, (f, i) => {
@@ -132,7 +135,7 @@
     }
 
     const placeholder = $derived(
-        !configured ? (spoke.runs.length > 0 ? 'To carry on the conversation, choose a model in settings' : 'Choose a model to start') : spoke.busy ? 'Add a note to the turn running (it reaches the agent with its next step)…' : 'Ask for something…',
+        !configured ? (spoke.runs.length > 0 ? 'To carry on the conversation, choose a model in settings' : 'Choose a model to start') : waiting ? 'Write what comes next. It can go when this turn ends.' : spoke.busy ? 'Add a note to the turn running (it reaches the agent with its next step)…' : 'Ask for something…',
     )
 </script>
 
@@ -158,6 +161,7 @@
     {/if}
     <textarea bind:this={textarea} bind:value={session.draft} onkeydown={onKey} onpaste={onPaste} rows="1" disabled={!configured} {placeholder} aria-label="Message"></textarea>
     <div class="row">
+        {#if session.can.attach}
         <div class="attach">
             <button
                 class="icon"
@@ -180,15 +184,16 @@
             {/if}
             <input bind:this={picker} type="file" multiple hidden onchange={() => { const files = [...(picker?.files ?? [])]; if (picker) picker.value = ''; void attach(files) }} />
         </div>
-        {#if session.composerProblem}<span class="problem">{session.composerProblem}</span>{/if}
+        {/if}
+        {#if session.composerProblem}<span class="problem">{session.composerProblem}</span>{:else if spoke.hold}<span class="hold">{spoke.hold}</span>{/if}
         <span class="gap"></span>
-        <ContextMeter {session} />
-        {#if (spoke.busy || session.folding) && !written}
+        {#if session instanceof ChatSession}<ContextMeter {session} />{/if}
+        {#if (spoke.busy || session.folding) && (!written || waiting)}
             <button class="send stop" onclick={stop} title={session.folding ? 'Stop folding (nothing is folded)' : 'Stop this turn (the work so far is kept)'} aria-label="Stop">
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
             </button>
         {:else}
-            <button class="send" onclick={send} disabled={!written || !configured || attaching} title={attaching ? 'Adding the files…' : spoke.busy ? 'Queue it for the turn running (Enter)' : 'Send (Enter)'} aria-label="Send">
+            <button class="send" onclick={send} disabled={!written || !configured || attaching || !!spoke.hold} title={attaching ? 'Adding the files…' : spoke.busy ? 'Queue it for the turn running (Enter)' : 'Send (Enter)'} aria-label="Send">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline></svg>
             </button>
         {/if}
@@ -315,6 +320,11 @@
     }
     .menu button:hover {
         background: var(--surface-hover);
+    }
+    .hold {
+        color: var(--text-muted);
+        font-size: 0.75rem;
+        min-width: 0;
     }
     .problem {
         color: var(--error);

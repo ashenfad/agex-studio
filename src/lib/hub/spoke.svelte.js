@@ -23,6 +23,8 @@ export class Spoke {
     prompt = $state("");
     /** @type {import("../live-parts.js").LivePart[]} */
     live = $state([]);
+    /** Why a message can't go now: here, one always can. */
+    hold = "";
 
     /** @param {import("./contract.js").Hub} hub @param {string} name
      *  @param {() => Promise<void>} [sync] Refresh a parent-owned replica instead of fetching the full history. */

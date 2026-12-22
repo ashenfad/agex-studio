@@ -8,20 +8,25 @@
      * own. On
      * a narrow screen, where the studio's header steps aside for it, the
      * bar starts with the way back to the chat; on a phone, adding files
-     * is two icons.
+     * is two icons. A Hub's app has no preview here yet, so its session
+     * opens at the files.
      */
+    import { untrack } from 'svelte'
     import AgentMeter from './AgentMeter.svelte'
     import AppPreview from './AppPreview.svelte'
     import { appAgent } from './app-tasks.svelte.js'
     import { isDriveImportAvailable } from './drive-import.js'
     import FilesPanel from './FilesPanel.svelte'
     import SchedulesPanel from './SchedulesPanel.svelte'
+    import { ChatSession } from './session.svelte.js'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession, fullscreen?: boolean, onFullscreen?: (on: boolean) => void, onChat?: () => void, call?: import('svelte').Snippet }} */
+    /** @type {{ session: import('./session-view.js').SessionView, fullscreen?: boolean, onFullscreen?: (on: boolean) => void, onChat?: () => void, call?: import('svelte').Snippet }} */
     let { session, fullscreen = false, onFullscreen, onChat, call } = $props()
 
     /** @type {'app' | 'files' | 'schedules'} */
-    let tab = $state('app')
+    let tab = $state(untrack(() => (session instanceof ChatSession ? 'app' : 'files')))
+    /** The session when this page runs it: only then does its app run here. */
+    const local = $derived(session instanceof ChatSession ? session : null)
     let loading = $state(false)
     let empty = $state(false)
     /** Whether the app's preview has a question waiting on the person. */
@@ -43,9 +48,9 @@
     const fileCount = $derived(session.files.filter((f) => !session.files.some((o) => o.startsWith(`${f}/`))).length)
 
     /** The app's agent meter, once its app has called its agent. */
-    const meter = $derived(appAgent.meterOf(session.name))
+    const meter = $derived(local && appAgent.meterOf(local.name))
     /** Whether the limiter holds the app's calls: paused, or stopped. */
-    const held = $derived(appAgent.paused[session.name] !== undefined || appAgent.stopped[session.name] === true)
+    const held = $derived(local !== null && (appAgent.paused[local.name] !== undefined || appAgent.stopped[local.name] === true))
     let meterOpen = $state(false)
 </script>
 
@@ -66,7 +71,9 @@
         {/if}
         <span class="gap"></span>
         {#if call}{@render call()}{/if}
-        {#if tab === 'app' || fullscreen}
+        {#if local === null}
+            <!-- nothing to run or add here yet -->
+        {:else if tab === 'app' || fullscreen}
             {#if loading}<span class="muted">loading…</span>{/if}
             {#if meter || held}
                 <button
@@ -107,7 +114,17 @@
         {/if}
     </div>
     <div class="panel" hidden={tab !== 'app' && !fullscreen}>
-        <AppPreview bind:this={preview} bind:loading bind:empty bind:asking {session} />
+        {#if local !== null}
+            <AppPreview bind:this={preview} bind:loading bind:empty bind:asking session={local} />
+        {:else}
+            <p class="none">
+                {#if session.files.some((f) => f.startsWith('app/'))}
+                    This session has an app. A Hub’s apps can’t be previewed here yet. Its source is in Files, under <code>app/</code>.
+                {:else}
+                    No app yet. Ask the agent to build one.
+                {/if}
+            </p>
+        {/if}
     </div>
     {#if tab === 'files' && !fullscreen}
         <FilesPanel bind:this={files} {session} />
@@ -139,6 +156,12 @@
     }
     .gap {
         flex: 1;
+    }
+    .none {
+        padding: 1rem;
+        color: var(--text-muted);
+        font-size: 0.9rem;
+        line-height: 1.5;
     }
     .tab {
         min-height: 2.3rem;

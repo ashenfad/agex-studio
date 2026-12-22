@@ -14,11 +14,12 @@
      * a delete that failed says so above the list until dismissed.
      */
     import { errorText } from './errors.js'
-    import { formatDate } from './format-time.js'
     import { personaCall } from './persona-call.svelte.js'
     import HostPicker from './hub/HostPicker.svelte'
     import PhoneIcon from './PhoneIcon.svelte'
-    import { STATUS_TITLES, statusOf } from './status.js'
+    import { statusOf } from './status.js'
+    import CloudSessions from './CloudSessions.svelte'
+    import SessionRow from './SessionRow.svelte'
     import SessionDialog from './SessionDialog.svelte'
     import { distribution } from './distribution.svelte.js'
     import { studio } from './studio.svelte.js'
@@ -63,9 +64,6 @@
     /** The session whose dialog is open. @type {string | null} */
     let dialogFor = $state(null)
     /** @type {string | null} */
-    let renaming = $state(null)
-    let draft = $state('')
-    /** @type {string | null} */
     let failed = $state(null)
 
     /** @param {() => Promise<unknown>} fn */
@@ -107,18 +105,10 @@
     }
 
     /** @param {string} name @param {string} title */
-    function startRename(name, title) {
-        renaming = name
-        draft = title
-    }
-
-    async function finishRename() {
-        const name = renaming
-        renaming = null
-        if (name === null || draft.trim() === '') return
+    async function rename(name, title) {
         await act(async () => {
             await studio.switchTo(name)
-            await studio.current?.rename(draft.trim())
+            await studio.current?.rename(title)
         })
     }
 </script>
@@ -136,65 +126,49 @@
     <ul>
         {#each studio.sessions as s (s.name)}
             {@const deleting = studio.deleting.get(s.name)}
-            <li class:current={studio.current?.name === s.name} class:deleting={deleting !== undefined}>
-                {#if renaming === s.name}
-                    <!-- svelte-ignore a11y_autofocus -->
-                    <input
-                        bind:value={draft}
-                        aria-label="Session name"
-                        autofocus
-                        onkeydown={(e) => {
-                            if (e.key === 'Enter') finishRename()
-                            if (e.key === 'Escape') renaming = null
-                        }}
-                        onblur={finishRename}
-                    />
-                {:else}
-                    {@const shown = studio.opened(s.name)}
-                    {@const status = shown ? statusOf(shown) : null}
-                    <div class="line">
-                        <button class="row" disabled={deleting !== undefined} onclick={() => pick(s.name)} ondblclick={() => startRename(s.name, s.title)} title={deleting ?? 'Open it; double-click to rename'}>
-                            <span class="title">
-                                {#if status}<span class="dot {status}" role="img" aria-label={STATUS_TITLES[status]} title={STATUS_TITLES[status]}></span>{/if}{s.title || 'New session'}
-                            </span>
-                            <span class="when">{formatDate(new Date(s.updatedAt).toISOString())}</span>
-                        </button>
-                        {#if studio.opened(s.name)?.jobs.length}
-                            {@const open = /** @type {import('./session.svelte.js').ChatSession} */ (studio.opened(s.name))}
-                            {@const working = open.jobs.filter((j) => j.status === 'running').length}
-                            {@const waiting = open.unread.length - working}
-                            {#if working || waiting}
-                                <span class="delegates" title={`${working} delegate(s) working, ${waiting} answer(s) unread`}>⑂{working || waiting}</span>
-                            {/if}
+            {@const shown = studio.opened(s.name)}
+            <SessionRow
+                title={s.title || 'New session'}
+                updatedAt={s.updatedAt}
+                current={studio.current?.name === s.name}
+                status={shown ? statusOf(shown) : null}
+                doing={deleting}
+                deleting={deleting !== undefined}
+                onOpen={() => pick(s.name)}
+                onRename={(title) => rename(s.name, title)}
+            >
+                {#snippet badges()}
+                    {#if studio.opened(s.name)?.jobs.length}
+                        {@const open = /** @type {import('./session.svelte.js').ChatSession} */ (studio.opened(s.name))}
+                        {@const working = open.jobs.filter((j) => j.status === 'running').length}
+                        {@const waiting = open.unread.length - working}
+                        {#if working || waiting}
+                            <span class="delegates" title={`${working} delegate(s) working, ${waiting} answer(s) unread`}>⑂{working || waiting}</span>
                         {/if}
-                        {#if personaCall.active && personaCall.session === s.name}
-                            <span
-                                class="call"
-                                class:held={personaCall.held}
-                                role="img"
-                                aria-label={personaCall.held ? 'Call on hold' : `On a call with ${personaCall.name}`}
-                                title={personaCall.held ? 'Call on hold: open the session to go on' : `On a call with ${personaCall.name}`}
-                            ><PhoneIcon size={12} /></span>
-                        {/if}
-                        {#if mark(s.name)}
-                            {@const m = mark(s.name)}
-                            <span class="sync" title={m?.title}>{m?.glyph}</span>
-                        {/if}
-                        {#if deleting !== undefined}
-                            <span class="small under-way" role="status">{deleting}</span>
-                        {:else}
-                            <span class="tray">
-                                <button
-                                    class="tool"
-                                    aria-label="Fork it"
-                                    title="Create a fork with history"
-                                    onclick={() => act(async () => { await studio.switchTo(s.name); await studio.fork('full', { ownDb: true }) }).then(onPicked)}
-                                >⑂</button>
-                                <button class="tool" aria-label="More for this session" title="Rename, fork, export, publish, delete" onclick={() => (dialogFor = s.name)}>⋯</button>
-                            </span>
-                        {/if}
-                    </div>
-                {/if}
+                    {/if}
+                    {#if personaCall.active && personaCall.session === s.name}
+                        <span
+                            class="call"
+                            class:held={personaCall.held}
+                            role="img"
+                            aria-label={personaCall.held ? 'Call on hold' : `On a call with ${personaCall.name}`}
+                            title={personaCall.held ? 'Call on hold: open the session to go on' : `On a call with ${personaCall.name}`}
+                        ><PhoneIcon size={12} /></span>
+                    {/if}
+                    {#if mark(s.name)}
+                        {@const m = mark(s.name)}
+                        <span class="sync" title={m?.title}>{m?.glyph}</span>
+                    {/if}
+                {/snippet}
+                {#snippet tools()}
+                    <button
+                        class="tool"
+                        aria-label="Fork it"
+                        title="Create a fork with history"
+                        onclick={() => act(async () => { await studio.switchTo(s.name); await studio.fork('full', { ownDb: true }) }).then(onPicked)}
+                    >⑂</button>
+                    <button class="tool" aria-label="More for this session" title="Rename, fork, export, publish, delete" onclick={() => (dialogFor = s.name)}>⋯</button>
+                {/snippet}
                 <!-- a session going has nothing more to offer -->
                 {#if deleting === undefined}
                     {#if distribution.updates[s.name]}
@@ -233,50 +207,31 @@
                         </div>
                     {/if}
                 {/if}
-            </li>
+            </SessionRow>
         {/each}
     </ul>
     {#if sync.connected}
         {#if sync.problem}<p class="failed">Sync: {sync.problem}</p>{/if}
         {#if sync.cloud.length > 0}
-            <details class="sync-section">
-                <summary>Cloud ({sync.cloud.length})</summary>
-                <ul>
-                    {#each sync.cloud as c (c.name)}
-                        <li>
-                            <div class="line">
-                                <span class="row static">
-                                    <span class="title">{c.title || 'Untitled'}</span>
-                                    {#if c.updatedAt}<span class="when">{formatDate(new Date(c.updatedAt).toISOString())}</span>{/if}
-                                </span>
-                                {#if busy[c.name]}
-                                    <span class="small under-way" role="status">{busy[c.name]}</span>
-                                {:else}
-                                    <span class="tray">
-                                        <button class="tool download" onclick={() => busyWith(c.name, 'Downloading…', () => sync.download(c.name))}>Download</button>
-                                    </span>
-                                {/if}
-                            </div>
-                        </li>
-                    {/each}
-                </ul>
-            </details>
+            <CloudSessions
+                label="Cloud"
+                sessions={sync.cloud}
+                doing={(name) => busy[name]}
+                onDownload={(name) => busyWith(name, 'Downloading…', () => sync.download(name))}
+            />
         {/if}
         {#if sync.trash.length > 0}
             <details class="sync-section">
                 <summary>Trash ({sync.trash.length})</summary>
                 <ul>
                     {#each sync.trash as t (t.name)}
-                        <li>
-                            <div class="line">
-                                <span class="row static"><span class="title">{t.title || 'Untitled'}</span></span>
-                                {#if busy[t.name]}
-                                    <span class="small under-way" role="status">{busy[t.name]}</span>
-                                {:else}
+                        <SessionRow title={t.title || 'Untitled'} doing={busy[t.name]}>
+                            {#snippet badges()}
+                                {#if !busy[t.name]}
                                     <button class="small" disabled={busy.trash !== undefined} onclick={() => busyWith(t.name, 'Restoring…', () => sync.restore(t.name))}>Restore</button>
                                 {/if}
-                            </div>
-                        </li>
+                            {/snippet}
+                        </SessionRow>
                     {/each}
                 </ul>
                 <div class="menu">
@@ -347,141 +302,6 @@
         flex-direction: column;
         gap: 0.15rem;
     }
-    li {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        border-radius: 6px;
-    }
-    li.current {
-        background: var(--surface-hover);
-    }
-    /* A row: its title, its badges, and its tools over the end of it. */
-    .line {
-        /* what the tools fade into: the row's own background */
-        --row-bg: var(--surface);
-        position: relative;
-        /* the whole width: a menu under it (a sync choice) wraps below */
-        flex: 1 1 100%;
-        min-width: 0;
-        display: flex;
-        align-items: center;
-        border-radius: 6px;
-    }
-    li.current .line {
-        --row-bg: var(--surface-hover);
-    }
-    .line:hover {
-        --row-bg: var(--surface-hover);
-        background: var(--row-bg);
-    }
-    .row {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        background: none;
-        border: none;
-        color: var(--text);
-        text-align: left;
-        padding: 0.4rem 0.5rem;
-        cursor: pointer;
-    }
-    /* a session being deleted: muted, and not to be opened */
-    li.deleting .row {
-        color: var(--text-muted);
-        cursor: default;
-    }
-    .title {
-        width: 100%;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-    /* a session's status, before its title: the accent pulsing while it
-       works, amber when a turn went wrong while the person was away,
-       green when one finished then */
-    .dot {
-        display: inline-block;
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        margin-right: 0.4rem;
-        vertical-align: 0.1em;
-    }
-    .dot.working {
-        background: var(--accent);
-        animation: pulse 1.2s ease-in-out infinite;
-    }
-    .dot.attention {
-        background: var(--caution);
-    }
-    .dot.unseen {
-        background: var(--success);
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .dot.working {
-            animation: none;
-        }
-    }
-    .when {
-        font-size: 0.75rem;
-        color: var(--text-muted);
-    }
-    /* A row's tools sit over the end of its title, not beside it:
-       hidden and click-through at rest, so the title has the row's
-       whole width and a click anywhere on it opens the session; shown
-       on hover, and on keyboard focus within the row. Keyboard focus,
-       not any focus: a click leaves the row's button focused, and
-       :focus-within would keep the tools over the title of the session
-       just opened. */
-    .tray {
-        position: absolute;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        display: flex;
-        align-items: center;
-        padding: 0 0.2rem 0 1.4rem;
-        border-radius: 0 6px 6px 0;
-        background: linear-gradient(to right, transparent, var(--row-bg) 1.1rem);
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity 0.15s;
-    }
-    .line:hover .tray,
-    .line:has(:focus-visible) .tray {
-        opacity: 1;
-        pointer-events: auto;
-    }
-    /* where there's no hovering (a touch screen), the tools stay, beside
-       the title */
-    @media (hover: none) {
-        .tray {
-            position: static;
-            padding-left: 0;
-            background: none;
-            opacity: 1;
-            pointer-events: auto;
-        }
-    }
-    .tool {
-        background: none;
-        border: none;
-        border-radius: 4px;
-        color: var(--text-muted);
-        cursor: pointer;
-        padding: 0.15rem 0.35rem;
-        font-size: 0.9rem;
-    }
-    .tool:hover {
-        color: var(--text);
-        background: var(--surface);
-    }
-    .tool.download {
-        font-size: 0.75rem;
-    }
     .menu {
         width: 100%;
         display: flex;
@@ -501,15 +321,6 @@
     .menu .danger {
         border-color: var(--error);
         color: var(--error);
-    }
-    input {
-        width: 100%;
-        background: var(--input-bg);
-        color: var(--text);
-        border: 1px solid var(--border);
-        border-radius: 4px;
-        padding: 0.35rem;
-        font: inherit;
     }
     .failed {
         color: var(--error);
@@ -540,9 +351,6 @@
     .attention span {
         color: var(--error);
         width: 100%;
-    }
-    .static {
-        cursor: default;
     }
     .small {
         background: var(--surface);

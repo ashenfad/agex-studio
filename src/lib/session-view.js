@@ -47,6 +47,19 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  */
 
 /**
+ * A turn as the chat follows it. `hold` is why a message can't go now,
+ * or empty.
+ * @typedef {Pick<import("./hub/spoke.svelte.js").Spoke,
+ *   "runs" | "ready" | "problem" | "busy" | "prompt" | "live" | "hold" | "watch" | "refresh" | "send" | "stop"
+ * >} ChatView
+ */
+
+/**
+ * What only a Hub's session has: `view` follows its turns, `replica` says
+ * its record is a copy to render passively, `configured` whether its
+ * model can be used, `interruption` what a turn cut short means there,
+ * and `offline` why the Hub can't be asked for anything, or empty.
+ *
  * @typedef {Pick<import("./session.svelte.js").ChatSession,
  *   "name" | "title" | "readonly" | "busy" | "folding" | "historyStamp" | "error" | "notice" |
  *   "draft" | "attached" | "sharedTabs" | "composerProblem" | "unsend" | "resume" | "abandon" |
@@ -54,9 +67,11 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  *   "readSchedules" | "readDefinition"
  * > & {
  *   can: Readonly<Abilities>,
+ *   view?(): ChatView,
  *   replica?: boolean,
  *   configured?: boolean,
  *   interruption?: string,
+ *   offline?: string,
  *   controlSchedule(spec: ScheduleSpec, action: "pause" | "resume" | "run" | "grant" | "revoke"): Promise<{ error?: string } | null | undefined>,
  * }} SessionView
  */

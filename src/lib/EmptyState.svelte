@@ -6,7 +6,7 @@
      */
     import { isConfigured, settingsStore } from './settings.js'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession, onSettings: () => void }} */
+    /** @type {{ session: import('./session-view.js').SessionView, onSettings: () => void }} */
     let { session, onSettings } = $props()
 
     const EXAMPLES = [
@@ -26,7 +26,10 @@
 </script>
 
 <div class="empty">
-    {#if !isConfigured($settingsStore)}
+    {#if session.configured === false}
+        <h2>This session needs a model</h2>
+        <div class="start"><button class="primary" onclick={onSettings}>Choose a model</button></div>
+    {:else if session.configured === undefined && !isConfigured($settingsStore)}
         <h1>agex studio</h1>
         <p class="lead">An AI agent in your browser tab. Ask it for an app, a chart, a report, and it builds it here, in a workspace of its own you can see, undo and share.</p>
         <ul>
@@ -46,7 +49,7 @@
                 <button onclick={() => use(text)}>{text}</button>
             {/each}
         </div>
-        <p class="muted small">Attach files with + (or drop them here). New to the studio? <a href="/docs/" target="_blank" rel="noreferrer">The docs</a>.</p>
+        <p class="muted small">{session.can.attach ? 'Attach files with + (or drop them here). ' : ''}New to the studio? <a href="/docs/" target="_blank" rel="noreferrer">The docs</a>.</p>
     {/if}
 </div>
 

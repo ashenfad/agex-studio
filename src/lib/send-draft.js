@@ -4,8 +4,8 @@ import { withAttachments, withShares } from "./notes.js";
 /**
  * Keep the originating composer even if selection changes during admission.
  * Only a confirmed refusal puts the text, files and shared tabs back.
- * @param {Pick<import("./hub/spoke.svelte.js").Spoke, "send">} spoke
- * @param {import("./session.svelte.js").ChatSession} session
+ * @param {Pick<import("./session-view.js").ChatView, "send">} spoke
+ * @param {import("./session-view.js").SessionView} session
  * @param {import("./shared-tabs.svelte.js").SharedTabs} shares
  */
 export async function sendDraft(spoke, session, shares) {

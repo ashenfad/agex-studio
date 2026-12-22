@@ -1,0 +1,35 @@
+<script>
+    /**
+     * One session: its chat, and the workbench beside it, split where the
+     * person drags it, as the page's layout has them.
+     */
+    import Chat from './Chat.svelte'
+    import { layout } from './layout.svelte.js'
+    import SplitPane from './SplitPane.svelte'
+    import Workbench from './Workbench.svelte'
+
+    /** @type {{ session: import('./session-view.js').SessionView, onSettings: () => void, asks?: import('svelte').Snippet, call?: import('svelte').Snippet }} */
+    let { session, onSettings, asks, call } = $props()
+
+    const narrow = $derived(layout.narrow)
+    const fullscreen = $derived(layout.fullscreen)
+</script>
+
+{#key session.name}
+    <SplitPane
+        single={!narrow && !layout.showApp && !fullscreen}
+        appOnly={fullscreen}
+        mobileView={fullscreen ? 'app' : layout.mobileView}
+    >
+        <Chat {session} {onSettings} {asks} />
+        {#snippet side()}
+            <Workbench
+                {session}
+                {fullscreen}
+                onFullscreen={(on) => (layout.fullscreen = on)}
+                onChat={narrow ? () => layout.show('chat') : undefined}
+                {call}
+            />
+        {/snippet}
+    </SplitPane>
+{/key}
