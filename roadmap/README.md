@@ -5,8 +5,8 @@ proposal lands, its durable parts move into [`docs/`](../docs/) (which
 documents how things work *today*) and the proposal is pruned or marked
 done.
 
-- [Scheduled delegation budgets](scheduled-delegation.md) would limit
-  unattended model use per occurrence and across repeated checks.
+- [Scheduled delegation budgets](scheduled-delegation.md): what the
+  limit of ten starts doesn't cover yet, chiefly cost.
 - [hub-ux.md](hub-ux.md): one Studio UI for this device and a paired
   Hub, in place of the separate connected view.
 - [rebuild.md](rebuild.md): the studio rebuilt on the new agex-ts (one

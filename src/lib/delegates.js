@@ -238,8 +238,9 @@ export async function cancelRunning(helper) {
 /**
  * What a runner needs from its host: the agent a delegate runs on, its
  * tools at a depth, who follows the run, how its tools' images are kept,
- * what a run holds while it goes (`hold`, its letting go returned), and
- * the database a scheduled one gets in place of its session's.
+ * what a run holds while it goes (`hold`, its letting go returned), the
+ * database a scheduled one gets in place of its session's, and the
+ * allowance its start comes out of.
  *
  * @typedef {{
  *   agent: (opts: { delegate: boolean, session: string, scheduled?: boolean }) => Agent,
@@ -249,6 +250,7 @@ export async function cancelRunning(helper) {
  *   media?: () => Pick<import("agex-ts").SessionOptions, "media">,
  *   hold?: () => () => void,
  *   scheduledDb?: () => import("@agex-ts/world").HostObject,
+ *   allowance?: import("./allowance.js").Allowance,
  * }} DelegateHost
  */
 
@@ -274,6 +276,8 @@ export class DelegateRunner {
         const scheduled = this.schedule !== null;
         signal.throwIfAborted();
         const agent = this.host.agent({ delegate: true, session, ...(scheduled && { scheduled }) });
+        // each ask, and each resume, before anything reaches the model
+        if (scheduled) this.host.allowance?.spend();
         const settings = this.ws.settings;
         const { profile } = settings;
         // A scheduled child can work with its files and the app database.

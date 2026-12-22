@@ -1,51 +1,5 @@
 import { Agent } from "agex-ts";
 
-// One instance per top-level session for the life of the Hub. Reserve a
-// start synchronously so a fire and an inbox wake can never spend it twice.
-export class Allowance {
-    #now;
-    #capacity;
-    #interval;
-    #left;
-    #nextAt = null;
-
-    constructor({ now = Date.now, capacity = 10, interval = 3_600_000 } = {}) {
-        if (!Number.isSafeInteger(capacity) || capacity < 1 ||
-            !Number.isSafeInteger(interval) || interval < 1) {
-            throw new RangeError("Expected a positive capacity and interval");
-        }
-        this.#now = now;
-        this.#capacity = this.#left = capacity;
-        this.#interval = interval;
-    }
-
-    #replenish(now) {
-        if (this.#nextAt === null || now < this.#nextAt) return;
-        const earned = 1 + Math.floor((now - this.#nextAt) / this.#interval);
-        this.#left = Math.min(this.#capacity, this.#left + earned);
-        this.#nextAt = this.#left === this.#capacity ? null : this.#nextAt + earned * this.#interval;
-    }
-
-    take() {
-        const now = this.#now();
-        this.#replenish(now);
-        if (!this.#left) return false;
-        this.#left--;
-        this.#nextAt ??= now + this.#interval;
-        return true;
-    }
-
-    heard() {
-        this.#left = this.#capacity;
-        this.#nextAt = null;
-    }
-
-    status() {
-        this.#replenish(this.#now());
-        return { left: this.#left, capacity: this.#capacity, nextAt: this.#nextAt };
-    }
-}
-
 // World owns the child branch, the per-occurrence scope and quiet answers.
 // Each new ask or resume enters run once. There are no child wake loops.
 export function scheduledRunner({ model, modelFor, compaction = null, allowance, hold }) {
@@ -71,7 +25,7 @@ export function scheduledRunner({ model, modelFor, compaction = null, allowance,
             // Inherit the home choice, with separate provider affinity
             // for the child. Pin it before opening the child branch.
             const agent = fixed ?? agentFor(modelFor(home.session, name));
-            if (!allowance(home.session).take()) throw new Error("Background start allowance exhausted");
+            allowance(home.session).spend();
             const child = await home.store.open(name, {
                 ...home.settings,
                 profile: { code, hostObjects: db ? { db } : {} },
