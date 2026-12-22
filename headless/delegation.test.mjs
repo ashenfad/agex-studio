@@ -1,0 +1,279 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Memory } from "@agex-ts/kvgit/backends/memory";
+import { Store, commandFactory } from "@agex-ts/world";
+import { ScriptedProvider } from "agex-ts";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { codeTasks } from "./delegation.mjs";
+import { DurableRequestLedger } from "./ledger.mjs";
+import { manageSessions } from "./manage.mjs";
+import { openSessions } from "./sessions.mjs";
+
+const step = o => ({ kind: "model", text: "", thinking: "", fail: "", tool_calls: [], input_tokens: 0, ...o });
+const shell = command => step({ tool_calls: [{ name: "terminal", args: { command } }] });
+const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
+
+const isDelegate = sent => sent.some(([role, text]) => role === "user" && text.includes("you are a delegate of"));
+/** What it was told, without its instructions. */
+const textOf = sent => sent.filter(([role]) => role !== "system").map(([, text]) => text).join("\n");
+const last = sent => sent.at(-1)[1];
+
+/** `respond` answers the session's requests and its delegates' alike. */
+async function fixture(respond, { store, left = 1, browser } = {}) {
+    const root = mkdtempSync(join(tmpdir(), "hub-delegates-"));
+    const ledger = new DurableRequestLedger(join(root, "admissions.sqlite"));
+    if (!store) {
+        store = await Store.open(new Memory());
+        await (await store.open("home")).close();
+    }
+    let paused = false;
+    const model = new ScriptedProvider(sent => respond(sent));
+    const background = {
+        paused: () => paused, now: Date.now,
+        allowance: () => ({ status: () => ({ left }), take: () => left > 0 && !!left--, heard() {} }),
+    };
+    const approvals = { sites: () => [], cancel() {}, tool: () => ({ name: "request_sites", description: "", parameters: {}, call: async () => ({ text: "", images: [], isError: false }) }) };
+    const studio = await openSessions({ store, model, runner, ledger, background, approvals, browser });
+    await studio.workspaces();
+    const chat = studio.opened("home");
+    let closed = false;
+    async function close() {
+        if (closed) return;
+        closed = true;
+        await studio.close();
+        ledger.close();
+        rmSync(root, { recursive: true, force: true });
+    }
+    onTestFinished(close);
+    return {
+        store, studio, chat, model, close, left: () => left, pause(value) { paused = value; },
+        send: text => { const id = crypto.randomUUID(); return ledger.run(id, { method: "send", name: "home", args: [text] }, () => studio.hub.sendTracked("home", text, id)); },
+        idle: () => vi.waitFor(() => { if (studio.busy()) throw new Error("busy"); }, 5000),
+        runs: () => chat.session.runs(),
+        list: () => chat.delegates.list(),
+    };
+}
+
+/** Asks a delegate, ends its turn, and reads the answer that wakes it. */
+const asks = answer => sent => {
+    if (isDelegate(sent)) return answer(sent);
+    if (last(sent).includes("delegate home.scout")) return step({ text: "The scout found three." });
+    if (textOf(sent).includes("home.scout")) return step({ text: "Waiting for the scout." });
+    return shell("ws-sessions ask --name scout 'Count them'");
+};
+
+it("wakes the session with a delegate's answer, and shows both at work", async () => {
+    const blocked = Promise.withResolvers();
+    const f = await fixture(asks(() => blocked.promise));
+    const seen = [];
+    f.chat.watch(update => seen.push(update));
+    await f.send("How many?");
+    await vi.waitFor(async () => expect(await f.list()).toMatchObject([{ name: "home.scout", task: "Count them", status: "running", unread: true, doing: "starting" }]));
+    await vi.waitFor(() => expect(f.chat.busy).toBe(false));
+    expect(f.studio.busy()).toBe(true);
+
+    const child = [];
+    const leave = f.chat.delegates.watch("home.scout", update => child.push(update));
+    expect(child[0].live.prompt).toContain("Count them");
+    f.pause(true);
+    blocked.resolve(step({ text: "Three." }));
+    await vi.waitFor(async () => expect(await f.runs()).toHaveLength(2), 5000);
+    await f.idle();
+    leave();
+    expect(child.at(-1)).toMatchObject({ type: "ended", status: "completed", reply: "Three." });
+
+    // Pausing background work leaves what the owner asked for alone.
+    expect(f.left()).toBe(1);
+    const woken = (await f.runs())[1];
+    expect(woken.messages[0].parts[0].text).toContain("Three.");
+    expect(woken.messages.at(-1).parts[0].text).toBe("The scout found three.");
+    expect(seen.some(update => update.prompt?.includes("[delegate home.scout"))).toBe(true);
+    expect(await f.list()).toMatchObject([{ status: "answered", unread: false, doing: null }]);
+
+    expect(await f.chat.delegates.runs("home.scout")).toHaveLength(1);
+    await expect(f.chat.delegates.runs("home")).rejects.toThrow("No such delegate");
+    await expect(f.chat.delegates.readFile("home.scout", "../x")).rejects.toThrow("relative");
+});
+
+it("stops the delegates a turn asked when that turn is stopped", async () => {
+    const f = await fixture(sent => isDelegate(sent) ? new Promise(() => {}) : shell("ws-sessions ask --wait --name scout 'Count them'"));
+    await f.send("How many?");
+    await vi.waitFor(async () => expect((await f.list())[0]?.status).toBe("running"));
+    f.studio.hub.stop("home");
+    await f.idle();
+    expect(await f.list()).toMatchObject([{ status: "killed" }]);
+    expect(await f.runs()).toHaveLength(1);
+});
+
+it("gives back the answers an undone turn read, and takes them again on redo", async () => {
+    const f = await fixture(asks(() => step({ text: "Three." })));
+    await f.send("How many?");
+    await vi.waitFor(async () => expect(await f.runs()).toHaveLength(2), 5000);
+    await f.idle();
+    const [first, woken] = await f.runs();
+    const inbox = f.chat.session.inbox;
+    const head = await f.chat.undo(woken.runId, async () => {});
+    expect((await inbox.pending()).map(note => note.label)).toEqual(["delegate home.scout"]);
+    // The owner is editing: nothing starts over them.
+    await f.chat.checkWake();
+    expect(await f.runs()).toHaveLength(1);
+    await f.chat.redo(head);
+    expect(await inbox.pending()).toEqual([]);
+    expect(await f.runs()).toHaveLength(2);
+    await f.chat.undo(first.runId, async () => {});
+    expect(await f.list()).toEqual([]);
+    expect(await inbox.pending()).toEqual([]);
+});
+
+it("leaves the delegates a restart lost for the owner", async () => {
+    const f = await fixture(asks(() => new Promise(() => {})));
+    await f.send("How many?");
+    await vi.waitFor(async () => expect((await f.list())[0]?.status).toBe("running"));
+    await vi.waitFor(() => expect(f.chat.busy).toBe(false));
+    await f.close();
+    const next = await fixture(asks(() => step({ text: "unused" })), { store: f.store });
+    await next.chat.checkWake();
+    expect(await next.runs()).toHaveLength(1);
+    expect((await next.list())[0].status).toMatch(/killed|lost/);
+});
+
+it("counts what a schedule's own delegates start against the session's allowance", async () => {
+    const f = await fixture(asks(() => step({ text: "Three." })), { left: 1 });
+    await f.chat.session.inbox.putSchedule("Time to count", { origin: "check", fire: "1", final: true });
+    await f.chat.checkWake();
+    await vi.waitFor(async () => expect((await f.list())[0]?.status).toBe("answered"), 5000);
+    await f.idle();
+    await f.chat.checkWake();
+    expect(f.left()).toBe(0);
+    expect(await f.runs()).toHaveLength(1);
+    expect(await f.list()).toMatchObject([{ unread: true }]);
+});
+
+it("runs agex.task from code on the model chosen now, but not from a schedule", async () => {
+    const TASK = "const f = agex.task({ name: 'say', instructions: 'Say it', params: {}, returns: { type: 'string' } })\nconsole.log(await f({}))";
+    const store = await Store.open(new Memory());
+    const model = new ScriptedProvider([step({ tool_calls: [{ name: "run_ts", args: { code: "await task.success('hi')" } }] }), step({ text: "done" })]);
+    const pick = vi.fn(() => model);
+    const agex = codeTasks(pick);
+    const profile = { hostObjects: { agex } };
+    const ws = await store.open("home", { profile });
+    const said = await ws.runCode(TASK);
+    expect(said.stdout + (said.error ?? "")).toContain("hi");
+    expect(pick).toHaveBeenCalled();
+    const fire = await store.open("home.fire-1", { profile: { ...profile, commands: { "ws-wake": commandFactory(() => async () => ({ exitCode: 0, stderr: "" })) } } });
+    const calls = pick.mock.calls.length;
+    const refused = await fire.runCode(TASK);
+    expect(JSON.stringify(refused)).toContain("doesn't run in a schedule's own command");
+    expect(pick.mock.calls).toHaveLength(calls);
+    await ws.close();
+    await fire.close();
+});
+
+it("gives a message sent mid-turn to the turn running, and one it missed a turn of its own", async () => {
+    const gates = [Promise.withResolvers(), Promise.withResolvers()];
+    let n = 0;
+    const f = await fixture(async sent => {
+        n++;
+        if (n === 1) { await gates[0].promise; return shell("echo one"); }
+        if (n === 2) { await gates[1].promise; return step({ text: "First done." }); }
+        return step({ text: `Heard: ${last(sent)}` });
+    });
+    await f.send("Start");
+    const early = await f.send("Also this");
+    expect(early).toEqual({ type: "queued", id: expect.stringMatching(/^q\./) });
+    expect((await f.chat.activity()).queued).toEqual([{ id: early.id, text: "Also this" }]);
+    const unwanted = await f.send("Never mind");
+    expect(await f.chat.withdraw(unwanted.id)).toBe(true);
+    expect(await f.chat.withdraw(unwanted.id)).toBe(false);
+    gates[0].resolve();
+    await vi.waitFor(() => expect(n).toBe(2));
+    expect((await f.chat.activity()).queued).toEqual([]);
+    expect(textOf(f.model.seen[1].map(m => [m.role, m.parts.map(p => p.text ?? p.content ?? "").join()]))).toContain("Also this");
+    await f.send("Too late for that turn");
+    gates[1].resolve();
+    await vi.waitFor(async () => expect(await f.runs()).toHaveLength(2), 5000);
+    await f.idle();
+    const [first, second] = await f.runs();
+    expect(JSON.stringify(first)).not.toContain("Never mind");
+    expect(second.messages[0].parts[0].text).toBe("Too late for that turn");
+    expect((await f.chat.activity()).queued).toEqual([]);
+});
+
+it("keeps a message for the owner's next one once the turn is stopped", async () => {
+    const f = await fixture(sent => last(sent).includes("Go on") ? step({ text: textOf(sent) }) : new Promise(() => {}));
+    await f.send("Start");
+    await f.send("And this");
+    f.studio.hub.stop("home");
+    await f.idle();
+    await f.chat.checkWake();
+    expect(await f.runs()).toHaveLength(1);
+    expect((await f.chat.activity()).queued).toMatchObject([{ text: "And this" }]);
+    await f.send("Go on");
+    await f.idle();
+    expect(JSON.stringify((await f.runs())[1].messages[0])).toMatch(/And this.*Go on/);
+    expect((await f.chat.activity()).queued).toEqual([]);
+});
+
+it("clears a delegate a day idle, but not what the trash holds or an answer nobody read", async () => {
+    const f = await fixture(asks(() => step({ text: "Three." })));
+    await f.send("How many?");
+    await vi.waitFor(async () => expect(await f.runs()).toHaveLength(2), 5000);
+    await f.idle();
+    let binned = ["home"];
+    const trash = { names: () => binned, has: name => binned.includes(name) };
+    const day = async () => {
+        vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: Date.now() + 25 * 3_600_000 });
+        const { close } = manageSessions({ store: f.store, studio: f.studio, trash, clock: { busy: false } });
+        try { vi.advanceTimersByTime(3_600_000); await close(); } finally { vi.useRealTimers(); }
+    };
+    await day();
+    expect(await f.store.exists("home.scout")).toBe(true);
+    binned = [];
+    await f.chat.undo((await f.runs())[1].runId, async () => {});
+    await day();
+    expect(await f.store.exists("home.scout")).toBe(true);
+    await f.chat.session.inbox.retire((await f.chat.session.inbox.pending()).map(note => note.id));
+    await day();
+    expect(await f.store.exists("home.scout")).toBe(false);
+    expect(await f.store.exists("home")).toBe(true);
+    expect(await f.list()).toMatchObject([{ status: "expired" }]);
+});
+
+it("lets a schedule run past a message a restart found", async () => {
+    const store = await Store.open(new Memory());
+    const ws = await store.open("home");
+    await ws.inbox().put("Left over");
+    await ws.close();
+    const f = await fixture(() => step({ text: "Checked." }), { store });
+    await f.chat.checkWake();
+    expect(await f.runs()).toEqual([]);
+    await f.chat.session.inbox.putSchedule("Time to check", { origin: "check", fire: "1", final: true });
+    await f.chat.checkWake();
+    await f.idle();
+    expect(JSON.stringify((await f.runs())[0].messages[0])).toContain("Time to check");
+    expect(f.left()).toBe(0);
+});
+
+it("moves a long call to the background once the owner writes, and hears how it ended", async () => {
+    const slept = Promise.withResolvers();
+    const nap = { name: "nap", description: "Sleep", parameters: { type: "object" }, detachable: true, summary: () => "a nap",
+        call: async () => { await slept.promise; return { text: "slept", images: [], isError: false }; } };
+    const f = await fixture(sent => {
+        const said = textOf(sent);
+        if (said.includes("slept")) return step({ text: "It slept." });
+        if (said.includes("What's taking so long?")) return step({ text: "It's still going." });
+        return step({ tool_calls: [{ name: "nap", args: {} }] });
+    }, { browser: { tools: () => [nap] } });
+    await f.send("Sleep");
+    await vi.waitFor(async () => expect((await f.chat.calls.calls()).some(row => row.state === "running")).toBe(true));
+    await f.send("What's taking so long?");
+    await vi.waitFor(async () => expect((await f.chat.activity()).background).toMatchObject([{ tool: "nap", summary: "a nap" }]), 8000);
+    await vi.waitFor(() => expect(f.chat.busy).toBe(false));
+    expect(await f.studio.idle()).toBe(false);
+    slept.resolve();
+    await vi.waitFor(async () => { await f.chat.checkWake(); expect(await f.runs()).toHaveLength(2); }, 8000);
+    await f.idle();
+    expect((await f.runs())[1].messages.at(-1).parts[0].text).toBe("It slept.");
+    expect(await f.studio.idle()).toBe(true);
+}, 20000);

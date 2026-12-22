@@ -4,11 +4,11 @@
  * peer. Never accept a port from an arbitrary page or app preview.
  */
 export const VERSION = 1;
-export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage", "apps"]);
+export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage", "apps", "activity"]);
 
 /** Added since the first v1 Spokes, which reject a welcome naming any
  *  capability they don't know. Offered only to one that says it does. */
-export const LATER = Object.freeze(["models", "manage", "apps"]);
+export const LATER = Object.freeze(["models", "manage", "apps", "activity"]);
 
 /** @param {unknown} value @returns {value is string} */
 export function identifier(value) {
@@ -90,6 +90,12 @@ const operations = {
     restoreSession: ["manage", 0, true],
     emptyTrash: ["manage", 1, true],
     appPort: ["apps", 1, false],
+    activity: ["activity", 0, false],
+    withdraw: ["activity", 1, true],
+    stopCall: ["activity", 1, true],
+    delegateRuns: ["activity", 1, false],
+    delegateFile: ["activity", 2, false],
+    watchDelegate: ["activity", 1, false],
 };
 
 /** About the Hub rather than one session. */
@@ -97,6 +103,10 @@ const GLOBAL = ["listSessions", "replicaRoster", "replicaRead", "replicaCancel",
 
 /** @param {unknown} name */
 const sessionName = (name) => identifier(name) && !/[.@/]/.test(name);
+
+/** One of session `name`'s own delegates, not a delegate's.
+ *  @param {string} name @param {unknown} child */
+const delegateOf = (name, child) => identifier(child) && child.startsWith(name + ".") && sessionName(child.slice(name.length + 1));
 
 /** A call ID routes a reply on this port. A request ID names a single
  *  mutation across ports. The session is scoped to the negotiated Hub.
@@ -118,6 +128,7 @@ export function checkCall(peer, call) {
         (typeof arg !== "string" || !/^[a-f0-9]{40}$/.test(arg)))) throw new Error("Invalid replica hash");
     if ((method === "replicaRead" || method === "replicaCancel") && !identifier(args[0])) throw new Error("Invalid replica cursor");
     if (method === "appPort" && args[0] !== "" && !/^db-[a-f0-9]{16}$/.test(args[0])) throw new Error("Invalid database");
+    if (["delegateRuns", "delegateFile", "watchDelegate"].includes(method) && !delegateOf(name, args[0])) throw new Error("Invalid delegate");
     if (method === "emptyTrash") {
         if (!Array.isArray(args[0]) || !args[0].every(sessionName)) throw new Error("invalid session name");
     } else if (method === "watch") {

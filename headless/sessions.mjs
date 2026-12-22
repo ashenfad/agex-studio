@@ -1,15 +1,20 @@
 // The same world, conversation format and turn events as Local Studio.
 // No DOM, Spoke lifetime or ambient Node execution.
 import { Wake } from "@agex-ts/world";
-import { Agent, RunStream, ScriptedProvider, Session, readRuns } from "agex-ts";
+import { AGEX_GUIDE, Agent, RunStream, ScriptedProvider, Session, readRuns } from "agex-ts";
+import { DelegateAnswers } from "../src/lib/delegate-answers.js";
+import { DELEGATE_TOOL_CALLS, WAKES, delegationOptions } from "../src/lib/delegates.js";
 import { sessionSummary } from "../src/lib/hub/contract.js";
 import { metaOf, newName, PLANE, settleFork } from "../src/lib/store.js";
 import { snapshotBranch } from "../src/lib/snapshot.js";
 import { VARIABLES_KEY, variablesOf } from "../src/lib/variables.js";
+import { DEFAULTS } from "../src/lib/settings.js";
 import { hubPrimer, hubProfile } from "./agent.mjs";
+import { Delegates, codeTasks } from "./delegation.mjs";
 
 const prefix = "studio/checkpoints/";
 const TITLE_LIMIT = 200;
+const isScheduled = note => !!(note.hold && note.origin);
 const encode = value => new TextEncoder().encode(JSON.stringify(value));
 const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
 
@@ -40,10 +45,22 @@ class Chat {
     #bindModel;
     #modelReady;
     #waiting = false;
+    /** Turns its delegates' answers may still start by themselves: none
+     *  until a turn runs, so a Hub that restarts leaves them for the
+     *  owner, as it does a turn cut short. */
+    #answerWakes = 0;
+    /** Whether messages left waiting may start a turn: not ones a
+     *  restart found, which go with the owner's next message. */
+    #heard = false;
+    /** No owner has spoken since a schedule woke it, so what its
+     *  delegates' answers start is background work too. */
+    #unattended = false;
     /** What the last undo took away, while nothing has followed it. */
     #undone = null;
 
-    constructor(ws, session, calls, ledger, background, { bindModel, modelReady } = {}) {
+    constructor(ws, session, calls, ledger, background, { bindModel, modelReady, delegates, answers } = {}) {
+        this.delegates = delegates;
+        this.answers = answers;
         this.#bindModel = bindModel;
         this.#modelReady = modelReady;
         this.#background = background;
@@ -78,12 +95,20 @@ class Chat {
         if (!turn.runId) {
             this.ledger.bindRun(turn.requestId, snapshot.runId);
             turn.runId = snapshot.runId;
-            if (!turn.woken && turn.resumeId === undefined) {
-                this.#wake.heard();
-                this.#background?.allowance(this.ws.session).heard();
-            }
+            if (turn.woken === "schedule") this.#unattended = true;
+            else if (!turn.woken) this.#spoke({ resumed: turn.resumeId !== undefined });
             turn.admitted.resolve({ type: "started", runId: snapshot.runId });
         }
+    }
+
+    /** The owner is here: what may start by itself starts afresh. */
+    #spoke({ resumed = false } = {}) {
+        this.#heard = true;
+        this.#answerWakes = WAKES;
+        this.#unattended = false;
+        if (resumed) return;
+        this.#wake.heard();
+        this.#background?.allowance(this.ws.session).heard();
     }
 
     async recover({ requestId, snapshot, notes }) {
@@ -156,9 +181,13 @@ class Chat {
     async undo(runId, check) {
         const head = await this.hold(async () => {
             await check(this.ws);
-            if (!(await this.session.runs()).some(run => run.runId === runId)) throw new Error("Unknown run");
+            const runs = await this.session.runs();
+            const at = runs.findIndex(run => run.runId === runId);
+            if (at < 0) throw new Error("Unknown run");
             const turn = await this.ws.plane(PLANE).get("turns/" + runId);
             if (!turn?.before) throw new Error("This turn’s starting point isn’t recorded, so it can’t be undone.");
+            // Before the checkout, so nothing they started lands on what it puts back.
+            await this.answers.unsay(runs.slice(at));
             const from = this.ws.head;
             await this.#checkout(turn.before);
             this.#undone = { from, at: this.ws.head };
@@ -174,6 +203,8 @@ class Chat {
             const undone = this.#undone;
             if (!undone || undone.at !== head || this.ws.head !== head) throw new Error("There’s nothing to redo. The session has moved on.");
             await this.#checkout(undone.from);
+            // The turns brought back read the answers their undo gave back.
+            await this.answers.takeBack();
             this.#undone = null;
             return this.ws.head;
         });
@@ -204,45 +235,127 @@ class Chat {
     }
 
     async #checkWake() {
-        const { allowance, paused } = this.#background;
         const name = this.ws.session;
         const generation = this.#generation;
-        if (paused() || !allowance(name).status().left) return;
         // Each wake is a durable admission. Without a provider, every tick
         // would record another one that can only fail. The note waits.
         const ready = this.#modelReady?.() ?? true;
         if (ready) this.#waiting = false;
         const decision = await this.#wake.next(this.session.inbox);
-        if (decision.kind !== "woken" || !decision.notes.some(note => note.hold && note.origin)) return;
+        if (decision.kind !== "woken" && decision.kind !== "message") return;
+        // A message a restart found starts nothing, and holds up nothing.
+        const why = decision.kind === "message" && this.#mayStart("message") ? "message"
+            : decision.notes.some(isScheduled) && this.#mayStart("schedule") ? "schedule" : "answer";
+        if (!this.#mayStart(why) || why === "answer" && !decision.notes.some(note => note.kind !== "principal" && !isScheduled(note))) return;
         if (!ready) {
-            if (!this.#waiting) console.warn(`${name}: scheduled notes are waiting. The selected model is unavailable.`);
+            if (!this.#waiting) console.warn(`${name}: notes are waiting. The selected model is unavailable.`);
             this.#waiting = true;
             return;
         }
         if (generation !== this.#generation || this.#closing || this.#blocked) return;
         if ((await this.session.runs()).at(-1)?.status === "interrupted") return;
-        if (generation !== this.#generation || this.#closing || this.#blocked || paused()) return;
+        if (generation !== this.#generation || this.#closing || this.#blocked || !this.#mayStart(why)) return;
         const id = "wake-" + crypto.randomUUID();
         return this.ledger.run(id, { method: "wake", name, args: decision.notes.map(n => n.id) }, () => {
             if (generation !== this.#generation || this.#closing || this.#blocked) return;
-            return this.start(id, "(scheduled wake)", undefined, true);
+            return this.#start({ requestId: id, prompt: "", ...(why === "message" ? { waiting: decision } : { woken: why }) });
         });
     }
 
-    start(requestId, prompt, resumeId, woken = false) {
+    /** Whether a turn nobody sent may start now. Schedules draw on the
+     *  session's allowance, and stop while background work is paused. The
+     *  answers to what an owner's turn asked have their own few. */
+    #mayStart(why) {
+        if (why === "message") return this.#heard;
+        const { allowance, paused } = this.#background;
+        if (why === "answer" && !this.#unattended) return this.#answerWakes > 0;
+        return (why === "schedule" || this.#unattended) && !paused() && allowance(this.ws.session).status().left > 0;
+    }
+
+    #takeStart(why) {
+        if (!this.#mayStart(why)) return false;
+        if (why === "answer" && !this.#unattended) return --this.#answerWakes >= 0;
+        return this.#background.allowance(this.ws.session).take();
+    }
+
+    start(requestId, prompt, resumeId) {
+        if (this.#active && !this.#active.held && resumeId === undefined && !this.#blocked && !this.#closing) return this.#queue(requestId, prompt);
+        return this.#start({ requestId, prompt, resumeId });
+    }
+
+    /** A message for the turn running: it rides the next tool result, or
+     *  starts a turn of its own once that one ends. */
+    async #queue(requestId, prompt) {
+        const note = await this.session.inbox.put(prompt, { id: "q." + requestId });
+        this.#spoke();
+        // The turn may have ended meanwhile.
+        this.#recheck();
+        return { type: "queued", id: note.id };
+    }
+
+    /** Messages a stopped turn or a restart left, taken from the inbox. */
+    async #takeMessages() {
+        const { inbox } = this.session;
+        const texts = [];
+        for (const note of await inbox.pending()) {
+            if (note.kind === "principal" && await inbox.withdraw(note.id)) texts.push(note.text);
+        }
+        return texts;
+    }
+
+    #recheck() {
+        this.checkWake()?.catch(error => console.warn("Hub inbox check failed", this.ws.session, error));
+    }
+
+    /** What the owner sees of it beside the turn: its delegates, the calls
+     *  running on in the background, and messages the agent hasn't read. */
+    async activity() {
+        const [delegates, pending, background] = await Promise.all([this.delegates.list(), this.session.inbox.pending(), this.#backgroundCalls()]);
+        return {
+            delegates,
+            background: background.map(({ id, tool, summary, started }) => ({ id, tool, summary, started })),
+            queued: pending.filter(note => note.kind === "principal").map(({ id, text }) => ({ id, text })),
+        };
+    }
+
+    async #backgroundCalls() {
+        return (await this.calls.calls()).filter(row => row.detached && row.state === "running" && row.child === null);
+    }
+
+    /** Take back a message the agent hasn't read: whether it still could. */
+    async withdraw(id) {
+        const mine = (await this.session.inbox.pending()).some(note => note.id === id && note.kind === "principal");
+        return mine && this.session.inbox.withdraw(id);
+    }
+
+    async stopCall(id) {
+        if ((await this.#backgroundCalls()).some(row => row.id === id)) await this.calls.kill(id);
+    }
+
+    /** Whether anything but a turn here may still write to the store. */
+    async working() { return this.delegates.busy || (await this.#backgroundCalls()).length > 0; }
+
+    /** `woken`: what starts it when nobody sent it, a "schedule" or an
+     *  "answer". It opens with the notes, told once they're delivered.
+     *  `waiting` is the inbox's word on messages to open with. */
+    #start({ requestId, prompt, resumeId, woken = null, waiting = null }) {
         if (this.#blocked) throw new Error("Restart the Hub to reconcile the last turn");
         if (this.#active) return { type: "not-sent", message: "Session busy" };
         this.#generation++;
-        const turn = { requestId, prompt, resumeId, woken, notes: [], admitted: Promise.withResolvers() };
+        const turn = { requestId, prompt, resumeId, woken, waiting, notes: [], admitted: Promise.withResolvers() };
         this.#active = turn;
         turn.done = this.#run(turn);
         return turn.admitted.promise;
     }
 
     async #run(turn) {
-        const { prompt, resumeId, admitted, woken } = turn;
+        const { resumeId, admitted, woken, waiting } = turn;
+        let { prompt } = turn;
+        /** Messages that waited for this one, which they open. */
+        let waited = [];
         const unlisten = this.session.inbox.listen(notes => {
-            for (const note of notes) if (note.hold && note.origin) turn.notes.push(note.id);
+            for (const note of notes) turn.notes.push(note.id);
+            if (woken && turn.live && !turn.live.prompt) turn.live.prompt = turn.opening = this.session.inbox.render(notes);
         });
         try {
             const last = (await this.session.runs()).at(-1);
@@ -255,11 +368,23 @@ class Chat {
             // Bind once for all model calls in this run. An unavailable
             // selection must leave the inbox and wake allowance intact.
             if (this.#bindModel) this.session = this.#bindModel();
-            if (woken && (this.#background.paused() || !this.#background.allowance(this.ws.session).take())) {
+            if (woken && !this.#takeStart(woken)) {
                 admitted.resolve({ type: "not-sent", message: "Background work is paused or out of starts" });
                 return;
             }
+            if (waiting) {
+                [prompt] = await this.#wake.take(this.session.inbox, waiting);
+                if (!prompt) {
+                    admitted.resolve({ type: "not-sent", message: "The message was taken back" });
+                    return;
+                }
+            }
+            if (!woken && !waiting && resumeId === undefined) {
+                waited = await this.#takeMessages();
+                prompt = [...waited, prompt].join("\n\n");
+            }
             turn.live = { prompt, events: [] };
+            this.answers.begin();
             this.#emit({ type: "started", prompt });
             const onEvent = event => {
                 if (event.kind === "RunStarted" && resumeId === undefined) {
@@ -271,11 +396,15 @@ class Chat {
                         title: meta.title || prompt.slice(0, 80) });
                 }
                 turn.live.events.push(event);
-                this.#emit({ type: "event", event });
+                const { opening } = turn;
+                turn.opening = undefined;
+                this.#emit({ type: "event", event, ...(opening !== undefined && { prompt: opening }) });
             };
             const input = woken ? { wake: true } : resumeId === undefined ? { prompt } : { resume: true };
             const result = await new RunStream(this.session, { ...input, onEvent }).wait();
-            await this.#wake.ended(result.status, { woken });
+            // Answers a call took from the inbox, when a stop cut off its result.
+            if (result.status !== "completed") await this.answers.handBack(await this.session.runs(), result.status);
+            await this.#wake.ended(result.status, { woken: !!woken });
             // The final workspace commit wins if we die before cleanup.
             await this.kv.remove(this.key);
             admitted.resolve({ type: "error", message: result.message ?? "Turn ended before checkpoint" });
@@ -289,7 +418,11 @@ class Chat {
             }
         } finally {
             unlisten();
+            // It never began, so what waited waits on.
+            if (!turn.runId) for (const text of waited) await this.session.inbox.put(text).catch(error => console.warn("Hub message not kept", this.ws.session, error));
             this.#active = null;
+            // For answers that landed after its last tool call.
+            this.#recheck();
         }
     }
 
@@ -298,6 +431,8 @@ class Chat {
         this.session.cancel();
         await this.#checking?.catch(() => {});
         await this.#active?.done?.catch(() => {});
+        for (const { id } of await this.#backgroundCalls()) await this.calls.kill(id).catch(() => {});
+        await this.delegates.close();
         await this.session.close();
         this.calls.close();
         await this.ws.close();
@@ -314,7 +449,9 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
 
     async function create(name) {
         if (name.includes(".") || !await store.exists(name)) throw new Error("No such session");
-        const profile = hubProfile({ worker, db: apps?.dbHost(name), hold: background?.hold });
+        // The model as it's chosen when each call goes.
+        const agex = codeTasks(() => modelFor ? modelFor(name, `${name}:tasks`) : model);
+        const profile = hubProfile({ worker, db: apps?.dbHost(name), agex, hold: background?.hold });
         const ws = await store.open(name, { profile });
         const calls = store.calls(name);
         try {
@@ -322,17 +459,42 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             await calls.reconcile();
             const sites = () => [...allowedSites, ...approvals.sites(name)];
             // What an app under test reaches, as in its preview.
-            const reach = {
+            const reach = ws => ({
                 database: options => apps.testCopy(name, options),
                 task: (call, options) => appAgent.task(name, call, { ...options, prompt: false }),
                 model: (call, options) => appAgent.model(name, call, { ...options, prompt: false }),
                 variables: async () => variablesOf(await ws.plane(PLANE).get(VARIABLES_KEY)),
+            });
+            // A delegate tests its own app and browses in tabs of its own,
+            // on the sites its session may see. It can't ask the owner.
+            const toolsFor = (ws, asks) => browser
+                ? [...browser.tools({ ws, allowedSites: sites, reach: reach(ws), asks }), approvals.tool(ws.session)] : [];
+            const tools = toolsFor(ws, approvals);
+            const inbox = ws.inbox();
+            // Each command and code call runs on a fork of the session, landed
+            // when it ends, so one can go on in the background.
+            const toolOptions = {
+                vision: true, codePrimer: AGEX_GUIDE, calls: "fork",
+                ...delegationOptions(name, () => hub.listSessions(), DEFAULTS.retentionHours),
             };
-            const tools = browser ? [...browser.tools({ ws, allowedSites: sites, reach, asks: approvals }), approvals.tool(name)] : [];
+            const answers = new DelegateAnswers(name, () => ({ ws, inbox, calls }));
+            const delegatePrimer = hubPrimer(profile, tools, { delegate: true });
+            const delegates = new Delegates({
+                ws, inbox, calls, toolOptions, tools: child => toolsFor(child),
+                agent: child => new Agent({
+                    model: modelFor ? modelFor(name, child) : model, settings: { maxTokens: 16000 },
+                    primer: delegatePrimer, compaction, maxToolCalls: DELEGATE_TOOL_CALLS,
+                }),
+                onCollect: answer => answers.collect(answer),
+                onAnswer: () => chats.get(name)?.checkWake(),
+            });
             // agex sessions share the workspace, inbox and call table
             // between agents. Close only when the workspace is done.
             const options = {
-                inbox: ws.inbox(), tools, toolOptions: { vision: true, detach: false },
+                inbox, tools, sessions: delegates.helper,
+                // Once the owner writes, a long call runs on in the background,
+                // and its end, a note, wakes the session as an answer does.
+                toolOptions: { ...toolOptions, detach: true, wakes: true },
                 checkpoint: snapshot => chat.checkpoint(snapshot),
             };
             const primer = hubPrimer(profile, tools);
@@ -342,7 +504,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             const agent = agentFor(modelFor ? new ScriptedProvider([]) : model);
             const bindModel = modelFor ? () => agentFor(modelFor(name, name)).session(ws, options) : null;
             const chat = new Chat(ws, agent.session(ws, options), calls, ledger, background, {
-                bindModel, modelReady: modelReady && (() => modelReady(name)),
+                bindModel, modelReady: modelReady && (() => modelReady(name)), delegates, answers,
             });
             chats.set(name, chat);
             return chat;
@@ -397,6 +559,16 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             chat(name).session.cancel();
             approvals.cancel(name);
         },
+    };
+
+    // What goes on beside a session's turn (`port-host.js`).
+    const activity = {
+        activity: name => chat(name).activity(),
+        withdraw: (name, id) => chat(name).withdraw(id),
+        stopCall: (name, id) => chat(name).stopCall(id),
+        delegateRuns: (name, child) => chat(name).delegates.runs(child),
+        delegateFile: (name, child, path) => chat(name).delegates.readFile(child, path),
+        watchDelegate: (name, child, listener) => chat(name).delegates.watch(child, listener),
     };
 
     /** @param {string} name */
@@ -515,8 +687,13 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
         throw error;
     }
     return {
-        hub, workspaces, opened: name => chats.get(name), beingDeleted: name => !!trash?.has(name), close,
-        busy: () => [...chats.values()].some(chat => chat.busy),
+        hub, activity, workspaces, opened: name => chats.get(name), beingDeleted: name => !!trash?.has(name), close,
+        busy: () => [...chats.values()].some(chat => chat.busy || chat.delegates.busy),
+        /** Also counts calls running on in the background. */
+        idle: async () => {
+            if ([...chats.values()].some(chat => chat.busy)) return false;
+            return !(await Promise.all([...chats.values()].map(chat => chat.working()))).some(Boolean);
+        },
         summary, start, rename, fork, retire, erase, known,
     };
 }

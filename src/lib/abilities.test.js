@@ -17,7 +17,7 @@ const listed = (profile, tools) => ({
 });
 const sorted = (lists) => Object.fromEntries(Object.entries(lists).map(([kind, names]) => [kind, [...names].sort()]));
 
-const profile = hubProfile({ worker: {}, db: {}, hold: () => null });
+const profile = hubProfile({ worker: {}, db: {}, agex: {}, hold: () => null });
 const tools = [...createManagedBrowser().tools({ ws: null }), new SiteApprovals().tool("home")];
 
 it("local Studio's agent has everything listed", () => {
@@ -37,8 +37,9 @@ it("the Hub's agent is told of what it has, and of nothing it lacks but as lacki
     expect(text).toContain("Read the interactive-app skill");
     expect(text).toContain("await db.query(sql, params?)");
     expect(text).toContain("They run on this Hub");
+    expect(text).toContain("ws-sessions ask --name scout");
     const [has, lacks] = text.split("Here you don't have:");
-    expect(has).not.toMatch(/web\.search|media\.image|pdf\.|request_secret|set_variables|ws-git|Studio tab|db\.restore/);
+    expect(has).not.toMatch(/web\.search|media\.image|pdf\.|request_secret|set_variables|Studio tab|db\.restore/);
     for (const { say } of HUB_LACKS) if (say) expect(lacks).toContain(say);
     const skills = Object.fromEntries(profile.skills.map((skill) => [skill.name, skill.files["SKILL.md"]]));
     expect(skills["interactive-app"]).not.toMatch(/<!--\/?(tab|hub)-->|live: true|esbuild app\/index\.jsx/);

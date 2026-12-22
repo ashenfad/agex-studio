@@ -7,11 +7,13 @@ import { LATER, VERSION, checkCall, negotiate } from "./protocol.js";
 
 /** @typedef {import("./journal.js").Frame} Frame */
 /** @typedef {import("./contract.js").Observation} Observation */
-/** @typedef {{name: string, listener: (update: Observation) => void, resume?: (error?: Error) => void, cursor: import("./journal.js").Cursor | null}} Watch */
+/** @typedef {{name: string, listener: (update: Observation) => void, resume?: (error?: Error) => void, cursor: import("./journal.js").Cursor | null, delegate?: string}} Watch
+ *  `delegate`: one of the session's, watched in its place. */
 /** @typedef {import("./contract.js").Hub} Hub */
 /** @typedef {ReturnType<typeof import("./workspace.js").workspaceActions>} Workspace */
 /** @typedef {ReturnType<typeof import("./controls.js").controlActions>} Controls */
 /** @typedef {import("./port-host.js").Manage} Manage */
+/** @typedef {import("./port-host.js").Activity} Activity */
 
 /** @typedef {{
  *   providers: {id: string, label: string, models: string[]}[],
@@ -149,8 +151,10 @@ export class RemoteHub {
         if (!view) return;
         const runId = frame.cursor?.runId;
         const active = frame.type === "reset" ? frame.live : frame.update.type !== "ended";
-        if (runId && active) this.#runs.set(view.name, runId);
-        else this.#runs.delete(view.name);
+        if (view.delegate === undefined) {
+            if (runId && active) this.#runs.set(view.name, runId);
+            else this.#runs.delete(view.name);
+        }
         try {
             view.listener(frame.type === "reset" ? { type: "snapshot", live: frame.live } : frame.update);
             view.cursor = frame.cursor;
@@ -162,7 +166,8 @@ export class RemoteHub {
 
     /** @param {string} id @param {Watch} view */
     #subscribe(id, view) {
-        return this.#call("watch", view.name, [view.cursor], undefined, id);
+        return view.delegate === undefined ? this.#call("watch", view.name, [view.cursor], undefined, id)
+            : this.#call("watchDelegate", view.name, [view.delegate], undefined, id);
     }
 
     /** @param {Watch} view @param {Error} [error] */
@@ -177,16 +182,21 @@ export class RemoteHub {
     /** @param {string} id @param {Watch} view @param {Error} error */
     #unavailable(id, view, error) {
         if (!this.#watches.delete(id)) return;
-        this.#runs.delete(view.name);
+        if (view.delegate === undefined) this.#runs.delete(view.name);
         if (view.resume) this.#resume(view, error);
         else console.warn("watch failed", error);
     }
 
     /** @param {string} name @param {(update: Observation) => void} listener @param {(error?: Error) => void} [resume] */
     watch(name, listener, resume) {
+        return this.#watch({ name, listener, resume, cursor: null });
+    }
+
+    /** @param {Watch} view */
+    #watch(view) {
         if (!this.#peer?.capabilities.includes("turns")) throw new Error("turns unavailable");
+        const { name } = view;
         const id = crypto.randomUUID();
-        const view = { name, listener, resume, cursor: null };
         this.#watches.set(id, view);
         const port = this.#port;
         this.#subscribe(id, view).catch((error) => {
@@ -365,6 +375,30 @@ export class RemoteHub {
             channels.drop(id);
             throw error;
         }
+    }
+
+    /** What goes on beside session `name`'s turn.
+     * @param {string} name @returns {ReturnType<Activity["activity"]>} */
+    activity(name) { return this.#call("activity", name); }
+    /** Take back a message the agent hasn't read: whether it still could.
+     * @param {string} name @param {string} note @param {string} [id] @returns {ReturnType<Activity["withdraw"]>} */
+    withdraw(name, note, id = crypto.randomUUID()) { return this.#call("withdraw", name, [note], id); }
+    /** Stop a call running on in the background.
+     * @param {string} name @param {string} row @param {string} [id] @returns {ReturnType<Activity["stopCall"]>} */
+    stopCall(name, row, id = crypto.randomUUID()) { return this.#call("stopCall", name, [row], id); }
+    /** @param {string} name @param {string} child @param {string} path @returns {ReturnType<Activity["delegateFile"]>} */
+    delegateFile(name, child, path) { return this.#call("delegateFile", name, [child, path]); }
+
+    /** Session `name`'s delegates, to read and follow as sessions are.
+     * @param {string} name @returns {Pick<Hub, "getRuns" | "watch" | "send" | "stop">} */
+    delegatesOf(name) {
+        const refuse = () => { throw new Error("A delegate takes no messages."); };
+        return {
+            getRuns: (child) => this.#call("delegateRuns", name, [child]),
+            watch: (delegate, listener, resume) => this.#watch({ name, delegate, listener, resume, cursor: null }),
+            send: async () => refuse(),
+            stop: async () => refuse(),
+        };
     }
 
     /** @param {string} name @returns {ReturnType<Controls["approvals"]>} */

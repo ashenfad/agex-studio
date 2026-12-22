@@ -1,7 +1,8 @@
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store } from "@agex-ts/world";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { keepEvent, openings, turnSoFar } from "./delegation.svelte.js";
+import { keepEvent } from "./delegates.js";
+import { openings, turnSoFar } from "./delegation.svelte.js";
 import { ChatSession } from "./session.svelte.js";
 
 const NAME = "s1.scout";

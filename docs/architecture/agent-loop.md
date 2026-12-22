@@ -4,6 +4,8 @@ A turn, from the composer to the stored run. The loop itself is
 agex-ts's (`Agent`, `Session`); this is what the studio gives it and
 how it shows what comes back. The code is `ChatSession` in
 `session.svelte.js`, `model.js`, `primer.js` and `delegation.svelte.js`.
+The Hub's is `Chat` in `headless/sessions.mjs`, which shares the
+delegate runner (`delegates.js`) and their answers (`delegate-answers.js`).
 
 ## A turn
 
@@ -274,7 +276,8 @@ The agent hands separable work to delegates with `ws-sessions ask`:
 forks of the session, each a dotted branch (`<session>.<name>`) that
 runs its own turns in the page, on the person's model. The mechanics
 (asking, forking, answers as notes) are the world's `Sessions` and
-agex-ts's; `delegation.svelte.js` adds:
+agex-ts's; `delegates.js` adds the rest for the page
+(`delegation.svelte.js`) and the Hub (`headless/delegation.mjs`):
 
 - **`StudioRunner`**, the runner the session's helper uses, in place
   of agex-ts's `Runner`. It opens the delegate's fork with the
@@ -355,6 +358,32 @@ reads. A page just opened starts no model turn on its own. Waiting notes
 stay in the inbox until the person writes. While a turn or a delegate runs, leaving
 the page asks first (`Studio.working()`, a `beforeunload` handler in
 `App.svelte`).
+
+### On the Hub
+
+The Hub's sessions delegate the same way, in its own process, so closing
+a device stops nothing and restarting the Hub does. Its differences:
+
+- **Waking.** An answer wakes the session, up to `WAKES` times until the
+  owner writes, and only once a turn has run since the Hub started. If
+  a schedule began it with nobody writing since, each start draws on the
+  session's allowance instead, and waits while background work is paused.
+- **Notes mid-turn** ride the next tool result, or start a turn of their
+  own once this one ends. After a stop or a restart they wait, shown in
+  the chat, and open the owner's next message. The owner can take one
+  back from any device.
+- **Background calls.** `terminal` and `run_ts` run on forks, so a long
+  one moves to the background once the owner writes, and its end wakes
+  the session.
+- **What a device sees** is the `activity` capability (`protocol.js`):
+  the delegates, background calls and waiting notes, read each second
+  while any goes on. A delegate's transcript is read and followed from
+  the Hub (`HubDelegate`). It isn't copied to the device, and its files
+  and app aren't shown.
+- **Retention** is fixed at the `retentionHours` default. Sessions in
+  the trash keep theirs.
+- **`agex.task` in code** is refused in a schedule's own command, which
+  would otherwise get round the allowance, and in a helper's code.
 
 ## Schedules
 

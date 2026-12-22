@@ -7,12 +7,14 @@
  * read again and the live view dropped.
  */
 
-import { Policy, Sessions, Wake, noteParts, renderAnswer, scheduleStatuses } from "@agex-ts/world";
+import { Policy, Sessions, Wake, scheduleStatuses } from "@agex-ts/world";
 import { Agent, RunStream, ScriptedProvider } from "agex-ts";
 import { dbRestores } from "./db-restore.svelte.js";
-import { CollectingSessions, DELEGATE_TOOL_CALLS, StudioRunner, WAKES, cancelRunning, delegationOptions, keepEvent, openings, turnSoFar } from "./delegation.svelte.js";
+import { DelegateAnswers } from "./delegate-answers.js";
+import { CollectingSessions, DELEGATE_TOOL_CALLS, WAKES, cancelRunning, delegationOptions, keepEvent, unreadOf } from "./delegates.js";
+import { StudioRunner, openings, turnSoFar } from "./delegation.svelte.js";
 import { buildModel, foldBudgetOf, thinkingOf } from "./model.js";
-import { attachmentsOf, notesIn, notesOf, sharesOf, wordsOf } from "./notes.js";
+import { attachmentsOf, sharesOf, wordsOf } from "./notes.js";
 import { lastReply, lastWords, notifyTurnEnded } from "./notify.js";
 import { heardByVoice, liveCall } from "./persona-bridge.js";
 import { sayTool } from "./persona-say.js";
@@ -240,10 +242,6 @@ export class ChatSession {
     /** The head an undo left behind, which redo checks out again. */
     /** @type {string | null} */
     redoHead = $state(null);
-    /** The answers the last undo gave back to the inbox, by note id:
-     *  redo, bringing back the turns that read them, takes them back.
-     *  @type {string[]} */
-    #givenBack = [];
     /** @type {string[]} */
     files = $state([]);
     /** Bumped whenever the app under app/ may have changed (a tool call
@@ -307,10 +305,8 @@ export class ChatSession {
     #syncAgain = false;
     /** How the last turn ended. @type {import("@agex-ts/world").RunStatus} */
     #lastStatus = "completed";
-    /** The answers the turn running has collected through `sessions`
-     *  (taken back from the inbox, to be read in the call's result).
-     *  @type {import("@agex-ts/world").Answer[]} */
-    #collected = [];
+    /** What its turns did with its delegates' answers. */
+    #answers;
     /** Something the studio says about the session (answers waiting,
      *  say). @type {string | null} */
     notice = $state(null);
@@ -350,6 +346,7 @@ export class ChatSession {
     constructor(name, studio) {
         this.name = name;
         this.studio = studio;
+        this.#answers = new DelegateAnswers(name, () => ({ ws: this.ws, inbox: this.inbox, calls: this.#calls }));
         this.#gate.onChange = (holder) => (this.holding = holder);
     }
 
@@ -366,21 +363,7 @@ export class ChatSession {
             this.#calls = calls;
             this.#unlisten = inbox.listen((notes) => this.#delivered(notes));
             const helper = new CollectingSessions(this.ws, new StudioRunner(this.ws, runnerHost(this)), { inbox, calls });
-            helper.onCollect = async (answer) => {
-                this.#collected.push(answer);
-                // A pipe or redirect can hide every byte of an answer. Record
-                // the read alongside its turn so undo never parses shell text.
-                const run = this.ws?.currentTurn?.runId;
-                if (!run || !this.ws || answer.branch === null) return;
-                const plane = this.ws.plane(PLANE);
-                const key = `collected/${run}`;
-                // Resume uses the same run id but starts a fresh #collected.
-                // Read the committed prefix and any pending writes in this turn.
-                const previous = await plane.get(key);
-                const started = answer.provenance.started;
-                const read = { name: answer.branch, started: typeof started === "number" ? started : null };
-                plane.set(key, [...(Array.isArray(previous) ? previous : []), read]);
-            };
+            helper.onCollect = (answer) => this.#answers.collect(answer);
             this.helper = helper;
             // a page just opened starts nothing on its own: what waits (answers
             // that landed with no page open, delegates found lost) waits for the person
@@ -524,9 +507,6 @@ export class ChatSession {
                 if (changed === this.#queuedChanged) {
                     this.queued = pending.filter((note) => note.kind === "principal").map((note) => ({ id: note.id, text: note.text }));
                 }
-                // an answer waits as a note naming its run's row, which names the delegate
-                const child = new Map(rows.map((row) => [row.id, row.child]));
-                const waiting = new Set(pending.map((note) => (note.call === null ? null : child.get(note.call))));
                 this.jobs = jobs.map((j) => ({ ...j }));
                 // idle here, another tab's turn shows as it lands
                 if (!this.busy && !this.folding) {
@@ -539,7 +519,7 @@ export class ChatSession {
                         }
                     }
                 }
-                this.unread = jobs.filter((j) => j.status === "running" || waiting.has(j.name)).map((j) => j.name);
+                this.unread = unreadOf(jobs, pending, rows);
                 this.background = rows
                     .filter((row) => row.detached && row.state === "running" && row.child === null)
                     .map((row) => ({ id: row.id, tool: row.tool, summary: row.summary, started: row.started }));
@@ -1064,7 +1044,7 @@ export class ChatSession {
         this.redoHead = null;
         this.#turn = session;
         this.#lastStatus = "completed";
-        this.#collected = [];
+        this.#answers.begin();
         void this.syncJobs();
         // the browser extension's port kept up, and the studio's tab kept, while it runs
         const letGo = browserExtension.hold();
@@ -1088,7 +1068,7 @@ export class ChatSession {
                 await this.#reloadAfter(() => (this.settling = true));
                 // answers a call took from the inbox, its result cut off by a
                 // stop: back for the next turn, before one can start
-                await this.#handBackCollected();
+                await this.#answers.handBack(this.runs, this.#lastStatus);
                 this.live = [];
                 this.busy = false;
                 this.settling = false;
@@ -1536,7 +1516,7 @@ export class ChatSession {
             if (!turn?.before) throw new Error("this turn's starting point isn't recorded, so it can't be undone");
             // the turns undone are unsaid before the checkout, so nothing they
             // started lands a change on the files it puts back
-            this.#givenBack = await this.#unsay(at < 0 ? [] : this.runs.slice(at));
+            await this.#answers.unsay(at < 0 ? [] : this.runs.slice(at));
             const head = ws.head;
             await ws.checkout(turn.before);
             this.redoHead = head;
@@ -1556,110 +1536,6 @@ export class ChatSession {
         return result;
     }
 
-    /**
-     * Unsay `cut`, the runs an undo takes away: the calls and delegates
-     * they started stop, and the agent is never told of them; the answers
-     * they read are queued again for the turns that replace them, the
-     * ids of those notes returned. Redo doesn't say the calls again.
-     *
-     * @param {Run[]} cut
-     * @returns {Promise<string[]>}
-     */
-    async #unsay(cut) {
-        const calls = this.#calls;
-        if (calls === null || cut.length === 0) return [];
-        const plane = this.ws?.plane(PLANE);
-        const owed = [];
-        for (const run of cut) {
-            const reads = /** @type {{ name: string, started: number | null }[] | null | undefined} */ (await plane?.get(`collected/${run.runId}`));
-            if (reads) owed.push(...reads);
-        }
-        await calls.unsay(cut.map((run) => run.runId));
-        for (const name of answersRead(cut, this.name)) owed.push({ name, started: null });
-        return this.#redeliver(owed);
-    }
-
-    /**
-     * Give back the answers the turn just ended collected through
-     * `sessions` that the conversation doesn't show. A `sessions result`,
-     * or an ask that waited, takes the answer's note back from the inbox
-     * and hands the model the answer in its result; a stop that came as
-     * the call returned cut that result off, so no turn has read the
-     * answer. One the conversation shows, from this turn or an earlier
-     * one, stays read. Only a turn stopped or failed cuts a call off.
-     */
-    async #handBackCollected() {
-        const collected = this.#collected;
-        this.#collected = [];
-        if (this.#lastStatus === "completed") return;
-        const owed = collected.filter((answer) => answer.branch !== null && !answerShown(this.runs, answer));
-        if (owed.length === 0) return;
-        try {
-            await this.#redeliver(
-                owed.map((answer) => {
-                    const started = answer.provenance.started;
-                    return { name: /** @type {string} */ (answer.branch), started: typeof started === "number" ? started : null };
-                }),
-            );
-        } catch (e) {
-            console.warn(`${this.name}: couldn't give back the answers a stopped turn collected:`, e);
-        }
-    }
-
-    /** Take back the answers the last undo gave back that still wait:
-     *  one a turn has read since stays read. */
-    async #takeBackGiven() {
-        const given = this.#givenBack;
-        this.#givenBack = [];
-        for (const id of given) {
-            try {
-                await this.inbox?.withdraw(id);
-            } catch (e) {
-                console.warn(`${this.name}: couldn't take back an answer an undo gave back:`, e);
-            }
-        }
-    }
-
-    /**
-     * Queue again the answers `owed` names, which the conversation as it
-     * stands never read: each a delegate's full name and when the run
-     * that answered started (an answer's `provenance.started`), or null
-     * for the delegate's latest run. One whose ask was unsaid too is left
-     * alone, and so is one running or still waiting to be read. The ids
-     * of the notes queued.
-     *
-     * @param {readonly { name: string, started: number | null }[]} owed
-     * @returns {Promise<string[]>}
-     */
-    async #redeliver(owed) {
-        const calls = this.#calls;
-        const inbox = this.inbox;
-        /** @type {string[]} */
-        const queued = [];
-        if (calls === null || inbox === null || owed.length === 0) return queued;
-        const [rows, children, pending] = await Promise.all([calls.calls(), calls.children(), inbox.pending()]);
-        const waiting = new Set(pending.map((note) => note.call));
-        /** @type {Map<string, import("@agex-ts/world").Call>} */
-        const runs = new Map();
-        for (const { name, started } of owed) {
-            if (children.get(name)?.unsaid !== false) continue;
-            const mine = rows.filter((call) => call.child === name);
-            const row = started === null ? mine.at(-1) : mine.find((call) => call.started === started);
-            if (row === undefined || row.state === "running" || row.quiet || waiting.has(row.id)) continue;
-            runs.set(row.id, row);
-        }
-        for (const row of [...runs.values()].sort((a, b) => a.started - b.started)) {
-            try {
-                const { text, label, answer } = noteParts(row, row.state === "done" ? await calls.output(row.id) : null);
-                queued.push((await inbox.put(text, { kind: "mechanism", label, call: row.id, answer })).id);
-            } catch (e) {
-                // the others still go back
-                console.warn(`${this.name}: couldn't queue ${row.child}'s answer again:`, e);
-            }
-        }
-        return queued;
-    }
-
     /** Bring back what the last undo took away. */
     async redo() {
         const release = await this.#gate.take("edit", ["turn", "fold"], () => this.ws !== null && this.redoHead !== null);
@@ -1669,7 +1545,7 @@ export class ChatSession {
             await this.ws.checkout(this.redoHead);
             this.redoHead = null;
             // the turns brought back read the answers their undo gave back
-            await this.#takeBackGiven();
+            await this.#answers.takeBack();
             await this.reload();
         } finally {
             release();
@@ -1847,73 +1723,6 @@ export class ChatSession {
                 break;
         }
     }
-}
-
-/**
- * The delegates whose answers `runs` read, by their full names: the
- * notes delivered to them (in a message of their own, opening a woken
- * turn, or, in older records, with a tool's result) and the answers a
- * `sessions result` returned.
- *
- * @param {readonly Run[]} runs
- * @param {string} session the session the runs are of, whose delegates' names a model may give short
- */
-export function answersRead(runs, session) {
-    /** @type {Set<string>} */
-    const names = new Set();
-    /** @param {readonly { kind: string, label: string }[] | null} notes */
-    const take = (notes) => {
-        for (const note of notes ?? []) {
-            const m = /^delegate (\S+)$/.exec(note.label);
-            if (note.kind === "mechanism" && m !== null) names.add(/** @type {string} */ (m[1]));
-        }
-    };
-    for (const run of runs) {
-        for (const message of run.messages) {
-            for (const part of message.parts) {
-                if (part.kind === "text" && message.role === "user") {
-                    take(notesOf(part.text));
-                    take(notesIn(part.text).notes);
-                } else if (part.kind === "tool_result") {
-                    take(notesIn(typeof part.content === "string" ? part.content : "").notes);
-                } else if (part.kind === "tool_call" && part.name === "sessions") {
-                    const args = /** @type {Record<string, unknown>} */ (part.args ?? {});
-                    if (args.action === "result" && typeof args.name === "string" && args.name !== "") {
-                        names.add(args.name.startsWith(`${session}.`) ? args.name : `${session}.${args.name}`);
-                    }
-                }
-            }
-        }
-    }
-    return names;
-}
-
-/**
- * Whether `runs` show `answer`: a tool's result (a `sessions result`, an
- * ask that waited) or a note delivered to them that holds it, as the
- * agent was given it.
- *
- * @param {readonly Run[]} runs
- * @param {import("@agex-ts/world").Answer} answer
- */
-export function answerShown(runs, answer) {
-    const rendered = renderAnswer(answer).trim();
-    const label = `delegate ${answer.branch}`;
-    /** @param {readonly { label: string, text: string }[] | null} notes */
-    const holds = (notes) => (notes ?? []).some((note) => note.label === label && note.text.includes(rendered));
-    for (const run of runs) {
-        for (const message of run.messages) {
-            for (const part of message.parts) {
-                if (part.kind === "tool_result") {
-                    const content = typeof part.content === "string" ? part.content : "";
-                    if (content.includes(rendered) || holds(notesIn(content).notes)) return true;
-                } else if (part.kind === "text" && message.role === "user") {
-                    if (holds(notesOf(part.text)) || holds(notesIn(part.text).notes)) return true;
-                }
-            }
-        }
-    }
-    return false;
 }
 
 /** A title from a session's first prompt: its first line, cut short.

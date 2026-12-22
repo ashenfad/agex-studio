@@ -60,18 +60,21 @@ try {
     await page.locator("li", { hasText: "home" }).hover();
     await button("Download home").click();
 
-    // The agent waits for an answer, and a message for the turn to end.
+    // The agent waits for an answer, and a message for its next step.
     await message.fill("Check the status");
     await button("Send").click();
     await button("Allow it").waitFor();
     await message.fill("Next idea");
     await message.press("Enter");
-    assert.equal(await message.inputValue(), "Next idea");
+    await page.getByText(/^Queued · reaches the agent/).waitFor();
+    assert.equal(await message.inputValue(), "");
     await button("Allow it").click();
     await text("Approved and read").waitFor();
     assert.equal(model.seen.length, 2);
+    assert.match(JSON.stringify(model.seen[1]), /Next idea/);
 
     // Stop a waiting turn. Its question goes with it.
+    await message.fill("Another idea");
     await button("Send").click();
     await button("Allow it").waitFor();
     await button("Stop").click();

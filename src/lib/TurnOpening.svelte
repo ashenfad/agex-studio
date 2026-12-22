@@ -11,13 +11,13 @@
      */
     import { CALLS_LABEL } from '@agex-ts/world'
     import CallEndCard from './CallEndCard.svelte'
-    import { delegateTask, deliveredAnswers } from './delegation.svelte.js'
+    import { delegateTask, deliveredAnswers } from './delegates.js'
     import { callEnd, openingNotes } from './notes.js'
     import { studio } from './studio.svelte.js'
     import UserBubble from './UserBubble.svelte'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession | null, text: string, onUndo?: () => void, onEdit?: () => void }} */
-    let { session, text, onUndo, onEdit } = $props()
+    /** @type {{ session: import('./session.svelte.js').ChatSession | null, view: import('./session-view.js').SessionView, text: string, onUndo?: () => void, onEdit?: () => void }} */
+    let { session, view, text, onUndo, onEdit } = $props()
 
     /** Delegates' answers the opening delivered: shown as cards. */
     const delivered = $derived(deliveredAnswers(text))
@@ -41,7 +41,9 @@
     /** Who gave a delegate its task: the session's name in the list,
      *  else its own last part. */
     const from = $derived.by(() => {
-        if (asked === null || !session) return asked?.parent ?? ''
+        if (asked === null) return ''
+        if (view.back) return view.back.title
+        if (!session) return asked.parent
         return studio.sessions.find((s) => s.name === asked.parent)?.title || asked.parent.split('.').at(-1)
     })
 </script>
@@ -71,9 +73,9 @@
 {/if}
 {#if delivered !== null}
     {#each delivered.answers as answer (answer.name)}
-        {#if session}
-            {@const swept = session.jobs.some((j) => j.name === answer.name && j.status === 'expired')}
-            <button class="answer" disabled={swept} title={swept ? `${answer.name} was deleted after sitting idle, so there's nothing to open` : `Open ${answer.name}`} onclick={() => studio.switchTo(answer.name)}>
+        {#if session || view.openDelegate}
+            {@const swept = view.jobs.some((j) => j.name === answer.name && j.status === 'expired')}
+            <button class="answer" disabled={swept} title={swept ? `${answer.name} was deleted after sitting idle, so there's nothing to open` : `Open ${answer.name}`} onclick={() => (view.openDelegate ? view.openDelegate(answer.name) : studio.switchTo(answer.name))}>
                 ⑂ <b>{answer.name.split('.').at(-1)}</b> answered{answer.preview ? `: ${answer.preview}` : ''} <span class="open">{swept ? 'deleted' : 'open →'}</span>
             </button>
         {:else}

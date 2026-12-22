@@ -151,6 +151,9 @@ Ask the person to open **Schedules**, expand **review** and turn on
 definition, including **Run now**. A changed definition needs approval
 again. Each invocation can spend model credits. A terminal preview with
 `ws-cron run` cannot start a delegate.
+<!--hub-->
+A scheduled command's own code cannot call `agex.task`.
+<!--/hub-->
 
 The delegate sees the run's files at the ask. Its edits stay on its own
 branch. Uncollected replies join one schedule note. Use `--allow-nothing`

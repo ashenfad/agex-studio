@@ -8,7 +8,7 @@
     import { doing } from './delegation.svelte.js'
     import { studio } from './studio.svelte.js'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession }} */
+    /** @type {{ session: import('./session-view.js').SessionView }} */
     let { session } = $props()
 
     const shown = $derived(session.jobs.filter((j) => j.status === 'running' || session.unread.includes(j.name)))
@@ -30,16 +30,16 @@
         return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
     }
 
-    const LABEL = /** @type {Record<string, string>} */ ({
+    const LABEL = $derived(/** @type {Record<string, string>} */ ({
         answered: 'answered',
         nothing: 'nothing to report',
         declined: 'declined',
         capped: 'ran out of turns',
         failed: 'failed',
         killed: 'stopped',
-        lost: 'lost: its page closed',
+        lost: session.openDelegate ? 'lost: the Hub restarted' : 'lost: its page closed',
         expired: 'deleted after sitting idle',
-    })
+    }))
 
     const summary = $derived.by(() => {
         const running = shown.filter((j) => j.status === 'running').length
@@ -54,11 +54,11 @@
         <div class="cards">
             {#each shown as job (job.name)}
                 {@const swept = job.status === 'expired'}
-                <button class="card" disabled={swept} title={swept ? `${job.name} was deleted after sitting idle, so there's nothing to open: ${job.task}` : `${job.name}: ${job.task}`} onclick={() => studio.switchTo(job.name)}>
+                <button class="card" disabled={swept} title={swept ? `${job.name} was deleted after sitting idle, so there's nothing to open: ${job.task}` : `${job.name}: ${job.task}`} onclick={() => (session.openDelegate ? session.openDelegate(job.name) : studio.switchTo(job.name))}>
                     <span class="dot {job.status}"></span>
                     <span class="name">{job.name.split('.').at(-1)}</span>
                     {#if job.status === 'running'}<span class="time">{elapsed(now - job.started)}</span>{/if}
-                    <span class="doing">{job.status === 'running' ? (doing[job.name] ?? 'working') : (LABEL[job.status] ?? job.status)}</span>
+                    <span class="doing">{job.status === 'running' ? ((session.doing ?? doing)[job.name] ?? 'working') : (LABEL[job.status] ?? job.status)}</span>
                 </button>
             {/each}
         </div>

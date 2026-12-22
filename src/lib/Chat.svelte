@@ -48,7 +48,7 @@
     // The keyed chat owns only its subscription. A delegate still gets its
     // transcript and live events from the runner that opened it.
     /** @type {import('./session-view.js').ChatView | null} */
-    const spoke = $derived(session.readonly ? null : (session.view?.() ?? new Spoke(studio.hub, session.name)))
+    const spoke = $derived(session.view?.() ?? (session.readonly ? null : new Spoke(studio.hub, session.name)))
     const turn = $derived(spoke ?? /** @type {ChatSession} */ (local))
     $effect(() => {
         const view = spoke
@@ -83,7 +83,8 @@
      *  named wait in the composer again, as they stand now.
      *  @param {{ id: string, text: string }} q */
     async function withdraw(q) {
-        if (!(await local?.withdraw(q.id))) return
+        if (!(await session.withdraw(q.id))) return
+        if (!local) return session.unsend(q.text)
         studio.shares.untell(session.name, sharesOf(attachmentsOf(q.text).text).shares)
         void studio.shares.remind(session)
     }
@@ -296,10 +297,10 @@
                 onEdit={editable ? () => edit(run) : undefined}
             />
         {/each}
-        {#if spoke?.ready && turn.runs.length === 0 && !turn.busy && !local?.queued.length && !local?.pending.length && !session.readonly}
+        {#if spoke?.ready && turn.runs.length === 0 && !turn.busy && !session.queued.length && !local?.pending.length && !session.readonly}
             <EmptyState {session} {onSettings} />
         {/if}
-        {#if turn.runs.at(-1)?.status === 'interrupted' && !turn.busy}
+        {#if turn.runs.at(-1)?.status === 'interrupted' && !turn.busy && !session.back}
             <div class="pill attention">
                 {session.interruption ?? "The model's provider cut the last turn short."}
                 <button disabled={!!session.offline} onclick={() => act(() => session.resume())}>Resume it</button>
@@ -310,7 +311,7 @@
             <!-- once the turn's run is read back it's drawn above, in this one's place -->
             {#if spoke || !local?.settling}<LiveTurn session={local} view={session} prompt={turn.prompt} parts={turn.live} />{/if}
             {#if local === null}
-                {#key spoke}{@render asks?.()}{/key}
+                {#if !session.readonly}{#key spoke}{@render asks?.()}{/key}{/if}
             {:else}
             <!-- the one card the session's agent asks with now, by its kind -->
             {@const askedKey = keyRequests.open(session.name)}
@@ -336,9 +337,9 @@
             {@const share = studio.shares.waiting[0]}
             {#key share.tab}<SharedTabCard {share} current={session.name} />{/key}
         {/if}
-        {#each local?.queued ?? [] as q (q.id)}
+        {#each session.queued as q (q.id)}
             <div class="mine">
-                <UserBubble session={local} text={q.text} label="Queued · reaches the agent with its next step" faded onWithdraw={() => void withdraw(q)} />
+                <UserBubble session={local} text={q.text} label={turn.busy ? 'Queued · reaches the agent with its next step' : 'Waiting · goes with your next message'} faded onWithdraw={session.offline ? undefined : () => void act(() => withdraw(q))} />
             </div>
         {/each}
         {#each local?.pending ?? [] as p (p.id)}
@@ -366,16 +367,18 @@
             {/if}
         </div>
     {/if}
-    {#if local !== null}
-        <BackgroundCalls session={local} />
-        <DelegateStrip session={local} />
-    {/if}
-    {#if !spoke}
+    <BackgroundCalls {session} />
+    <DelegateStrip {session} />
+    {#if session.readonly}
     <div class="delegate-bar">
-        <button onclick={() => studio.switchTo(/** @type {string} */ (local?.parent))}>← back to {studio.sessions.find((s) => s.name === local?.parent)?.title || local?.parent}</button>
+        {#if session.back}
+            <button onclick={() => session.back?.open()}>← back to {session.back.title}</button>
+        {:else}
+            <button onclick={() => studio.switchTo(/** @type {string} */ (local?.parent))}>← back to {studio.sessions.find((s) => s.name === local?.parent)?.title || local?.parent}</button>
+        {/if}
         <span>A delegate: {turn.busy ? 'working' : 'its transcript'}, read-only</span>
     </div>
-    {:else}
+    {:else if spoke}
     <div class="composer"><Composer bind:this={composer} {session} {spoke} /></div>
     {/if}
 </div>

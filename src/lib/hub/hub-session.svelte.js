@@ -11,12 +11,24 @@ import { titleOf } from "./title.js";
 /** @typedef {import("../session-view.js").ScheduleReport} ScheduleReport */
 /** @typedef {import("./remote.js").RemoteHub} RemoteHub */
 
-/** What the Node Hub doesn't offer a device yet. */
+/** What the Node Hub doesn't offer a device yet.
+ *  @type {Readonly<import("../session-view.js").Abilities>} */
 const CAN = Object.freeze({ undo: false, attach: false, queue: false, deleteFiles: false, grant: false });
-const CAN_UNDO = Object.freeze({ ...CAN, undo: true });
+/** How often a session's activity is read: while something goes on, and
+ *  for what may start. */
+const ACTIVE_MS = 1000;
+const QUIET_MS = 10_000;
+/** @type {import("./port-host.js").ActivityReport} */
+const NO_ACTIVITY = { delegates: [], background: [], queued: [] };
 
 /** @param {number} ms */
 const at = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+/** `now`, or `before` while they say the same, so nothing redraws.
+ *  @param {Readonly<import("../session-view.js").Abilities>} before @param {import("../session-view.js").Abilities} now */
+function sameAbilities(before, now) {
+    return before.undo === now.undo && before.queue === now.queue ? before : Object.freeze(now);
+}
 
 /**
  * A downloaded session as the chat and the workbench show it. What it
@@ -59,6 +71,14 @@ export class HubSession {
     /** What the copy here was last read at. An open file follows it. */
     head = $state("");
 
+    /** What goes on beside its turn, as last read.
+     *  @type {import("./port-host.js").ActivityReport} */
+    #activity = $state.raw(NO_ACTIVITY);
+    #reading = 0;
+    /** The delegate looked at in its place. @type {HubDelegate | null} */
+    delegate = $state.raw(null);
+
+    #can = CAN;
     #hub;
     #draft;
     #read = 0;
@@ -101,7 +121,8 @@ export class HubSession {
     /** Without a connection, what needs one has no control. */
     get can() {
         const { remote } = this;
-        return remote?.capabilities.includes("undo") && remote.capabilities.includes("manage") ? CAN_UNDO : CAN;
+        const has = remote?.capabilities ?? [];
+        return this.#can = sameAbilities(this.#can, { ...CAN, undo: has.includes("undo") && has.includes("manage"), queue: has.includes("activity") });
     }
 
     /** An undo from here that nothing has followed yet. */
@@ -111,6 +132,62 @@ export class HubSession {
     get configured() { return !this.modelMissing; }
     get draft() { return this.#draft.text; }
     set draft(text) { this.#draft.text = text; }
+
+    get jobs() { return this.#activity.delegates; }
+    get unread() { return this.jobs.filter((job) => job.unread).map((job) => job.name); }
+    get doing() { return Object.fromEntries(this.jobs.flatMap(({ name, doing }) => (doing ? [[name, doing]] : []))); }
+    get background() { return this.#activity.background; }
+    /** Messages the agent hasn't read. One the turn just took is out
+     *  before the Hub says so. */
+    get queued() {
+        const { queued } = this.#activity;
+        const delivered = this.following?.delivered ?? [];
+        return delivered.length ? queued.filter((note) => !delivered.includes(note.id)) : queued;
+    }
+
+    /** Read what goes on again. The last read asked for wins. */
+    async readActivity() {
+        const { remote } = this;
+        if (!remote?.capabilities.includes("activity")) {
+            this.#activity = NO_ACTIVITY;
+            return;
+        }
+        const reading = ++this.#reading;
+        try {
+            const activity = await remote.activity(this.name);
+            if (reading === this.#reading && remote === this.remote) this.#activity = activity;
+        } catch {
+            // The next read tries again, or the connection says it's gone.
+        }
+    }
+
+    /** A message queued from here, shown at once. @param {string} id @param {string} text */
+    showQueued(id, text) {
+        this.#reading++;
+        if (!this.#activity.queued.some((note) => note.id === id)) {
+            this.#activity = { ...this.#activity, queued: [...this.#activity.queued, { id, text }] };
+        }
+    }
+
+    /** @template T @param {(remote: RemoteHub) => Promise<T>} act */
+    async #onHub(act) {
+        const { remote } = this;
+        if (!remote) throw new Error("Reconnect to the Hub first.");
+        try {
+            return await act(remote);
+        } finally {
+            await this.readActivity();
+        }
+    }
+
+    /** @param {string} id */
+    withdraw(id) { return this.#onHub((remote) => remote.withdraw(this.name, id)); }
+    /** @param {string} id */
+    stopCall(id) { return this.#onHub((remote) => remote.stopCall(this.name, id)); }
+
+    /** @param {string} name */
+    openDelegate(name) { this.delegate = new HubDelegate(this, name); }
+    closeDelegate() { this.delegate = null; }
 
     /** A message the Hub refused goes back before what was typed since.
      *  @param {string} message */
@@ -142,6 +219,17 @@ export class HubSession {
                 if (active) this.#openError = errorText(error);
             });
             return () => { active = false; };
+        });
+        const watched = $derived(this.remote);
+        const lively = $derived(this.busy || this.queued.length > 0 || this.background.length > 0 || this.jobs.some((job) => job.status === "running"));
+        $effect(() => {
+            void watched;
+            const every = lively ? ACTIVE_MS : QUIET_MS;
+            untrack(() => void this.readActivity());
+            const timer = setInterval(() => {
+                if (!globalThis.document?.hidden) void this.readActivity();
+            }, every);
+            return () => clearInterval(timer);
         });
     }
 
@@ -379,6 +467,7 @@ export class HubView {
         try {
             const result = await this.#spoke.send(message);
             // It may have started a turn, so it isn't put back to send again.
+            if (result.type === "queued") session.showQueued(result.id, message);
             if (result.type === "error") return { ...result, message: result.message + " Check the history before sending again." };
             return result;
         } finally {
@@ -389,4 +478,111 @@ export class HubView {
     async stop() {
         await this.#spoke?.stop();
     }
+}
+
+/**
+ * One of a session's delegates, to read: its transcript, live while it
+ * works. It isn't copied to this device, so it needs the Hub.
+ *
+ * @implements {SessionView}
+ */
+export class HubDelegate {
+    name;
+    replica = true;
+    readonly = true;
+    folding = false;
+    historyStamp = 0;
+    appStamp = 0;
+    can = CAN;
+    redoHead = null;
+    busy = false;
+    draft = "";
+    composerProblem = "";
+    /** @type {string[]} */
+    attached = [];
+    /** @type {import("../notes.js").SharedTab[]} */
+    sharedTabs = [];
+    /** @type {string[]} */
+    files = [];
+    /** @type {never[]} */
+    jobs = [];
+    /** @type {string[]} */
+    unread = [];
+    /** @type {never[]} */
+    background = [];
+    /** @type {never[]} */
+    queued = [];
+    /** @type {string | null} */
+    error = $state(null);
+    /** @type {string | null} */
+    notice = null;
+
+    #parent;
+
+    /** @param {HubSession} parent @param {string} name */
+    constructor(parent, name) {
+        this.#parent = parent;
+        this.name = name;
+    }
+
+    get title() { return this.name.slice(this.name.lastIndexOf(".") + 1); }
+    get offline() { return this.#parent.offline; }
+    get back() { return { title: this.#parent.title, open: () => this.#parent.closeDelegate() }; }
+    get configured() { return true; }
+
+    /** @returns {ChatView} */
+    view() {
+        const { remote } = this.#parent;
+        return remote ? new Spoke(remote.delegatesOf(this.#parent.name), this.name) : new Unreachable(this.#parent);
+    }
+
+    /** @param {string} path  under /workspace */
+    async readFile(path) {
+        const { remote } = this.#parent;
+        if (!remote) throw new Error("Reconnect to the Hub to see this.");
+        return remote.delegateFile(this.#parent.name, this.name, path);
+    }
+
+    /** @param {string} path */
+    readPart(path) { return this.readFile(path.replace(/^\/workspace\//, "")); }
+
+    openDelegate() {}
+    unsend() {}
+    async refreshFiles() {}
+    /** @returns {Promise<never>} */
+    async #refuse() { throw new Error("A delegate’s session can only be read."); }
+    resume() { return this.#refuse(); }
+    abandon() { return this.#refuse(); }
+    undo() { return this.#refuse(); }
+    redo() { return this.#refuse(); }
+    withdraw() { return this.#refuse(); }
+    stopCall() { return this.#refuse(); }
+    importFiles() { return this.#refuse(); }
+    removeFile() { return this.#refuse(); }
+    readSchedules() { return this.#refuse(); }
+    readDefinition() { return this.#refuse(); }
+    controlSchedule() { return this.#refuse(); }
+}
+
+/** A delegate's turns while the Hub can't be reached.
+ *  @implements {ChatView} */
+class Unreachable {
+    #parent;
+    /** @type {import("./contract.js").StoredRun[]} */
+    runs = [];
+    ready = false;
+    busy = false;
+    prompt = "";
+    /** @type {import("../live-parts.js").LivePart[]} */
+    live = [];
+
+    /** @param {HubSession} parent */
+    constructor(parent) { this.#parent = parent; }
+
+    get hold() { return this.problem; }
+    get problem() { return this.#parent.offline ? "Delegates are kept on the Hub. Reconnect to read this one." : ""; }
+    watch() { return () => {}; }
+    async refresh() {}
+    async send() { return sendFailure("not-sent", new Error(this.problem)); }
+    async stop() {}
 }
