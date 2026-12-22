@@ -1,14 +1,40 @@
-# Hub providers handoff
+# Hub branch handoff
 
-Continue from `feat/hub-providers` in `ashenfad/agex-studio`. The
-[provider plan](hub-providers.md) follows M6b pairing. The next checkpoint
-is hands-on testing on the owner’s computer. Keep the integration PR into
-`main`, voice work and desktop packaging separate.
+`feat/hub-providers` in `ashenfad/agex-studio` began as [provider
+choice](hub-providers.md) and now also brings the regular Studio to
+sessions on a Hub ([the plan](hub-ux.md)). It is ready for a pull request
+into `main`. **Merging deploys to agex.studio.** Keep voice work and
+desktop packaging separate.
+
+## What it brings
+
+- **Providers.** The owner configures them once on the Hub. A session's
+  model can be changed from any connected device.
+- **The regular Studio at `/hub/`.** The same shell, chat, workbench,
+  schedules and session actions as Local Studio, over a session a Hub
+  runs. Downloads hold the current state, not the history.
+- **An agent put together from the same list** as Local Studio's
+  (`src/lib/abilities.js`): charts and tables, `test_app`, npm packages,
+  delegates, `agex.task`, background calls, messages mid-turn, and the
+  Hub's own browser. What it lacks is `HUB_LACKS` there.
+- **App previews** on `/hub/`, with their database, model and tasks. They
+  open offline once an app has opened online in that browser.
+
+## What changes in Local Studio
+
+- Schedules can ask delegates without an approval toggle. A schedule that
+  failed for want of one starts working. Each session has ten starts,
+  regaining one an hour.
+- The shell, chat and workbench are now shared with `/hub/`.
+- An app shown full screen has no "back to the chat" card. The rail does
+  that.
+- Previews ask `apps.agex.studio` for `/installed/v1/` first and fall
+  back to its root page. That page is live there since December 2026, from
+  the separate `agex-studio-apps` repository.
 
 ## Start on the Mac
 
-Use a local checkout and Node 24. A Hub initialized in a cloud workspace
-does not create a directory on the Mac. Keep credentials on the Mac.
+Use a local checkout and Node 24. Keep credentials on the Mac.
 
 ```sh
 git fetch origin
@@ -47,74 +73,76 @@ chmod 600 "$HOME/.studio-hub/.env"
 node headless/cli.mjs serve --origin http://127.0.0.1:4173
 ```
 
-Open [connected Studio](http://127.0.0.1:4173/hub/). Enter the printed
-URL and token separately. Keep the token private. Download **home**.
-All paired devices act as the owner and can choose any configured
-provider. Prompts, history and scheduled work can incur charges.
+Open [connected Studio](http://127.0.0.1:4173/hub/). Choose **Use a Hub
+on this computer** and enter the printed URL and token separately. Keep
+the token private. Download **home**. All paired devices act as the owner
+and can choose any configured provider. Prompts, history and scheduled
+work can incur charges.
+
+The Hub runs from source, so restart it after a change under `headless/`
+or to anything there it imports. A change to the page needs only
+`pnpm build` and a reload.
 
 ## What to verify by hand
 
-- Open the same URL in a second browser profile. Use **Session model**
-  in one view to switch providers between turns. Check the other view
-  updates within a few seconds and can continue the conversation. Use
-  harmless prompts since switching lets the new provider see history.
-- Restart the Hub. Reconnect with its new URL and token. Confirm the
-  selection survives. Temporarily disable a selected non-default provider
-  and restart. Look for **Unavailable**, confirm history is readable
-  and choose a replacement. Restore your configuration afterwards.
-- Check real ChatGPT authorization, model visibility and one short turn
-  per provider you want to use. Model suggestions are hints. A configured
-  provider can still reject an ID or credential. There is no automatic
-  fallback. Leave credentials and private login URLs out of reports.
-- For a physical phone, follow [pairing](../headless/pairing/README.md)
-  with a trusted HTTPS Spoke build containing this branch. A phone cannot
-  reach the Mac through its own loopback URL. Test Wi-Fi and cellular,
-  offline reading, reconnect and revocation. GitHub provides discovery.
-  Direct WebRTC can fail on restrictive networks. There is no TURN relay.
+The automated checks use scripted models, a simulated sign-in and one
+computer. These they can't show:
 
-## Code and checks
+- **A real model** using delegates, background calls and messages sent
+  mid-turn, in a Hub session and in a Local Studio schedule.
+- **Two browser profiles.** Use **Session model** in one to switch
+  providers between turns. The other follows within a few seconds and can
+  continue the conversation. Use harmless prompts, since switching lets
+  the new provider see history.
+- **A restart.** Reconnect with the new URL and token. The selection
+  survives. Disable a selected non-default provider and restart: it reads
+  **Unavailable**, history is readable, and a replacement can be chosen.
+- **ChatGPT** authorization, model visibility and one short turn. Model
+  suggestions are hints, and there is no automatic fallback. Leave
+  credentials and private login URLs out of reports.
+- **A physical phone**, by [pairing](../headless/pairing/README.md) with a
+  trusted HTTPS Spoke build containing this branch. A phone cannot reach
+  the Mac through its own loopback URL. Test Wi-Fi and cellular, offline
+  reading, reconnect and revocation. GitHub provides discovery. Direct
+  WebRTC can fail on restrictive networks. There is no TURN relay.
+- **Safari and Firefox**, opening an app offline above all.
 
-| Area | Entry points | Pull request |
-| --- | --- | --- |
-| Durable choice and revision | `headless/providers/choices.mjs`, private `models.sqlite` | [#387](https://github.com/ashenfad/agex-studio/pull/387) |
-| Turn, wake and scheduled delegate binding | `headless/sessions.mjs`, `headless/delegates.mjs` | [#388](https://github.com/ashenfad/agex-studio/pull/388) |
-| Negotiated `models` capability | `src/lib/hub/protocol.js`, `port-host.js`, `remote.js` | [#389](https://github.com/ashenfad/agex-studio/pull/389) |
-| Local plan login and Responses | `headless/providers/chatgpt.mjs`, private `chatgpt.json` | [#390](https://github.com/ashenfad/agex-studio/pull/390) |
-| Provider routing and safe errors | `headless/providers/registry.mjs` | [#391](https://github.com/ashenfad/agex-studio/pull/391) |
-| Connected Studio picker | `src/lib/hub/ModelPanel.svelte`, `session-model.svelte.js` | [#392](https://github.com/ashenfad/agex-studio/pull/392) |
-| Hub startup, controls and configuration | `headless/cli.mjs`, `headless/runtime.mjs`, `headless/store.mjs` | [#393](https://github.com/ashenfad/agex-studio/pull/393) |
+## Checks
 
-Run these checks from the checkout. They use fixtures and temporary Hub
-directories. The browser test needs a production build and sandboxed
-Chromium.
+`.github/workflows/test.yml` runs them all on a pull request. Locally,
+from the checkout, with sandboxed Chromium:
 
 ```sh
 pnpm typecheck
 pnpm vitest run
-node --test headless/providers/runtime-check.mjs headless/cli-check.mjs
 pnpm build
+node headless/studio-check.mjs
+node headless/sessions-check.mjs
+node headless/app-check.mjs
+node headless/delegates-check.mjs
+node headless/replicas-check.mjs
 node headless/providers/studio.mjs
 ```
 
-The local integration checks passed with two independent Chromium
-profiles, one at phone width. They covered the authenticated CLI, model
-changes and history across compatible and Meridian fixtures. After stopping
-the process, the saved answer was still visible. Restarting without
-Meridian showed the unavailable choice and allowed an explicit replacement.
-The runtime check also covered busy and stale updates and isolation between
-sessions. Sign-in tests use a simulated issuer.
-Live accounts, billable requests and physical-device connectivity remain
-unverified.
+They use fixtures and temporary Hub directories. The checks after the
+build drive the production page against a Hub with a scripted model.
 
-## After hands-on testing
+## Opening the pull request
 
-Collect any setup or UX issues first. When the owner requests integration,
-open a PR from `feat/hub-providers` to `main`, request `@codex review` and
-wait for clear review and green CI on the final head.
+When the owner requests integration, open it from `feat/hub-providers` to
+`main`, request `@codex review` and wait for clear review and green CI on
+the final head. After the merge, follow the [deploy
+checklist](../docs/operations/deploy.md#the-checklist).
 
-The next proposed work is voice. Keep microphone, playback and live media
-on the Spoke with a direct provider connection. Investigate Hub-mediated
-session setup for GPT Live and short-lived credentials for Phonic. Dispatch
-agent work, tool calls and permissions to the Hub. Keep long-lived keys off
-the Spoke. Desktop packaging (M6c) and migration (M7) remain in the
+## Next
+
+In order: network access from the Hub agent's code (`http`, `curl`,
+`web`), so its schedules can watch something; attachments; secrets and
+variables; then the rest of `HUB_LACKS`. Each is its own pull request.
+
+Voice comes separately. Keep microphone, playback and live media on the
+Spoke with a direct provider connection. Investigate Hub-mediated session
+setup for GPT Live and short-lived credentials for Phonic. Dispatch agent
+work, tool calls and permissions to the Hub. Keep long-lived keys off the
+Spoke. Desktop packaging (M6c) and migration (M7) remain in the
 [Hub/Spoke roadmap](hub-spoke.md).
