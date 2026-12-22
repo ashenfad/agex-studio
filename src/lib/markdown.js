@@ -290,24 +290,13 @@ function prepare(text) {
  * /workspace, a file's is its own folder. Without one, every link is an
  * ordinary link.
  *
- * A replica is a passive transcript. Allow formatted text and explicit
- * web links without embedding network resources or local controls.
- *
  * @param {string} text
- * @param {{ breaks?: boolean, linkBase?: string | null, replica?: boolean }} [opts] */
-export function renderMarkdown(text, { breaks = true, linkBase: base = null, replica = false } = {}) {
+ * @param {{ breaks?: boolean, linkBase?: string | null }} [opts] */
+export function renderMarkdown(text, { breaks = true, linkBase: base = null } = {}) {
     // parsing is synchronous: the base holds for this text alone
     linkBase = base;
     try {
-        const html = marked.parse(prepare(text), { breaks, async: false });
-        if (replica) return DOMPurify.sanitize(html, {
-            ALLOWED_TAGS: ["a", "b", "strong", "em", "i", "s", "del", "br", "hr", "p", "pre", "code", "kbd", "blockquote",
-                "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "thead", "tbody", "tr", "th", "td"],
-            ALLOWED_ATTR: ["href", "title"],
-            ALLOWED_URI_REGEXP: /^https?:\/\//i,
-            ALLOW_DATA_ATTR: false,
-        });
-        return sanitize(html);
+        return sanitize(marked.parse(prepare(text), { breaks, async: false }));
     } finally {
         linkBase = null;
     }

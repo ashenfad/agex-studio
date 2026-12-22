@@ -334,6 +334,25 @@ it("shows a reply's chart from the copy, but not one a later reply wrote over", 
     stop();
 });
 
+it("opens a file the running turn wrote from the Hub, and from the copy once it ends", async () => {
+    const readFile = vi.fn(async () => new Uint8Array());
+    const { sync, session, view, remote, stop } = await online(remoteHub({ capabilities: ["sessions", "turns", "files"], readFile }));
+    remote.emit({ type: "started", prompt: "Write it down" });
+    expect(session.busy).toBe(true);
+    await session.readFile("notes/plan.md");
+    expect(readFile).toHaveBeenCalledExactlyOnceWith("one", "notes/plan.md");
+    expect(sync.library.readFile).not.toHaveBeenCalled();
+    readFile.mockRejectedValue(new Error("Hub disconnected"));
+    await session.readFile("notes/plan.md");
+    expect(sync.library.readFile).toHaveBeenCalledOnce();
+    remote.emit({ type: "ended", status: "completed", reply: "", error: null });
+    await settle();
+    await view.refresh();
+    await session.readFile("notes/plan.md");
+    expect(readFile).toHaveBeenCalledTimes(2);
+    stop();
+});
+
 it("reads the running turn's plots from the Hub, and earlier ones from the copy", async () => {
     const plot = new TextEncoder().encode("{}");
     const readFile = vi.fn(async () => plot);

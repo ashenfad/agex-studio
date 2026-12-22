@@ -2,8 +2,7 @@
     /**
      * A file of the session's, opened to read: text highlighted,
      * Markdown rendered (its ```mermaid blocks drawn), an image shown; downloaded or deleted from here.
-     * A Hub's file is shown as its transcript is: formatted text and
-     * photos, with nothing loaded from elsewhere.
+     * A Hub's file that isn't text or a photo is only offered to download.
      * One that isn't there (moved, deleted, a folder) says so instead.
      */
     import { errorText } from './errors.js'
@@ -147,7 +146,7 @@
     {:else if /\.md$/i.test(shown)}
         <!-- a click on a link inside, which the keyboard reaches and opens as a link -->
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <div class="markdown" bind:this={rendered} onclick={follow}>{@html renderMarkdown(content.text ?? '', { linkBase: folder, replica: session.replica })}</div>
+        <div class="markdown" bind:this={rendered} onclick={follow}>{@html renderMarkdown(content.text ?? '', { linkBase: folder })}</div>
     {:else}
         <pre><code>{@html highlightCode(content.text ?? '', shown)}</code></pre>
     {/if}

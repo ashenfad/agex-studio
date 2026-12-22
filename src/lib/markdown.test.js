@@ -32,17 +32,6 @@ describe("renderMarkdown", () => {
         expect(html).toContain("print(1)");
     });
 
-    it("keeps replica transcripts passive, with only explicit web links", () => {
-        const html = renderMarkdown(
-            '**Saved** [web](https://example.org) [local](/workspace/t.txt) ![remote](https://example.org/img)\n\n' +
-            '<style>body{display:none}</style><img src="a"><button>Read</button>',
-            { replica: true },
-        );
-        expect(html).toContain("<strong>Saved</strong>");
-        expect(html).toContain('href="https://example.org"');
-        expect(html).not.toMatch(/workspace|<img|<button|<style/);
-    });
-
     it("renders links", () => {
         const html = renderMarkdown("[click](http://example.com)");
         expect(html).toContain('href="http://example.com"');
