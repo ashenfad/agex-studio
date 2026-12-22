@@ -34,6 +34,8 @@ const model = new ScriptedProvider(async sent => {
 });
 const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
 const minted = [];
+/** Whether Phonic lists its voices. */
+let listed = false;
 /** The page that plays OpenAI. */
 let openai;
 const offers = [];
@@ -48,6 +50,15 @@ const services = async (url, init) => {
         if (!transport.sdp.includes("m=audio")) return Response.json({ error: { code: "invalid_offer" } }, { status: 400 });
         offers.push(session);
         return Response.json({ session: { id: "live_1" }, transport: { sdp: await openai.evaluate(answerCall, transport.sdp) } });
+    }
+    if (String(url).endsWith("/v1/voices")) {
+        assert.equal(init.headers.authorization, "Bearer " + KEY);
+        if (!listed) return Response.json({}, { status: 500 });
+        return Response.json({ voices: [
+            { id: "sabrina", name: "Sabrina", description: null, audio_url: "https://signed.invalid" },
+            { id: "grant", name: "Grant", description: "Chill, Casual, Friendly", audio_url: "https://signed.invalid" },
+            { id: "ours", name: "Our own voice", description: null, audio_url: "https://signed.invalid" },
+        ] });
     }
     minted.push([String(url), init.headers.authorization]);
     return Response.json({ session_token: "short-lived-" + minted.length });
@@ -171,7 +182,17 @@ try {
     await page.getByRole("tab", { name: "Calls" }).click();
     await page.getByRole("switch", { name: "Enable calls" }).check();
     await page.getByLabel("Call service").selectOption("phonic");
+    // Its standard voices, while it lists none.
+    await page.getByText("Phonic’s list couldn’t be loaded").waitFor();
+    assert.equal(await page.getByLabel("Voice").locator("option").count(), 39);
+    listed = true;
+    await page.getByLabel("Call service").selectOption("gpt-live");
+    await page.getByLabel("Voice").locator('optgroup[label="Spanish"]').waitFor({ state: "attached" });
+    await page.getByLabel("Call service").selectOption("phonic");
+    await page.getByLabel("Voice").locator("option", { hasText: "Our own voice" }).waitFor({ state: "attached" });
+    assert.deepEqual(await page.getByLabel("Voice").locator("option").allTextContents(), ["Sabrina", "Grant", "Our own voice"]);
     await page.getByLabel("Voice").selectOption("grant");
+    await page.getByText("Chill, Casual, Friendly").waitFor();
     await button("Test connection").click();
     await page.getByText("The Hub answers, and Phonic takes its key.").waitFor();
     await shot("settings");

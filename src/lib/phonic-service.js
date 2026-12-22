@@ -14,10 +14,16 @@ import { helperBase, helperHeaders, helperUnpaired, helperUnreachable } from "./
 
 /** The voice calls use unless the settings name another: Phonic's default. */
 export const PHONIC_VOICE = "sabrina";
-/** Voices to offer, its default first: English voices from Phonic's list
- *  (`GET /v1/voices`), each of which spoke on a call before it was listed
- *  here. A voice it doesn't know refuses the call as it starts. */
-export const PHONIC_VOICES = ["sabrina", "grant", "shelby", "mason", "virginia", "eleanor", "nolan", "amelia", "william", "michelle"];
+/** Its standard voices, its default first, for when its own list
+ *  (`phonicVoices`) can't be had: https://docs.phonic.ai/docs/build/agents/voices.
+ *  A voice it doesn't know refuses the call as it starts. */
+export const PHONIC_VOICES = [
+    "sabrina", "grant", "sandeep", "landon", "shelby", "mason", "virginia", "eleanor", "gabrielle",
+    "paula", "nolan", "roberto", "hikari", "tomoya", "eloise", "jerome", "daniela", "juliana",
+    "valeria", "eduardo", "henri", "kourtney", "kaspar", "mei", "stella", "karoline", "amelia",
+    "william", "joon", "hana", "mia", "derek", "divya", "alice", "karin", "phillip", "jackson", "gina",
+    "michelle",
+];
 
 /** Phonic, or the helper, turned a call away, in words for the person. */
 export class PhonicError extends Error {
@@ -52,20 +58,21 @@ export function phonicRefusal(url, status, body) {
 }
 
 /**
- * A session token for one call, from the helper at `url`.
+ * What the helper at `url` answers about Phonic.
  *
  * @param {string} url
+ * @param {string} path
+ * @param {RequestInit} init
  * @param {typeof fetch} [fetchImpl]
- * @returns {Promise<string>}
+ * @returns {Promise<any>}
  * @throws {PhonicError}
  */
-export async function mintPhonicToken(url, fetchImpl = (u, i) => fetch(u, i)) {
+async function askHelper(url, path, init, fetchImpl = (u, i) => fetch(u, i)) {
     let response;
     try {
-        response = await fetchImpl(`${helperBase(url)}/phonic/token`, {
-            method: "POST",
-            headers: { "content-type": "application/json", ...helperHeaders(url) },
-            body: "{}",
+        response = await fetchImpl(helperBase(url) + path, {
+            ...init,
+            headers: { ...init.headers, ...helperHeaders(url) },
             credentials: "omit",
         });
     } catch {
@@ -73,8 +80,35 @@ export async function mintPhonicToken(url, fetchImpl = (u, i) => fetch(u, i)) {
     }
     const body = await response.json().catch(() => null);
     if (!response.ok) throw new PhonicError(phonicRefusal(url, response.status, body));
+    return body;
+}
+
+/**
+ * A session token for one call, from the helper at `url`.
+ *
+ * @param {string} url
+ * @param {typeof fetch} [fetchImpl]
+ * @returns {Promise<string>}
+ * @throws {PhonicError}
+ */
+export async function mintPhonicToken(url, fetchImpl) {
+    const body = await askHelper(url, "/phonic/token", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }, fetchImpl);
     if (typeof body?.token !== "string") throw new PhonicError("The helper answered without a token.");
     return body.token;
+}
+
+/**
+ * The voices Phonic has for the helper's account, its own among them.
+ *
+ * @param {string} url
+ * @param {typeof fetch} [fetchImpl]
+ * @returns {Promise<{ id: string, name: string, description: string }[]>}
+ * @throws {PhonicError}
+ */
+export async function phonicVoices(url, fetchImpl) {
+    const body = await askHelper(url, "/phonic/voices", { method: "GET" }, fetchImpl);
+    if (!Array.isArray(body?.voices)) throw new PhonicError("The helper answered without Phonic's voices.");
+    return body.voices;
 }
 
 /**

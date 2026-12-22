@@ -2,9 +2,11 @@
     import HelperPairing from './HelperPairing.svelte'
     import { KEY_NAMES, SERVICES, serviceOf } from './call-services.js'
     import { errorText } from './errors.js'
-    import { LIVE_MODEL, LIVE_VOICES, checkLive, liveModelOf } from './live-channel.js'
+    import { LIVE_MODEL, LIVE_VOICE, LIVE_VOICES, checkLive, liveModelOf } from './live-channel.js'
     import { checkMinter, minterSetups } from './minter-client.js'
-    import { PHONIC_VOICES, checkPhonic } from './phonic-service.js'
+    import { untrack } from 'svelte'
+    import { voiceName } from './calls.js'
+    import { PHONIC_VOICES, checkPhonic, phonicVoices } from './phonic-service.js'
 
     /** `hub`: calls about a Hub's sessions, on the services and with the
      *  keys it has.
@@ -19,10 +21,10 @@
         if (!s.personaCalls) return null
         if (hub) {
             if (hub.why || !service) return null
-            return /** @type {const} */ ({ service: 'hub', on: { service, model: liveModelOf(s), voice: s.liveVoice || LIVE_VOICES[0], setup: s.callSetup } })
+            return /** @type {const} */ ({ service: 'hub', on: { service, model: liveModelOf(s), voice: s.liveVoice || LIVE_VOICE, setup: s.callSetup } })
         }
         if (service === 'gpt-live') {
-            return /** @type {const} */ ({ service: 'gpt-live', key: s.openaiKey.trim(), model: liveModelOf(s), voice: s.liveVoice || LIVE_VOICES[0] })
+            return /** @type {const} */ ({ service: 'gpt-live', key: s.openaiKey.trim(), model: liveModelOf(s), voice: s.liveVoice || LIVE_VOICE })
         }
         // Pairing alone doesn't verify the call service. A new pairing or URL needs a new test.
         if (paired !== true || s.helperUrl.trim() === '') return null
@@ -36,6 +38,28 @@
     /** @type {{ url: string, entries: Awaited<ReturnType<typeof minterSetups>> } | null} */
     let setupList = $state.raw(null)
     const setups = $derived(hub ? hub.serviceOf(s)?.setups ?? [] : setupList?.url === s.helperUrl.trim() ? setupList.entries : [])
+
+    /** Where Phonic's voices can be asked for now, if they're wanted. */
+    const voicesFrom = $derived(!s.personaCalls || service !== 'phonic' ? null : hub ? (hub.why ? null : 'the Hub') : paired === true ? s.helperUrl.trim() : null)
+    /** What came of asking: null while it isn't known.
+     *  @type {{ voices: Awaited<ReturnType<typeof phonicVoices>> | null } | null} */
+    let listed = $state.raw(null)
+    $effect(() => {
+        const from = voicesFrom
+        listed = null
+        if (from === null) return
+        let here = true
+        untrack(() => (hub ? hub.phonicVoices() : phonicVoices(from))).then(
+            (voices) => { if (here) listed = { voices: voices.length > 0 ? voices : null } },
+            (e) => {
+                console.warn('Phonic’s voices couldn’t be listed:', e)
+                if (here) listed = { voices: null }
+            },
+        )
+        return () => { here = false }
+    })
+    const voices = $derived(listed?.voices ?? PHONIC_VOICES.map((id) => ({ id, name: voiceName(id), description: '' })))
+    const voice = $derived(voices.find(({ id }) => id === s.phonicVoice))
 
     async function testConnection() {
         const checked = config
@@ -101,16 +125,23 @@
             <label class="row">
                 <span>Voice</span>
                 <select class="input" bind:value={s.liveVoice}>
-                    {#each LIVE_VOICES as voice (voice)}<option value={voice}>{voice}</option>{/each}
+                    {#each LIVE_VOICES as { language, voices } (language)}
+                        <optgroup label={language}>
+                            {#each voices as { id, accent } (id)}<option value={id}>{voiceName(id)}{accent ? ` (${accent})` : ''}</option>{/each}
+                        </optgroup>
+                    {/each}
                 </select>
             </label>
         {:else if service === 'phonic'}
             <label class="row">
                 <span>Voice</span>
                 <select class="input" bind:value={s.phonicVoice}>
-                    {#each PHONIC_VOICES as voice (voice)}<option value={voice}>{voice}</option>{/each}
+                    {#if !voice}<option value={s.phonicVoice}>{voiceName(s.phonicVoice)}{listed?.voices ? ' (unavailable)' : ''}</option>{/if}
+                    {#each voices as { id, name } (id)}<option value={id}>{name}</option>{/each}
                 </select>
             </label>
+            {#if voice?.description}<p class="hint">{voice.description}</p>{/if}
+            {#if listed && !listed.voices}<p class="hint">Phonic’s list couldn’t be loaded, so these are its standard voices.</p>{/if}
         {/if}
 
         <div class="actions-row">

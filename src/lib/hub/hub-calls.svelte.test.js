@@ -353,6 +353,7 @@ it("gets a token from the Hub, or says why not", async () => {
 const voices = (services, fields = {}) => connection({
     capabilities: ["sessions", "turns", "calls", "voices"],
     callServices: vi.fn(async () => services),
+    phonicVoices: vi.fn(async () => [{ id: "ours", name: "Ours", description: "" }]),
     nuanceToken: vi.fn(async () => "nuance-short"),
     liveAnswer: vi.fn(async () => "v=answer"),
     liveCheck: vi.fn(async () => ({ ok: true, text: "Taken." })),
@@ -375,6 +376,7 @@ it("calls on the service chosen of those the Hub has keys for, or its first", as
     expect(await f.calls.check({ service: "nuance", model: "", voice: "", setup: "builder" })).toMatchObject({ ok: true });
     expect(await f.calls.check({ service: "nuance", model: "", voice: "", setup: "gone" })).toMatchObject({ ok: false });
     expect(remote.nuanceToken).not.toHaveBeenCalled();
+    expect(await f.calls.phonicVoices()).toEqual([{ id: "ours", name: "Ours", description: "" }]);
 
     // Not known yet, none at all, and one that can't say.
     const asked = Promise.withResolvers();

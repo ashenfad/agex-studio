@@ -48,6 +48,30 @@ describe("the helper's Phonic tokens", () => {
         expect(await response.json()).toEqual({ error: "refused", status: 401, phonic: { error: { message: "Invalid API key" } } });
     });
 
+    it("lists the account's voices, without what is signed for it, and mints nothing", async () => {
+        const { handle, calls } = phonic({ perMinute: 1 }, () => Response.json({ voices: [
+            { id: "sabrina", name: "Sabrina", description: null, audio_url: "https://example.com/signed" },
+            { id: "ours", name: "Ours", description: "Calm" }, { name: "No id" }, null,
+        ] }));
+        const ask = () => handle(new Request(`${BASE}/phonic/voices`, { headers: { origin: "http://localhost:4173" } }));
+        const response = await ask();
+        expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:4173");
+        expect(await response.json()).toEqual({ voices: [{ id: "sabrina", name: "Sabrina", description: "" }, { id: "ours", name: "Ours", description: "Calm" }] });
+        expect(calls[0].url).toBe("https://api.phonic.ai/v1/voices");
+        expect(calls[0].init.method).toBeUndefined();
+        expect(new Headers(calls[0].init.headers).get("authorization")).toBe("Bearer ph_test");
+        expect((await ask()).status).toBe(200);
+        expect((await handle(new Request(`${BASE}/phonic/voices`, { method: "POST" }))).status).toBe(405);
+    });
+
+    it("says why there are no voices", async () => {
+        const ask = async (/** @type {any[]} */ ...by) => (await phonic(...by).handle(new Request(`${BASE}/phonic/voices`))).json();
+        expect(await ask({ apiKey: undefined })).toMatchObject({ error: "no_key" });
+        expect(await ask({}, () => Response.json({}, { status: 401 }))).toMatchObject({ error: "refused", status: 401 });
+        expect(await ask({}, () => new Response("hello"))).toEqual({ error: "no_voices" });
+        expect(await ask({}, () => { throw new TypeError("offline"); })).toMatchObject({ error: "unreachable" });
+    });
+
     it("mints at most so many a minute", async () => {
         let now = 1_000_000;
         const { handle, calls } = phonic({ perMinute: 2, now: () => now });

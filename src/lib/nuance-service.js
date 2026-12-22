@@ -9,7 +9,7 @@ import { mintToken } from "./minter-client.js";
 
 /** The voice's name: the builder setup's persona, as its prompt names
  *  it (a setup fixes its persona and prompt, reviewed by Nuance). */
-export const NUANCE_NAME = "Sam";
+export const NUANCE_NAME = "Mira";
 
 /** A channel for one call. @param {() => Promise<string>} token  a session token */
 export function nuanceOn(token) {

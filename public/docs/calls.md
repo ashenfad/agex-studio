@@ -45,7 +45,8 @@ It's the same helper that runs a ChatGPT plan (see
 3. Open **Settings → Calls**, turn on **Enable calls**, choose
    **Phonic** under **Call service**, and pair this browser with the code the helper
    printed, if you haven't already.
-4. Pick a voice. **Test connection** has the helper ask Phonic for a pass,
+4. Pick a voice. The list comes from your Phonic account, so a voice of
+   your own is in it too. **Test connection** has the helper ask Phonic for a pass,
    without starting a call.
 5. Choose **Save changes** to use Phonic for calls.
 
@@ -82,6 +83,7 @@ See [An OpenAI API key for voice calls](#openai).
 
 ## Nuance Live
 
-A voice with a face. It needs the helper with a Nuance API key
-(`NUANCE_API_KEY`) and a setup for the persona; the helper's README in
-the repository (`minter/README.md`) covers both.
+A voice with a face, Mira. It needs the helper with a Nuance API key
+(`NUANCE_API_KEY`) and a setup for the persona, one of which comes with
+the studio; the helper's README in the repository (`minter/README.md`)
+covers both.

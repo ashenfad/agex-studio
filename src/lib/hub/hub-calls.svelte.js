@@ -2,7 +2,7 @@ import { untrack } from "svelte";
 import { KEY_NAMES, SERVICES } from "../call-services.js";
 import { errorText } from "../errors.js";
 import { layout } from "../layout.svelte.js";
-import { LIVE_VOICES, LiveError, liveModelOf, liveOn } from "../live-channel.js";
+import { LIVE_VOICE, LiveError, liveModelOf, liveOn } from "../live-channel.js";
 import { MinterError } from "../minter-client.js";
 import { lastWords } from "../notify.js";
 import { MARKER, NO_CALL, liveCall } from "../persona-bridge.js";
@@ -160,7 +160,7 @@ export class HubCalls {
         signal.addEventListener("abort", stop, { once: true });
         try {
             const remote = await Promise.race([this.#connection(TOKEN_MS), gone.promise]);
-            return await Promise.race([remote.liveAnswer(liveModelOf(settings), settings.liveVoice || LIVE_VOICES[0], offer), gone.promise]);
+            return await Promise.race([remote.liveAnswer(liveModelOf(settings), settings.liveVoice || LIVE_VOICE, offer), gone.promise]);
         } catch (error) {
             throw error instanceof LiveError ? error : new LiveError(errorText(error));
         } finally {
@@ -175,6 +175,11 @@ export class HubCalls {
         } catch (error) {
             throw new PhonicError(errorText(error));
         }
+    }
+
+    /** The voices Phonic has for the Hub's account. */
+    async phonicVoices() {
+        return (await this.#connection(0)).phonicVoices();
     }
 
     /** Whether the Hub can start calls as `settings` have them, in words for
