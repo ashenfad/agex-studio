@@ -4,14 +4,14 @@ import { join } from "node:path";
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store } from "@agex-ts/world";
 import { ScriptedProvider } from "agex-ts";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { DurableRequestLedger } from "./ledger.mjs";
 import { openSessions } from "./sessions.mjs";
 
 const step = (text, fail = "") => ({ kind: "model", text, thinking: "", fail, tool_calls: [], input_tokens: 0 });
 const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
 
-async function fixture(steps) {
+async function fixture(steps, modelFor) {
     const root = mkdtempSync(join(tmpdir(), "hub-wake-"));
     const ledger = new DurableRequestLedger(join(root, "admissions.sqlite"));
     const store = await Store.open(new Memory());
@@ -26,7 +26,7 @@ async function fixture(steps) {
             heard() { left = 10; },
         }),
     };
-    const studio = await openSessions({ store, model, runner, ledger, background });
+    const studio = await openSessions({ store, model, modelFor, runner, ledger, background });
     onTestFinished(async () => {
         await studio.close();
         ledger.close();
@@ -124,4 +124,85 @@ it("applies World's failed-wake backoff and never resumes an interrupted turn au
     await f.wake();
     expect(f.left()).toBe(1);
     expect(f.model.seen).toHaveLength(2);
+});
+
+it("pins the selected model for every round and keeps history when a wake uses the next one", async () => {
+    const blocked = Promise.withResolvers();
+    const first = new ScriptedProvider(() => first.seen.length === 1
+        ? { ...step(""), tool_calls: [{ name: "terminal", args: { command: "echo hello" } }] }
+        : blocked.promise);
+    const next = new ScriptedProvider([step("awake")]);
+    let selected = first;
+    const modelFor = vi.fn(() => selected);
+    const f = await fixture([], modelFor);
+    expect(modelFor).not.toHaveBeenCalled();
+    const apply = vi.fn(() => { selected = next; return "saved"; });
+    const done = f.ended();
+    await f.send("owner");
+    await expect(f.chat.changeModel(apply)).rejects.toThrow("Session busy");
+    expect(apply).not.toHaveBeenCalled();
+    blocked.resolve(step("original answer"));
+    expect(await done).toBe("completed");
+    expect(first.seen).toHaveLength(2);
+    expect(await f.chat.changeModel(apply)).toBe("saved");
+    await f.note("new note");
+    const end = f.ended();
+    await f.wake();
+    expect(await end).toBe("completed");
+    expect(modelFor.mock.calls).toEqual([["home", "home"], ["home", "home"]]);
+    expect(next.seen[0].flatMap(m => m.parts).map(p => p.text)).toContain("original answer");
+    expect(await f.inbox.pending()).toEqual([]);
+    expect(f.model.seen).toHaveLength(0);
+});
+
+it("rejects a change if a turn started and ended during the history read", async () => {
+    const f = await fixture([], () => new ScriptedProvider([step("done")]));
+    const read = Promise.withResolvers();
+    vi.spyOn(f.chat.session, "runs").mockReturnValueOnce(read.promise);
+    const apply = vi.fn();
+    const changing = f.chat.changeModel(apply);
+    const end = f.ended();
+    await f.send("owner");
+    await end;
+    read.resolve([]);
+    await expect(changing).rejects.toThrow("Session busy");
+    expect(apply).not.toHaveBeenCalled();
+});
+
+it("rebinds on resume and declines changes until the interrupted turn ends", async () => {
+    const modelFor = vi.fn()
+        .mockReturnValueOnce(new ScriptedProvider([step("", "provider")]))
+        .mockReturnValueOnce(new ScriptedProvider([step("resumed")]));
+    const f = await fixture([], modelFor);
+    const first = f.ended();
+    const { runId } = await f.send("owner");
+    expect(await first).toBe("interrupted");
+    const apply = vi.fn();
+    await expect(f.chat.changeModel(apply)).rejects.toThrow("interrupted");
+    expect(apply).not.toHaveBeenCalled();
+    const end = f.ended();
+    await f.ledger.run("retry", { method: "resume", name: "home", args: [runId] },
+        () => f.studio.hub.resume("home", runId, "retry"));
+    expect(await end).toBe("completed");
+    expect(modelFor.mock.calls).toEqual([["home", "home"], ["home", "home"]]);
+    await f.chat.changeModel(apply);
+    expect(apply).toHaveBeenCalledOnce();
+});
+
+it("keeps unavailable sessions readable and switchable without spending a wake or falling back", async () => {
+    const modelFor = vi.fn(() => { throw new Error("Provider unavailable"); });
+    const f = await fixture([step("wrong")], modelFor);
+    await expect(f.send("owner")).rejects.toThrow("Provider unavailable");
+    await f.note("held");
+    await expect(f.wake()).rejects.toThrow("Provider unavailable");
+    expect(f.left()).toBe(1);
+    expect(await f.inbox.pending()).toHaveLength(1);
+    expect(f.model.seen).toHaveLength(0);
+    expect(await f.studio.hub.getRuns("home")).toEqual([]);
+    await f.chat.changeModel(() => modelFor.mockReturnValue(new ScriptedProvider([step("ok")])));
+    const end = f.ended();
+    await f.wake();
+    expect(await end).toBe("completed");
+    expect(f.left()).toBe(0);
+    expect(await f.inbox.pending()).toEqual([]);
 });

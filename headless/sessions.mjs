@@ -1,7 +1,7 @@
 // The same world, conversation format and turn events as Local Studio.
 // No DOM, Spoke lifetime or ambient Node execution.
 import { Wake, scheduleCommands } from "@agex-ts/world";
-import { Agent, RunStream, Session, readRuns } from "agex-ts";
+import { Agent, RunStream, ScriptedProvider, Session, readRuns } from "agex-ts";
 import { sessionSummary } from "../src/lib/hub/contract.js";
 import { metaOf, PLANE } from "../src/lib/store.js";
 
@@ -33,8 +33,10 @@ class Chat {
     #generation = 0;
     #wake;
     #background;
+    #bindModel;
 
-    constructor(ws, session, calls, ledger, background) {
+    constructor(ws, session, calls, ledger, background, bindModel) {
+        this.#bindModel = bindModel;
         this.#background = background;
         // World manages retry delays and stop semantics. The host shares
         // one separate allowance with delegates created by scheduled jobs.
@@ -92,6 +94,20 @@ class Chat {
             this.ledger.recover(requestId, { value: { type: "started", runId: run.runId } });
         }
         await this.kv.remove(this.key);
+    }
+
+    // Keep foreground admission available while we read the last run.
+    // A turn or abandon that raced that read invalidates it, even if it
+    // already ended. Check the revision and persist synchronously in apply.
+    async changeModel(apply) {
+        if (this.#closing || this.#blocked) throw new Error("Session unavailable");
+        if (this.#active) throw new Error("Session busy");
+        const generation = this.#generation;
+        const last = (await this.session.runs()).at(-1);
+        if (this.#closing || this.#blocked) throw new Error("Session unavailable");
+        if (generation !== this.#generation) throw new Error("Session busy");
+        if (last?.status === "interrupted") throw new Error("Resume or abandon the interrupted turn first");
+        return apply();
     }
 
     async abandon(runId) {
@@ -159,6 +175,9 @@ class Chat {
             if (this.#closing) throw new Error("Hub closing");
             const meta = await metaOf(this.ws);
             if (this.#closing) throw new Error("Hub closing");
+            // Bind once for all model calls in this run. An unavailable
+            // selection must leave the inbox and wake allowance intact.
+            if (this.#bindModel) this.session = this.#bindModel();
             if (woken && (this.#background.paused() || !this.#background.allowance(this.ws.session).take())) {
                 admitted.resolve({ type: "not-sent", message: "Background work is paused or out of starts" });
                 return;
@@ -207,14 +226,17 @@ class Chat {
     }
 }
 
-export async function openSessions({ store, model, ledger, runner, browser, allowedSites = [], apps, approvals, background }) {
+export async function openSessions({ store, model, modelFor, ledger, runner, browser, allowedSites = [], apps, approvals, background }) {
     if (typeof Session.prototype.recover !== "function") throw new Error("Session recovery requires agex-ts 0.15.2 or newer");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
     const primer = background
         ? "This Hub runs committed ws-at and ws-cron schedules even with no client connected. Use --help for syntax. A scheduled command may use ws-wake to leave a note or ws-sessions to delegate. Automatic turns and scheduled delegates share a limited allowance. Identify scheduled alerts as background reports."
         : "";
-    const agent = new Agent({ model, settings: { maxTokens: 16000 }, primer });
+    const agentFor = model => new Agent({ model, settings: { maxTokens: 16000 }, primer });
+    // Keep an idle session for history, recovery and abandon even when
+    // the selected provider is gone. Only bindModel supplies live turns.
+    const agent = agentFor(modelFor ? new ScriptedProvider([]) : model);
     const chats = new Map();
     const opening = new Map();
     let closed = false;
@@ -235,11 +257,14 @@ export async function openSessions({ store, model, ledger, runner, browser, allo
             await calls.reconcile();
             const sites = () => [...allowedSites, ...approvals.sites(name)];
             const tools = browser ? [...browser.tools({ ws, allowedSites: sites }), approvals.tool(name)] : [];
-            const session = agent.session(ws, {
-                tools, toolOptions: { vision: true, detach: false },
+            // agex sessions share the workspace, inbox and call table
+            // between agents. Close only when the workspace is done.
+            const options = {
+                inbox: ws.inbox(), tools, toolOptions: { vision: true, detach: false },
                 checkpoint: snapshot => chat.checkpoint(snapshot),
-            });
-            const chat = new Chat(ws, session, calls, ledger, background);
+            };
+            const bindModel = modelFor ? () => agentFor(modelFor(name, name)).session(ws, options) : null;
+            const chat = new Chat(ws, agent.session(ws, options), calls, ledger, background, bindModel);
             chats.set(name, chat);
             return chat;
         } catch (error) {
