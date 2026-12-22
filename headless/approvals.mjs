@@ -2,11 +2,19 @@ import { getDomain } from "tldts";
 import { covered, isDomain, SITES_MAX } from "../src/lib/site-grants.js";
 import { checkSite } from "./browser/sites.js";
 
+/** What the owner is asked: sites for the tabs, or a step that commits.
+ * @typedef {{ kind: "sites", hostOnly: false, domains: string[], why: string }
+ *   | { kind: "confirm", hostOnly: false, step: string, title: string, url: string }} Asked */
+/** A question, and its answer: null once cancelled.
+ * @typedef {{ question: Asked & { id: string }, finish: (allowed: boolean | null) => void, answered: Promise<boolean | null> }} Pending */
+
 const WHY_MAX = 200;
-const output = (text, isError = false) => ({ text, isError, images: [] });
+/** @returns {import("@agex-ts/world").ToolOutput} */
+const output = (/** @type {string} */ text, isError = false) => ({ text, isError, images: [] });
 
 // Accept bare domains only. Preserve a requested www. prefix since removing
 // it expands the grant. Disallow public suffixes, including private ones.
+/** @param {{ domains?: unknown, why?: unknown }} args */
 function requested(args) {
     if (!Array.isArray(args?.domains) || !args.domains.length || args.domains.length > SITES_MAX ||
         Object.keys(args).some((key) => key !== "domains" && key !== "why")) {
@@ -14,6 +22,7 @@ function requested(args) {
     }
     const why = typeof args.why === "string" ? args.why.trim() : "";
     if (!why || why.length > WHY_MAX) throw new Error(`Give a reason in why (1–${WHY_MAX} characters).`);
+    /** @type {string[]} */
     const domains = [];
     for (const input of args.domains) {
         const domain = typeof input === "string" ? input.trim().toLowerCase() : "";
@@ -35,13 +44,17 @@ function requested(args) {
  * Only offer these controls to the authenticated owner.
  */
 export class SiteApprovals {
+    /** @type {Map<string, Pending>} */
     #pending = new Map();
+    /** @type {Map<string, string[]>} */
     #allowed = new Map();
     #closed = false;
+    /** @param {string} name */
     sites(name) {
         return [...(this.#allowed.get(name) ?? [])];
     }
 
+    /** @type {Pick<import("../src/lib/hub/port-host.js").Controls, "approvals" | "answer">} */
     controls = {
         approvals: async (name) => {
             const entry = this.#pending.get(name);
@@ -59,7 +72,8 @@ export class SiteApprovals {
 
     /** Add to top-level sessions alongside the managed browser's tools.
      * A summary gives the call table a row for a lost or cancelled call.
-     * Keep the tool attached to its turn while waiting for the owner. */
+     * Keep the tool attached to its turn while waiting for the owner.
+     * @param {string} name @returns {import("@agex-ts/world").Tool} */
     tool(name) {
         return {
             name: "request_sites",
@@ -95,7 +109,9 @@ export class SiteApprovals {
 
     /** Ask the owner whether the agent may take `step`, one that commits
      * (book, pay, send), on a page of the session's: true for yes. A
-     * second question waits for the first to be answered. */
+     * second question waits for the first to be answered.
+     * @param {string} name @param {{ step: string, title: string, url: string }} question
+     * @param {AbortSignal} [signal] */
     async confirm(name, { step, title, url }, signal) {
         for (let before; (before = this.#pending.get(name));) {
             if (await before.answered === null) throw new Error("the question was cancelled");
@@ -107,11 +123,12 @@ export class SiteApprovals {
     }
 
     /** The owner's answer, or null if the question was cancelled. A yes
-     * calls `grant` at once, before anything can withdraw it. */
+     * calls `grant` at once, before anything can withdraw it.
+     * @param {string} name @param {Asked} asked @param {AbortSignal} [signal] @param {() => void} [grant] */
     #ask(name, asked, signal, grant) {
-        const { promise, resolve } = Promise.withResolvers();
+        const { promise, resolve } = /** @type {PromiseWithResolvers<boolean | null>} */ (Promise.withResolvers());
         const abort = () => finish(null);
-        const finish = (allowed) => {
+        const finish = (/** @type {boolean | null} */ allowed) => {
             this.#pending.delete(name);
             signal?.removeEventListener("abort", abort);
             if (allowed) grant?.();
@@ -122,10 +139,12 @@ export class SiteApprovals {
         return promise;
     }
 
+    /** @param {string} name */
     cancel(name) {
         this.#pending.get(name)?.finish(null);
     }
 
+    /** @param {string} name */
     forget(name) {
         this.cancel(name);
         this.#allowed.delete(name);

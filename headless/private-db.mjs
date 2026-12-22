@@ -10,7 +10,9 @@ import { DatabaseSync } from "node:sqlite";
  * An existing file without its tables is damaged: only a new one gets
  * `schema`, so that what it held is never silently taken as empty.
  *
+ * @param {string} directory @param {string} name
  * @param {string} what for the error, like "model"
+ * @param {string} schema
  */
 export function openPrivateDb(directory, name, what, schema) {
     const file = join(directory, name);

@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const NAMES = ["agex-ts", "@agex-ts/world", "@agex-ts/kvgit", "@agex-ts/termish", "@agex-ts/kvsql"];
 
-const manifest = (dir) => JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+/** @returns {{ version: string, exports?: Record<string, unknown> }} */
+const manifest = (/** @type {string} */ dir) => JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
 const packages = () => NAMES.map((name) => [name, join(root, "node_modules", name)]);
 
 /** The studio's README and each package's, with its version, for the
@@ -30,11 +31,12 @@ export function ecosystemPackages() {
     }));
 }
 
-/** A Vite plugin: `read()`'s value as the default export of module `id`. */
+/** A Vite plugin: `read()`'s value as the default export of module `id`.
+ *  @param {string} id @param {() => unknown} read */
 export function dataModule(id, read) {
     return {
         name: id,
-        resolveId: (source) => (source === id ? `\0${id}` : null),
-        load: (loaded) => (loaded === `\0${id}` ? `export default ${JSON.stringify(read())}` : null),
+        resolveId: (/** @type {string} */ source) => (source === id ? `\0${id}` : null),
+        load: (/** @type {string} */ loaded) => (loaded === `\0${id}` ? `export default ${JSON.stringify(read())}` : null),
     };
 }

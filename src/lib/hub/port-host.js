@@ -9,7 +9,7 @@ import { workspaceActions } from "./workspace.js";
 
 /** @typedef {import("./protocol.js").Call} Call */
 /** @typedef {ReturnType<typeof import("./replica-source.js").replicaSource>} Replicas */
-/** @typedef {import("../session.svelte.js").ChatSession} ChatSession */
+/** @typedef {import("./workspace.js").OpenChat} ChatSession */
 /** @typedef {ReturnType<typeof import("./controls.js").controlActions> & {pauseBackground(name: string, paused: boolean): Promise<null>}} Controls */
 /** @typedef {import("./contract.js").SendResult} SendResult */
 /** @typedef {import("./remote.js").ModelOptions} ModelOptions */
@@ -79,13 +79,14 @@ import { workspaceActions } from "./workspace.js";
  * lock when admitting resume or abandon. The port only checks the wire
  * shape. Repeating a request asks the ledger before consulting live state.
  *
- * @typedef {Pick<import("./contract.js").Hub, "listSessions" | "openSession" | "getRuns" | "watch" | "stop"> & {
- *    sendTracked(name: string, prompt: string, requestId: string): Promise<SendResult>,
- *    resume?(name: string, runId: string, requestId: string): Promise<SendResult>,
+ * @typedef {Pick<import("./contract.js").Hub, "listSessions" | "openSession" | "getRuns" | "watch"> & {
+ *    stop(name: string): void | Promise<void>,
+ *    sendTracked(name: string, prompt: string, requestId: string): SendResult | Promise<SendResult>,
+ *    resume?(name: string, runId: string, requestId: string): SendResult | Promise<SendResult>,
  *    abandon?(name: string, runId: string, requestId: string): Promise<void>,
  *    context?(name: string): Promise<ContextReport>
  * }} PortHub
- * @typedef {Pick<import("../studio.svelte.js").Studio, "opened" | "beingDeleted" | "refresh"> & {hub: PortHub}} HostStudio
+ * @typedef {import("./workspace.js").OpenStudio & {hub: PortHub}} HostStudio
  */
 
 /** Copy only display fields before replying or recording a mutation in

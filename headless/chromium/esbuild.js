@@ -12,7 +12,7 @@ const OWN = ["esbuild-bridge.js", "bytes.js", "cdn.js"];
  *  stand-ins for Node's. */
 const PARTS = [ESBUILD_URL, `${origin}/node/`];
 
-/** @type {(browser: any, packages: ReturnType<typeof import("./packages.js").createPackages>, args: Parameters<typeof import("../../src/lib/esbuild-bridge.js").runEsbuild>[0]) => ReturnType<typeof import("../../src/lib/esbuild-bridge.js").runEsbuild>} */
+/** @type {(browser: import("playwright").Browser, packages: import("./packages.js").Packages, args: Parameters<typeof import("../../src/lib/esbuild-bridge.js").runEsbuild>[0]) => ReturnType<typeof import("../../src/lib/esbuild-bridge.js").runEsbuild>} */
 export async function bundle(browser, packages, args) {
     // Before a page waits on them, and says less of what's wrong.
     for (const url of [ESBUILD_URL, ESBUILD_WASM_URL]) {

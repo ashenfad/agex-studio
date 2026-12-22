@@ -15,15 +15,16 @@ for (const cidr of [
     special.addSubnet(address, Number(prefix));
 }
 
-const local = (host) => !isDomain(host) || isIP(host) !== 0 || host === "localhost" || host.endsWith(".localhost");
+const local = (/** @type {string} */ host) => !isDomain(host) || isIP(host) !== 0 || host === "localhost" || host.endsWith(".localhost");
 
+/** @param {URL} url @param {readonly string[]} domains */
 export function checkSite(url, domains) {
     if (url.protocol !== "https:" || url.port || url.username || url.password || local(url.hostname) ||
         !granted(url.href, domains.filter(isDomain))) throw new Error("requires a granted HTTPS site on port 443");
 }
 
 /** The public IPv4 addresses of `host`. One that also names a private
- *  address is refused whole. */
+ *  address is refused whole. @param {string} host */
 export async function publicAddresses(host) {
     const found = local(host) ? [] : await resolve4(host);
     if (!found.length || found.some((ip) => isIP(ip) !== 4 || special.check(ip))) throw new Error("site has no public IPv4 address");

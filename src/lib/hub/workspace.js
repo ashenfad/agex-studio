@@ -1,6 +1,12 @@
 import { newName, settleFork } from "../store.js";
 
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
+/** An open session, as its host keeps it: local Studio's `ChatSession`,
+ * or a Hub's (`headless/sessions.mjs`).
+ * @typedef {Pick<import("../session.svelte.js").ChatSession, "hold" | "undo" | "importFiles" | "removeFile">
+ *   & { ws: Workspace | null, readonly?: boolean }} OpenChat */
+/** `refresh` is only for `fork`, which a Hub doesn't offer (`forkSession`).
+ * @typedef {{ opened(name: string): OpenChat | undefined, beingDeleted(name: string): boolean, refresh?(): Promise<unknown> }} OpenStudio */
 
 /** Where a workspace-relative path is. @param {string} path */
 export function workspacePath(path) {
@@ -13,7 +19,7 @@ export function workspacePath(path) {
 /**
  * Workspace operations for a Spoke that has opened a top-level session.
  * Reads see committed files, independently of a running turn or selection.
- * @param {Pick<import("../studio.svelte.js").Studio, "opened" | "beingDeleted" | "refresh">} studio
+ * @param {OpenStudio} studio
  */
 export function workspaceActions(studio) {
     /** @param {string} name */

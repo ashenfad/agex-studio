@@ -36,11 +36,14 @@ export async function until(work, message) {
     }
 }
 
+/** In the page. @param {any} element a `details` */
+const isOpen = element => element.open;
+
 /** The "On Hub" list, which closes once the device has a session.
  *  @param {import("playwright").Page} page */
 export async function openHubList(page) {
     const list = page.locator("details", { has: page.getByText(/^On Hub \(\d+\)$/) });
-    if (await list.count() && !await list.evaluate(element => element.open)) await list.locator("summary").click();
+    if (await list.count() && !await list.evaluate(isOpen)) await list.locator("summary").click();
 }
 
 /** @param {import("playwright").Page} page @param {string} title */
@@ -57,7 +60,7 @@ export async function connectTo(page, url, token) {
     const button = name => page.getByRole("button", { name, exact: true });
     const form = page.locator("details", { has: page.getByLabel("Hub URL") });
     if (!await form.count() && await button("Settings").count()) await button("Settings").click();
-    if (!await form.evaluate(element => element.open)) await form.locator("summary").click();
+    if (!await form.evaluate(isOpen)) await form.locator("summary").click();
     await page.getByLabel("Hub URL").fill(url);
     await page.getByLabel("Token").fill(token);
     await button("Connect").click();

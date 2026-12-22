@@ -11,6 +11,16 @@ import { hostPorts } from "../../src/lib/hub/pairing/ports.js";
 import { openPairing } from "./owner.mjs";
 import { createResponder } from "./rtc.mjs";
 
+/** @typedef {import("../store.mjs").HubStore} HubStore */
+/** @typedef {import("../runtime.mjs").Runtime} Runtime */
+/** @typedef {import("./owner.mjs").Owner} Owner */
+/** @typedef {import("./rtc.mjs").Responder} Responder */
+/** @typedef {ReturnType<typeof githubMailbox>} Mailbox */
+/** @typedef {import("../../src/lib/hub/pairing/github.js").Offer} Offer */
+/** A database a device may copy, by its ID.
+ * @typedef {Map<string, Parameters<Runtime["apps"]["serve"]>[1]>} Grants */
+/** @typedef {{ mailbox: Mailbox, responder: Responder, owner: Owner, runtime: Pick<Runtime, "serve" | "apps">, grants: Grants }} Listening */
+
 async function githubToken() {
     try {
         const { stdout } = await promisify(execFile)("gh", ["auth", "token", "--hostname", "github.com"], {
@@ -23,7 +33,9 @@ async function githubToken() {
 
 // Resolve local grants once, under the Hub's store lock, and revalidate
 // them through apps.serve on every connection. Never create a database.
+/** @param {Pick<HubStore, "store" | "identity">} hub @param {readonly string[]} sessions */
 export async function databaseGrants({ store, identity }, sessions) {
+    /** @type {Grants} */
     const grants = new Map();
     for (const session of sessions) {
         const ref = identifier(session) && !/[.@/]/.test(session) && await store.repo.branches.has(session)
@@ -35,6 +47,7 @@ export async function databaseGrants({ store, identity }, sessions) {
     return grants;
 }
 
+/** @param {Listening & { controller: AbortController, offer: Offer, hubId: string, stun: string[] }} options */
 async function connect({ controller, responder, mailbox, offer, owner, hubId, runtime, grants, stun }) {
     const { signal } = controller;
     const close = () => controller.abort();
@@ -65,7 +78,7 @@ async function connect({ controller, responder, mailbox, offer, owner, hubId, ru
         const ports = hostPorts(port2, [...grants.keys()]);
         lifetime.defer(ports.close);
         lifetime.defer(runtime.serve(ports.studio));
-        const ended = Promise.withResolvers();
+        const ended = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
         signal.addEventListener("abort", () => {
             ended.resolve();
             lifetime.dispose();
@@ -85,11 +98,14 @@ async function connect({ controller, responder, mailbox, offer, owner, hubId, ru
 
 // GitHub is outside the data path. A polling outage may delay new
 // connections but must never take down active peers or the Hub clock.
+/** @param {Listening & { identity: HubStore["identity"], stun?: string[], interval?: number, report?: (line: string) => void }} options */
 export function listenOffers({ mailbox, responder, owner, identity, runtime, grants,
     stun = STUN, interval = 5000, report = console.error }) {
     const shutdown = new AbortController();
     const { signal } = shutdown;
+    /** @type {Map<string, { controller: AbortController, done: Promise<void> }>} */
     const active = new Map();
+    /** When each offer answered expires, by its ID. @type {Map<string, number>} */
     const seen = new Map();
     async function poll() {
         let published = false;
@@ -137,6 +153,12 @@ export function listenOffers({ mailbox, responder, owner, identity, runtime, gra
     };
 }
 
+/**
+ * @param {{
+ *   hub: HubStore, config: { signalRepo?: string, signalToken?: string }, runtime: Pick<Runtime, "serve" | "apps" | "trash">,
+ *   sessions: readonly string[], executablePath?: string,
+ * }} options
+ */
 export async function startPairing({ hub, config, runtime, sessions, executablePath }) {
     const resources = new AsyncDisposableStack();
     try {

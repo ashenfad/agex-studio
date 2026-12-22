@@ -8,11 +8,15 @@ const ORIGIN = "https://page.invalid";
 /** The longest one step may take. */
 const STEP_MS = 60_000;
 
-/** A file of `src/lib`, for `serve`. */
-export const lib = async (name) => ({ status: 200, contentType: "text/javascript", body: await readFile(new URL("../../src/lib/" + name, import.meta.url)) });
+/** @typedef {{ status: number, contentType: string, body: Buffer }} Served */
+
+/** A file of `src/lib`, for `serve`. @returns {Promise<Served>} */
+export const lib = async (/** @type {string} */ name) => ({ status: 200, contentType: "text/javascript", body: await readFile(new URL("../../src/lib/" + name, import.meta.url)) });
 
 /** `serve(at)`: what's at a path of the page's own, or at another site's
- *  URL, or nothing. `policy` is the page's, and its workers'. */
+ *  URL, or nothing. `policy` is the page's, and its workers'.
+ *  @param {import("playwright").Browser} browser
+ *  @param {{ policy: string, serve: (at: string) => Promise<Served> | null | undefined, stepMs?: number }} options */
 export async function openPage(browser, { policy, serve, stepMs = STEP_MS }) {
     const headers = { "Content-Security-Policy": policy, "Access-Control-Allow-Origin": "*" };
     const context = await browser.newContext({ offline: true, serviceWorkers: "block", acceptDownloads: false });
@@ -28,12 +32,15 @@ export async function openPage(browser, { policy, serve, stepMs = STEP_MS }) {
         await page.goto(ORIGIN);
         return {
             close,
-            /** Runs in the page, for as long as a step may take. */
+            /** Runs in the page, for as long as a step may take.
+             *  @template A, R @param {(arg: A) => R | Promise<R>} run @param {A} arg @returns {Promise<R>} */
             async step(run, arg) {
+                /** @type {NodeJS.Timeout} */
                 let timer;
+                /** @type {Promise<never>} */
                 const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("it took too long")), stepMs); });
                 try {
-                    return await Promise.race([page.evaluate(run, arg), late]);
+                    return await Promise.race([page.evaluate(/** @type {any} its types unwrap handles */ (run), arg), late]);
                 } catch (error) {
                     void close();
                     // Playwright's own words and the page's stack aside.

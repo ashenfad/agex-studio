@@ -9,6 +9,15 @@ import { speechToOpus } from "./opus.js";
 import { ESM, createPackages } from "./packages.js";
 import { openPdf } from "./pdf.js";
 
+/** @typedef {import("playwright").Browser} Browser */
+/** @typedef {import("./packages.js").Packages} Packages */
+/** @typedef {import("@agex-ts/world").Host2Worker} Host2Worker */
+/** @typedef {import("@agex-ts/world").Worker2Host} Worker2Host */
+/** @typedef {Extract<Host2Worker, { type: "run" }>} Run */
+/** A run in its page, once it has one.
+ * @typedef {{ id: number, context?: import("playwright").BrowserContext, page?: import("playwright").Page }} Current */
+/** @typedef {ReturnType<typeof createChromiumRunner>} Runner */
+
 const entry = import.meta.resolve("@agex-ts/world/worker");
 const origin = "https://run-ts.invalid";
 const policy = {
@@ -20,6 +29,7 @@ const policy = {
 // No real listener. Only the bootstrap document, the installed worker
 // package's JS chunks and npm packages can be loaded, including from
 // dynamic imports.
+/** @param {import("playwright").Route} route @param {Packages} packages */
 async function routeWorker(route, packages) {
     const url = route.request().url();
     if (url.startsWith(ESM + "/") && route.request().method() === "GET") {
@@ -69,6 +79,7 @@ const envelope = z.discriminatedUnion("type", [
 
 // This is the only script in the trusted page. Never evaluate a worker
 // message or expose a Playwright object in the worker.
+/** @param {Run} run */
 function boot(run) {
     const worker = new Worker("/worker.js", { type: "module" });
     window.reply = (message) => worker.postMessage(message);
@@ -80,11 +91,15 @@ function boot(run) {
     };
 }
 
+/** @param {Browser} browser @param {Packages} packages @returns {import("@agex-ts/world").WorkerHandle} */
 function handle(browser, packages) {
+    /** @type {Set<(message: Worker2Host) => void>} */
     const messages = new Set();
+    /** @type {Set<(error: { message: string }) => void>} */
     const errors = new Set();
     let stopped = false;
     let ready = false;
+    /** @type {Current | undefined} */
     let current;
 
     function dispose() {
@@ -98,12 +113,14 @@ function handle(browser, packages) {
         dispose();
     }
 
+    /** @param {string} reason */
     function fail(reason) {
         if (stopped) return;
         terminate();
         for (const listener of errors) listener({ message: reason });
     }
 
+    /** @param {Current} call @param {Run} run */
     async function start(call, run) {
         const context = await browser.newContext({ offline: true, serviceWorkers: "block", acceptDownloads: false });
         if (current !== call) return context.close();
@@ -118,11 +135,11 @@ function handle(browser, packages) {
         page.on("close", lost);
         page.on("pageerror", lost);
         await page.exposeFunction("failWorker", lost);
-        await page.exposeFunction("fromWorker", (data) => {
+        await page.exposeFunction("fromWorker", (/** @type {unknown} */ data) => {
             if (current !== call) return;
             const parsed = envelope.safeParse(data);
             if (!parsed.success || parsed.data.runId !== call.id) return fail("invalid Chromium worker message");
-            const message = parsed.data;
+            const message = /** @type {Exclude<Worker2Host, { type: "ready" }>} */ (parsed.data);
             if (message.type === "call" && message.target === "host" &&
                 !run.hostObjects.some(({ name, methods }) => name === message.subject && methods.includes(message.method))) {
                 return fail("undeclared host capability");
@@ -156,6 +173,7 @@ function handle(browser, packages) {
             if (stopped) return;
             if (message.type === "run") {
                 if (current) throw new Error("Chromium worker is busy");
+                /** @type {Current} */
                 const call = { id: message.runId };
                 current = call;
                 start(call, message).catch(() => {
@@ -172,8 +190,9 @@ function handle(browser, packages) {
     };
 }
 
-/** `packages` is for tests. */
+/** `packages` is for tests. @param {{ executablePath?: string, packages?: Packages }} [options] */
 export function createChromiumRunner({ executablePath, packages = createPackages() } = {}) {
+    /** @type {Promise<Browser> | undefined} */
     let opening;
     let closed = false;
 
@@ -191,13 +210,14 @@ export function createChromiumRunner({ executablePath, packages = createPackages
         return browser;
     }
 
+    /** @type {import("@agex-ts/world").WorkerHandleFactory} */
     async function factory(url, target) {
         if (target !== "browser" || String(url) !== entry) throw new Error("expected the world browser worker");
         return handle(await launched(), packages);
     }
 
     return {
-        worker: { target: "browser", url: entry, factory },
+        worker: { target: /** @type {const} */ ("browser"), url: entry, factory },
         /** For `pdfHost`. @param {Uint8Array} data */
         openPdf: async (data) => openPdf(await launched(), packages, data),
         /** For `mediaHost`. @type {typeof import("../../src/lib/ogg-opus.js").speechToOpus} */

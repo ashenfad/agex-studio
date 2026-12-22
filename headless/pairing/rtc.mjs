@@ -7,6 +7,11 @@ import { chromium } from "playwright";
 const origin = "https://rtc.invalid";
 const modulePath = fileURLToPath(new URL("../../src/lib/hub/pairing/rtc.js", import.meta.url));
 
+/** @typedef {Awaited<ReturnType<typeof createResponder>>} Responder */
+/** @typedef {import("../../src/lib/hub/pairing/auth.js").Link} Link */
+/** @typedef {{ stun: string[], signal: AbortSignal }} PeerOptions */
+
+/** @param {import("playwright").Route} route */
 async function routePeer(route) {
     switch (route.request().url()) {
         case origin + "/":
@@ -21,8 +26,9 @@ async function routePeer(route) {
     }
 }
 
+/** @param {import("playwright").BrowserContext} context @param {string} offer @param {PeerOptions} options */
 async function answerInContext(context, offer, { stun, signal }) {
-    const ended = Promise.withResolvers();
+    const ended = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
     let done = false;
     function close() {
         if (done) return;
@@ -47,6 +53,7 @@ async function answerInContext(context, offer, { stun, signal }) {
             return window.peer.answer;
         }, { offer, stun });
 
+        /** @returns {Promise<Link>} */
         async function connect() {
             try {
                 await page.evaluate(async () => { window.link = await window.peer.connect(); });
@@ -89,9 +96,11 @@ async function answerInContext(context, offer, { stun, signal }) {
     }
 }
 
+/** @param {{ executablePath?: string }} [options] */
 export async function createResponder({ executablePath } = {}) {
     const browser = await chromium.launch({ executablePath, headless: true, chromiumSandbox: true, env: {} });
     return {
+        /** @param {string} offer @param {PeerOptions} options */
         async answerPeer(offer, options) {
             options.signal.throwIfAborted();
             const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });

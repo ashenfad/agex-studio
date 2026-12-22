@@ -13,6 +13,7 @@ const SETUPS = new URL("./setups/", import.meta.url);
 
 /** @returns {Record<string, import("./handler.js").Setup>} */
 export function loadSetups() {
+    /** @type {ReturnType<typeof loadSetups>} */
     const setups = {};
     for (const file of readdirSync(SETUPS).filter((name) => name.endsWith(".json")).sort()) {
         try {

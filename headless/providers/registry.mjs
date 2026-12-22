@@ -8,8 +8,15 @@ import { anthropicBaseUrl, conversationKey } from "../../src/lib/affinity.js";
 import { ROUTER_LIST, anthropicList } from "../../src/lib/model-catalog.js";
 import { createCatalog } from "./catalog.mjs";
 
+/** The Hub's `.env`, as `readConfig` gives it. @typedef {Record<string, string | undefined>} Env */
+/** @typedef {Parameters<typeof aiSdk>[0]} LanguageModel */
+/** @typedef {import("../agent.mjs").Router} Router */
+/** @typedef {NonNullable<Awaited<ReturnType<typeof import("./chatgpt.mjs").openChatGPT>>>} Plan */
+/** @typedef {ReturnType<typeof createRegistry>} Registry */
+
 const OPENAI = "https://api.openai.com/v1";
 export const CHATGPT_SIGN_IN = "ChatGPT is enabled but unavailable. Stop the Hub, run chatgpt login and approve plan access";
+/** @type {Record<string, string>} */
 const labels = {
     openrouter: "OpenRouter",
     openai: "OpenAI",
@@ -19,6 +26,7 @@ const labels = {
     chatgpt: "ChatGPT",
 };
 
+/** @param {Env} env @param {string} name */
 function endpoint(env, name) {
     const value = env[name]?.trim();
     if (!value) return;
@@ -35,6 +43,7 @@ function endpoint(env, name) {
 // and instructions, so a much smaller budget would fold on every step.
 const FOLD_BUDGET = 150_000;
 const MIN_FOLD_BUDGET = 10_000;
+/** @param {string | undefined} value */
 function foldPolicy(value) {
     const budget = value?.trim() ? Number(value) : FOLD_BUDGET;
     if (budget === 0) return null;
@@ -46,9 +55,10 @@ function foldPolicy(value) {
 
 // agex-ts records errors in session history. Preserve its retry decision,
 // never provider messages, response bodies, request details or causes.
+/** @param {any} raw  whatever was thrown @param {LanguageModel} [model] */
 export function safeProviderError(raw, model) {
     if (raw?.name === "AbortError") return new DOMException("Cancelled", "AbortError");
-    const error = streamError(raw);
+    const error = /** @type {Error & { statusCode?: number }} */ (streamError(raw));
     const status = error.statusCode;
     const statusCode = Number.isInteger(status) && status >= 100 && status <= 599 ? status : null;
     return new StreamError(statusCode ? `Provider request failed (HTTP ${statusCode})` : "Provider request failed", {
@@ -56,17 +66,18 @@ export function safeProviderError(raw, model) {
     });
 }
 
+/** @param {LanguageModel} model @returns {LanguageModel} */
 function protectedModel(model) {
-    const failure = raw => safeProviderError(raw, model);
+    const failure = (/** @type {unknown} */ raw) => safeProviderError(raw, model);
     const wrapped = Object.create(model);
-    wrapped.doGenerate = async options => {
+    wrapped.doGenerate = async (/** @type {Parameters<LanguageModel["doGenerate"]>[0]} */ options) => {
         try {
             return await model.doGenerate(options);
         } catch (error) {
             throw failure(error);
         }
     };
-    wrapped.doStream = async options => {
+    wrapped.doStream = async (/** @type {Parameters<LanguageModel["doStream"]>[0]} */ options) => {
         try {
             const result = await model.doStream(options);
             const reader = result.stream.getReader();
@@ -92,7 +103,8 @@ function protectedModel(model) {
 }
 
 /** OpenRouter for the agent's own tools (`web`, `media`), on the Hub's key.
- *  A refusal keeps its status, never its body, as a model's does. */
+ *  A refusal keeps its status, never its body, as a model's does.
+ *  @param {string | undefined} key @param {typeof fetch} send @returns {Router} */
 function routerFor(key, send) {
     return {
         ready: key !== undefined,
@@ -108,20 +120,23 @@ function routerFor(key, send) {
 }
 
 /** The key for OpenAI itself. A custom OPENAI_BASE_URL owns OPENAI_API_KEY
- * exclusively, so then there's none. */
+ * exclusively, so then there's none. @param {Env} env */
 export function openaiKey(env) {
     return (endpoint(env, "OPENAI_BASE_URL") ?? OPENAI) === OPENAI ? env.OPENAI_API_KEY?.trim() || undefined : undefined;
 }
 
 /** The Hub's private .env and optional signed-in ChatGPT adapter. Only
- * defaultModel, providers and what catalog lists are public. compaction applies to every model. Suggestions are not an allowlist. */
+ * defaultModel, providers and what catalog lists are public. compaction applies to every model. Suggestions are not an allowlist.
+ * @param {Env} env @param {{ plan?: Pick<Plan, "models" | "model"> | null, fetch?: typeof fetch }} [options] */
 export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
+    /** @type {Map<string, (id: string, session?: string) => LanguageModel>} */
     const factories = new Map();
-    /** Where each provider lists its models. */
+    /** Where each provider lists its models. @type {Map<string, import("../../src/lib/model-catalog.js").ModelList>} */
     const lists = new Map();
     // A redirect must never forward a bearer, x-api-key or conversation.
+    /** @type {typeof fetch} */
     const send = (url, init) => fetch(url, { ...init, redirect: "error" });
-    const key = name => env[name]?.trim() || undefined;
+    const key = (/** @type {string} */ name) => env[name]?.trim() || undefined;
     const openai = endpoint(env, "OPENAI_BASE_URL") ?? OPENAI;
     const compatible = endpoint(env, "COMPATIBLE_BASE_URL");
     const meridian = endpoint(env, "MERIDIAN_BASE_URL");
@@ -178,7 +193,7 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
     }
 
     const compaction = foldPolicy(env.HUB_FOLD_BUDGET);
-    const supports = spec => isModelSpec(spec) && factories.has(spec.split(":", 1)[0]);
+    const supports = (/** @type {string} */ spec) => isModelSpec(spec) && factories.has(spec.split(":", 1)[0]);
     const configured = env.HUB_MODEL?.trim();
     if (!configured) throw new Error("Set HUB_MODEL in the Hub's .env or use --scripted");
     // Reserve known prefixes even when disabled. Other colons may be
@@ -194,9 +209,10 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
     }
     if (!supports(defaultModel)) throw new Error("Invalid HUB_MODEL or unavailable provider");
 
-    const providers = Array.from(factories.keys(), id => ({ id, label: labels[id], models: [] }));
+    const providers = Array.from(factories.keys(), id => ({ id, label: labels[id], models: /** @type {string[]} */ ([]) }));
     const secrets = Object.entries(env).filter(([name, value]) => name.endsWith("_API_KEY") && value)
         .map(([, value]) => value.trim()).filter(Boolean);
+    /** @param {string} spec */
     function suggest(spec) {
         const [id, ...rest] = spec.split(":");
         const slug = rest.join(":");
@@ -221,6 +237,7 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
         }
     }
 
+    /** @param {string} spec @param {string} [session] */
     function model(spec, session) {
         if (!supports(spec)) throw new Error("Invalid model or unavailable provider");
         const [provider, ...rest] = spec.split(":");

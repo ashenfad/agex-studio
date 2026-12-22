@@ -5,27 +5,35 @@ import { createSockets } from "../../minter/chatgpt-ws.js";
 import { jsonFile } from "../../minter/json-file.mjs";
 import { planResponses } from "../../src/lib/plan-responses.js";
 
+/** The helper's own record, with the models listed at sign-in beside it.
+ * @typedef {import("../../minter/chatgpt.js").Saved & { models?: string[] }} Saved */
+/** @typedef {{ read(): Promise<Saved | null>, write(saved: Saved): Promise<void> }} Store */
+
 // These Requests go straight to the helper function. No helper port or
 // pairing key, and no API routes on the OAuth callback listener.
 const internal = "https://chatgpt.invalid";
+/** @param {Store} store @param {{ callbackHost?: string, sockets?: ReturnType<typeof createSockets> }} [options] */
 function helper(store, { callbackHost = "", sockets } = {}) {
     const handle = createChatGPTHandler({
         store, callbackHost, sockets, hosts: [new URL(internal).host], origins: [],
         fetch: (url, init) => fetch(url, { ...init, redirect: "error", signal: init?.signal ?? AbortSignal.timeout(30_000) }),
     });
+    /** @param {string} path @param {AbortSignal} [signal] */
     const get = (path, signal) => handle(new Request(internal + path, { signal }));
-    const post = (path) => handle(new Request(internal + path, {
+    const post = (/** @type {string} */ path) => handle(new Request(internal + path, {
         method: "POST", headers: { "content-type": "application/json" }, body: "{}",
     }));
     return { handle, get, post };
 }
 
+/** @param {Saved | null} saved */
 function hasPlan(saved) {
     return saved?.accessToken && saved.clientId && (saved.refreshToken || saved.expiresAt > Date.now())
         && Array.isArray(saved.scopes) && saved.scopes.includes(PLAN_SCOPE);
 }
 
 // OpenAI plan slugs only, never a URL or a display name.
+/** @param {unknown} slugs @returns {string[]} */
 function suggestions(slugs) {
     if (!Array.isArray(slugs)) return [];
     return [...new Set(slugs.filter(id => typeof id === "string" && /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,247}$/.test(id)
@@ -34,6 +42,7 @@ function suggestions(slugs) {
 
 // Called under the Hub directory lock, once per running Hub. All sessions
 // share a single refresh queue, including across model changes.
+/** @param {string} directory */
 export async function openChatGPT(directory) {
     const store = jsonFile(directory, "chatgpt.json");
     const saved = await store.read();
@@ -43,6 +52,7 @@ export async function openChatGPT(directory) {
     const { handle } = helper(store, { sockets });
     return {
         models: suggestions(saved.models),
+        /** @param {string} modelId @param {string} [session] */
         model(modelId, session) {
             return planResponses(modelId, internal + "/v1", (_input, init) => {
                 const headers = new Headers({ "content-type": "application/json" });
@@ -58,13 +68,14 @@ export async function openChatGPT(directory) {
 
 // Only a matching callback ends the wait. The helper independently checks
 // state, nonce and identity before saving the credentials.
+/** @param {Store} store */
 async function login(store) {
     const server = createServer();
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     let timer;
     try {
-        const callbackHost = `127.0.0.1:${server.address().port}`;
+        const callbackHost = `127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (server.address()).port}`;
         const api = helper(store, { callbackHost });
         const started = await api.post("/chatgpt/sign-in");
         if (!started.ok) throw new Error("Could not start ChatGPT sign-in");
@@ -98,11 +109,14 @@ async function login(store) {
 
 // Refresh the picker at login. A failed listing should never prevent
 // signing in or require an online lookup when the Hub next starts.
+/** @param {ReturnType<typeof helper>} api @param {Store} store */
 async function cacheModels(api, store) {
+    /** @type {string[]} */
     let models = [];
     try {
         const list = await api.get("/v1/models", AbortSignal.timeout(10_000));
         if (list.ok) {
+            /** @type {{ models: { visibility?: string, slug?: unknown }[] }} */
             const body = await list.json();
             models = suggestions(body.models.filter(m => m?.visibility === "list").map(m => m.slug));
         }
@@ -114,6 +128,7 @@ async function cacheModels(api, store) {
     await store.write({ ...await store.read(), models });
 }
 
+/** @param {string} directory @param {string} action */
 export async function chatgptCommand(directory, action) {
     const store = jsonFile(directory, "chatgpt.json");
     const api = helper(store);
