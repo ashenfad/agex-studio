@@ -1,13 +1,16 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Memory } from "@agex-ts/kvgit/backends/memory";
+import { Store } from "@agex-ts/world";
 import { ScriptedProvider } from "agex-ts";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { PortHost } from "../src/lib/hub/port-host.js";
 import { RemoteHub } from "../src/lib/hub/remote.js";
 import { MARKER, NO_CALL } from "../src/lib/persona-bridge.js";
 import { HubCalls } from "./calls.mjs";
-import { openRuntime } from "./runtime.mjs";
-import { openHubStore } from "./store.mjs";
+import { DurableRequestLedger } from "./ledger.mjs";
+import { openSessions } from "./sessions.mjs";
 
 const runner = { worker: { target: "browser", factory: async () => { throw new Error("unexpected worker"); } } };
 const step = fields => ({ kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0, ...fields });
@@ -16,18 +19,24 @@ const record = (id, said) => ({ id, startedAt: 1, endedAt: 2, ended: "You hung u
 
 async function hub(steps, options) {
     const root = mkdtempSync(join(tmpdir(), "hub-calls-"));
-    const storage = await openHubStore(join(root, "desk"), { init: true });
-    await (await storage.store.open("home")).close();
+    const ledger = new DurableRequestLedger(join(root, "admissions.sqlite"));
+    const store = await Store.open(new Memory());
+    await (await store.open("home")).close();
     const model = new ScriptedProvider(steps);
-    const runtime = await openRuntime({ ...storage, model, runner, ...options });
+    const calls = new HubCalls();
+    const studio = await openSessions({ store, model, runner, ledger, calls, keys: { agentSecrets: () => ({}) }, ...options });
+    const host = new PortHost(studio, { ledger, calls: {
+        token: () => calls.token(), join: (...line) => calls.join(...line), recap: studio.recap, record: studio.recordCall,
+    } });
     onTestFinished(async () => {
-        await runtime.close();
-        storage.close();
+        host.close();
+        await studio.close();
+        ledger.close();
         rmSync(root, { recursive: true, force: true });
     });
     async function connect() {
         const { port1, port2 } = new MessageChannel();
-        runtime.serve(port1);
+        host.serve(port1, ["sessions", "turns", "calls"]);
         const remote = new RemoteHub();
         await remote.connect(port2);
         await remote.openSession("home");
@@ -41,7 +50,7 @@ async function hub(steps, options) {
         leave();
         return (await remote.getRuns("home")).at(-1);
     }
-    return { runtime, model, connect, turn };
+    return { studio, model, connect, turn };
 }
 
 /** A device on a call: what it was asked, and its port. */
@@ -156,16 +165,13 @@ it("keeps a call in its session, and tells the next one where things stand", asy
     const asked = [];
     const summarizer = { provider: "test", async doGenerate({ prompt }) { asked.push(JSON.stringify(prompt)); return { content: [{ type: "text", text: summary }] }; } };
     const model = new ScriptedProvider([step({ text: "The clock ticks." })]);
-    const f = await hub([], { registry: {
-        defaultModel: "test:one", providers: [{ id: "test", label: "Test", models: ["one"] }], supports: () => true, compaction: null,
-        model: (_spec, name) => name.endsWith(":recap") ? summarizer : model, router: undefined,
-    } });
+    const f = await hub([], { modelFor: (_name, use) => use.endsWith(":recap") ? summarizer : model });
     const remote = await f.connect();
     expect(await remote.recap("home")).toMatchObject({ fresh: true });
     await f.turn(remote, "Make a clock");
     await remote.recordCall("home", record("call-abc-x1", "Make it blue next"), "r1");
     await remote.recordCall("home", record("call-abc-x1", "Make it blue next"), "r1");
-    expect(f.runtime.studio.opened("home").ws.uncommitted).toBe(false);
+    expect(f.studio.opened("home").ws.uncommitted).toBe(false);
     const recap = await remote.recap("home");
     expect(recap.fresh).toBe(false);
     expect(recap.text).toContain("Make a clock");
