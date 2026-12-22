@@ -130,8 +130,8 @@ configuration before serving.
 ## Browser access
 
 No browsing domains are enabled by default.
-Repeat `--site example.org` to allow anonymous reads on specified domains
-and their subdomains for sessions on this Hub. See the [browser
+Repeat `--site example.org` to let sessions on this Hub open specified
+domains and their subdomains in its own browser, signed out. See the [browser
 limits](browser/README.md) and [execution policy](chromium/README.md)
 before trying tools. Use only trusted test workspaces.
 

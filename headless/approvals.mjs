@@ -27,7 +27,7 @@ function requested(args) {
 }
 
 /**
- * One live Hub's grants for anonymous HTTPS reads. Hold the tool on the
+ * One live Hub's grants for the managed browser's tabs. Hold the tool on the
  * Hub while Spokes come and go. A restart retires every question and
  * grant. Recovery must ask again even if the transcript records a yes.
  * Only offer these controls to the authenticated owner.
@@ -61,7 +61,7 @@ export class SiteApprovals {
     tool(name) {
         return {
             name: "request_sites",
-            description: "Ask the owner to allow anonymous HTTPS reads of the listed domains and their subdomains in this session. Give a short reason. All requested sites share one decision. Ask again after a Hub restart.",
+            description: "Ask the owner to allow the listed domains and their subdomains in this session's browser tabs, which are signed out. Give a short reason. All requested sites share one decision. Ask again after a Hub restart.",
             parameters: {
                 type: "object", required: ["domains", "why"], additionalProperties: false,
                 properties: {

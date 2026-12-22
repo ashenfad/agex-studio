@@ -1,7 +1,7 @@
-// Browsing starts with anonymous, static pages. The Hub fetches just the
-// top-level document. Chromium renders it offline without running site JS.
+// Where the Hub's browser may go. A grant covers the pages a tab loads,
+// as the extension's does. What those pages load themselves isn't held to
+// it, but everything is held to the public internet (`proxy.js`).
 import { resolve4 } from "node:dns/promises";
-import { get } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { granted, isDomain } from "../../src/lib/site-grants.js";
 
@@ -15,48 +15,17 @@ for (const cidr of [
     special.addSubnet(address, Number(prefix));
 }
 
+const local = (host) => !isDomain(host) || isIP(host) !== 0 || host === "localhost" || host.endsWith(".localhost");
+
 export function checkSite(url, domains) {
-    if (url.protocol !== "https:" || url.port || url.username || url.password || isIP(url.hostname) ||
-        !isDomain(url.hostname) || url.hostname === "localhost" || url.hostname.endsWith(".localhost") ||
+    if (url.protocol !== "https:" || url.port || url.username || url.password || local(url.hostname) ||
         !granted(url.href, domains.filter(isDomain))) throw new Error("requires a granted HTTPS site on port 443");
 }
 
-// Pin a public IPv4 destination on each hop. Never forward cookies, ambient
-// proxy credentials, the agent's arbitrary request headers or a request body.
-export async function documentFor(url, allowedSites, signal) {
-    for (let hop = 0; hop < 6; hop++) {
-        signal.throwIfAborted();
-        checkSite(url, allowedSites());
-        const address = (await resolve4(url.hostname)).find((ip) => isIP(ip) === 4 && !special.check(ip));
-        if (!address) throw new Error("site has no public IPv4 address");
-        signal.throwIfAborted();
-        checkSite(url, allowedSites());
-        const response = await new Promise((resolve, reject) => {
-            get(url, {
-                agent: false, signal, family: 4,
-                lookup: (_host, _options, callback) => callback(null, address, 4),
-            }, resolve).once("error", reject);
-        });
-        const { statusCode, headers } = response;
-        try {
-            if ([301, 302, 303, 307, 308].includes(statusCode) && headers.location) {
-                url = new URL(headers.location, url);
-                continue;
-            }
-            const mime = headers["content-type"]?.split(";")[0].trim().toLowerCase();
-            if (statusCode !== 200 || !["text/html", "text/plain"].includes(mime)) throw new Error("expected an HTML or text page");
-            const chunks = [];
-            let bytes = 0;
-            for await (const chunk of response) {
-                bytes += chunk.length;
-                if (bytes > 4 * 1024 * 1024) throw new Error("document exceeds 4 MiB");
-                chunks.push(chunk);
-            }
-            checkSite(url, allowedSites());
-            return { url, contentType: headers["content-type"], body: Buffer.concat(chunks) };
-        } finally {
-            response.destroy();
-        }
-    }
-    throw new Error("too many redirects");
+/** The public IPv4 addresses of `host`. One that also names a private
+ *  address is refused whole. */
+export async function publicAddresses(host) {
+    const found = local(host) ? [] : await resolve4(host);
+    if (!found.length || found.some((ip) => isIP(ip) !== 4 || special.check(ip))) throw new Error("site has no public IPv4 address");
+    return found;
 }
