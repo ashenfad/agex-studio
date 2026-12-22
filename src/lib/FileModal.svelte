@@ -2,16 +2,19 @@
     /**
      * A file of the session's, opened to read: text highlighted,
      * Markdown rendered (its ```mermaid blocks drawn), an image shown; downloaded or deleted from here.
+     * A Hub's file is shown as its transcript is: formatted text and
+     * photos, with nothing loaded from elsewhere.
      * One that isn't there (moved, deleted, a folder) says so instead.
      */
     import { errorText } from './errors.js'
+    import { filePreview } from './hub/file-preview.js'
     import Dialog from './Dialog.svelte'
     import { highlightCode } from './highlight.js'
     import { untrack } from 'svelte'
     import { fileLinkTarget, renderMarkdown } from './markdown.js'
     import { renderMermaidBlocks } from './mermaid.js'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession, path: string, onClose: () => void }} */
+    /** @type {{ session: import('./session-view.js').SessionView, path: string, onClose: () => void }} */
     let { session, path, onClose } = $props()
 
     const ROOT = '/workspace'
@@ -36,7 +39,8 @@
     const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
     const TYPES = /** @type {Record<string, string>} */ ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' })
 
-    /** @type {{ text?: string, url?: string, failed?: string } | null} */
+    /** `unshown`: why it's here to download, but not to look at.
+     *  @type {{ text?: string, url?: string, failed?: string, unshown?: string } | null} */
     let content = $state(null)
     /** The rendered Markdown, when the file shown is Markdown.
      *  @type {HTMLElement | undefined} */
@@ -50,14 +54,20 @@
     let confirmingDelete = $state(false)
 
     $effect(() => {
-        const ws = session.ws
+        const reading = session.readFile(shown)
         /** @type {string | null} */
         let url = null
+        let dead = false
         content = null
         void (async () => {
             try {
-                const bytes = await /** @type {NonNullable<typeof ws>} */ (ws).files.read(`${ROOT}/${shown}`)
-                if (IMAGE.test(shown)) {
+                const bytes = await reading
+                if (dead) return
+                if (session.replica) {
+                    const saved = filePreview(shown, bytes)
+                    if ('image' in saved) content = { url: (url = URL.createObjectURL(saved.image)) }
+                    else content = 'text' in saved ? saved : { unshown: saved.message }
+                } else if (IMAGE.test(shown)) {
                     const ext = /** @type {string} */ (shown.split('.').at(-1)).toLowerCase()
                     url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: TYPES[ext] ?? 'application/octet-stream' }))
                     content = { url }
@@ -65,10 +75,11 @@
                     content = { text: new TextDecoder().decode(bytes) }
                 }
             } catch (e) {
-                content = { failed: unreadable(e) }
+                if (!dead) content = { failed: unreadable(e) }
             }
         })()
         return () => {
+            dead = true
             if (url !== null) URL.revokeObjectURL(url)
         }
     })
@@ -83,8 +94,7 @@
     }
 
     async function download() {
-        if (session.ws === null) return
-        const bytes = await session.ws.files.read(`${ROOT}/${shown}`)
+        const bytes = await session.readFile(shown)
         const a = document.createElement('a')
         a.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)]))
         a.download = shown.split('/').at(-1) ?? 'file'
@@ -93,9 +103,7 @@
     }
 
     async function remove() {
-        if (session.ws === null) return
-        await session.ws.files.remove(`${ROOT}/${shown}`)
-        await session.refreshFiles()
+        await session.removeFile(shown)
         onClose()
     }
 </script>
@@ -105,7 +113,9 @@
         <span class="path">{shown}</span>
         {#if !content?.failed}
             <button class="act" onclick={download}>Download</button>
-            {#if confirmingDelete}
+            {#if !session.can.deleteFiles}
+                <!-- read-only here -->
+            {:else if confirmingDelete}
                 <button class="act danger" onclick={remove}>Delete it</button>
                 <button class="act" onclick={() => (confirmingDelete = false)}>Keep</button>
             {:else}
@@ -117,12 +127,14 @@
         <p class="empty">Reading…</p>
     {:else if content.failed}
         <p class="empty">{content.failed}</p>
+    {:else if content.unshown}
+        <p class="empty">{content.unshown}</p>
     {:else if content.url}
         <img src={content.url} alt={shown} />
     {:else if /\.md$/i.test(shown)}
         <!-- a click on a link inside, which the keyboard reaches and opens as a link -->
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <div class="markdown" bind:this={rendered} onclick={follow}>{@html renderMarkdown(content.text ?? '', { linkBase: folder })}</div>
+        <div class="markdown" bind:this={rendered} onclick={follow}>{@html renderMarkdown(content.text ?? '', { linkBase: folder, replica: session.replica })}</div>
     {:else}
         <pre><code>{@html highlightCode(content.text ?? '', shown)}</code></pre>
     {/if}
