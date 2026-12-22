@@ -1,5 +1,5 @@
 // One authenticated ordered connection carries a Studio port and a
-// bounded set of dedicated M3 exchange ports. Only the Hub names ports.
+// bounded set of dedicated database exchange ports. Only the Hub names ports.
 // A database ID on the wire is a routing label, never a session grant.
 
 /** @param {string[]} ids */

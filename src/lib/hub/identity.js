@@ -1,7 +1,6 @@
 import { openStore } from "../store.js";
 
 // Local to this Studio store, outside every session, bundle and sync branch.
-// M2's ReconnectHost still gets a new ID with each new request ledger.
 const KEY = "studio/hub-identity";
 export const HUB_NAME_LIMIT = 80;
 

@@ -1,5 +1,5 @@
 import { expect, it, onTestFinished, vi } from "vitest";
-import { ReconnectHost } from "./host.js";
+import { PortHost } from "./port-host.js";
 import { RemoteHub } from "./remote.js";
 import { Spoke } from "./spoke.svelte.js";
 
@@ -21,7 +21,7 @@ function setup(options) {
             return () => {};
         }),
     };
-    const host = new ReconnectHost({ hub, opened: () => chat, beingDeleted: () => false }, options);
+    const host = new PortHost({ hub, opened: () => chat, beingDeleted: () => false }, options);
     onTestFinished(() => host.close());
 
     function link(capabilities) {

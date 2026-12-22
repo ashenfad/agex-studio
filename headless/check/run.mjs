@@ -25,9 +25,8 @@ const checks = {
     delegates: [["headless/delegates-check.mjs"]],
     models: [test("headless/providers/studio.mjs")],
     replicas: [["headless/replicas-check.mjs"]],
+    away: [["headless/away-check.mjs"]],
     studio: [["headless/studio-check.mjs"]],
-    // One after another, since each starts a development server and they share its cache.
-    development: [["headless/integration.mjs"], ["headless/spoke/check.mjs"], ["scripts/reconnect.mjs"]],
     calendar: [["scripts/calendar.mjs"]],
     "hub-calendar": [test("headless/apps/calendar.mjs")],
     offline: [["scripts/check-offline.mjs"]],

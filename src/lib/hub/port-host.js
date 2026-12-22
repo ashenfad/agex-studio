@@ -10,8 +10,13 @@ import { workspaceActions } from "./workspace.js";
 /** @typedef {import("./protocol.js").Call} Call */
 /** @typedef {ReturnType<typeof import("./replica-source.js").replicaSource>} Replicas */
 /** @typedef {import("./workspace.js").OpenChat} ChatSession */
-/** @typedef {Omit<ReturnType<typeof import("./controls.js").controlActions>, "schedules"> & {
+/** A question for the owner. The Hub's agent waits for its answer.
+ * @typedef {{ id: string } & import("../../../headless/approvals.mjs").Asked} Approval */
+/** @typedef {{
+ *   approvals(name: string): Promise<Approval[]>,
+ *   answer(name: string, approvalId: string, allowed: boolean): Promise<null>,
  *   schedules(name: string): Promise<import("./remote.js").ScheduleReport>,
+ *   controlSchedule(name: string, scheduleName: string, revision: string, action: string): Promise<{ state: string, exit: number | null } | null>,
  *   pauseBackground(name: string, paused: boolean): Promise<null>
  * }} Controls */
 /** @typedef {import("./contract.js").SendResult} SendResult */
