@@ -321,6 +321,10 @@ connection. Restore signaling, switch networks and reconnect without
 another prompt. Reject a substituted key and a revoked device even if
 it can still write to the repository.
 
+#### Provider parity and model selection
+
+Before desktop packaging, [configure models on the Hub and choose per session](hub-providers.md).
+
 #### 6c. Package the desktop
 
 Try Electron as a resident Hub plus a bundled Spoke. Closing the window
