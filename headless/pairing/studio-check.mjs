@@ -31,6 +31,7 @@ const app = `<ul></ul><button>Add checkup</button><script type="module">
 async function show() {
     const { rows } = await agex.db.query("SELECT title FROM events ORDER BY id")
     document.querySelector("ul").innerHTML = rows.map((r) => "<li>" + r.title + "</li>").join("")
+    document.querySelector("ul").dataset.read = ""
 }
 document.querySelector("button").onclick = async () => {
     await agex.db.query("INSERT INTO events VALUES (?, '2030-02-02', 'Checkup')", [crypto.randomUUID()])
@@ -145,11 +146,12 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         await page.getByLabel("Message", { exact: true }).fill("Can we talk?");
         await button("Send").click();
         await page.getByText("Direct reply", { exact: true }).waitFor();
+        // The same database, in the session's preview, which has read it: the
+        // installed app's edit shows there, and an edit there reaches the Hub.
+        const preview = page.frameLocator('iframe[title="App preview"]');
+        await preview.locator("ul[data-read]").waitFor({ state: "attached" });
         await calendar.edit();
         await until(async () => (await db.query("SELECT title FROM events")).rows[0]?.title === "Dentist", "Calendar sync");
-        // The same database, in the session's preview: the installed app's
-        // edit shows there, and an edit there reaches the Hub.
-        const preview = page.frameLocator('iframe[title="App preview"]');
         const checkups = async () => (await db.query("SELECT title FROM events WHERE title = 'Checkup'")).rows.length;
         await preview.getByText("Dentist", { exact: true }).waitFor();
         await preview.getByRole("button", { name: "Add checkup" }).click();

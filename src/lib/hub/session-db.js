@@ -70,11 +70,15 @@ export class SessionDb {
     #timer;
     /** The app has seen the data. */
     #seen = false;
+    /** The Hub's revision that the app's data was last level with. */
+    #level = "";
+    /** The app may have written since. */
+    #wrote = false;
     #closed = false;
 
     /** @param {string} hubId @param {string} session
      *  @param {{ changed?: () => void, problem?: (detail: string) => void }} [told]
-     *   `changed`: the Hub's changes reached data the app has read. `problem`:
+     *   `changed`: data the app has read changed elsewhere. `problem`:
      *   why syncing stopped, or empty once it goes again. */
     constructor(hubId, session, { changed = () => {}, problem = () => {} } = {}) {
         this.#hubId = hubId;
@@ -173,7 +177,14 @@ export class SessionDb {
             const result = await replica.reconcile();
             moved ||= result.moved;
             if (result.state === "waiting" && tries < TRIES) continue;
-            if (result.state === "synced") this.#note({ unsent: false });
+            if (result.state === "synced") {
+                this.#note({ unsent: false });
+                // Another page here shares this copy. What it wrote is in it
+                // already, so only the revision says so.
+                moved ||= this.#level !== "" && result.head !== this.#level && !this.#wrote;
+                this.#level = result.head;
+                this.#wrote = false;
+            }
             this.#problem(result.state === "blocked" || result.state === "rejected" ? result.detail : "");
             return { ...result, moved };
         }
@@ -227,6 +238,7 @@ export class SessionDb {
         const { db } = replica;
         return replica.exclusive(async () => {
             this.#seen = true;
+            this.#level ||= (await replica.receipt()).head ?? "";
             let waits = false;
             /** @param {string} op @param {unknown[]} args */
             const onHub = (op, args) => {
@@ -250,6 +262,7 @@ export class SessionDb {
                 /** @param {string} name @param {unknown} args */
                 call: (name, args) => db.call(name, args),
             }));
+            this.#wrote ||= mayHaveWritten(data, reply);
             return { reply, waits };
         });
     }
