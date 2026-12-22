@@ -1,5 +1,5 @@
 import { Memory } from "@agex-ts/kvgit/backends/memory";
-import { Store, scheduleStatuses } from "@agex-ts/world";
+import { Store } from "@agex-ts/world";
 import { ScriptedProvider } from "agex-ts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FakeLocks, installLocks } from "../fake-locks.js";
@@ -56,24 +56,6 @@ it("reads detached bytes under the open chat's workspace only", async () => {
     expect(await store.exists("missing")).toBe(false);
 });
 
-it("forks history and files without selecting or starting the child", async () => {
-    await chat.say("hello");
-    await chat.ws.terminal("ws-at --name check +1h 'echo hello'");
-    expect((await scheduleStatuses(chat.ws)).schedules.get("check").state).toBe("active");
-    const head = await actions.head("one");
-    const child = await actions.fork("one", "Child", head);
-    expect(studio.opened(child)).toBeUndefined();
-    expect(studio.current).toBeNull();
-    expect(studio.sessions).toContainEqual(expect.objectContaining({ name: child, title: "Child" }));
-    expect(await studio.hub.getRuns(child)).toHaveLength(1);
-    expect(await actions.head("one")).toBe(head);
-    await expect(actions.files(child)).rejects.toThrow(/not open/);
-    await studio.hub.openSession(child);
-    expect(await actions.files(child)).toContain("nested/data");
-    const copied = await scheduleStatuses(studio.opened(child).ws);
-    expect(copied.schedules.get("check").state).toBe("not enabled here");
-});
-
 it("undo returns the new head and keeps the host's redo", async () => {
     await chat.say("hello");
     const head = await actions.head("one");
@@ -89,10 +71,7 @@ it("undo returns the new head and keeps the host's redo", async () => {
 it("rejects both a stale request and a stale local worktree after another tab commits", async () => {
     await chat.say("hello");
     const old = await actions.head("one");
-    const mutate = (head) => Promise.all([
-        expect(actions.undo("one", chat.runs[0].runId, head)).rejects.toThrow(/Stale/),
-        expect(actions.fork("one", "Child", head)).rejects.toThrow(/Stale/),
-    ]);
+    const mutate = (head) => expect(actions.undo("one", chat.runs[0].runId, head)).rejects.toThrow(/Stale/);
     let pending;
     const tip = await chat.edit(async () => {
         // The request is fresh on arrival. Only a check inside the gate
@@ -115,7 +94,6 @@ it("refuses mutations while another tab holds the turn lock", async () => {
     const head = await actions.head("one");
     await navigator.locks.request(TURN_LOCK + "one", async () => {
         await expect(actions.undo("one", "run", head)).rejects.toBeInstanceOf(SessionBusy);
-        await expect(actions.fork("one", "Child", head)).rejects.toBeInstanceOf(SessionBusy);
     });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAPABILITIES, VERSION, checkCall, negotiate } from "./protocol.js";
+import { CAPABILITIES, VERSION, checkCall, negotiate, operations } from "./protocol.js";
 
 const hello = { version: VERSION, requires: ["sessions", "turns"] };
 const peer = negotiate("home", CAPABILITIES, hello);
@@ -75,7 +75,7 @@ describe("negotiating a Hub connection", () => {
         for (const files of [null, [], {}, [null], ["a"], [{ name: "a" }], [{ ...file, path: "/etc" }], [{ ...file, name: 1 }],
             [{ ...file, name: "a\0b" }], [{ ...file, name: "x".repeat(256) }], [{ ...file, size: -1 }], [{ ...file, size: 1.5 }], [{ ...file, size: "1" }],
             [{ ...file, size: 50 * 1024 * 1024 }, file], Array(501).fill(file)]) {
-            expect(() => checkCall(modern, { ...add, args: ["u1", files] })).toThrow("Invalid upload");
+            expect(() => checkCall(modern, { ...add, args: ["u1", files] })).toThrow("invalid upload");
         }
         for (const id of ["", " ", 1, null]) {
             expect(() => checkCall(modern, { ...part, args: [id, new Uint8Array(1)] })).toThrow("upload ID");
@@ -83,6 +83,10 @@ describe("negotiating a Hub connection", () => {
         }
         for (const args of [[], [{}], ["a", "b"]]) expect(() => checkCall(modern, { ...remove, args })).toThrow("arguments");
         for (const call of [add, remove]) expect(() => checkCall(modern, { ...call, requestId: undefined })).toThrow("mutation ID");
+    });
+
+    it("has an operation for every capability, and a capability for every operation", () => {
+        expect(new Set(Object.values(operations).map(({ capability }) => capability))).toEqual(new Set(CAPABILITIES));
     });
 
     it("keeps host lifecycle private and requires a stable mutation ID and plain inputs", () => {

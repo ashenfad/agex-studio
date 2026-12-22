@@ -177,7 +177,7 @@ it("serves what goes on beside a turn, and only a session's own delegates", asyn
     const delegates = remote.delegatesOf("chat");
     await expect(delegates.getRuns("chat.scout")).resolves.toEqual([run]);
     for (const name of ["chat", "other.scout", "chat.scout.notes", "chat.", "chat.a/b", "chat.scout@1"]) {
-        await expect(delegates.getRuns(name)).rejects.toThrow("Invalid delegate");
+        await expect(delegates.getRuns(name)).rejects.toThrow("invalid delegate");
     }
     expect(activity.delegateRuns).toHaveBeenCalledOnce();
 

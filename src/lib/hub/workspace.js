@@ -1,12 +1,9 @@
-import { newName, settleFork } from "../store.js";
-
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
 /** An open session, as its host keeps it: local Studio's `ChatSession`,
  * or a Hub's (`headless/sessions.mjs`).
- * @typedef {Pick<import("../session.svelte.js").ChatSession, "hold" | "undo" | "importFiles" | "removeFile">
+ * @typedef {Pick<import("../session.svelte.js").ChatSession, "undo" | "importFiles" | "removeFile">
  *   & { ws: Workspace | null, readonly?: boolean }} OpenChat */
-/** `refresh` is only for `fork`, which a Hub doesn't offer (`forkSession`).
- * @typedef {{ opened(name: string): OpenChat | undefined, beingDeleted(name: string): boolean, refresh?(): Promise<unknown> }} OpenStudio */
+/** @typedef {{ opened(name: string): OpenChat | undefined, beingDeleted(name: string): boolean }} OpenStudio */
 
 /** Where a workspace-relative path is. @param {string} path */
 export function workspacePath(path) {
@@ -61,27 +58,6 @@ export function workspaceActions(studio) {
         async readFile(name, path) {
             const at = workspacePath(path);
             return read(name, (view) => view.files.read(at));
-        },
-        /** @param {string} name @param {string} title @param {string} expectedHead */
-        async fork(name, title, expectedHead) {
-            if (typeof title !== "string" || !title.trim()) throw new Error("Missing fork title");
-            const chat = opened(name);
-            const child = await chat.hold(async () => {
-                const ws = chat.ws;
-                if (!ws) throw new Error("Session closed");
-                await check(ws, expectedHead);
-                // Full workspace history, but a new app identity. Don't share
-                // the parent's database, local preferences or grants.
-                return ws.fork(newName(), { inherit: "full" });
-            });
-            try {
-                const now = Date.now();
-                await settleFork(child, { title, createdAt: now, updatedAt: now }, undefined, "studio.fork");
-            } finally {
-                await child.close();
-            }
-            await studio.refresh();
-            return child.session;
         },
         /** @param {string} name @param {string} runId @param {string} expectedHead */
         async undo(name, runId, expectedHead) {
