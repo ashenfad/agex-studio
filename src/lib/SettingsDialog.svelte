@@ -3,6 +3,7 @@
     import { tick, untrack } from 'svelte'
     import { errorText } from './errors.js'
     import Dialog from './Dialog.svelte'
+    import DialogTabs from './DialogTabs.svelte'
     import CallSettings from './CallSettings.svelte'
     import ModelSettings from './ModelSettings.svelte'
     import { getSettings, updateSettings } from './settings.js'
@@ -297,21 +298,6 @@
         saveConnection('', '')
         connectNote = ''
     }
-
-    /** @param {KeyboardEvent & { currentTarget: HTMLButtonElement }} event @param {number} index */
-    function tabKey(event, index) {
-        const count = tabs.length
-        const next = {
-            ArrowLeft: (index + count - 1) % count,
-            ArrowRight: (index + 1) % count,
-            Home: 0,
-            End: count - 1,
-        }[event.key]
-        if (next === undefined) return
-        event.preventDefault()
-        tab = tabs[next][0]
-        event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus()
-    }
 </script>
 
 <Dialog label={title} onClose={() => { if (!savingHub) onClose() }}>
@@ -319,22 +305,7 @@
         <h2 bind:this={viewHeading} tabindex="-1">{title}</h2>
     {/snippet}
     {#snippet head()}
-        <div class="tabs" role="tablist" aria-label="Settings">
-            {#each tabs as [id, label], index (id)}
-                <button
-                    type="button"
-                    role="tab"
-                    class="tab"
-                    class:on={tab === id}
-                    id={modalId + '-' + id}
-                    aria-controls={modalId + '-panel'}
-                    aria-selected={tab === id}
-                    tabindex={tab === id ? 0 : -1}
-                    onclick={() => (tab = id)}
-                    onkeydown={(e) => tabKey(e, index)}
-                >{label}</button>
-            {/each}
-        </div>
+        <DialogTabs label="Settings" id={modalId} {tabs} {tab} onTab={(next) => (tab = next)} />
     {/snippet}
 
     <div class="panel" role="tabpanel" id={modalId + '-panel'} aria-labelledby={modalId + '-' + tab} bind:this={panel}>
@@ -684,26 +655,6 @@
     h2:focus {
         outline: none;
     }
-    .tabs {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0 0.85rem;
-    }
-    .tab {
-        background: none;
-        border: none;
-        border-bottom: 2px solid transparent;
-        border-radius: 0;
-        color: var(--text-muted);
-        padding: 0.2rem 0 0.45rem;
-        font: inherit;
-        font-size: 0.9rem;
-        cursor: pointer;
-    }
-    .tab.on {
-        color: var(--text);
-        border-bottom-color: var(--accent);
-    }
     .panel,
     .fields,
     .group {
@@ -777,12 +728,6 @@
         display: none;
     }
     @media (max-width: 30rem) {
-        .tabs {
-            column-gap: 0.6rem;
-        }
-        .tab {
-            font-size: 0.82rem;
-        }
         .row {
             grid-template-columns: 1fr;
             gap: 0.25rem;

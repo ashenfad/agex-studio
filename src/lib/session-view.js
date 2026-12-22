@@ -42,6 +42,7 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  * @property {string | null} commit
  * @property {string | null} issue    why none can run here
  * @property {string} note            where they run, and what limits them
+ * @property {boolean} [unknown]      they can't be seen from here now
  * @property {ReadonlyMap<string, ScheduleRow>} schedules
  * @property {ReadonlyMap<string, { path: string, message: string }>} errors
  */

@@ -15,6 +15,8 @@
         'Find three recent articles on diffusion models and summarize each.',
         'Chart this CSV for me.',
     ]
+    /** The last one needs a file. */
+    const examples = $derived(session.can.attach ? EXAMPLES : EXAMPLES.slice(0, -1))
 
     /** @param {string} text */
     function use(text) {
@@ -45,7 +47,7 @@
     {:else}
         <h2>What shall we make?</h2>
         <div class="examples">
-            {#each EXAMPLES as text (text)}
+            {#each examples as text (text)}
                 <button onclick={() => use(text)}>{text}</button>
             {/each}
         </div>

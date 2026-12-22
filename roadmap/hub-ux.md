@@ -1,16 +1,16 @@
 # One Studio UI for this device and the Hub
 
-Spike, December 2026. Step 1 is built. The rest is a design. The connected
-view at `/hub/` works but is a second, smaller app. It lacks things
-people use every day in Studio, and each one would have to be built and
-polished twice.
+Spike, December 2026. Steps 1 and 2 are built, and the rest is a design.
+Before them, the connected view at `/hub/` was a second, smaller app. It
+lacked things people use every day in Studio, and each one would have
+had to be built and polished twice.
 
 **Recommendation.** Use one shell for both. Local Studio and a Hub become
 two backends behind the same session interface. The UI differs only
 where the Hub does: a session that isn't on this device yet, or a Hub
 that can't be reached.
 
-## What is different today
+## What was different before step 2
 
 | | This device | Hub |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ files, the app's files, and the app's cache.
 
 Keep the two entry points. `/hub/` must not start Local Studio's store
 writers, clocks or GitHub sync, and its offline worker stays scoped to
-that path. They mount the same `App.svelte` with a different backend.
+that path. Each composes the shared shell over its own backend.
 
 ## How it should behave
 
@@ -164,11 +164,13 @@ Each is useful alone and can land separately.
 1. **Downloads (built).** Per-row state, parallel downloads outside the refresh
    queue, collapsed downloads, On Hub collapsed with Download on hover,
    pairing wording. The sync changes carry over to the shared shell.
-2. **Shared shell.** The session interface, `HubSession`, and `/hub/`
-   mounting `App.svelte`. Files, Schedules, Settings and the connection
-   mark move to their usual places. `HubStudio`, `HubSession.svelte`,
-   `HubChat`, `HubFiles`, `HubModel` and `HubSchedules` go away. Local
-   Studio must not change, so its existing tests are the check.
+2. **Shared shell (built).** `Shell`, `SessionPane`, `Chat`, `Workbench`
+   and `SessionRow` take any session with the members in
+   `src/lib/session-view.js`. `ChatSession` is one this page runs, and
+   `HubSession` one a Hub runs, read from the copy here. `App.svelte` and
+   `HubStudio.svelte` each compose them, so `/hub/` never starts Local
+   Studio's writers. `session.can` hides what the Hub doesn't offer yet.
+   The host menu still shows in Local Studio.
 3. **Managing sessions.** Create, rename, fork, undo, delete and trash
    on the Node Hub, behind a new capability. Negotiate it as `models` is,
    since earlier Spokes reject capabilities they don't know.

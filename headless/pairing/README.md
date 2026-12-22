@@ -59,11 +59,11 @@ Pairing saves a separate credential. It never enables GitHub session
 sync. If already enabled, that feature continues working independently
 for Local Studio. The Hub view connects directly and caches only the
 roster and requested sessions. Bookmark `/hub/` for offline access.
-The host switcher above the session list appears after connecting.
+The menu above Local Studio's session list appears after connecting.
 
 The Spoke reconnects in the foreground with the saved device key.
-Disconnect pauses retries in this view. Choose **Update token** while
-disconnected to replace the pairing token. If a Hub key changes, check
+Closing the tab disconnects. Choose **Settings → Hub → Update token** to
+replace the pairing token. If a Hub key changes, check
 with the owner before removing downloads, forgetting and pairing again.
 The Studio window and browser profile are trusted. Keep generated apps
 on their isolated origin. The private key and token are encrypted in

@@ -68,10 +68,19 @@ test("a second Studio sees a model switch and continues the same conversation", 
             assert.equal(typeof line, "string", "CLI failed to start");
             return JSON.parse(line);
         };
+        const settings = page => page.getByRole("dialog", { name: "Settings" });
         const connect = async (page, { url, token }) => {
+            const form = page.locator("details", { has: page.getByLabel("Hub URL") });
+            if (!await form.evaluate(element => element.open)) await form.locator("summary").click();
             await page.getByLabel("Hub URL").fill(url);
             await page.getByLabel("Token").fill(token);
             await page.getByRole("button", { name: "Connect", exact: true }).click();
+        };
+        // Settings opens at the model of the session shown.
+        const usesModel = async (page, spec) => {
+            await page.getByLabel("Message", { exact: true }).waitFor();
+            await page.getByRole("button", { name: "Settings", exact: true }).click();
+            await settings(page).getByText("This session uses " + spec + ".").waitFor();
         };
         const credentials = await start();
         browser = await chromium.launch({ chromiumSandbox: true, executablePath: process.env.CHROME });
@@ -83,8 +92,10 @@ test("a second Studio sees a model switch and continues the same conversation", 
             await page.route("https://**/*", route => route.abort());
             await page.goto(origin + "/hub/", { waitUntil: "domcontentloaded" });
             await connect(page, credentials);
+            await page.locator("li", { hasText: "home" }).hover();
             await page.getByRole("button", { name: "Download home" }).click();
-            await page.getByRole("button", { name: /Session model.*compatible:local/ }).waitFor();
+            await usesModel(page, "compatible:local");
+            await page.keyboard.press("Escape");
             return page;
         };
         const turn = async (page, prompt, reply) => {
@@ -96,13 +107,16 @@ test("a second Studio sees a model switch and continues the same conversation", 
 
         const [desktop, phone] = await Promise.all([open(1150), open(390)]);
         await turn(desktop, "Remember this", "First answer");
-        await desktop.getByRole("button", { name: /Session model/ }).click();
-        const dialog = desktop.getByRole("dialog", { name: "Session model" });
+        await usesModel(desktop, "compatible:local");
+        const dialog = settings(desktop);
         await dialog.getByLabel("Provider").selectOption("meridian");
         assert.equal(await dialog.getByLabel("Model ID").inputValue(), "example");
         await dialog.getByLabel("Model ID").fill("custom");
         await dialog.getByRole("button", { name: "Save model" }).click();
-        await phone.getByRole("button", { name: /Session model.*meridian:custom/ }).waitFor();
+        await dialog.getByText("This session uses meridian:custom.").waitFor();
+        await desktop.keyboard.press("Escape");
+        await usesModel(phone, "meridian:custom");
+        await phone.keyboard.press("Escape");
         await turn(phone, "Continue", "Second answer");
         assert.equal(first.calls.length, 1);
         assert.equal(first.calls[0].body.model, "local");
@@ -120,15 +134,20 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await desktop.getByRole("button", { name: "Send", exact: true }).waitFor();
         hub.kill("SIGTERM");
         assert.equal((await exit)[0], 0);
-        await desktop.getByRole("button", { name: /Session model/ }).waitFor({ state: "detached" });
+        await desktop.getByRole("button", { name: "Settings", exact: true }).click();
+        await dialog.getByText("Reconnect to change it", { exact: false }).waitFor();
         await desktop.getByText("Second answer", { exact: true }).waitFor();
         await writeFile(join(directory, ".env"),
             "HUB_MODEL=compatible:local\nCOMPATIBLE_BASE_URL=" + first.url + "/v1");
+        await dialog.getByRole("tab", { name: "Hub" }).click();
         await connect(desktop, await start());
-        await desktop.getByRole("button", { name: /Session model.*Unavailable.*meridian:custom/ }).click();
+        await dialog.getByText("Connected", { exact: true }).waitFor();
+        await dialog.getByRole("tab", { name: "Model" }).click();
+        await dialog.getByText("This session uses meridian:custom.").waitFor();
+        await dialog.getByText("This model is unavailable. Choose a replacement to continue.").waitFor();
         await dialog.getByLabel("Provider").selectOption("compatible");
         await dialog.getByRole("button", { name: "Save model" }).click();
-        await desktop.getByRole("button", { name: /Session model.*compatible:local/ }).waitFor();
+        await dialog.getByText("This session uses compatible:local.").waitFor();
         assert.equal(first.calls.length, 1);
         assert.doesNotMatch(received.join(""), /test-(first|second)-key/);
     } finally {
