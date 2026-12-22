@@ -42,8 +42,9 @@ export function unsayable(text) {
  *
  * @param {import("./persona-bridge.js").BridgeSession} session
  * @param {string} [name]
+ * @param {(words: string) => string | Promise<string>} [speak]  has the voice say them; what to tell the agent
  */
-export function sayTool(session, name = "the voice") {
+export function sayTool(session, name = "the voice", speak = (words) => liveCall.bridge?.speak(session, words) ?? NO_CALL) {
     return {
         name: "say",
         description: sayDescription(name),
@@ -62,9 +63,7 @@ export function sayTool(session, name = "the voice") {
             const text = typeof args.text === "string" ? args.text : "";
             const why = unsayable(text);
             if (why !== null) return { text: why, images: [], isError: true };
-            const bridge = liveCall.bridge;
-            if (bridge === null) return { text: NO_CALL, images: [], isError: false };
-            return { text: bridge.speak(session, speakable(text)), images: [], isError: false };
+            return { text: await speak(speakable(text)), images: [], isError: false };
         },
     };
 }

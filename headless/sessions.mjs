@@ -6,6 +6,9 @@ import { DelegateAnswers } from "../src/lib/delegate-answers.js";
 import { DELEGATE_TOOL_CALLS, WAKES, delegationOptions } from "../src/lib/delegates.js";
 import { sessionSummary } from "../src/lib/hub/contract.js";
 import { asOne, wordsOf } from "../src/lib/notes.js";
+import { appendPart } from "../src/lib/live-parts.js";
+import { heardByVoice } from "../src/lib/persona-bridge.js";
+import { recapFor } from "../src/lib/call-recap.js";
 import { importFiles } from "../src/lib/ws-paths.js";
 import { metaOf, newName, PLANE, settleFork } from "../src/lib/store.js";
 import { snapshotBranch } from "../src/lib/snapshot.js";
@@ -262,6 +265,34 @@ class Chat {
         if (errors.length) throw new Error(errors.join("; "));
     }
 
+    /** Keep a voice call about it, for the next one's recap. A turn running
+     *  commits it with its own. */
+    async recordCall(record) {
+        while (this.#active?.held) await this.#active.done?.catch(() => {});
+        if (this.#closing || this.#blocked) throw new Error("Session unavailable");
+        const plane = this.ws.plane(PLANE);
+        plane.set("calls/" + record.id, record);
+        plane.set("calls/last", record.id);
+        if (!this.#active) await this.ws.autoCommit({ tool: "studio.call" });
+    }
+
+    /** What a call's voice is told of it (`src/lib/call-recap.js`). */
+    async recapped() {
+        const plane = this.ws.plane(PLANE);
+        const turn = this.#active?.live;
+        const live = [];
+        for (const event of turn?.events ?? []) appendPart(live, event);
+        const [meta, runs, folds] = await Promise.all([plane.get("meta"), this.session.runs(), this.ws.compaction.folds()]);
+        return {
+            name: this.ws.session, title: meta?.title ?? "", busy: !!turn, live, folds, ws: this.ws,
+            runs: turn ? runs.filter(run => run.runId !== this.#active?.runId) : runs,
+            async lastCall() {
+                const id = await plane.get("calls/last");
+                return typeof id === "string" ? await plane.get("calls/" + id) : null;
+            },
+        };
+    }
+
     // A tick, a new note and a reconnect may coincide. Do not hold the
     // chat busy while reading an idle inbox. A foreground turn taking the
     // slot invalidates this check even if it finishes before the read.
@@ -395,7 +426,8 @@ class Chat {
             if (woken && turn.live && !turn.live.prompt) turn.live.prompt = turn.opening = this.session.inbox.render(notes);
         });
         try {
-            const last = (await this.session.runs()).at(-1);
+            const runs = await this.session.runs();
+            const last = runs.at(-1);
             if (resumeId !== undefined) assertCurrent(last, resumeId);
             else if (last?.status === "interrupted") throw new Error("Resume or abandon the interrupted turn first");
             if (this.#closing) throw new Error("Hub closing");
@@ -404,7 +436,7 @@ class Chat {
             if (this.#closing) throw new Error("Hub closing");
             // Bind once for all model calls in this run. An unavailable
             // selection must leave the inbox and wake allowance intact.
-            if (this.#bindModel) this.session = this.#bindModel();
+            this.session = this.#bindModel({ heard: heardByVoice(runs) });
             if (woken && !this.#takeStart(woken)) {
                 admitted.resolve({ type: "not-sent", message: "Background work is paused or out of starts" });
                 return;
@@ -476,7 +508,7 @@ class Chat {
     }
 }
 
-export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, approvals, keys, background, trash }) {
+export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, approvals, keys, background, trash, calls: voice }) {
     if (typeof Session.prototype.recover !== "function") throw new Error("Session recovery requires agex-ts 0.15.2 or newer");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
@@ -539,12 +571,14 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
                 ...delegationOptions(name, () => hub.listSessions(), DEFAULTS.retentionHours),
             };
             const answers = new DelegateAnswers(name, () => ({ ws, inbox, calls }));
-            const delegatePrimer = hubPrimer(profile, tools, { delegate: true, router: router?.ready });
+            /** Whether a voice call's words are in its history, which its delegates share. */
+            let heard = false;
+            const primer = more => hubPrimer(profile, tools, { router: router?.ready, heard, ...more });
             const delegates = new Delegates({
                 ws, inbox, calls, toolOptions, tools: child => toolsFor(child),
                 agent: child => new Agent({
                     model: modelFor ? modelFor(name, child) : model, settings: { maxTokens: 16000 },
-                    primer: delegatePrimer, compaction, maxToolCalls: DELEGATE_TOOL_CALLS,
+                    primer: primer({ delegate: true }), compaction, maxToolCalls: DELEGATE_TOOL_CALLS,
                 }),
                 onCollect: answer => answers.collect(answer),
                 onAnswer: () => chats.get(name)?.checkWake(),
@@ -558,12 +592,14 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
                 toolOptions: { ...toolOptions, detach: true, wakes: true },
                 checkpoint: snapshot => chat.checkpoint(snapshot),
             };
-            const primer = hubPrimer(profile, tools, { router: router?.ready });
-            const agentFor = model => new Agent({ model, settings: { maxTokens: 16000 }, primer, compaction });
+            const agentFor = model => new Agent({ model, settings: { maxTokens: 16000 }, primer: primer({ voice: voice?.voice(name) ?? null }), compaction });
             // Keep an idle session for history, recovery and abandon even when
             // the selected provider is gone. Only bindModel supplies live turns.
             const agent = agentFor(modelFor ? new ScriptedProvider([]) : model);
-            const bindModel = modelFor ? () => agentFor(modelFor(name, name)).session(ws, options) : null;
+            const bindModel = now => {
+                ({ heard } = now);
+                return agentFor(modelFor ? modelFor(name, name) : model).session(ws, { ...options, tools: [...tools, ...voice?.tools(name, ws) ?? []] });
+            };
             const chat = new Chat(ws, agent.session(ws, options), calls, ledger, background, {
                 bindModel, modelReady: modelReady && (() => modelReady(name)), delegates, answers, readVariables, setVariables,
             });
@@ -665,6 +701,19 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
     async function setVariables(name, changes) {
         await known(name);
         await (await open(name)).setVariables(changes);
+    }
+
+    async function recap(name) {
+        const recapped = await chat(name).recapped();
+        let summarizer;
+        // Without a model, it's the last request and the last words.
+        try { summarizer = modelFor?.(name, `${name}:recap`); } catch {}
+        return recapFor(recapped, { model: summarizer });
+    }
+
+    async function recordCall(name, record) {
+        await known(name);
+        await (await open(name)).recordCall(record);
     }
 
     async function rename(name, title) {
@@ -771,6 +820,6 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             if ([...chats.values()].some(chat => chat.busy)) return false;
             return !(await Promise.all([...chats.values()].map(chat => chat.working()))).some(Boolean);
         },
-        summary, start, rename, variables, setVariables, fork, retire, erase, known,
+        summary, start, rename, variables, setVariables, recap, recordCall, fork, retire, erase, known,
     };
 }

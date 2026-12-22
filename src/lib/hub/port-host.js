@@ -60,6 +60,15 @@ import { workspaceActions } from "./workspace.js";
  *   delegateFile(name: string, child: string, path: string): Promise<Uint8Array>,
  *   watchDelegate(name: string, child: string, listener: (update: import("./contract.js").Observation) => void): () => void
  * }} Activity */
+/** Voice calls, which the owner's device makes: a token for one, a port the
+ * session's turns reach it over, what its voice is told of the session,
+ * and the call kept there.
+ * @typedef {{
+ *   token(): Promise<string>,
+ *   join(port: MessagePort, name: string, voice: string): void,
+ *   recap(name: string): Promise<import("../call-recap.js").Recap>,
+ *   record(name: string, record: import("../persona-call.svelte.js").CallRecord): Promise<void>
+ * }} Calls */
 /** The size of the next request in tokens, or null while a turn runs or
  * before the first. Past `budget`, earlier turns fold into a summary (0:
  * they never do). `folds` counts those so far.
@@ -122,6 +131,7 @@ export class PortHost {
     #apps;
     #activity;
     #config;
+    #calls;
     #limit;
     #ledger;
     /** @type {Map<string, { chat: ChatSession, journal: TurnJournal }>} */
@@ -131,8 +141,8 @@ export class PortHost {
     #closed = false;
 
     /** @param {HostStudio} studio
-     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, models?: Models, manage?: Manage, replicas?: Replicas, apps?: Apps, activity?: Activity, config?: Config, replayLimit?: number }} [options] */
-    constructor(studio, { ledger = new RequestLedger(), controls = {}, models, manage, replicas, apps, activity, config, replayLimit = 256 } = {}) {
+     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, models?: Models, manage?: Manage, replicas?: Replicas, apps?: Apps, activity?: Activity, config?: Config, calls?: Calls, replayLimit?: number }} [options] */
+    constructor(studio, { ledger = new RequestLedger(), controls = {}, models, manage, replicas, apps, activity, config, calls, replayLimit = 256 } = {}) {
         this.#studio = studio;
         this.#workspace = workspaceActions(studio);
         this.#controls = controls;
@@ -142,6 +152,7 @@ export class PortHost {
         this.#apps = apps;
         this.#activity = activity;
         this.#config = config;
+        this.#calls = calls;
         this.#ledger = ledger;
         this.#limit = replayLimit;
     }
@@ -174,6 +185,7 @@ export class PortHost {
                 case "replicas": return !!this.#replicas;
                 case "apps": return !!this.#apps;
                 case "config": return !!this.#config;
+                case "calls": return capabilities.includes("turns") && !!this.#calls;
                 case "activity": return capabilities.includes("turns") && !!this.#activity;
                 case "manage": return capabilities.includes("sessions") && !!this.#manage;
                 case "models": return capabilities.includes("sessions") && typeof this.#models?.modelOptions === "function"
@@ -215,11 +227,12 @@ export class PortHost {
             const { mutation } = checkCall(peer, call);
             const { method, args, name, id, requestId } = call;
             if (method.startsWith("replica")) return transfers.dispatch(method, name, args);
-            if (method === "appPort") {
+            if (method === "appPort" || method === "callPort") {
                 // Named by its call. It goes with this connection.
                 const inner = channels.open(id);
                 try {
-                    await this.#apps.open(inner, name, args[0]);
+                    if (method === "callPort") this.#calls.join(inner, name, args[0]);
+                    else await this.#apps.open(inner, name, args[0]);
                 } catch (error) {
                     channels.drop(id);
                     throw error;
@@ -307,6 +320,8 @@ export class PortHost {
             case "giveKey": return async () => config.giveKey(name, a, b);
             case "variables": return async () => config.variables(name);
             case "setVariables": return async () => config.setVariables(name, a);
+            case "callToken": return async () => this.#calls.token();
+            case "recordCall": return async () => this.#calls.record(name, a);
             default: return null;
         }
     }
@@ -329,6 +344,7 @@ export class PortHost {
             case "readFile": return this.#workspace.readFile(name, a);
             case "removeFile": return this.#workspace.removeFile(name, a);
             case "context": return hub.context(name);
+            case "recap": return this.#calls.recap(name);
             case "fork": return this.#workspace.fork(name, a, b);
             case "undo": return this.#workspace.undo(name, a, b);
             case "redo": return this.#manage.redo(name, a);
