@@ -64,7 +64,7 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  * @typedef {Pick<import("./session.svelte.js").ChatSession,
  *   "name" | "title" | "readonly" | "busy" | "folding" | "historyStamp" | "error" | "notice" |
  *   "draft" | "attached" | "sharedTabs" | "composerProblem" | "unsend" | "resume" | "abandon" |
- *   "files" | "appStamp" | "refreshFiles" | "importFiles" | "readFile" | "removeFile" |
+ *   "files" | "appStamp" | "refreshFiles" | "importFiles" | "readFile" | "readPart" | "removeFile" |
  *   "readSchedules" | "readDefinition" | "redoHead" | "redo"
  * > & {
  *   can: Readonly<Abilities>,

@@ -14,6 +14,12 @@
 
 import { parseArtifactsNote } from "@agex-ts/world";
 
+/** An earlier reply's part whose file a later one wrote over, where
+ *  only the files as they are now are kept. */
+export class Replaced extends Error {
+    constructor() { super("a later reply replaced it"); }
+}
+
 /** `![name](/path)`: an embed of a workspace file. */
 const EMBED = /!\[([^\]\n]*)\]\((\/[^)\s]+)\)/g;
 

@@ -319,3 +319,16 @@ it("undoes only what shows here, and offers redo until the session moves on", as
     expect(session.can.undo).toBe(false);
     stop();
 });
+
+it("shows a reply's chart from the copy, but not one a later reply wrote over", async () => {
+    const sync = new Sync();
+    const wrote = (runId, name) => ({ ...run(runId), messages: [{ parts: [{ kind: "tool_result", content: `[ui artifacts: ${name} -> /workspace/ui/${name}.table.json]` }] }] });
+    sync.library.runs = vi.fn(async () => [wrote("r1", "sales"), wrote("r2", "costs"), wrote("r3", "sales")]);
+    const { session, stop } = open(sync);
+    await settle();
+    await session.readPart("/workspace/ui/costs.table.json", "r2");
+    await session.readPart("/workspace/ui/sales.table.json", "r3");
+    expect(sync.library.readFile.mock.calls).toEqual([["one", "ui/costs.table.json"], ["one", "ui/sales.table.json"]]);
+    await expect(session.readPart("/workspace/ui/sales.table.json", "r1")).rejects.toThrow("a later reply replaced it");
+    stop();
+});

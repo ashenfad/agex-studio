@@ -162,9 +162,42 @@ Hub session's, and builds the page from the copy on the device.
 - **Refresh.** A new revision, or data another device changed, shows once
   the turn ends.
 
-A session's app calls aren't metered on the Hub. The page that holds an
-app comes from the apps origin, so a preview works without the Hub but not
-without internet.
+A session's app calls aren't metered on the Hub.
+
+The page that holds an app comes from the apps origin. Its
+`/installed/v1/` page has a service worker, so once a preview has opened
+online, later ones open with no network. Where that page is missing,
+previews use the origin's root page, which needs the network.
+
+## What the agent can't do on the Hub yet
+
+The Hub's agent was set up on its own (`headless/sessions.mjs`), starting
+from little, and not from local Studio's (`profile.js`, `primer.js`,
+`session.svelte.js`). So it lacks whatever nobody has carried over. Local
+Studio still has all of it.
+
+| | Local Studio | Hub |
+| --- | --- | --- |
+| Charts, tables and cards from code (`ui`) | Yes | Yes, since December 2026 |
+| Told about Studio, apps and its tools | Primer and nine skills | A paragraph on schedules |
+| `test_app` | The app as the preview builds it, with `agex.db`, storage and the network | Local files only. No `agex`, no network, so an app that loads a library can't be checked |
+| npm packages in `run_ts` | From esm.sh | No |
+| `web`, `media` (search, images, speech, music) | With an OpenRouter key | No |
+| `http`, `curl` | Yes | No |
+| `pdf` | Yes | No |
+| `esbuild` (JSX apps) | Yes | No |
+| `agex.task` in its code | Yes | No. An app's own calls work |
+| Secrets and variables | `request_secret`, `set_variables` | No. An app still gets variables already set |
+| Delegates (`ws-sessions`, `ws-git`) | Yes | From schedules only |
+| Long calls go to the background | Yes | No |
+| Restore a database checkpoint | Asks the person | No |
+| Browser | Click, type, select, from code too | Open, read, scroll, screenshot |
+| Thinking level, models that take no images | From settings | Not set. Every model is taken to see images |
+
+In the chat, a Hub session also lacks attachments, notes during a turn,
+deleting files, the context meter, voice calls, workspace file links and
+diagrams in replies, and an earlier reply's chart once a later one reuses
+its name. An app there has no secrets or notifications.
 
 ## Steps
 

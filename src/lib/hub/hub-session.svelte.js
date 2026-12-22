@@ -1,4 +1,5 @@
 import { untrack } from "svelte";
+import { Replaced, artifactsOf } from "../artifacts.js";
 import { errorText } from "../errors.js";
 import { sendFailure } from "./contract.js";
 import { HubApp } from "./hub-app.svelte.js";
@@ -256,6 +257,22 @@ export class HubSession {
         const { library } = this.#hub.sync;
         if (!library) throw new Error("The copy on this device isn’t open.");
         return library.readFile(this.name, path);
+    }
+
+    /** A reply's part. The copy has the files only as they are now, so one
+     *  that a run after `at` wrote again isn't that reply's any more.
+     *  @param {string} path @param {string | null} at  the reply's run */
+    readPart(path, at) {
+        void this.head;
+        if (!this.#hub.sync.library) return null;
+        const since = at === null ? [] : this.runs.slice(this.runs.findIndex((run) => run.runId === at) + 1);
+        const results = since.flatMap((run) => run.messages).flatMap((message) => message.parts).filter((part) => part.kind === "tool_result");
+        if (artifactsOf(results).some((part) => part.path === path)) return Promise.reject(new Replaced());
+        return this.readFile(path.replace(/^\/workspace\//, "")).catch((error) => {
+            // The turn that wrote it is still running. It comes with the copy.
+            if (this.busy) return /** @type {Promise<never>} */ (new Promise(() => {}));
+            throw error;
+        });
     }
 
     /** @returns {Promise<never>} */

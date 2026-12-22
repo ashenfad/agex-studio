@@ -17,8 +17,10 @@
     import ToolGroup from './ToolGroup.svelte'
     import UserBubble from './UserBubble.svelte'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession | null, items: import('./activity.js').Item[], streaming?: boolean, at?: string | null }} */
-    let { session, items, streaming = false, at = null } = $props()
+    /** `view`: the session shown, wherever it runs. `session`: it, when
+     *  this page runs it.
+     *  @type {{ session: import('./session.svelte.js').ChatSession | null, view: import('./session-view.js').SessionView, items: import('./activity.js').Item[], streaming?: boolean, at?: string | null }} */
+    let { session, view, items, streaming = false, at = null } = $props()
 
     const groups = $derived(groupWork(items, { streaming }))
     /** Whether the newest item already shows the turn is under way. */
@@ -36,11 +38,7 @@
             <ThinkingBlock replica={!session} text={g.text} live={streaming && i === groups.length - 1} />
         {/if}
     {:else if g.kind === 'text'}
-        {#if session}
-            <ReplyText {session} {at} text={g.text} live={streaming && i === groups.length - 1} />
-        {:else}
-            <div class="markdown">{@html renderMarkdown(g.text, { replica: true })}</div>
-        {/if}
+        <ReplyText session={view} {at} text={g.text} live={streaming && i === groups.length - 1} />
     {:else if g.kind === 'note' && g.from === 'principal'}
         <div class="mine"><UserBubble {session} text={g.text} label="Sent mid-turn" /></div>
     {:else if g.kind === 'note' && g.label === CALLS_LABEL && callEnd(g.text) !== null}

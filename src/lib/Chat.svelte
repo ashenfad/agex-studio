@@ -288,8 +288,9 @@
             {@const editable = session.can.undo && !turn.busy && !session.readonly}
             <RunView
                 session={local}
+                view={session}
                 {run}
-                at={local?.endOf(i) ?? null}
+                at={local ? local.endOf(i) : run.runId}
                 folds={local?.folds}
                 onUndo={editable ? () => act(() => session.undo(run.runId)) : undefined}
                 onEdit={editable ? () => edit(run) : undefined}
@@ -307,7 +308,7 @@
         {/if}
         {#if turn.busy}
             <!-- once the turn's run is read back it's drawn above, in this one's place -->
-            {#if spoke || !local?.settling}<LiveTurn session={local} prompt={turn.prompt} parts={turn.live} />{/if}
+            {#if spoke || !local?.settling}<LiveTurn session={local} view={session} prompt={turn.prompt} parts={turn.live} />{/if}
             {#if local === null}
                 {#key spoke}{@render asks?.()}{/key}
             {:else}

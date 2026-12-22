@@ -15,7 +15,7 @@
     import { fileLinkTarget, renderMarkdown } from './markdown.js'
     import { redrawKnown, renderMermaidBlocks } from './mermaid.js'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession, text: string, at?: string | null, live?: boolean }} */
+    /** @type {{ session: import('./session-view.js').SessionView, text: string, at?: string | null, live?: boolean }} */
     let { session, text, at = null, live = false } = $props()
 
     const parts = $derived(splice(text))
@@ -67,7 +67,7 @@
     {#each parts as part, i (i)}
         {#if 'md' in part}
             <!-- each its own, so the markdown rules don't reach an artifact's tables -->
-            <div class="markdown">{@html renderMarkdown(part.md, { linkBase: '/workspace' })}</div>
+            <div class="markdown">{@html renderMarkdown(part.md, { linkBase: '/workspace', replica: session.replica })}</div>
         {:else}
             <Artifact {session} {at} path={part.path} name={part.name} />
         {/if}

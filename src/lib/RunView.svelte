@@ -14,9 +14,10 @@
     import TurnOpening from './TurnOpening.svelte'
 
     // A Hub replica has no local ChatSession. Render only what the record
-    // contains, never resolve a matching filename or media ID locally.
-    /** @type {{ session: import('./session.svelte.js').ChatSession | null, run: import('agex-ts').Run, folds?: import('@agex-ts/world').Fold[], onUndo?: () => void, onEdit?: () => void, at?: string | null }} */
-    let { session, run, folds = [], onUndo, onEdit, at = null } = $props()
+    // and its own copy contain, never resolve a matching filename or media
+    // ID locally. `view` is the session shown, wherever it runs.
+    /** @type {{ session: import('./session.svelte.js').ChatSession | null, view: import('./session-view.js').SessionView, run: import('agex-ts').Run, folds?: import('@agex-ts/world').Fold[], onUndo?: () => void, onEdit?: () => void, at?: string | null }} */
+    let { session, view, run, folds = [], onUndo, onEdit, at = null } = $props()
 
     /** The folds whose last message is this one: the band goes after it. */
     /** @param {string} id */
@@ -93,13 +94,9 @@
     <TurnOpening {session} text={opening.text} {onUndo} {onEdit} />
 {/if}
 <div class="agent">
-    <AgentItems {session} {at} {items} />
+    <AgentItems {session} {view} {at} {items} />
     {#each trailing as artifact (artifact.path)}
-        {#if session}
-            <Artifact {session} {at} path={artifact.path} name={artifact.name} />
-        {:else}
-            <code>{artifact.path}</code>
-        {/if}
+        <Artifact session={view} {at} path={artifact.path} name={artifact.name} />
     {/each}
     {#if run.status !== 'completed'}
         <div class="status">{run.status}</div>

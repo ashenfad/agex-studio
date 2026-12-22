@@ -448,6 +448,16 @@ export class ChatSession {
         return view;
     }
 
+    /** A reply's part, as the commit `at` has it, or now for the latest
+     *  reply's. Null until the session is open. @param {string} path @param {string | null} at */
+    readPart(path, at) {
+        // an earlier reply's files are fixed at its commit; the latest's follow the files
+        if (at === null) void this.filesStamp;
+        const { ws } = this;
+        if (ws === null) return null;
+        return (at === null ? Promise.resolve(ws) : this.viewAt(at)).then((view) => view.files.read(path));
+    }
+
     /** A delegate's session, opened to read: its runner works it. */
     get readonly() {
         return this.name.includes(".");
