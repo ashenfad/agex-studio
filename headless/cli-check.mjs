@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { execFile, spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
@@ -25,8 +25,11 @@ test("init creates a private named Hub with one home session", async (t) => {
     const { stdout } = await init();
     assert.equal(JSON.parse(stdout).name, "Demo");
     await assert.rejects(init(), /EEXIST/);
+    const status = () => promisify(execFile)(process.execPath, [cli, "chatgpt", "status", "--dir", directory]);
+    assert.match((await status()).stdout, /Signed out/);
     const handle = await openHubStore(directory);
     try {
+        await assert.rejects(status(), /already in use/);
         assert.deepEqual(handle.identity, JSON.parse(stdout));
         assert.deepEqual(await handle.store.sessions(), ["home"]);
     } finally {
@@ -62,6 +65,9 @@ test("the authenticated CLI runs a worker and delivers a scheduled reminder", {
     t.after(() => rm(base, { recursive: true, force: true }));
     const directory = join(base, "demo");
     await promisify(execFile)(process.execPath, [cli, "init", "Demo", "--dir", directory]);
+    // Scripted demos must ignore even broken real-provider settings.
+    await writeFile(join(directory, ".env"), "HUB_MODEL=openai:test\nOPENAI_BASE_URL=invalid\nCHATGPT_ENABLED=true");
+    await writeFile(join(directory, "chatgpt.json"), "unreadable");
     const origin = "http://127.0.0.1:5173";
     const child = spawn(process.execPath, [
         cli, "serve", "--dir", directory, "--origin", origin, "--scripted",
