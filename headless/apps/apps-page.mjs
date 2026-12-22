@@ -1,7 +1,10 @@
 // For the browser checks, which reach no real site: a stand-in for the
 // apps origin (the agex-studio-apps repo). APPS_SITE, a checkout of that
 // repo, has its own files served instead.
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:https";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 function host() {
@@ -52,3 +55,27 @@ export const serveApps = (context) => context.route("https://apps.agex.studio/**
     const file = await appsFile(new URL(route.request().url()).pathname, "https://agex.studio");
     return file ? route.fulfill(file) : route.fulfill({ status: 404, body: "" });
 });
+
+/** Serve it to a browser of a check's own, over HTTPS on this machine.
+ *  `answer` gives a path's file, or null to hang up; `args` are what the
+ *  browser is launched with to come here for it. */
+export async function serveAppsSite(answer) {
+    const root = await mkdtemp(join(tmpdir(), "apps-site-"));
+    const [key, cert] = [join(root, "key"), join(root, "cert")];
+    let server;
+    try {
+        execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=apps.agex.studio", "-keyout", key, "-out", cert], { stdio: "ignore" });
+        server = createServer({ key: await readFile(key), cert: await readFile(cert) }, async (request, response) => {
+            const file = await answer(new URL(request.url, "https://apps.agex.studio").pathname).catch(() => null);
+            if (!file) return request.socket.destroy();
+            response.writeHead(file.status ?? 200, { "content-type": file.contentType, "cache-control": "no-store" }).end(file.body);
+        });
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+    await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    return {
+        args: [`--host-resolver-rules=MAP apps.agex.studio:443 127.0.0.1:${server.address().port}`, "--ignore-certificate-errors"],
+        close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }),
+    };
+}

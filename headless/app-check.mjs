@@ -9,7 +9,7 @@ import { chromium } from "playwright";
 import { preview } from "vite";
 import { ScriptedProvider } from "agex-ts";
 import { settleFork } from "../src/lib/store.js";
-import { appsFile } from "./apps/apps-page.mjs";
+import { appsFile, serveAppsSite } from "./apps/apps-page.mjs";
 import { createChromiumRunner } from "./chromium/index.js";
 import { listenHub } from "./transport/server.mjs";
 import { openHubStore } from "./store.mjs";
@@ -94,7 +94,20 @@ try {
     const listen = async () => { server = await listenHub({ origin, token, serve: port => runtime.serve(port) }); };
     await listen();
     resources.defer(() => server.close());
-    const browser = await chromium.launch({ chromiumSandbox: true, ...launch });
+    // The apps site as it was before it had a page that works offline,
+    // then with it. A server of its own, since full Chrome fetches a
+    // service worker past Playwright's routes.
+    let offlinePage = false;
+    let internet = true;
+    const asked = [];
+    const apps = await serveAppsSite(async (path) => {
+        if (!internet) return null;
+        asked.push(path);
+        const file = path === "/" || offlinePage ? await appsFile(path, origin) : null;
+        return file ?? { status: 404, contentType: "text/html", body: "Not here" };
+    });
+    resources.defer(() => apps.close());
+    const browser = await chromium.launch({ chromiumSandbox: true, ...launch, args: apps.args });
     resources.defer(() => browser.close());
 
     page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
@@ -102,18 +115,7 @@ try {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     if (process.env.VERBOSE) page.on("console", line => console.log("·", line.text()));
-    // The apps site as it was before it had a page that works offline,
-    // then with it. Service workers' own requests go through the context.
-    let offlinePage = false;
-    let internet = true;
-    const asked = [];
-    await page.context().route("https://**/*", async route => {
-        const url = new URL(route.request().url());
-        if (!internet || url.origin !== "https://apps.agex.studio") return route.abort();
-        asked.push(url.pathname);
-        const file = url.pathname === "/" || offlinePage ? await appsFile(url.pathname, origin) : null;
-        return route.fulfill(file ?? { status: 404, contentType: "text/html", body: "Not here" });
-    });
+    await page.context().route(url => url.protocol === "https:" && url.origin !== "https://apps.agex.studio", route => route.abort());
     async function connected(yes) {
         internet = yes;
         await page.context().setOffline(!yes);
@@ -270,6 +272,8 @@ try {
     await button("Not now").click();
     await page.getByText("This app’s model calls are stopped.").waitFor();
     await button("Let them go on").click();
+    // The app moves up as this goes: a click meanwhile can miss.
+    await page.getByText("This app’s model calls are stopped.").waitFor({ state: "hidden" });
     await click("ask");
     await out("Model: Hello from the Hub");
 
@@ -300,6 +304,7 @@ try {
     assert.deepEqual(errors, []);
     console.log("An app's data, tables, cache, model, tasks, new revisions, removal, and use with no network passed.");
 } catch (error) {
+    console.error(error); // before what follows, which may hang on the same cause
     if (page && !page.isClosed()) {
         console.error((await page.locator("body").innerText()).slice(0, 900));
         for (const inner of page.frames().slice(1)) console.error("frame:", (await inner.locator("body").innerText().catch(() => "")).slice(0, 300));
