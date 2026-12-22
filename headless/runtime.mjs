@@ -7,8 +7,10 @@ import { SiteApprovals } from "./approvals.mjs";
 import { HubClock } from "./clock.mjs";
 import { Allowance, scheduledRunner } from "./delegates.mjs";
 import { ScheduleHolds, scheduleControls } from "./schedule-controls.mjs";
+import { manageSessions } from "./manage.mjs";
 import { openChoices } from "./providers/choices.mjs";
 import { openSessions } from "./sessions.mjs";
+import { Trash } from "./trash.mjs";
 
 // One controller for the lifetime of the locked installation. Recover
 // every checkpoint before the first poll. Drain accepted fires while
@@ -28,58 +30,66 @@ export async function openRuntime(options) {
         resources.defer(() => ledger.close());
         const holds = new ScheduleHolds(directory);
         resources.defer(() => holds.close());
-        const apps = new HubDatabases(options);
+        const trash = await Trash.open(options.store);
+        const apps = new HubDatabases({ ...options, trash });
         resources.defer(() => apps.close());
         const approvals = new SiteApprovals();
-        const background = { allowance, now, hold: holds.hold, paused: () => closing || holds.paused };
+        // World checks this again after claiming a run, so one on its way
+        // when its session goes to the trash doesn't start.
+        const hold = (name, spec) => trash.has(name) ? "This session is in the trash" : holds.hold(name, spec);
+        const background = { allowance, now, hold, paused: () => closing || holds.paused };
         const choices = options.registry && openChoices(directory, options.registry);
         if (choices) resources.defer(() => choices.close());
         const { modelFor, modelReady } = choices ?? {};
         const compaction = options.registry?.compaction ?? null;
-        const studio = await openSessions({ ...options, modelFor, modelReady, compaction, ledger, apps, approvals, background });
+        const studio = await openSessions({ ...options, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash });
         resources.defer(() => studio.close());
         resources.defer(() => approvals.close());
 
         let live = [];
         const clock = new HubClock({
-            now, interval, hold: holds.hold,
+            now, interval, hold,
             async workspaces() {
                 live = await studio.workspaces();
                 return live;
             },
-            scheduledRunner: scheduledRunner({ model, modelFor, compaction, allowance, hold: holds.hold }),
+            scheduledRunner: scheduledRunner({ model, modelFor, compaction, allowance, hold }),
             onWake: name => studio.opened(name)?.checkWake(),
             async afterTick() {
                 // Also look for alerts left by a previous process, a busy
                 // session or an exhausted budget. Wait only for admission.
                 for (const ws of live) {
-                    try { await studio.opened(ws.session).checkWake(); }
+                    try { await studio.opened(ws.session)?.checkWake(); }
                     catch (error) { console.warn("Hub inbox check failed", ws.session, error); }
                 }
             },
         });
         resources.defer(() => clock.close());
+        const { manage, close } = manageSessions({
+            store: options.store, studio, trash, apps, holds, approvals, clock, choices, budgets,
+        });
+        resources.defer(close);
         const controls = {
             ...scheduleControls({ holds, allowance, chat: studio.opened, clock }),
             ...(options.browser ? approvals.controls : {}),
         };
-        const replicas = replicaSource(options.store, options.identity);
+        const replicas = replicaSource(options.store, options.identity, { hidden: trash.has });
         const models = choices && {
             modelOptions: choices.modelOptions,
             chooseModel(name, spec, revision) {
                 return studio.opened(name).changeModel(() => choices.chooseModel(name, spec, revision));
             },
         };
-        const capabilities = ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas"];
+        const capabilities = ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas", "undo", "manage"];
         if (models) capabilities.push("models");
-        const host = new PortHost(studio, { ledger, controls, replicas, models });
+        const host = new PortHost(studio, { ledger, controls, replicas, models, manage });
         resources.defer(() => host.close());
         const { hub } = studio;
         const command = (method, execute) => (name, arg, requestId) =>
             ledger.run(requestId, { name, method, args: [arg] }, () => execute(name, arg, requestId));
         if (!scheduling.deferStart) clock.start();
         return {
-            studio, apps, clock,
+            studio, apps, clock, trash,
             send: command("send", hub.sendTracked),
             resume: command("resume", hub.resume),
             abandon: command("abandon", hub.abandon),

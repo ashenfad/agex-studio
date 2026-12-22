@@ -140,7 +140,10 @@ export function listenOffers({ mailbox, responder, owner, identity, runtime, gra
 export async function startPairing({ hub, config, runtime, sessions, executablePath }) {
     const resources = new AsyncDisposableStack();
     try {
-        const grants = await databaseGrants(hub, sessions);
+        // One since deleted for good must not keep the Hub from starting.
+        const gone = await runtime.trash?.gone() ?? [];
+        for (const name of sessions.filter(name => gone.includes(name))) console.warn(`${name} was deleted, so its database isn’t shared.`);
+        const grants = await databaseGrants(hub, sessions.filter(name => !gone.includes(name)));
         const mailbox = githubMailbox({ repo: config.signalRepo, token: config.signalToken || await githubToken() });
         const owner = await openPairing(hub.directory);
         resources.defer(() => owner.close());

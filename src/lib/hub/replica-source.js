@@ -18,14 +18,15 @@ const PAGE_BYTES = 1024 * 1024;
  * top-level chat. There is no branch write, key lookup or push API.
  * @param {Store} store
  * @param {import("./identity.js").HubIdentity} identity
+ * @param {{ hidden?: (name: string) => boolean }} [options] `hidden`: in the trash
  */
-export function replicaSource(store, identity) {
+export function replicaSource(store, identity, { hidden = () => false } = {}) {
     // Read the metadata from the exact revision advertised. Never open
     // a live session or return a workspace, checkpoint or arbitrary KV.
     async function* roster() {
         const sessions = [];
         for (const name of await store.sessions()) {
-            if (name.includes(".")) continue;
+            if (name.includes(".") || hidden(name)) continue;
             const view = await store.resolve(name);
             try {
                 sessions.push({ ...sessionSummary(await metaOf(view)), head: view.head });
@@ -39,7 +40,7 @@ export function replicaSource(store, identity) {
 
     /** @param {string} name @param {string} head */
     async function checkTip(name, head) {
-        if (name.includes(".") || !await store.exists(name) || await store.repo.branches.get(name) !== head) {
+        if (name.includes(".") || hidden(name) || !await store.exists(name) || await store.repo.branches.get(name) !== head) {
             throw new Error("Session changed. Refresh the roster.");
         }
     }

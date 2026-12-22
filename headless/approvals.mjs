@@ -104,6 +104,11 @@ export class SiteApprovals {
         this.#pending.get(name)?.finish(null);
     }
 
+    forget(name) {
+        this.cancel(name);
+        this.#allowed.delete(name);
+    }
+
     close() {
         this.#closed = true;
         for (const name of this.#pending.keys()) this.cancel(name);

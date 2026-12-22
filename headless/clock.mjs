@@ -14,6 +14,8 @@ export class HubClock {
     #timer;
     #ticks = Promise.resolve();
     #controls = new Set();
+    /** Work under way by session, for one to be let go of. */
+    #running = new Map();
     #closing;
 
     constructor({ workspaces, hold = () => null, scheduledRunner, onWake, afterTick, now, interval = 3000 }) {
@@ -65,6 +67,7 @@ export class HubClock {
             const fires = await this.#scheduler.tick(this.#now ? this.#now() / 1000 : undefined);
             for (const { session, name, result } of fires) {
                 result.catch(error => console.warn(`${session}: schedule ${name} failed`, error));
+                this.#track(session, result);
             }
             if (!this.#closing) await this.#afterTick?.();
             return fires;
@@ -72,6 +75,17 @@ export class HubClock {
         this.#ticks = tick.catch(() => {});
         return tick;
     }
+
+    #track(session, work) {
+        const running = this.#running.get(session) ?? new Set();
+        this.#running.set(session, running.add(work));
+        void work.catch(() => {}).finally(() => {
+            running.delete(work);
+            if (!running.size && this.#running.get(session) === running) this.#running.delete(session);
+        });
+    }
+
+    get busy() { return this.#running.size > 0; }
 
     // The Scheduler drains its own work. Also drain explicit requests
     // before the host releases the workspace, hold store and inbox.
@@ -87,7 +101,7 @@ export class HubClock {
             if (spec.home !== ws.session || !spec.revision) throw new Error("Invalid schedule");
             // A file pause suppresses automatic runs only. Hub holds
             // apply to both and World checks again after claiming.
-            const result = await runFire(ws, spec.name, {
+            const fire = runFire(ws, spec.name, {
                 manual: true,
                 now: this.#now ? this.#now() / 1000 : undefined,
                 alert: inboxAlerts(ws.inbox()),
@@ -95,6 +109,8 @@ export class HubClock {
                 hold: (name, current) => current.revision === spec.revision
                     ? this.#hold(name, current) : "The schedule changed before it could run.",
             });
+            this.#track(ws.session, fire);
+            const result = await fire;
             if (result.wake) void this.#wake(ws.session);
             return result;
         });
@@ -104,6 +120,16 @@ export class HubClock {
     // its row yet will observe the hold on World's post-claim check.
     cancel(ws, spec) {
         return this.#control(() => stopFires(ws, row => row.fire.name === spec.name));
+    }
+
+    // Before a session's workspace closes. The host holds its schedules
+    // first, so once a scan already under way is through, no more start.
+    retire(ws) {
+        return this.#control(async () => {
+            await this.#ticks;
+            await stopFires(ws, () => true);
+            await Promise.allSettled(this.#running.get(ws.session) ?? []);
+        });
     }
 
     cancelAll() {

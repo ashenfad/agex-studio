@@ -77,7 +77,18 @@ function choices(db, registry) {
         return registry.model(current, actualSession);
     }
 
+    /** A fork runs on its parent's model. */
+    function copyChoice(from, to) {
+        const row = read.get(from);
+        if (row) write.run(to, row.model, randomUUID());
+    }
+
+    /** The empty key is the default's. */
+    function forgetChoice(name) {
+        if (name) db.prepare("DELETE FROM choices WHERE session = ?").run(name);
+    }
+
     const modelReady = name => selection(name).available;
 
-    return { modelOptions, chooseModel, modelFor, modelReady, close: () => db.close() };
+    return { modelOptions, chooseModel, modelFor, modelReady, copyChoice, forgetChoice, close: () => db.close() };
 }
