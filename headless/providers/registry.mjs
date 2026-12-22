@@ -3,6 +3,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { aiSdk, streamError, StreamError } from "agex-ts";
+import { isModelSpec } from "../../src/lib/hub/protocol.js";
 import { anthropicBaseUrl, conversationKey } from "../../src/lib/affinity.js";
 
 const OPENAI = "https://api.openai.com/v1";
@@ -25,12 +26,6 @@ function endpoint(env, name) {
         throw new Error(`Expected an HTTPS or loopback HTTP ${name} without credentials, query or fragment`);
     }
     return url.href.replace(/\/+$/, "");
-}
-
-function isModelSpec(spec) {
-    return typeof spec === "string" && spec.length <= 256 &&
-        /^[a-z][a-z0-9-]*:[A-Za-z0-9_][A-Za-z0-9_./:+@-]*$/.test(spec) &&
-        !spec.includes("//") && !spec.includes("..") && !spec.endsWith("/");
 }
 
 // agex-ts records errors in session history. Preserve its retry decision,
