@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     LIVE_MODEL,
+    LIVE_VOICE,
+    LIVE_VOICES,
     LiveError,
     SETTLE_PERSONA_MS,
     SETTLE_YOU_MS,
@@ -360,5 +362,13 @@ describe("GPT-Live's terms", () => {
         expect(startFailure(Object.assign(new Error("x"), { name: "NotFoundError" }))).toBe("No microphone found.");
         expect(endWords("expired")).toBe("The call reached its time limit.");
         expect(endWords("something new")).toBe("The call ended.");
+    });
+});
+
+describe("the voices offered", () => {
+    it("each come once, the default first", () => {
+        const ids = LIVE_VOICES.flatMap(({ voices }) => voices.map(({ id }) => id));
+        expect(ids[0]).toBe(LIVE_VOICE);
+        expect(new Set(ids).size).toBe(ids.length);
     });
 });

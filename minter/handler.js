@@ -28,8 +28,10 @@ export const DEFAULT_ORIGINS = [
 
 export const DEFAULT_API_URL = "https://api.nuancelabs.ai";
 
-/** The persona ids Nuance accepts in `personality.persona_id`. */
-export const PERSONAS = ["sam", "sonia", "mira"];
+/** The persona ids Nuance accepts in `personality.persona_id`, its default
+ *  first. It has retired "sam" and "sonia", and refuses a call as either:
+ *  https://docs.nuancelabs.ai/configure/personas. */
+export const PERSONAS = ["mira"];
 
 const SETUP_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const END_USER_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -265,7 +267,7 @@ export function createHandler(options) {
                 name,
                 service: SERVICE,
                 description: description ?? "",
-                persona: token.personality?.persona_id ?? "sam",
+                persona: token.personality?.persona_id ?? PERSONAS[0],
                 delegation: token.interface_setup?.delegation?.type ?? "client",
             })), cors);
         }

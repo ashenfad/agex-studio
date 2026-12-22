@@ -120,13 +120,14 @@ const operations = {
     // Calls on more than Phonic. As with the token, what starts one stays
     // out of the ledger, and an offer sent twice would start two.
     callServices: ["voices", 0, false],
+    phonicVoices: ["voices", 0, false],
     nuanceToken: ["voices", 1, false],
     liveAnswer: ["voices", 3, false],
     liveCheck: ["voices", 2, false],
 };
 
 /** About the Hub rather than one session. */
-const GLOBAL = ["listSessions", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash", "keys", "removeKey", "callToken", "callServices", "nuanceToken", "liveAnswer", "liveCheck"];
+const GLOBAL = ["listSessions", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash", "keys", "removeKey", "callToken", "callServices", "phonicVoices", "nuanceToken", "liveAnswer", "liveCheck"];
 
 /** @param {unknown} name */
 const sessionName = (name) => identifier(name) && !/[.@/]/.test(name);

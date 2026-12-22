@@ -440,6 +440,8 @@ export class RemoteHub {
 
     /** The services voice calls can be made on. @returns {ReturnType<Calls["services"]>} */
     callServices() { return this.#call("callServices", ""); }
+    /** @returns {ReturnType<Calls["phonicVoices"]>} */
+    phonicVoices() { return this.#call("phonicVoices", ""); }
     /** @param {string} setup @returns {ReturnType<Calls["nuanceToken"]>} */
     nuanceToken(setup) { return this.#call("nuanceToken", "", [setup]); }
     /** Start a GPT-Live call on this device's WebRTC offer.

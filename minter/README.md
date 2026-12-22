@@ -94,6 +94,7 @@ machine is trusted as anything that can read the helper's files.
 | `POST /token` | `{"setup": name}` in, `{token, setup, warnings}` out: a Nuance session token |
 | `GET /phonic/health` | `{ok, key}`: whether it has a Phonic key |
 | `POST /phonic/token` | `{token, expires_at}`: a Phonic session token for one call (Phonic's API answers only its own site's pages, so a page can't mint one) |
+| `GET /phonic/voices` | `{voices}`: the account's Phonic voices, its own among them, each with an `id`, `name` and `description` |
 | `GET /chatgpt/status` | whether someone is signed in with ChatGPT and allowed plan usage; no tokens |
 | `POST /chatgpt/sign-in` | `{authorize_url}`: OpenAI's sign-in, for the page to open; `{"open": true}` opens it in the system browser |
 | `GET /auth/callback` | where OpenAI's sign-in returns; exchanges the code |

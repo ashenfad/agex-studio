@@ -29,10 +29,86 @@ import { appendOf, handOffOf } from "./live-protocol.js";
 const OPENAI_API = "https://api.openai.com/v1";
 /** The model calls use unless the settings name another. */
 export const LIVE_MODEL = "gpt-live-1.2";
-/** English voices it takes, its default first: a choice from its
- *  built-in voices, each of which started a session. A voice it doesn't
- *  take is refused when the call starts. */
-export const LIVE_VOICES = ["marin", "cedar", "gleam", "meridian", "halo", "vesper", "pearl", "ripple", "willow", "stone"];
+/** The voice calls use unless the settings name another: OpenAI's default. */
+export const LIVE_VOICE = "marin";
+/** Its built-in voices, by the language each is for. OpenAI has no way to
+ *  ask for them: these are the ones its API reference takes, sorted as in
+ *  https://developers.openai.com/api/docs/guides/live-conversations, the ones
+ *  not in that table first. A voice it doesn't take is refused when the
+ *  call starts.
+ *  @type {{ language: string, voices: { id: string, accent?: string }[] }[]} */
+export const LIVE_VOICES = [
+    { language: "English", voices: [
+        { id: "marin" },
+        { id: "cedar" },
+        { id: "alloy" },
+        { id: "ash" },
+        { id: "ballad" },
+        { id: "coral" },
+        { id: "echo" },
+        { id: "sage" },
+        { id: "shimmer" },
+        { id: "verse" },
+        { id: "pearl", accent: "Australian" },
+        { id: "quartz", accent: "Australian" },
+        { id: "ripple", accent: "Australian" },
+        { id: "halo", accent: "British" },
+        { id: "vesper", accent: "British" },
+        { id: "aabha", accent: "Indian" },
+        { id: "willow", accent: "Irish" },
+        { id: "stone", accent: "Irish" },
+        { id: "gleam", accent: "North American" },
+        { id: "meridian", accent: "North American" },
+        { id: "beacon", accent: "Filipino" },
+        { id: "delta", accent: "Southern U.S." },
+        { id: "cinder", accent: "Southern U.S." },
+    ] },
+    { language: "Arabic", voices: [
+        { id: "yomna", accent: "Egyptian" },
+        { id: "nader", accent: "Egyptian" },
+    ] },
+    { language: "French", voices: [
+        { id: "brise" },
+        { id: "sillage" },
+    ] },
+    { language: "German", voices: [
+        { id: "nuri" },
+        { id: "juni" },
+        { id: "flitz" },
+    ] },
+    { language: "Hindi", voices: [
+        { id: "nira" },
+    ] },
+    { language: "Japanese", voices: [
+        { id: "harema" },
+        { id: "shida" },
+    ] },
+    { language: "Korean", voices: [
+        { id: "noeul" },
+        { id: "sandeul" },
+    ] },
+    { language: "Mandarin", voices: [
+        { id: "bailin" },
+        { id: "tanyang" },
+    ] },
+    { language: "Portuguese", voices: [
+        { id: "bossa", accent: "Brazilian" },
+        { id: "tempo", accent: "Brazilian" },
+    ] },
+    { language: "Spanish", voices: [
+        { id: "calandria", accent: "Argentine" },
+        { id: "compas", accent: "Argentine" },
+        { id: "hornero", accent: "Argentine" },
+        { id: "luciernaga", accent: "Mexican" },
+        { id: "destello", accent: "Mexican" },
+        { id: "senda", accent: "Spain" },
+        { id: "lino", accent: "Spain" },
+    ] },
+    { language: "Turkish", voices: [
+        { id: "yaz" },
+        { id: "orkun" },
+    ] },
+];
 /** How long a pause settles the person's words. */
 export const SETTLE_YOU_MS = 1000;
 /** How long a pause ends the persona's reply. */
@@ -325,7 +401,7 @@ function gathered(connection) {
 export function liveChannel({
     key = "",
     model = LIVE_MODEL,
-    voice = LIVE_VOICES[0],
+    voice = LIVE_VOICE,
     fetch: fetchImpl = fetch,
     begin = async (offer, signal) => (await startSession(key, sessionConfig({ model, voice }), offer, fetchImpl, signal)).answer,
     getUserMedia = (constraints) => navigator.mediaDevices.getUserMedia(constraints),
@@ -514,7 +590,7 @@ export function liveModelOf(settings) {
  * @param {{ key: string } | { begin: (offer: string, signal: AbortSignal) => Promise<string> }} by  the key, or who has it
  */
 export function liveOn(settings, by) {
-    return liveChannel({ ...by, model: liveModelOf(settings), voice: settings.liveVoice || LIVE_VOICES[0] });
+    return liveChannel({ ...by, model: liveModelOf(settings), voice: settings.liveVoice || LIVE_VOICE });
 }
 
 /** OpenAI's GPT-Live, on the key, model and voice in the settings.

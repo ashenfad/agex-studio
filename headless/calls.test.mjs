@@ -87,8 +87,21 @@ it("mints a token on the Hub's key, and never passes on what a refusal held", as
     expect(fetch).toHaveBeenCalledTimes(2);
 });
 
+it("lists Phonic's voices on the Hub's key, and never passes on what a refusal held", async () => {
+    const voice = { id: "ours", name: "Ours", description: "Calm" };
+    const answers = [Response.json({ voices: [{ ...voice, audio_url: "https://signed" }] }), Response.json({ error: { message: "bad key ph_secret" } }, { status: 401 }), Response.json({})];
+    const fetch = vi.fn(async () => answers.shift());
+    const f = await hub([], { keys: { phonicKey: "ph_secret", fetch } });
+    const remote = await f.connect();
+    expect(await remote.phonicVoices()).toEqual([voice]);
+    expect(fetch.mock.calls[0]).toMatchObject(["https://api.phonic.ai/v1/voices", { redirect: "error", headers: { authorization: "Bearer ph_secret" } }]);
+    await expect(remote.phonicVoices()).rejects.toThrow(/^Phonic refused the Hub’s key \(401\)\.$/);
+    await expect(remote.phonicVoices()).rejects.toThrow(/^Phonic answered the Hub without its voices\.$/);
+    await expect(new HubCalls({ fetch }).phonicVoices()).rejects.toThrow("Set PHONIC_API_KEY in its .env");
+});
+
 it("offers the services it has keys for", async () => {
-    const setups = { builder: { description: "A voice", token: { personality: { system_prompt: "You are Sam." } } } };
+    const setups = { builder: { description: "A voice", token: { personality: { system_prompt: "You are Mira." } } } };
     expect(await new HubCalls({ phonicKey: " ", openaiKey: "" }).starts.services()).toEqual([]);
     const f = await hub([], { keys: { phonicKey: "ph_secret", openaiKey: "sk-secret", nuanceKey: "nk_secret", setups } });
     const remote = await f.connect();
@@ -143,7 +156,7 @@ it("gives up on an OpenAI that doesn't answer", async () => {
 });
 
 it("mints a Nuance token for a persona on the Hub's key, and never passes on what a refusal held", async () => {
-    const setups = { builder: { token: { personality: { system_prompt: "You are Sam." } } } };
+    const setups = { builder: { token: { personality: { system_prompt: "You are Mira." } } } };
     const answers = [Response.json({ token: "short" }), Response.json({ code: "legal_required", detail: "nk_secret" }, { status: 403 })];
     const fetch = vi.fn(async () => answers.shift());
     const f = await hub([], { keys: { nuanceKey: "nk_secret", setups, fetch } });

@@ -68,6 +68,7 @@ import { workspaceActions } from "./workspace.js";
  * @typedef {{
  *   services(): Promise<{ id: string, setups?: { name: string, description: string }[] }[]>,
  *   token(): Promise<string>,
+ *   phonicVoices(): Promise<{ id: string, name: string, description: string }[]>,
  *   nuanceToken(setup: string): Promise<string>,
  *   liveAnswer(model: string, voice: string, offer: string): Promise<string>,
  *   liveCheck(model: string, voice: string): Promise<{ ok: boolean, text: string }>,
@@ -328,6 +329,7 @@ export class PortHost {
             case "setVariables": return async () => config.setVariables(name, a);
             case "callToken": return async () => this.#calls.token();
             case "callServices": return async () => this.#calls.services();
+            case "phonicVoices": return async () => this.#calls.phonicVoices();
             case "nuanceToken": return async () => this.#calls.nuanceToken(a);
             case "liveAnswer": return async () => this.#calls.liveAnswer(a, b, c);
             case "liveCheck": return async () => this.#calls.liveCheck(a, b);

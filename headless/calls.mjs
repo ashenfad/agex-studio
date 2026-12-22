@@ -27,6 +27,7 @@ function refusal(service, variable, body) {
         too_many: `Too many calls started in the last minute. Try again in ${body.retry_after_seconds}s.`,
         timeout: `${service} didn’t answer the Hub in time. Try again.`,
         unreachable: `The Hub couldn’t reach ${service}.`,
+        no_voices: `${service} answered the Hub without its voices.`,
         refused: `${service} refused the Hub’s key (${body.status}${plain(body.nuance?.code ?? body.nuance?.error?.code)}).`,
     }[body.error] ?? `${service} answered the Hub without a token.`;
 }
@@ -72,18 +73,29 @@ export class HubCalls {
         return {
             services: async () => this.#services,
             token: () => this.token(),
+            phonicVoices: () => this.phonicVoices(),
             nuanceToken: setup => this.nuanceToken(setup),
             liveAnswer: (model, voice, offer) => this.liveAnswer(model, voice, offer),
             liveCheck: (model, voice) => this.liveCheck(model, voice),
         };
     }
 
-    /** A Phonic token for one call. A refusal keeps its status, never its body. */
-    async token() {
-        const response = await this.#phonic(new Request(MINT + "/phonic/token", { method: "POST" }));
+    /** A refusal keeps its status, never its body. */
+    async #askPhonic(method, path) {
+        const response = await this.#phonic(new Request(MINT + path, { method }));
         const body = await response.json();
         if (!response.ok) throw new Error(refusal("Phonic", "PHONIC_API_KEY", body));
-        return body.token;
+        return body;
+    }
+
+    /** A Phonic token for one call. */
+    async token() {
+        return (await this.#askPhonic("POST", "/phonic/token")).token;
+    }
+
+    /** The voices Phonic has for this Hub's account, its own among them. */
+    async phonicVoices() {
+        return (await this.#askPhonic("GET", "/phonic/voices")).voices;
     }
 
     /** A Nuance Live token for one call with persona `setup`. */

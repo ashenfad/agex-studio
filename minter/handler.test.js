@@ -234,11 +234,13 @@ describe("setups", () => {
 
     it("finds what Nuance would refuse", () => {
         const problems = (/** @type {any} */ token, name = "ok") => setupProblems(name, { token });
-        const prompt = { system_prompt: "You are Sam." };
+        const prompt = { system_prompt: "You are Mira." };
         expect(problems({ personality: prompt }, "Not A Name")).toHaveLength(1);
         expect(problems({ personality: { system_prompt: "" } })).toHaveLength(1);
-        expect(problems({ personality: { system_prompt: "Tu es Sam, très calme." } })).toHaveLength(1);
+        expect(problems({ personality: { system_prompt: "Tu es Mira, très calme." } })).toHaveLength(1);
         expect(problems({ personality: { ...prompt, persona_id: "zed" } })).toHaveLength(1);
+        // retired by Nuance
+        expect(problems({ personality: { ...prompt, persona_id: "sam" } })).toHaveLength(1);
         expect(problems({ personality: prompt, expressiveness: 2.5 })).toHaveLength(1);
         expect(problems({ personality: prompt, expressiveness: "1" })).toHaveLength(1);
         expect(problems({ personality: prompt, end_user_id: "someone" })).toHaveLength(1);
