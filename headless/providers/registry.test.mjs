@@ -1,5 +1,6 @@
 import { aiSdk } from "agex-ts";
 import { afterEach, expect, it, vi } from "vitest";
+import { DEFAULTS } from "../../src/lib/settings.js";
 import { createRegistry } from "./registry.mjs";
 
 const prompt = [{ role: "user", content: [{ type: "text", text: "hello" }] }];
@@ -151,6 +152,10 @@ it("uses the injected ChatGPT plan only when enabled and signed in", () => {
     const enabled = { ...env, CHATGPT_ENABLED: "true" };
     expect(createRegistry(env, { plan }).supports("chatgpt:gpt")).toBe(false);
     expect(createRegistry(enabled).supports("chatgpt:gpt")).toBe(false);
+    // A default that can't work says how to fix it. Others start without it.
+    const chosen = { ...env, HUB_MODEL: "chatgpt:gpt" };
+    expect(() => createRegistry(chosen, { plan })).toThrow("CHATGPT_ENABLED=true");
+    expect(() => createRegistry({ ...chosen, CHATGPT_ENABLED: "true" })).toThrow("run chatgpt login");
     const registry = createRegistry(enabled, { plan });
     expect(registry.providers.at(-1).models).toEqual(["gpt", "plan-model"]);
     expect(registry.model("chatgpt:other", "work").modelId).toBe("other");
@@ -200,4 +205,15 @@ it("passes successful streamed replies through to an agex-ts run", async () => {
         { kind: "TextDelta", text: "hi" },
         expect.objectContaining({ kind: "Reply", message: expect.objectContaining({ model: "local:3b" }) }),
     ]);
+});
+
+it("folds at Studio's default unless the owner sets another budget or turns it off", () => {
+    const budget = HUB_FOLD_BUDGET => createRegistry({ ...env, HUB_FOLD_BUDGET }).compaction;
+    expect(budget(undefined).budget).toBe(DEFAULTS.foldBudget);
+    expect(budget(" ").budget).toBe(DEFAULTS.foldBudget);
+    expect(budget("30000").budget).toBe(30000);
+    expect(budget("0")).toBeNull();
+    for (const bad of ["-1", "9999", "1e4.5", "20000.5", "150k", "Infinity"]) {
+        expect(() => budget(bad)).toThrow("HUB_FOLD_BUDGET");
+    }
 });

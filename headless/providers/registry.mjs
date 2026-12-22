@@ -2,11 +2,12 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { aiSdk, streamError, StreamError } from "agex-ts";
+import { aiSdk, Policy, streamError, StreamError } from "agex-ts";
 import { isModelSpec } from "../../src/lib/hub/protocol.js";
 import { anthropicBaseUrl, conversationKey } from "../../src/lib/affinity.js";
 
 const OPENAI = "https://api.openai.com/v1";
+export const CHATGPT_SIGN_IN = "ChatGPT is enabled but unavailable. Stop the Hub, run chatgpt login and approve plan access";
 const labels = {
     openrouter: "OpenRouter",
     openai: "OpenAI",
@@ -26,6 +27,19 @@ function endpoint(env, name) {
         throw new Error(`Expected an HTTPS or loopback HTTP ${name} without credentials, query or fragment`);
     }
     return url.href.replace(/\/+$/, "");
+}
+
+// Local Studio's default. The loop spends part of every request on tools
+// and instructions, so a much smaller budget would fold on every step.
+const FOLD_BUDGET = 150_000;
+const MIN_FOLD_BUDGET = 10_000;
+function foldPolicy(value) {
+    const budget = value?.trim() ? Number(value) : FOLD_BUDGET;
+    if (budget === 0) return null;
+    if (!Number.isSafeInteger(budget) || budget < MIN_FOLD_BUDGET) {
+        throw new Error(`Expected HUB_FOLD_BUDGET to be 0 or at least ${MIN_FOLD_BUDGET} tokens`);
+    }
+    return new Policy(budget);
 }
 
 // agex-ts records errors in session history. Preserve its retry decision,
@@ -76,7 +90,7 @@ function protectedModel(model) {
 }
 
 /** The Hub's private .env and optional signed-in ChatGPT adapter. Only
- * defaultModel and providers are public. Suggestions are not an allowlist. */
+ * defaultModel and providers are public. compaction applies to every model. Suggestions are not an allowlist. */
 export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
     const factories = new Map();
     // A redirect must never forward a bearer, x-api-key or conversation.
@@ -133,6 +147,7 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
         factories.set("chatgpt", (id, session) => plan.model(id, session));
     }
 
+    const compaction = foldPolicy(env.HUB_FOLD_BUDGET);
     const supports = spec => isModelSpec(spec) && factories.has(spec.split(":", 1)[0]);
     const configured = env.HUB_MODEL?.trim();
     if (!configured) throw new Error("Set HUB_MODEL in the Hub's .env or use --scripted");
@@ -143,6 +158,10 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
         throw new Error("Set OPENAI_API_KEY or a custom OPENAI_BASE_URL, or qualify HUB_MODEL with a provider");
     }
     const defaultModel = qualified ? configured : `${legacy ? "compatible" : "openai"}:${configured}`;
+    if (defaultModel.startsWith("chatgpt:") && !factories.has("chatgpt")) {
+        throw new Error(env.CHATGPT_ENABLED === "true" ? CHATGPT_SIGN_IN
+            : "ChatGPT is unavailable. Set CHATGPT_ENABLED=true in the Hub's .env and sign in with chatgpt login");
+    }
     if (!supports(defaultModel)) throw new Error("Invalid HUB_MODEL or unavailable provider");
 
     const providers = Array.from(factories.keys(), id => ({ id, label: labels[id], models: [] }));
@@ -181,5 +200,5 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
             throw safeProviderError(error);
         }
     }
-    return { defaultModel, providers, supports, model };
+    return { defaultModel, providers, compaction, supports, model };
 }

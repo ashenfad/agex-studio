@@ -77,5 +77,7 @@ function choices(db, registry) {
         return registry.model(current, actualSession);
     }
 
-    return { modelOptions, chooseModel, modelFor, close: () => db.close() };
+    const modelReady = name => selection(name).available;
+
+    return { modelOptions, chooseModel, modelFor, modelReady, close: () => db.close() };
 }

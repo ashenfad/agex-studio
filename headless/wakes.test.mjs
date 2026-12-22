@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store } from "@agex-ts/world";
-import { ScriptedProvider } from "agex-ts";
+import { Policy, ScriptedProvider } from "agex-ts";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { DurableRequestLedger } from "./ledger.mjs";
 import { openSessions } from "./sessions.mjs";
@@ -11,7 +11,7 @@ import { openSessions } from "./sessions.mjs";
 const step = (text, fail = "") => ({ kind: "model", text, thinking: "", fail, tool_calls: [], input_tokens: 0 });
 const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
 
-async function fixture(steps, modelFor) {
+async function fixture(steps, modelFor, options = {}) {
     const root = mkdtempSync(join(tmpdir(), "hub-wake-"));
     const ledger = new DurableRequestLedger(join(root, "admissions.sqlite"));
     const store = await Store.open(new Memory());
@@ -26,7 +26,7 @@ async function fixture(steps, modelFor) {
             heard() { left = 10; },
         }),
     };
-    const studio = await openSessions({ store, model, modelFor, runner, ledger, background });
+    const studio = await openSessions({ store, model, modelFor, runner, ledger, background, ...options });
     onTestFinished(async () => {
         await studio.close();
         ledger.close();
@@ -191,18 +191,58 @@ it("rebinds on resume and declines changes until the interrupted turn ends", asy
 
 it("keeps unavailable sessions readable and switchable without spending a wake or falling back", async () => {
     const modelFor = vi.fn(() => { throw new Error("Provider unavailable"); });
-    const f = await fixture([step("wrong")], modelFor);
+    let ready = false;
+    const f = await fixture([step("wrong")], modelFor, { modelReady: () => ready });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
     await expect(f.send("owner")).rejects.toThrow("Provider unavailable");
+    await f.wake();
+    expect(warn).not.toHaveBeenCalled();
     await f.note("held");
-    await expect(f.wake()).rejects.toThrow("Provider unavailable");
+    // The clock checks every few seconds. None of these may be recorded.
+    const admit = vi.spyOn(f.ledger, "run");
+    for (let i = 0; i < 5; i++) {
+        expect(await f.wake()).toBeUndefined();
+        f.advance(3000);
+    }
+    expect(admit).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls[0][0]).toMatch(/^home: .*unavailable/);
     expect(f.left()).toBe(1);
     expect(await f.inbox.pending()).toHaveLength(1);
     expect(f.model.seen).toHaveLength(0);
     expect(await f.studio.hub.getRuns("home")).toEqual([]);
-    await f.chat.changeModel(() => modelFor.mockReturnValue(new ScriptedProvider([step("ok")])));
+    await f.chat.changeModel(() => {
+        ready = true;
+        modelFor.mockReturnValue(new ScriptedProvider([step("ok")]));
+    });
     const end = f.ended();
     await f.wake();
     expect(await end).toBe("completed");
     expect(f.left()).toBe(0);
     expect(await f.inbox.pending()).toEqual([]);
+});
+
+it("folds a long history for the selected model and keeps the stored turns whole", async () => {
+    const first = new ScriptedProvider([{ ...step("original answer"), input_tokens: 5000 }]);
+    const next = new ScriptedProvider([step("SUMMARY"), step("continued")]);
+    let selected = first;
+    const f = await fixture([], () => selected, { compaction: new Policy(1000) });
+    const turn = async id => {
+        const end = f.ended();
+        await f.send(id);
+        expect(await end).toBe("completed");
+    };
+    await turn("one");
+    expect(first.seen).toHaveLength(1);
+    selected = next;
+    await turn("two");
+    // The replacement writes the summary, then continues from it.
+    expect(next.seen).toHaveLength(2);
+    const sent = next.seen[1].flatMap(m => m.parts).map(p => p.text).join("\n");
+    expect(sent).toContain("SUMMARY");
+    expect(sent).not.toContain("original answer");
+    const runs = await f.studio.hub.getRuns("home");
+    expect(runs).toHaveLength(2);
+    expect(JSON.stringify(runs[0])).toContain("original answer");
 });

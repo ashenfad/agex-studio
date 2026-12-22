@@ -1,6 +1,6 @@
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store, runFire, scheduleCommands } from "@agex-ts/world";
-import { ScriptedProvider } from "agex-ts";
+import { Policy, ScriptedProvider } from "agex-ts";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { Allowance, scheduledRunner } from "./delegates.mjs";
 
@@ -150,4 +150,16 @@ it("selects once per ask from home with the child's affinity and preserves budge
     expect(second.seen[0].flatMap(m => m.parts).map(p => p.text)).toContain("one");
     expect(model.seen).toHaveLength(0);
     expect(budget.status().left).toBe(0);
+});
+
+it("folds a long check within its run", async () => {
+    const { home, budget } = await fixture("true", []);
+    const echo = (word, input_tokens) => ({
+        ...answer("", [{ name: "terminal", args: { command: `echo ${word}` } }]), input_tokens,
+    });
+    const model = new ScriptedProvider([echo("FIRST", 100), echo("SECOND", 5000), answer("SUMMARY"), answer("done")]);
+    const runner = scheduledRunner({ model, compaction: new Policy(1000), allowance: () => budget })(home, { name: "check" });
+    expect(await runner.run("home.scout", "check", { signal: new AbortController().signal })).toBe("done");
+    expect(model.seen).toHaveLength(4);
+    expect(model.seen[3].flatMap(m => m.parts).map(p => p.text ?? "").join("\n")).toContain("SUMMARY");
 });

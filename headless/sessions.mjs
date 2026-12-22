@@ -34,9 +34,12 @@ class Chat {
     #wake;
     #background;
     #bindModel;
+    #modelReady;
+    #waiting = false;
 
-    constructor(ws, session, calls, ledger, background, bindModel) {
+    constructor(ws, session, calls, ledger, background, { bindModel, modelReady } = {}) {
         this.#bindModel = bindModel;
+        this.#modelReady = modelReady;
         this.#background = background;
         // World manages retry delays and stop semantics. The host shares
         // one separate allowance with delegates created by scheduled jobs.
@@ -141,8 +144,17 @@ class Chat {
         const name = this.ws.session;
         const generation = this.#generation;
         if (paused() || !allowance(name).status().left) return;
+        // Each wake is a durable admission. Without a provider, every tick
+        // would record another one that can only fail. The note waits.
+        const ready = this.#modelReady?.() ?? true;
+        if (ready) this.#waiting = false;
         const decision = await this.#wake.next(this.session.inbox);
         if (decision.kind !== "woken" || !decision.notes.some(note => note.hold && note.origin)) return;
+        if (!ready) {
+            if (!this.#waiting) console.warn(`${name}: scheduled notes are waiting. The selected model is unavailable.`);
+            this.#waiting = true;
+            return;
+        }
         if (generation !== this.#generation || this.#closing || this.#blocked) return;
         if ((await this.session.runs()).at(-1)?.status === "interrupted") return;
         if (generation !== this.#generation || this.#closing || this.#blocked || paused()) return;
@@ -226,14 +238,14 @@ class Chat {
     }
 }
 
-export async function openSessions({ store, model, modelFor, ledger, runner, browser, allowedSites = [], apps, approvals, background }) {
+export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, browser, allowedSites = [], apps, approvals, background }) {
     if (typeof Session.prototype.recover !== "function") throw new Error("Session recovery requires agex-ts 0.15.2 or newer");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
     const primer = background
         ? "This Hub runs committed ws-at and ws-cron schedules even with no client connected. Use --help for syntax. A scheduled command may use ws-wake to leave a note or ws-sessions to delegate. Automatic turns and scheduled delegates share a limited allowance. Identify scheduled alerts as background reports."
         : "";
-    const agentFor = model => new Agent({ model, settings: { maxTokens: 16000 }, primer });
+    const agentFor = model => new Agent({ model, settings: { maxTokens: 16000 }, primer, compaction });
     // Keep an idle session for history, recovery and abandon even when
     // the selected provider is gone. Only bindModel supplies live turns.
     const agent = agentFor(modelFor ? new ScriptedProvider([]) : model);
@@ -264,7 +276,9 @@ export async function openSessions({ store, model, modelFor, ledger, runner, bro
                 checkpoint: snapshot => chat.checkpoint(snapshot),
             };
             const bindModel = modelFor ? () => agentFor(modelFor(name, name)).session(ws, options) : null;
-            const chat = new Chat(ws, agent.session(ws, options), calls, ledger, background, bindModel);
+            const chat = new Chat(ws, agent.session(ws, options), calls, ledger, background, {
+                bindModel, modelReady: modelReady && (() => modelReady(name)),
+            });
             chats.set(name, chat);
             return chat;
         } catch (error) {

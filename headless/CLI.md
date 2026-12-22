@@ -95,6 +95,8 @@ access. A temporary loopback listener accepts the callback. Keep
 The picker uses suggestions cached during login. Sign in again to refresh
 them. To remove access, stop the Hub, run `node headless/cli.mjs chatgpt logout`
 and update the default if necessary. Check the output for revocation status.
+If ChatGPT is enabled without a usable sign-in, the Hub prints a reminder
+and starts without it, or refuses to start when it is the default.
 
 ### Change a session
 
@@ -111,10 +113,19 @@ configuration at startup. A provider may still reject a model ID or
 credential when used. The picker requires a connected, compatible Hub
 and is hidden in scripted mode.
 
+Long chats fold. Once a request reaches `HUB_FOLD_BUDGET` tokens (150000
+by default), the selected model summarizes earlier turns and continues
+from the summary. The full history stays readable. The budget applies to
+every session and scheduled delegate, and the Hub doesn't look up context
+windows, so set it below the smallest window you plan to use. Folding
+adds model calls. Set 0 to turn it off.
+
 Sessions follow `HUB_MODEL` until explicitly changed. Choices persist in
 `models.sqlite` across restarts. Keep this file with the Hub. If a saved
-provider disappears, pick a replacement or restore the provider. If the
-default itself is unavailable, fix the configuration before serving.
+provider disappears, pick a replacement or restore the provider. Until
+then, scheduled notes for that session wait without starting turns and
+the Hub prints one warning. If the default itself is unavailable, fix the
+configuration before serving.
 
 ## Browser access
 
