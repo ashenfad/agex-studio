@@ -13,7 +13,7 @@ import { titleOf } from "./title.js";
 
 /** What the Node Hub doesn't offer a device yet.
  *  @type {Readonly<import("../session-view.js").Abilities>} */
-const CAN = Object.freeze({ undo: false, attach: false, queue: false, deleteFiles: false, grant: false });
+const CAN = Object.freeze({ undo: false, attach: false, queue: false, deleteFiles: false });
 /** How often a session's activity is read: while something goes on, and
  *  for what may start. */
 const ACTIVE_MS = 1000;
@@ -388,7 +388,7 @@ export class HubSession {
             note: note.join(" "),
             schedules: new Map(report.schedules.map((row) => [row.name, {
                 spec: row, state: row.state, nextDue: row.nextDue, hold: row.hold, held: row.held,
-                delegates: row.canDelegate, running: row.running, last: row.last,
+                running: row.running, last: row.last,
             }])),
             errors: new Map(report.errors.map(({ name, path }) => [name ?? path, { path, message: "This schedule file isn’t valid. Ask the agent to fix it." }])),
         };
@@ -401,11 +401,10 @@ export class HubSession {
     }
 
     /** @param {import("../session-view.js").ScheduleSpec} spec
-     *  @param {"pause" | "resume" | "run" | "grant" | "revoke"} action */
+     *  @param {"pause" | "resume" | "run"} action */
     async controlSchedule(spec, action) {
         const { remote } = this;
         if (!remote) throw new Error("Reconnect to the Hub first.");
-        if (action === "grant" || action === "revoke") throw new Error("Change this on the Hub.");
         const result = await remote.controlSchedule(this.name, spec.name, spec.revision ?? "", action);
         return result && result.state !== "ok" ? { error: `manual run ${result.state}` } : null;
     }

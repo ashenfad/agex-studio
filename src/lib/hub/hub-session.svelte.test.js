@@ -161,7 +161,7 @@ it("resumes only the turn shown, once at a time", async () => {
 it("shows the Hub's schedules, tells its pauses apart, and reads definitions from the copy", async () => {
     const row = {
         name: "tick", path: "cron/tick.cron", home: "one", revision: "7", when: "* * * * *", tz: "UTC", paused: false,
-        state: "waiting", nextDue: 60, hold: "paused", held: false, canDelegate: true, running: null, last: null,
+        state: "waiting", nextDue: 60, hold: "paused", held: false, running: null, last: null,
     };
     const controlSchedule = vi.fn(async () => ({ state: "failed" }));
     const { sync, session, stop } = await online(remoteHub({
@@ -173,13 +173,12 @@ it("shows the Hub's schedules, tells its pauses apart, and reads definitions fro
     }));
     const report = await session.readSchedules();
     expect(report.note).toMatch(/paused.*1 of 6 automatic starts left/);
-    expect(report.schedules.get("tick")).toMatchObject({ held: false, hold: "paused", delegates: true, spec: { revision: "7" } });
+    expect(report.schedules.get("tick")).toMatchObject({ held: false, hold: "paused", spec: { revision: "7" } });
     expect(report.errors.get("cron/bad.cron").path).toBe("cron/bad.cron");
     expect(await session.readDefinition("c", "/workspace/cron/tick.cron")).toContain("echo hi");
     expect(sync.library.readFile).toHaveBeenCalledWith("one", "cron/tick.cron");
     expect(await session.controlSchedule(row, "run")).toEqual({ error: "manual run failed" });
     expect(controlSchedule).toHaveBeenCalledWith("one", "tick", "7", "run");
-    await expect(session.controlSchedule(row, "grant")).rejects.toThrow();
     stop();
 });
 

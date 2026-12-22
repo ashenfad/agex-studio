@@ -25,7 +25,7 @@ const MEDIA = `\`media\` makes images, speech and music and writes them into the
 
 const NO_ROUTER = `\`web\` and \`media\` (web search and generated images, speech and music) run on OpenRouter, and the settings hold no OpenRouter key now, so their calls fail. If the person asks for either, say they can add an OpenRouter key in settings, beside whichever model they use.`;
 
-const SCHEDULES_TAB = "For reminders and recurring checks, read the scheduling skill before using ws-at or ws-cron in the terminal. Tell the person that the session must stay open in a Studio tab on this device and browser timers can run late. Only the person's next message enables automatic turns after reopening. Scheduled ws-sessions asks need the person's approval in Schedules.";
+const SCHEDULES_TAB = "For reminders and recurring checks, read the scheduling skill before using ws-at or ws-cron in the terminal. Tell the person that the session must stay open in a Studio tab on this device and browser timers can run late. Only the person's next message enables automatic turns after reopening. A scheduled command may use ws-wake to leave a note or ws-sessions to delegate.";
 
 const SCHEDULES_HUB = "For reminders and recurring checks, read the scheduling skill before using ws-at or ws-cron in the terminal. They run on this Hub, with no device connected. Use --help for syntax. A scheduled command may use ws-wake to leave a note or ws-sessions to delegate. Automatic turns and scheduled delegates share a limited allowance. Identify scheduled alerts as background reports.";
 

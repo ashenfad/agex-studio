@@ -71,7 +71,7 @@ it("scopes Hub controls, checks types and redacts schedule commands and output",
     expect(JSON.parse(JSON.stringify(snapshot))).toStrictEqual(snapshot);
     expect(JSON.stringify(snapshot)).not.toContain("private");
     const [row] = snapshot.schedules;
-    expect(row).toMatchObject({ name: "check", canDelegate: true, paused: false, held: false });
+    expect(row).toMatchObject({ name: "check", paused: false, held: false });
     const run = client => client.controlSchedule("one", "check", row.revision, "run", "manual");
     const result = { state: "ok", exit: 0 };
     expect(await Promise.all([run(limited), run(remote)])).toEqual([result, result]);

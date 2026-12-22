@@ -1,7 +1,7 @@
 import { scheduleStatuses } from "@agex-ts/world";
 import { scheduleView } from "./schedule-view.js";
 import { asks } from "../asks.svelte.js";
-import { canDelegate, scheduleHold } from "../schedules.js";
+import { scheduleHold } from "../schedules.js";
 
 /** Show just the site. A tab URL can hold credentials, query tokens or private paths.
  * @param {unknown} url */
@@ -64,12 +64,12 @@ export function controlActions(studio) {
             const issue = chat.scheduleIssue;
             const snapshot = await scheduleStatuses(chat.ws, { hold: issue ? () => issue : scheduleHold });
             if (opened(name) !== chat) throw new Error("The session has changed.");
-            return scheduleView(snapshot, issue, spec => canDelegate(name, spec));
+            return scheduleView(snapshot, issue);
         },
 
         /**
          * Re-read the host's committed spec. SessionClock checks it again
-         * under its own admission rules. Delegation grants stay on the host.
+         * under its own admission rules.
          * @param {string} name @param {string} scheduleName @param {string} revision
          * @param {"pause" | "resume" | "run"} action
          */

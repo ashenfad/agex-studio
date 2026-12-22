@@ -73,7 +73,7 @@ export function scheduleControls({ holds, chat, allowance, clock }) {
             const policy = holds.snapshot(name);
             const snapshot = await scheduleStatuses(ws, { hold: policy.hold });
             if (opened(name) !== ws) throw new Error("The session has changed.");
-            const view = scheduleView(snapshot, null, spec => spec.home === name);
+            const view = scheduleView(snapshot, null);
             return {
                 ...view,
                 globalPaused: policy.paused,
