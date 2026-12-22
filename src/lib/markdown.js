@@ -31,6 +31,29 @@ function sanitize(html) {
     return DOMPurify.sanitize(html, { ADD_ATTR: ["data-ws-path"] });
 }
 
+/** What a Hub's transcript may hold: formatted text, links, and the
+ *  callouts, file links and diagrams the renderers below write. Nothing
+ *  that loads by itself, restyles the page or looks like its controls. */
+const PASSIVE = {
+    ALLOWED_TAGS: ["a", "b", "strong", "em", "i", "s", "del", "br", "hr", "p", "pre", "code", "kbd", "blockquote", "div",
+        "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "thead", "tbody", "tr", "th", "td"],
+    ALLOWED_ATTR: ["href", "title", "class", "data-ws-path"],
+    ADD_URI_SAFE_ATTR: ["data-ws-path"],
+    ALLOWED_URI_REGEXP: /^(https?:\/\/|#$)/i,
+    ALLOW_DATA_ATTR: false,
+};
+/** The classes the renderers write. Another could borrow the page's own look. */
+const CLASSES = /^(ws-file|mermaid|callout callout-[a-z]+|callout-label|language-[\w+#.-]+)$/;
+
+/** @param {string} html */
+function sanitizePassive(html) {
+    const body = /** @type {HTMLElement} */ (DOMPurify.sanitize(html, { ...PASSIVE, RETURN_DOM: true }));
+    for (const element of body.querySelectorAll("[class]")) {
+        if (!CLASSES.test(element.className)) element.removeAttribute("class");
+    }
+    return body.innerHTML;
+}
+
 /** The workspace's root, which file links resolve against. */
 const WORKSPACE = "/workspace";
 
@@ -290,13 +313,16 @@ function prepare(text) {
  * /workspace, a file's is its own folder. Without one, every link is an
  * ordinary link.
  *
+ * `replica`, for a Hub's transcript, keeps to `PASSIVE`.
+ *
  * @param {string} text
- * @param {{ breaks?: boolean, linkBase?: string | null }} [opts] */
-export function renderMarkdown(text, { breaks = true, linkBase: base = null } = {}) {
+ * @param {{ breaks?: boolean, linkBase?: string | null, replica?: boolean }} [opts] */
+export function renderMarkdown(text, { breaks = true, linkBase: base = null, replica = false } = {}) {
     // parsing is synchronous: the base holds for this text alone
     linkBase = base;
     try {
-        return sanitize(marked.parse(prepare(text), { breaks, async: false }));
+        const html = marked.parse(prepare(text), { breaks, async: false });
+        return replica ? sanitizePassive(html) : sanitize(html);
     } finally {
         linkBase = null;
     }
