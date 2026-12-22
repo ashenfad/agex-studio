@@ -179,6 +179,44 @@ it("goes on with a turn still running after a drop, telling only what's new", as
     expect(f.told.at(-1)).toMatchObject({ type: "ended", reply: "Done." });
 });
 
+it("tells a turn once that comes and goes while the record is brought up to date", async () => {
+    const f = await open();
+    const pulled = Promise.withResolvers();
+    f.hub.sync.bring = vi.fn(() => pulled.promise);
+    const next = await f.reconnect();
+    // One ended unseen. Another is seen whole, before the record is here.
+    next.emit("one", { type: "started", prompt: "And red" });
+    next.emit("one", { type: "event", event: began("r3") });
+    next.emit("one", { type: "ended", status: "completed", reply: "It's red.", error: null });
+    f.hub.sync.runs = [...f.hub.sync.runs, run("r2", "Make a clock", "It ticks."), run("r3", "And red", "It's red.")];
+    pulled.resolve();
+    await settle();
+    expect(f.told).toEqual([
+        { type: "started", prompt: "Make a clock" },
+        { type: "ended", status: "completed", reply: "It ticks.", error: null },
+        { type: "started", prompt: "And red" },
+        { type: "event", event: began("r3") },
+        { type: "ended", status: "completed", reply: "It's red.", error: null },
+    ]);
+});
+
+it("tells the end of a turn once that is resumed while the record is brought up to date", async () => {
+    const f = await open();
+    f.remote.emit("one", { type: "started", prompt: "Make a clock" });
+    f.remote.emit("one", { type: "event", event: began("r2") });
+    await settle();
+    const pulled = Promise.withResolvers();
+    f.hub.sync.bring = vi.fn(() => pulled.promise);
+    const next = await f.reconnect();
+    next.emit("one", { type: "started", prompt: "" });
+    next.emit("one", { type: "event", event: began("r2") });
+    next.emit("one", { type: "ended", status: "completed", reply: "It ticks.", error: null });
+    f.hub.sync.runs = [...f.hub.sync.runs, run("r2", "Make a clock", "It ticks.")];
+    pulled.resolve();
+    await settle();
+    expect(f.told.filter(({ type }) => type === "ended")).toHaveLength(1);
+});
+
 it("says nothing of turns from before the call, or taken back during a drop", async () => {
     const f = await open({ remote: connection({ live: { prompt: "Earlier", events: [began("r1")] } }) });
     expect(f.told).toEqual([]);
