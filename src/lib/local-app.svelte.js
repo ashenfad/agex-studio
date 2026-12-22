@@ -5,10 +5,10 @@ import { readApp } from "./app-files.js";
 import { needsAsk } from "./app-needs-ask.svelte.js";
 import { appAgent } from "./app-tasks.svelte.js";
 import { dbRestores } from "./db-restore.svelte.js";
+import { grants } from "./grants.svelte.js";
 import { appNotify } from "./notify.js";
 import { studio } from "./studio.svelte.js";
 import { sync } from "./sync.svelte.js";
-import { vault } from "./vault.svelte.js";
 
 /** @typedef {import("./app-host.js").AppHost} AppHost */
 
@@ -61,7 +61,7 @@ export class LocalApp {
 
     /** Who this app is, for asking about what it needs: whether it is
      *  from elsewhere (it has a `source`: a bundle or a published link),
-     *  its key to the vault's grants, and its needs as its built page has
+     *  its key to the person's grants, and its needs as its built page has
      *  them. One from elsewhere asks before it spends the viewer's key.
      *  @param {import("./app-needs.js").AppNeeds} needs */
     #asker(needs) {
@@ -83,9 +83,9 @@ export class LocalApp {
         return (call, opts) => appAgent.model(name, call, { ...who, ...opts });
     }
 
-    /** Filled from this session's app's grants, for the secrets its built
-     *  page declares. One with no grant asks the person (the "This app
-     *  needs…" panel).
+    /** Filled with the keys the person typed for this session's app, for
+     *  the secrets its built page declares. One with none asks them (the
+     *  "This app needs…" panel).
      *  @param {import("./app-needs.js").AppNeeds | null} needs @returns {import("./app-fetch.js").FetchAnswer | null} */
     fetch(needs) {
         if (needs === null) return null;
@@ -105,14 +105,10 @@ export class LocalApp {
         const q = needsAsk.asking[name];
         if (q === undefined) return null;
         const { secrets, model } = q.needs;
-        const granted = secrets.flatMap((need) => {
-            const id = vault.grants[q.appKey]?.[need.name];
-            return vault.entriesCovering(need.origins).some((e) => e.id === id) ? [[need.name, id]] : [];
-        });
         return {
-            secrets, entries: vault.entries, granted: Object.fromEntries(granted),
-            model: q.model || model ? (q.own || vault.modelAllowed(q.appKey) ? "met" : "asked") : null,
-            answer: (picks) => needsAsk.settle(name, picks),
+            secrets, held: secrets.filter((need) => needsAsk.keyFor(name, need) !== null).map((need) => need.name),
+            model: q.model || model ? (q.own || grants.modelAllowed(q.appKey) ? "met" : "asked") : null,
+            answer: (keys) => needsAsk.answer(name, keys),
         };
     }
 

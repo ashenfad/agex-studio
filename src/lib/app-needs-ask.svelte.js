@@ -2,16 +2,17 @@
  * Asking the person for what an app needs: their model, and a key for
  * each service it declares (`app/agex.json`, see `app-needs.js`).
  *
- * The answer is kept in the vault (`vault.svelte.js`): the model as a
- * grant to the app, each key as a grant of one of the person's entries.
- * Until an app has what it asks for, its call waits on one question, the
- * preview's "This app needs…" panel (`AppNeedsPanel.svelte`), which
- * lists everything the app declares so the person settles it at once:
+ * The model allowed is kept on this device (`grants.svelte.js`). A key
+ * typed is kept nowhere: this page holds it, for that session's app and
+ * the origins asked about, and the next page asks again. Until an app
+ * has what it asks for, its call waits on one question, the preview's
+ * "This app needs…" panel (`AppNeedsPanel.svelte`), which lists
+ * everything the app declares so the person settles it at once:
  *
  * - an app from elsewhere (a bundle, a published link) is asked before
  *   it uses the model, declared or not;
  * - the person's own app uses the model without asking, and is asked
- *   only for a key it has no grant for;
+ *   only for a key it has none of;
  * - a hidden test (`prompt: false`) is never asked: a call that would
  *   need asking is refused.
  *
@@ -22,7 +23,7 @@
  */
 
 import { Questions } from "./questions.js";
-import { isOwnApp, vault as deviceVault } from "./vault.svelte.js";
+import { grants as deviceGrants, isOwnApp } from "./grants.svelte.js";
 
 export const NOT_ALLOWED = "the person didn't allow this app to use their model";
 export const HIDDEN = "the person hasn't allowed this app to use their model yet: they can try it in the preview, which asks";
@@ -48,14 +49,17 @@ export class NeedsAsk {
      *  keys by the app's name for them.
      *  @type {Map<string, { model: boolean, secrets: Set<string> }>} */
     #declined = new Map();
+    /** The keys typed for each session's app, by the app's name for them.
+     *  @type {Map<string, Map<string, { value: string, origins: string[] }>>} */
+    #keys = new Map();
     /** How many times each session was forgotten: a call that began
      *  before is refused after. @type {Map<string, number>} */
     #generations = new Map();
 
-    /** @param {import("./vault.svelte.js").Vault} vault where what the
-     *  person allows is kept */
-    constructor(vault) {
-        this.vault = vault;
+    /** @param {import("./grants.svelte.js").Grants} grants where an app
+     *  allowed the model is kept */
+    constructor(grants) {
+        this.grants = grants;
     }
 
     /** @param {string} session */
@@ -81,47 +85,42 @@ export class NeedsAsk {
         return waiting;
     }
 
-    /**
-     * Answer session `session`'s open question: `grants` (each key's
-     * name to the vault entry chosen for it, or null to take back the
-     * grant it had) to allow, null to not. Allow keeps each grant and,
-     * when the panel asked for it, the model; a key left without an
-     * entry, or everything on Don't allow, is refused for the rest of the
-     * page. Then the calls waiting go on, or are refused, whatever another
-     * tab granted meanwhile. A grant the vault refuses (`VaultError`)
-     * throws, the question still open.
-     *
-     * @param {string} session @param {Record<string, string | null> | null} grants
-     */
-    answer(session, grants) {
-        const q = this.asking[session];
-        if (q === undefined) return;
-        if (grants !== null) {
-            for (const [name, id] of Object.entries(grants)) {
-                const need = q.needs.secrets.find((s) => s.name === name);
-                if (need === undefined) continue;
-                if (id === null) this.vault.revoke(q.appKey, name);
-                else this.vault.grant(q.appKey, need, id);
-            }
-            if (q.model && !q.own) this.vault.allowModel(q.appKey);
-        }
-        const d = this.#declinedOf(session);
-        if (q.model && !q.own) d.model = grants === null || !this.vault.modelAllowed(q.appKey);
-        for (const need of q.needs.secrets) {
-            if (grants === null || this.vault.valueFor(q.appKey, need) === null) d.secrets.add(need.name);
-            else d.secrets.delete(need.name);
-        }
-        q.answer(grants !== null);
+    /** The key typed for session `session`'s app's `need`, or null. The
+     *  app's own file says where it goes, so only origins the person was
+     *  asked about count.
+     *  @param {string} session @param {Pick<import("./app-needs.js").SecretNeed, "name" | "origins">} need */
+    keyFor(session, need) {
+        const key = this.#keys.get(session)?.get(need.name);
+        return key !== undefined && need.origins.every((o) => key.origins.includes(o)) ? key.value : null;
     }
 
-    /** Answer it as `answer` does, from what the person picked: a new key
-     *  goes into the vault first.
-     *  @param {string} session @param {import("./key-fields.js").KeyPicks} picks */
-    settle(session, picks) {
-        if (this.asking[session] === undefined) return;
-        const grants = picks && Object.fromEntries(Object.entries(picks).map(([name, pick]) =>
-            [name, pick && ("entry" in pick ? pick.entry : this.vault.add(pick))]));
-        this.answer(session, grants);
+    /**
+     * Answer session `session`'s open question: null not to allow it, or
+     * the keys typed, by the app's name for each. Allow keeps the model
+     * when the panel asked for it; a key left out, or everything on Don't
+     * allow, is refused for the rest of the page. Then the calls waiting go
+     * on, or are refused, whatever another tab allowed meanwhile.
+     *
+     * @param {string} session @param {Record<string, string> | null} keys
+     */
+    answer(session, keys) {
+        const q = this.asking[session];
+        if (q === undefined) return;
+        const d = this.#declinedOf(session);
+        if (q.model && !q.own) {
+            if (keys !== null) this.grants.allowModel(q.appKey);
+            d.model = keys === null;
+        }
+        for (const need of q.needs.secrets) {
+            const value = keys?.[need.name]?.trim();
+            if (value) {
+                const held = this.#keys.get(session) ?? new Map();
+                this.#keys.set(session, held.set(need.name, { value, origins: [...need.origins] }));
+            }
+            if (keys === null || this.keyFor(session, need) === null) d.secrets.add(need.name);
+            else d.secrets.delete(need.name);
+        }
+        q.answer(keys !== null);
     }
 
     /**
@@ -139,49 +138,50 @@ export class NeedsAsk {
      * @returns {Promise<void>}
      */
     async allowModel(session, appKey, needs, { ask, prompt = true, signal }) {
-        if (!ask || this.vault.modelAllowed(appKey)) return;
+        if (!ask || this.grants.modelAllowed(appKey)) return;
         if (this.#declined.get(session)?.model) throw new Error(NOT_ALLOWED);
         if (!prompt) throw new Error(HIDDEN);
         const generation = this.#generations.get(session) ?? 0;
         const yes = await this.#ask(session, appKey, needs, true, signal);
         if ((this.#generations.get(session) ?? 0) !== generation) throw new Error(GONE);
         // the person's answer stands, whatever another tab granted meanwhile
-        if (!yes || !this.vault.modelAllowed(appKey)) throw new Error(NOT_ALLOWED);
+        if (!yes || !this.grants.modelAllowed(appKey)) throw new Error(NOT_ALLOWED);
     }
 
     /**
-     * The key session `session`'s app is granted for `need`, one of the
-     * secrets it declares; with no grant, asked for in the panel when
-     * someone is looking (`prompt`). Null when the app declares no such
-     * secret, the person leaves it without a key or doesn't allow the
-     * app, nobody is looking, or the session is forgotten meanwhile.
-     * `signal` aborted stops the wait, rejecting with its reason.
+     * The key session `session`'s app has for `need`, one of the secrets it
+     * declares; with none, asked for in the panel when someone is looking
+     * (`prompt`). Null when the app declares no such secret, the person
+     * leaves it out or doesn't allow the app, nobody is looking, or the
+     * session is forgotten meanwhile. `signal` aborted stops the wait,
+     * rejecting with its reason.
      *
      * @param {string} session @param {string} appKey as `appKeyOf` gives it
      * @param {import("./app-needs.js").AppNeeds} needs the app's, as its built page has them
-     * @param {import("./vault.svelte.js").Need} need
+     * @param {import("./app-needs.js").SecretNeed} need
      * @param {{ prompt?: boolean, signal?: AbortSignal }} [opts]
      * @returns {Promise<string | null>}
      */
     async secretFor(session, appKey, needs, need, { prompt = true, signal } = {}) {
-        const value = this.vault.valueFor(appKey, need);
+        const value = this.keyFor(session, need);
         if (value !== null) return value;
         if (!prompt || !needs.secrets.some((s) => s.name === need.name)) return null;
         if (this.#declined.get(session)?.secrets.has(need.name)) return null;
         const generation = this.#generations.get(session) ?? 0;
         const yes = await this.#ask(session, appKey, needs, false, signal);
         if ((this.#generations.get(session) ?? 0) !== generation || !yes) return null;
-        return this.vault.valueFor(appKey, need);
+        return this.keyFor(session, need);
     }
 
-    /** Session `session` is gone: what the person turned down for it
-     *  goes, and a question open is refused. @param {string} session */
+    /** Session `session` is gone: what the person typed and turned
+     *  down for it goes, and a question open is refused. @param {string} session */
     forget(session) {
         this.#generations.set(session, (this.#generations.get(session) ?? 0) + 1);
         this.#declined.delete(session);
+        this.#keys.delete(session);
         this.asking[session]?.answer(false);
     }
 }
 
-/** This page's asking, keeping answers in this device's vault. */
-export const needsAsk = new NeedsAsk(deviceVault);
+/** This page's asking. */
+export const needsAsk = new NeedsAsk(deviceGrants);

@@ -217,6 +217,7 @@ Use run_ts to read or change the board. Reply briefly, in plain text with no Mar
   Policy(100_000)`): what the model is sent is summarized past that
   many tokens, while the stored runs keep everything for the page.
 
+<!--tab-->
 ## Services with the viewer's keys
 
 For an agent that calls a service needing a key, declare the key in
@@ -248,6 +249,7 @@ const ws = await store.open('chat', {
   one of these keys.
 - **Test** with `test_app`'s `standIns`, as any app that calls a
   service.
+<!--/tab-->
 
 ## Designing one
 

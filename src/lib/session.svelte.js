@@ -35,9 +35,7 @@ import { PLANE, metaOf, openStore } from "./store.js";
 import { agentTools, delegateTools } from "./agent-tools.js";
 import { generateTitle, personTurns, titleDue, transcriptText } from "./titles.js";
 import { errorText } from "./errors.js";
-import { NEEDS_PATH, parseNeeds } from "./app-needs.js";
 import { VARIABLES_KEY, applyVariables, namesTaken, putLiveVariables, variablesOf } from "./variables.js";
-import { vault } from "./vault.svelte.js";
 import { importFiles } from "./ws-paths.js";
 import { sessionMedia } from "./image-compact.js";
 import { fullImages } from "./media-read.js";
@@ -130,7 +128,7 @@ function interactiveOptions(owner) {
 
 /**
  * What a session's delegates run with: its agent (capped as a
- * delegate's), `test_app`, `request_secret`, `set_variables` and, while
+ * delegate's), `test_app`, `set_variables` and, while
  * the browser extension is here, `request_sites` (which refuse, saying to
  * name what it needs in its answer) and `browser` (in its top session's
  * tabs), `ws-sessions` at their depth, and the chat session open on
@@ -1585,7 +1583,7 @@ export class ChatSession {
         if (ws === null) return ["the session isn't open"];
         const plane = ws.plane(PLANE);
         const current = variablesOf(await plane.get(VARIABLES_KEY));
-        const { next, errors } = applyVariables(current, changes, { taken: await this.#keyNames(ws) });
+        const { next, errors } = applyVariables(current, changes, { taken: await namesTaken(ws) });
         if (next === null) return errors;
         plane.set(VARIABLES_KEY, next);
         this.#variablesSet += 1;
@@ -1595,20 +1593,6 @@ export class ChatSession {
         // the studio hears of it, and sync with it
         this.onMeta();
         return [];
-    }
-
-    /** The names a variable can't have, each with why: the keys this
-     *  session's agent has, and the secrets its app declares.
-     *  @param {Workspace} ws */
-    async #keyNames(ws) {
-        /** @type {string | null} */
-        let text = null;
-        try {
-            text = new TextDecoder().decode(await ws.files.read(`/workspace/${NEEDS_PATH}`));
-        } catch {
-            // no app/agex.json: the app declares nothing
-        }
-        return namesTaken(Object.keys(vault.agentSecrets(this.name)), parseNeeds(text).needs);
     }
 
     /**

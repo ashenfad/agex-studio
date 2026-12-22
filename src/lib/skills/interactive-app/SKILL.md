@@ -143,9 +143,11 @@ small settings (5 MB in all). Both sync with the session when the
 person has sync on: what the app saves lands in their sync repo. So
 before an app keeps a secret in either (an API key, a token, a
 password), ask the person whether that's all right; `sessionStorage`
-holds one only while the page is open. A key for a service is better
-declared, so each viewer brings their own and the app never holds it
-(see "Services with the viewer's keys").
+holds one only while the page is open.
+<!--tab-->
+A key for a service is better declared, so each viewer brings their own
+and the app never holds it (see "Services with the viewer's keys").
+<!--/tab-->
 
 ```js
 await agex.db.query(`CREATE TABLE IF NOT EXISTS tasks (
@@ -362,6 +364,7 @@ its own functions, work of several steps) runs agex-ts in the page, on
 **app-agents** skill for that. A task is the lighter choice whenever
 one answer per call will do.
 
+<!--tab-->
 ## Services with the viewer's keys: `agex.fetch`
 
 An app that calls a service needing a key (a weather API, a payments
@@ -407,9 +410,9 @@ const forecast = await res.json()
 - **The reference is a plain string,** `'Bearer ${WEATHER_KEY}'` in
   quotes. In a backtick template, `${WEATHER_KEY}` is JavaScript's own,
   and throws.
-- **The viewer is asked once,** in the preview: their own key, or one
-  they keep in the studio. Then the studio fills it in and sends the
-  request: only to the declared origins, in the declared header,
+- **The viewer is asked,** in the preview, for their own key. The studio
+  keeps it until the page closes, then asks again. It fills the key in
+  and sends the request: only to the declared origins, in the declared header,
   without cookies, following no redirect. A key the response echoes
   comes back as `${WEATHER_KEY}`.
 - **It resolves with a `Response`,** as `fetch` does, and rejects with
@@ -418,22 +421,22 @@ const forecast = await res.json()
   origin not declared. Show the viewer the message.
 - **A header only:** a service that takes its key in the query string
   can't be used this way.
-<!--tab-->
 - **The service must allow browser requests (CORS).** The studio sends
   the request from its page, and many APIs meant for servers refuse
   that: the error then says so.
-<!--/tab-->
-<!--hub-->
-- **The Hub sends it,** so the service needn't allow browser requests
-  (CORS), but the app needs the Hub's connection, and the origin must be
-  a public one on the usual port. An installed copy of the app can't
-  send it: say so if the person means to install it.
-<!--/hub-->
 - Without a reference, `agex.fetch` is the app's own `fetch`.
 
 Test it with stand-ins (`test_app`'s `standIns`, below): no key, and
 the service itself isn't called. An agent in the app reaches the service the
 same way (the app-agents skill).
+<!--/tab-->
+<!--hub-->
+## Services that need a key
+
+Not here: an app on a Hub has no way to send one. Say so rather than ask
+for a key in the app, write one into its code, or keep one in `agex.db`
+or `localStorage`.
+<!--/hub-->
 
 ## Configuration: `window.env`
 
@@ -454,8 +457,7 @@ const res = await fetch(`${api}/items`)
   `$API_URL` in the terminal; `run_ts`'s description lists them.
 - **Public by design:** they travel with the session, its bundles and
   what it publishes. A secret (an API token, anything that must stay
-  private) is never a variable; declare it in `app/agex.json` (above).
-  A key made to be public (a Supabase anon key) is a variable. Don't
+  private) is never a variable. A key made to be public (a Supabase anon key) is a variable. Don't
   give a declared secret a variable's name: the build fails on it.
 - **Have a fallback** for a variable that isn't set, as above, or say
   in the page what to set.

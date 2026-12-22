@@ -34,7 +34,7 @@ async function fixture(respond, { store, left = 1, browser } = {}) {
         allowance: () => ({ status: () => ({ left }), take: () => left > 0 && !!left--, heard() {} }),
     };
     const approvals = { sites: () => [], cancel() {}, tool: () => ({ name: "request_sites", description: "", parameters: {}, call: async () => ({ text: "", images: [], isError: false }) }) };
-    const studio = await openSessions({ store, model, runner, ledger, background, approvals, browser, keys: { agentSecrets: () => ({}) } });
+    const studio = await openSessions({ store, model, runner, ledger, background, approvals, browser });
     await studio.workspaces();
     const chat = studio.opened("home");
     let closed = false;

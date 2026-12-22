@@ -3,6 +3,7 @@
 // the public internet through the browser's proxy. What it asks of
 // Studio (its database, the cache, an agent) comes here, and is answered
 // only for the page itself: the app's frame can call `hubCall` too.
+import { NO_HUB_KEYS } from "../../src/lib/app-fetch.js";
 import { build } from "vite";
 import { fileURLToPath } from "node:url";
 import { dataModule, ecosystemPackages } from "../../scripts/ecosystem.mjs";
@@ -67,8 +68,8 @@ async function serve(context) {
 
 /**
  * What an app under test may reach: `database({ empty })` gives a copy
- * with `close()`, `task` and `model` run its agent calls, `fetch` sends
- * its requests with a key, and `variables()` are its session's.
+ * with `close()`, `task` and `model` run its agent calls, and
+ * `variables()` are its session's.
  *
  * @param {{ newContext: () => Promise<any>, ws: any, reach?: Record<string, any>, serveApps?: (context: any) => Promise<void> }} options
  */
@@ -98,7 +99,7 @@ export function testAppTool({ newContext, ws, reach = {}, serveApps }) {
                 cache: (key) => ws.cache.get(String(key)),
                 task: (spec, options) => reach.task(spec, options),
                 model: (spec, options) => reach.model(spec, options),
-                fetch: (request, options) => reach.fetch(request, options),
+                fetch: () => Promise.reject(new Error(NO_HUB_KEYS)),
             };
             const context = await newContext();
             const halt = () => void context.close().catch(() => {});

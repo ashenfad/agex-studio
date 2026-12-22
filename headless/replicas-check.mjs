@@ -80,7 +80,6 @@ const message = () => page.getByLabel("Message", { exact: true });
 async function connect() {
     if (await button("Settings").count()) {
         await button("Settings").click();
-        await page.getByRole("tab", { name: "Hub" }).click();
     }
     const form = page.locator("details", { has: page.getByLabel("Hub URL") });
     if (!await form.evaluate(element => element.open)) await form.locator("summary").click();
@@ -219,7 +218,6 @@ try {
     assert.equal((await runtime.studio.hub.getRuns("home")).length, 2);
     await page.keyboard.press("Escape");
     await button("Settings").click();
-    await page.getByRole("tab", { name: "Hub" }).click();
     await page.getByRole("link", { name: "Use this browser on its own" }).click();
     await page.waitForURL(origin + "/");
     await button("Show the sessions").click();

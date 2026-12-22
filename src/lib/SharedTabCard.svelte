@@ -9,7 +9,7 @@
     import AskCard from './AskCard.svelte'
     import { errorText } from './errors.js'
     import { studio } from './studio.svelte.js'
-    import { vault } from './vault.svelte.js'
+    import { grants } from './grants.svelte.js'
 
     /** @type {{ share: import('./browser.js').WaitingShare, current: string }} */
     let { share, current } = $props()
@@ -20,7 +20,7 @@
     let chosen = $state('')
     const to = $derived(chosen || current)
     /** The other sites the chosen session's agent may open: what it reads here can reach them. */
-    const sites = $derived(vault.agentSites[`agent:${to}`] ?? [])
+    const sites = $derived(grants.agentSites[`agent:${to}`] ?? [])
     /** Those sites by name: the first three, and how many more. */
     const siteList = $derived.by(() => {
         const named = sites.slice(0, 3)

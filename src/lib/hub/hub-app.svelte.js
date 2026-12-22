@@ -1,11 +1,11 @@
 import { untrack } from "svelte";
 import { dbError } from "../app-db-bridge.js";
+import { NO_HUB_KEYS } from "../app-fetch.js";
 import { appNotify } from "../notify.js";
 import { appPortClient } from "./app-port.js";
 import { SessionDb } from "./session-db.js";
 
 /** @typedef {import("./app-port.js").AppQuestion} AppQuestion */
-/** @typedef {Pick<import("../app-host.js").NeedsQuestion, "secrets" | "entries" | "granted">} KeyQuestion */
 
 const OFFLINE = "The Hub is offline. Reconnect to use the model.";
 const OLD = "This Hub is an earlier version. Restart it on the latest one to use the app’s data and model here.";
@@ -31,11 +31,6 @@ export class HubApp {
     #detail = $state("");
     /** @type {AppQuestion | null} */
     #question = $state.raw(null);
-    /** What each request waiting for a key asks. The newest shows.
-     *  @type {Map<string, KeyQuestion>} */
-    #waiting = new Map();
-    /** @type {KeyQuestion | null} */
-    #keys = $state.raw(null);
     /** The data changed, and a turn may change it more. */
     #due = $state(false);
     #session;
@@ -135,34 +130,9 @@ export class HubApp {
     /** @returns {import("../app-model.js").ModelRunner} */
     model() { return (call, options) => this.#ask("model", call, options); }
 
-    /** Sent by the Hub, which has the keys and reads what the app declares
-     *  itself. @returns {import("../app-fetch.js").FetchAnswer} */
-    fetch() {
-        return async ({ id, url, method, headers, body }, signal) => {
-            const waiting = crypto.randomUUID();
-            /** @param {KeyQuestion | null} question */
-            const ask = (question) => {
-                this.#waiting.delete(waiting);
-                if (question) this.#waiting.set(waiting, question);
-                this.#keys = [...this.#waiting.values()].at(-1) ?? null;
-            };
-            if (this.#calls && !this.#session.remote?.capabilities.includes("config")) throw new Error("This Hub is an earlier version. Restart it on the latest one to use keys here.");
-            try {
-                const reply = await this.#ask("fetch", { url, method, headers, body }, {
-                    signal,
-                    onEvent: (event) => { if (event?.type === "keys") ask(event.question); },
-                });
-                return { ...reply, id };
-            } finally {
-                ask(null);
-            }
-        };
-    }
-
-    /** @returns {import("../app-host.js").NeedsQuestion | null} */
-    get needs() {
-        return this.#keys && { ...this.#keys, hub: true, answer: (picks) => this.#ask("keys", { picks }) };
-    }
+    /** @returns {import("../app-fetch.js").FetchAnswer} */
+    fetch() { return () => Promise.reject(new Error(NO_HUB_KEYS)); }
+    needs = null;
 
     /** In this browser, which is what allows them. @param {Record<string, any>} data */
     notify(data) { return appNotify({ session: this.#session.name, title: String(data.title ?? ""), body: String(data.body ?? "") }); }

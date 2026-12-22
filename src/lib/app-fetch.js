@@ -55,6 +55,9 @@ import { replyToApp } from "./apps-origin.js";
  * @typedef {(data: Record<string, unknown>, signal: AbortSignal) => Promise<Record<string, unknown>>} FetchAnswer
  */
 
+/** Why an app on a Hub can't send one. */
+export const NO_HUB_KEYS = "this app is on a Hub, which keeps no keys for services";
+
 /** A reference to a secret, as the world's `request` fills one:
  *  `${NAME}`, or `$NAME`. */
 const REF = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g;

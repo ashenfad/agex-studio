@@ -15,7 +15,7 @@
 import { WHY_MAX } from "./app-needs.js";
 import { SITES_MAX, checkDomains, covered } from "./site-grants.js";
 import { siteRequests as deviceRequests } from "./site-requests.svelte.js";
-import { vault as deviceVault } from "./vault.svelte.js";
+import { grants as deviceGrants } from "./grants.svelte.js";
 
 export const REQUEST_SITES_DESCRIPTION =
     `Ask the person to let you open sites in browser tabs: \`domains\` (like "marriott.com"; each covers its subdomains, so www. and book. come with it; up to ${SITES_MAX}) and \`why\` (one sentence, shown to them, like "to compare hotels in Lisbon for December 3 to 6"). ` +
@@ -49,9 +49,9 @@ export function checkRequest(args) {
  * The tool, for session `session` (a delegate's refuses).
  *
  * @param {{ name: string, delegate?: boolean }} session
- * @param {{ vault?: import("./vault.svelte.js").Vault, requests?: import("./site-requests.svelte.js").SiteRequests }} [deps]
+ * @param {{ grants?: import("./grants.svelte.js").Grants, requests?: import("./site-requests.svelte.js").SiteRequests }} [deps]
  */
-export function requestSitesTool(session, { vault = deviceVault, requests = deviceRequests } = {}) {
+export function requestSitesTool(session, { grants = deviceGrants, requests = deviceRequests } = {}) {
     return {
         name: "request_sites",
         description: REQUEST_SITES_DESCRIPTION,
@@ -72,7 +72,7 @@ export function requestSitesTool(session, { vault = deviceVault, requests = devi
             if (session.delegate) return { text: delegateRefusal(checkDomains(args.domains).domains), images: [], isError: true };
             const { want, errors } = checkRequest(args);
             if (want === null) return { text: errors.join("\n"), images: [], isError: true };
-            const have = vault.sitesOf(session.name);
+            const have = grants.sitesOf(session.name);
             const asked = want.domains.filter((d) => !covered(have, d));
             if (asked.length === 0) return { text: `You may open ${want.domains.join(", ")} already (each with its subdomains).`, images: [], isError: false };
             /** @type {boolean} */
@@ -83,7 +83,7 @@ export function requestSitesTool(session, { vault = deviceVault, requests = devi
                 if (opts.signal?.aborted) return { text: "the turn ended before the person answered", images: [], isError: true };
                 return { text: e instanceof Error ? e.message : String(e), images: [], isError: true };
             }
-            const now = vault.sitesOf(session.name);
+            const now = grants.sitesOf(session.name);
             const allowed = want.domains.filter((d) => covered(now, d));
             const refused = want.domains.filter((d) => !covered(now, d));
             if (!yes || allowed.length === 0) {

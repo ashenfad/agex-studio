@@ -33,11 +33,12 @@ describe("primer", () => {
         expect(text).not.toContain("`sessions` tool");
     });
 
-    it("tells the agent to use keys by name, and to ask for one with request_secret, never in the chat", () => {
+    it("tells the agent it has no keys, never to take one in the chat, and how it reaches the network", () => {
         const text = primer(DEFAULTS);
-        expect(text).toContain("never ask the person to type it into the chat");
-        expect(text).toContain("`secret('NAME')` in `await http.fetch(url");
-        expect(text).toContain("ask for it with request_secret");
+        expect(text).toContain("Never ask the person to type it into the chat");
+        expect(text).toContain("whoever uses it types their own");
+        expect(text).toContain("(CORS) can't be reached from here");
+        expect(text).not.toMatch(/request_secret|secret\('NAME'\)/);
     });
 
     it("tells the agent to keep public configuration in variables, set with set_variables, never a key", () => {

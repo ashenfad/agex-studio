@@ -237,7 +237,6 @@ try {
     server = await listenHub({ origin, token, serve: port => runtime.serve(port) });
     serving = true;
     await button("Settings").click();
-    await page.getByRole("tab", { name: "Hub" }).click();
     await connect();
     await told("generate_reply", "The hands are red now.");
     await shot("back");

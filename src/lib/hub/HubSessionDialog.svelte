@@ -130,7 +130,7 @@
     {/snippet}
     {#snippet more()}
         {#if variables}
-            <SessionVariables variables={variables.values} hidden={new Set(variables.hidden)} disabled={!config} keysAt="on the Hub: the agent asks you for one when it needs it" onChange={setVariables} />
+            <SessionVariables variables={variables.values} disabled={!config} onChange={setVariables} />
         {/if}
         {#if copy}<p class="hint">Last synced {new Date(copy.syncedAt).toLocaleString()}.</p>{/if}
         {#if !kept}<p class="failed">This session is no longer on {hub.name}.</p>

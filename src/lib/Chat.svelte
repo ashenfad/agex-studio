@@ -4,8 +4,7 @@
      * messages queued for it, and the composer. A message sent while a
      * turn runs is queued as a note, delivered with the turn's next tool
      * result, and can be taken back until then. Files dropped on the chat
-     * attach to the next message. A key the agent asks for
-     * (`request_secret`) is chosen under the turn. With no model chosen (a published
+     * attach to the next message. With no model chosen (a published
      * session opened by a visitor, say), the conversation reads and the
      * composer waits for one.
      *
@@ -22,15 +21,12 @@
     import { Nearby, provideNearby } from './lazy.js'
     import { attachmentsOf, sharesOf } from './notes.js'
     import { keepReading, readingAt } from './reading.js'
-    import KeyRequest from './KeyRequest.svelte'
     import SitesRequest from './SitesRequest.svelte'
     import ConfirmRequest from './ConfirmRequest.svelte'
     import HandoffRequest from './HandoffRequest.svelte'
     import GoOnRequest from './GoOnRequest.svelte'
     import SharedTabCard from './SharedTabCard.svelte'
     import { browserAsks } from './browser-asks.svelte.js'
-    import { keyRequests } from './key-requests.svelte.js'
-    import { vault } from './vault.svelte.js'
     import { siteRequests } from './site-requests.svelte.js'
     import LiveTurn from './LiveTurn.svelte'
     import RunView from './RunView.svelte'
@@ -315,14 +311,11 @@
                 {#if !session.readonly}{#key spoke}{@render asks?.()}{/key}{/if}
             {:else}
             <!-- the one card the session's agent asks with now, by its kind -->
-            {@const askedKey = keyRequests.open(session.name)}
             {@const askedSites = siteRequests.open(session.name)}
             {@const askedConfirm = browserAsks.openConfirm(session.name)}
             {@const askedHandoff = browserAsks.openHandoff(session.name)}
             {@const askedGoOn = browserAsks.openGoOn(session.name)}
-            {#if askedKey !== undefined}
-                {#key askedKey}<KeyRequest question={askedKey} entries={vault.entries} onGive={(pick) => keyRequests.give(session.name, pick)} onDecline={() => keyRequests.answer(session.name, null)} />{/key}
-            {:else if askedSites !== undefined}
+            {#if askedSites !== undefined}
                 {#key askedSites}<SitesRequest session={session.name} question={askedSites} />{/key}
             {:else if askedConfirm !== undefined}
                 {#key askedConfirm}<ConfirmRequest question={askedConfirm} onanswer={(yes) => browserAsks.answer(session.name, yes)} />{/key}

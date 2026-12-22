@@ -139,7 +139,7 @@ same page in a hidden iframe, loaded from another site
   (`hub/session-model.svelte.js`, `hub/hub-calls.svelte.js`). A Hub
   lists its providers' models with its own keys and keeps each list a
   day (`headless/providers/catalog.mjs`).
-- **SettingsDialog**: three tabs, anchored near the top of the window
+- **SettingsDialog**: tabs, anchored near the top of the window
   so it grows and shrinks downward, its header and buttons fixed while
   a tab's content scrolls; Escape closes it from anywhere (an open
   list's Escape closes the list first). **Model**: the service (a
@@ -159,7 +159,10 @@ same page in a hidden iframe, loaded from another site
   OpenRouter key for web search and media. The scripted model has no
   control here: the dev driver sets it. **Notifications**: turn
   notifications. **Sync & sharing**: a repo and a token (Connect acts
-  at once), and a token for publishing. Settings live in
+  at once), and a token for publishing. **Calls**: the keys voice calls
+  need. **Browser**: the extension, and the sites and tabs agents may
+  use. On a Hub (`hub/HubSettings.svelte`) settings are one page:
+  notifications and the Hub's connection. Settings live in
   `localStorage` (`settings.js`), never in a session.
 - **A delegate's view**: a delegate's session (a dotted name) opens
   read-only, live while it runs.

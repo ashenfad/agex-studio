@@ -66,14 +66,10 @@ vi.mock("./app-tasks.svelte.js", () => ({ appAgent: { forget: () => {} } }));
 vi.mock("./app-storage.js", () => ({ copy: () => {}, remove: () => {} }));
 
 const { Studio } = await import("./studio.svelte.js");
-const { vault } = await import("./vault.svelte.js");
+const { grants } = await import("./grants.svelte.js");
 
-const STRIPE = "https://api.stripe.com";
-const need = { name: "STRIPE_KEY", origins: [STRIPE] };
 const gist = { owner: "ann", id: "abc123", slug: "prices", revision: "f".repeat(40), pinned: false };
 
-/** @type {string} */
-let key;
 beforeEach(() => {
     const items = new Map();
     vi.stubGlobal("localStorage", {
@@ -81,23 +77,21 @@ beforeEach(() => {
         setItem: (/** @type {string} */ k, /** @type {string} */ v) => items.set(k, String(v)),
         removeItem: (/** @type {string} */ k) => items.delete(k),
     });
-    for (const e of [...vault.entries]) vault.remove(e.id);
+    grants.models = {};
+    grants.agentSites = {};
     infos.clear();
     opening.clear();
-    key = vault.add({ label: "Stripe", value: "sk_test_fake_studio", origins: [STRIPE] }, { studioOrigins: [] });
 });
 
-describe("the studio's sessions and the vault", () => {
+describe("the studio's sessions and what the person allowed", () => {
     it("give a fork its parent's grants, as an app of its own", async () => {
         infos.set("s-imp", { name: "s-imp", title: "Prices", createdAt: 0, updatedAt: 0, source: { head: "h1", gist } });
         const studio = new Studio();
         await studio.refresh();
-        vault.grant("gist:ann/abc123", need, key);
+        grants.allowModel("gist:ann/abc123");
         const child = await studio.forkAs("s-imp", "Mine");
         expect(studio.appKey(child)).toBe(`session:${child}`);
-        expect(vault.grantsOf(`session:${child}`)).toEqual({ STRIPE_KEY: key });
-        vault.revoke(`session:${child}`);
-        expect(vault.grantsOf("gist:ann/abc123")).toEqual({ STRIPE_KEY: key });
+        expect(grants.models).toEqual({ "gist:ann/abc123": true, [`session:${child}`]: true });
     });
 
     it("forget a removed session's grants, unless another session is the same app", async () => {
@@ -106,42 +100,41 @@ describe("the studio's sessions and the vault", () => {
         infos.set("s-own", { name: "s-own", title: "Mine", createdAt: 0, updatedAt: 0 });
         const studio = new Studio();
         await studio.refresh();
-        vault.grant("gist:ann/abc123", need, key);
-        vault.grant("session:s-own", need, key);
+        grants.allowModel("gist:ann/abc123");
+        grants.allowModel("session:s-own");
         // keep a session looked at, so removing others doesn't open one
         studio.current = /** @type {any} */ ({ name: "s-own" });
         await studio.remove("s-a");
-        expect(vault.grantsOf("gist:ann/abc123")).toEqual({ STRIPE_KEY: key });
+        expect(grants.modelAllowed("gist:ann/abc123")).toBe(true);
         await studio.remove("s-b");
-        expect(vault.grantsOf("gist:ann/abc123")).toEqual({});
+        expect(grants.modelAllowed("gist:ann/abc123")).toBe(false);
         studio.current = /** @type {any} */ ({ name: "elsewhere" });
         await studio.remove("s-own");
-        expect(vault.usedBy(key)).toEqual([]);
+        expect(grants.models).toEqual({});
     });
 
-    it("give a fork's agent its parent's agent's grants, apart from the app's", async () => {
+    it("give a fork's agent its parent's agent's sites", async () => {
         infos.set("s-own", { name: "s-own", title: "Mine", createdAt: 0, updatedAt: 0 });
         const studio = new Studio();
         await studio.refresh();
-        vault.grantAgent("s-own", need, key, { studioOrigins: [] });
+        grants.grantSites("s-own", ["marriott.com"]);
         const child = await studio.forkAs("s-own", "Mine (fork)");
-        expect(vault.agentGrantsOf(child)).toEqual({ STRIPE_KEY: { entry: key, origins: [STRIPE] } });
-        expect(vault.grantsOf(`session:${child}`)).toEqual({});
-        vault.revokeAgent(child);
-        expect(vault.agentGrantsOf("s-own")).toEqual({ STRIPE_KEY: { entry: key, origins: [STRIPE] } });
+        expect(grants.sitesOf(child)).toEqual(["marriott.com"]);
+        grants.revokeSites(child);
+        expect(grants.sitesOf("s-own")).toEqual(["marriott.com"]);
     });
 
-    it("forget a removed session's agent's grants, but not for a delegate's removal", async () => {
+    it("forget a removed session's agent's sites, but not for a delegate's removal", async () => {
         infos.set("s-own", { name: "s-own", title: "Mine", createdAt: 0, updatedAt: 0 });
         infos.set("s-own.helper", { name: "s-own.helper", title: "", createdAt: 0, updatedAt: 0 });
         const studio = new Studio();
         await studio.refresh();
-        vault.grantAgent("s-own", need, key, { studioOrigins: [] });
+        grants.grantSites("s-own", ["marriott.com"]);
         studio.current = /** @type {any} */ ({ name: "elsewhere" });
         await studio.remove("s-own.helper");
-        expect(vault.agentsUsing(key)).toEqual([{ session: "s-own", name: "STRIPE_KEY" }]);
+        expect(grants.sitesOf("s-own")).toEqual(["marriott.com"]);
         await studio.remove("s-own");
-        expect(vault.agentsUsing(key)).toEqual([]);
+        expect(grants.agentSites).toEqual({});
     });
 
     it("remove a session's delegates and calls' forks with it, and no other's", async () => {

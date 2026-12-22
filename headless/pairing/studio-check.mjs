@@ -113,7 +113,6 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         const connected = settings.getByText("Connected", { exact: true });
         const openHub = async () => {
             await button("Settings").click();
-            await settings.getByRole("tab", { name: "Hub" }).click();
         };
         await page.goto(calendar.origin + "/hub/");
         await button("Pair with GitHub").click();

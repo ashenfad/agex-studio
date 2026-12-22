@@ -65,7 +65,7 @@ export function workspaceActions(studio) {
                 if (!ws) throw new Error("Session closed");
                 await check(ws, expectedHead);
                 // Full workspace history, but a new app identity. Don't share
-                // the parent's database, local preferences or vault grants.
+                // the parent's database, local preferences or grants.
                 return ws.fork(newName(), { inherit: "full" });
             });
             try {

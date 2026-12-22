@@ -10,7 +10,7 @@
  */
 
 export const SET_VARIABLES_DESCRIPTION =
-    "Set the session's variables: configuration anyone may read, like a service's base URL or a public key (never a secret: those are keys, from request_secret). " +
+    "Set the session's variables: configuration anyone may read, like a service's base URL or a public key (never a secret, like an API token). " +
     '`variables` maps each NAME to its value, or to null to remove it: {"API_URL": "https://api.example.com"}. ' +
     "The app's page has them as window.env (the preview rebuilds), your code as env.NAME, the shell as $NAME, from your next tool call. " +
     "They travel with the session when it is shared or published.";

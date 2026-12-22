@@ -21,9 +21,7 @@ let asked = "";
 const model = new ScriptedProvider(sent => {
     asked = sent.at(-1)[1];
     const step = { kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0 };
-    return asked === "List the prices"
-        ? { ...step, tool_calls: [{ name: "request_secret", args: { name: "SHOP_KEY", origins: ["https://shop.example"], why: "to list its prices" } }] }
-        : { ...step, text: asked === "Draw the route" ? LINKED : "Answer to " + (asked.startsWith("The person granted SHOP_KEY") ? "the key" : asked.replace(/^\[attached: .*\]\n/, "")) };
+    return { ...step, text: asked === "Draw the route" ? LINKED : "Answer to " + asked.replace(/^\[attached: .*\]\n/, "") };
 });
 const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
 const resources = new AsyncDisposableStack();
@@ -139,29 +137,6 @@ try {
     await a.current("Lisbon in May (fork)");
     await a.answer("Add a museum").waitFor();
 
-    // A key its agent asks for is typed here, kept on the Hub, and taken
-    // back in Settings.
-    await a.message.fill("List the prices");
-    await a.button("Send").click();
-    await a.page.getByText("Your agent asks for a key for shop.example").waitFor();
-    await a.button("Give it").click();
-    await a.page.getByText("key: paste the key").waitFor();
-    await a.page.getByLabel("Key", { exact: true }).fill("sk_shop_fake");
-    await a.shot("key");
-    await a.button("Give it").click();
-    await a.answer("the key").waitFor();
-    assert.equal(await a.page.getByText("sk_shop_fake").count(), 0);
-    await a.button("Settings").click();
-    await a.page.getByRole("tab", { name: "Keys" }).click();
-    await a.dialog.getByText("Lisbon in May (fork): its agent · SHOP_KEY").waitFor();
-    await a.shot("keys");
-    await a.button("Take SHOP_KEY back from Lisbon in May (fork): its agent").click();
-    await a.dialog.getByText("Nothing uses it now.").waitFor();
-    await a.button("Delete shop.example").click();
-    await a.button("Delete key").click();
-    await a.dialog.getByText("No keys yet.").waitFor();
-    await a.page.keyboard.press("Escape");
-
     // Its variables, from the dialog.
     await a.tool("Lisbon in May (fork)", /^More/);
     await a.dialog.getByText("Variables", { exact: true }).click();
@@ -273,7 +248,6 @@ try {
     // A turn that ends in one the person isn't looking at marks its row,
     // and tells them once they've asked for that.
     await a.button("Settings").click();
-    await a.page.getByRole("tab", { name: "Notifications" }).click();
     await a.page.getByLabel(/Notify me when/).check();
     await a.page.getByText("Your apps can show their own, even with this off.").waitFor();
     await a.shot("notifications");

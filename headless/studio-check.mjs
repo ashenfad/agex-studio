@@ -109,14 +109,12 @@ try {
 
     // Every session's background work, from Settings.
     await button("Settings").click();
-    await settings.getByRole("tab", { name: "Hub" }).click();
     await button("Pause all background work").click();
     await button("Resume all background work").waitFor();
     await page.keyboard.press("Escape");
     await page.getByText(/All background work on the Hub is paused/).waitFor();
     assert.ok(await row.getByRole("button", { name: "Run now" }).isDisabled());
     await button("Settings").click();
-    await settings.getByRole("tab", { name: "Hub" }).click();
     await button("Resume all background work").click();
     await button("Pause all background work").waitFor();
 

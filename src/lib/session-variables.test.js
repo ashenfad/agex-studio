@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSession } from "./session.svelte.js";
 import { PLANE } from "./store.js";
 import { VARIABLES_KEY, forgetLiveVariables, liveVariables } from "./variables.js";
-import { vault } from "./vault.svelte.js";
 
 beforeEach(() => {
     const items = new Map();
@@ -17,7 +16,6 @@ beforeEach(() => {
 
 afterEach(() => {
     forgetLiveVariables("s1");
-    vault.forgetAgent("s1");
 });
 
 /** Session s1, open on a fresh world, its app declaring a secret. */
@@ -56,16 +54,12 @@ describe("a session's variables", () => {
         await session.close();
     });
 
-    it("refuse a name the agent has as a key, or the app declares, changing nothing", async () => {
+    it("refuse a name the app declares as a secret, changing nothing", async () => {
         const { session } = await openSession();
-        const id = vault.add({ label: "Stripe", value: "sk_test_fake_0123456789", origins: ["https://api.stripe.com"] });
-        vault.grantAgent("s1", { name: "STRIPE_KEY", origins: ["https://api.stripe.com"] }, id);
-        expect(await session.setVariables({ STRIPE_KEY: "pk", MAPS_KEY: "x", OK: "1" })).toEqual([
-            "STRIPE_KEY: one of this session's keys; a name is a key or a variable, not both",
-            "MAPS_KEY: a secret app/agex.json declares; a name is a key or a variable, not both",
+        expect(await session.setVariables({ MAPS_KEY: "x", OK: "1" })).toEqual([
+            "MAPS_KEY: a secret app/agex.json declares; a name is a secret or a variable, not both",
         ]);
         expect(session.variables).toEqual({});
-        vault.remove(id);
         await session.close();
     });
 

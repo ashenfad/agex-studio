@@ -4,7 +4,7 @@
 // here (`openssl` makes its certificate).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:https";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -14,7 +14,6 @@ import { ScriptedProvider } from "agex-ts";
 import { createManagedBrowser } from "./browser/index.js";
 import { createChromiumRunner } from "./chromium/index.js";
 import { createPackages } from "./chromium/packages.js";
-import { appPortClient } from "../src/lib/hub/app-port.js";
 import { RemoteHub } from "../src/lib/hub/remote.js";
 import { openRuntime } from "./runtime.mjs";
 import { openHubStore } from "./store.mjs";
@@ -172,51 +171,7 @@ test("an agent's code and terminal", { timeout: 80000 }, async (t) => {
         assert.match(await use("terminal", { command: "echo $API_URL" }), /https:\/\/shop\.example/);
         assert.match(await use("set_variables", { variables: { SHOP_KEY: "x" } }), /a secret app\/agex\.json declares/);
         await spoke.setVariables("home", { API_URL: null, REGION: "eu" });
-        assert.deepEqual(await spoke.variables("home"), { values: { REGION: "eu" }, hidden: [] });
+        assert.deepEqual(await spoke.variables("home"), { values: { REGION: "eu" } });
         assert.match(await code(`return [env.REGION, typeof env.API_URL].join()`), /eu,undefined/);
-    });
-    await t.test("a key given from a device", async () => {
-        const value = "sk_shop_fake_0123456789";
-        const bearer = `"Authorization: Bearer $STORE_KEY"`;
-        asked.length = 0;
-        const answered = use("request_secret", { name: "STORE_KEY", origins: ["https://shop.example"], why: "to list prices" });
-        let question;
-        while (!(question = (await spoke.approvals("home"))[0])) await new Promise((done) => setTimeout(done, 20));
-        assert.equal(question.secret, "STORE_KEY");
-        await spoke.giveKey("home", question.id, { label: "Shop", value, origins: ["https://shop.example"] });
-        assert.match(await answered, /The person granted STORE_KEY/);
-        const curled = await use("terminal", { command: `curl -s -H ${bearer} https://shop.example/prices` });
-        assert.match(curled, /"available":3/);
-        assert.doesNotMatch(curled, /sk_shop/);
-        const fetched = await code(`return (await http.fetch("https://shop.example/prices", { headers: { Authorization: "Bearer " + secret("STORE_KEY") } })).body`);
-        assert.doesNotMatch(fetched, /sk_shop/);
-        assert.deepEqual(asked, Array(2).fill(`GET https://shop.example/prices Bearer ${value}`));
-        await use("terminal", { command: `curl -s -H ${bearer} https://elsewhere.example/` });
-        assert.equal(asked.length, 2);
-
-        // Its app has none until the person at the app gives one.
-        const app = appPortClient(await spoke.appPort("home"));
-        const call = { url: "https://shop.example/prices", method: "GET", headers: [["Authorization", "Bearer ${SHOP_KEY}"]], body: null };
-        const reply = await app.request("fetch", call, { onEvent: ({ question }) => {
-            if (question) void app.request("keys", { picks: { SHOP_KEY: { entry: question.entries[0].id } } });
-        } });
-        assert.equal(reply.error, null);
-        assert.deepEqual(JSON.parse(new TextDecoder().decode(reply.body)), { available: 3, key: "Bearer ${SHOP_KEY}" });
-        app.close();
-
-        // Only the Hub's own file of keys has it.
-        const files = (await readdir(root, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile());
-        const holding = [];
-        for (const { parentPath, name } of files) if ((await readFile(join(parentPath, name))).includes(value)) holding.push(name);
-        assert.deepEqual(holding.filter((name) => !name.startsWith("keys.sqlite")), []);
-        assert.ok(holding.includes("keys.sqlite"));
-
-        const [{ id, grants }] = await spoke.keys();
-        assert.deepEqual(grants.map(({ who, name }) => `${who} ${name}`), ["agent STORE_KEY", "app SHOP_KEY"]);
-        await spoke.revokeKey("home", "agent", "STORE_KEY");
-        await use("terminal", { command: `curl -s -H ${bearer} https://shop.example/prices` });
-        assert.ok(!asked.slice(3).some((line) => line.includes(value)));
-        await spoke.removeKey(id);
-        assert.deepEqual(await spoke.keys(), []);
     });
 });

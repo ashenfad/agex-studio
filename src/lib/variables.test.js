@@ -11,7 +11,6 @@ import {
     putLiveVariables,
     variableNameRefusal,
     variablesOf,
-    withoutKeys,
 } from "./variables.js";
 
 afterEach(() => {
@@ -51,13 +50,13 @@ describe("changing variables", () => {
     });
 
     it("changes nothing when anything is wrong, each thing said", () => {
-        const taken = { STRIPE_KEY: "one of this session's keys" };
+        const taken = { STRIPE_KEY: "a secret app/agex.json declares" };
         const { next, errors } = applyVariables({}, { OK: "x", "A-B": "x", N: 1, STRIPE_KEY: "pk", BIG: "x".repeat(VALUE_MAX + 1) }, { taken });
         expect(next).toBeNull();
         expect(errors).toEqual([
             "A-B: a name is letters, digits and _, not starting with a digit (like API_URL)",
             "N: a value is a string (null removes it)",
-            "STRIPE_KEY: one of this session's keys; a name is a key or a variable, not both",
+            "STRIPE_KEY: a secret app/agex.json declares; a name is a secret or a variable, not both",
             `BIG: keep a value to ${VALUE_MAX} bytes or fewer; variables are configuration, not data`,
         ]);
     });
@@ -79,7 +78,6 @@ describe("changing variables", () => {
         expect(errors).toEqual([]);
         expect(Object.keys(next ?? {})).toEqual(["toString", "constructor", "__proto__"]);
         expect(Object.getPrototypeOf(next)).toBe(Object.prototype);
-        expect(withoutKeys(/** @type {Record<string, string>} */ (next), {})).toEqual(next);
     });
 
     it("removes a name it can't set, so a bad one already there can go", () => {
@@ -97,25 +95,13 @@ describe("live variables", () => {
         expect(liveVariables("s1.d1")).toEqual({});
     });
 
-    it("leave out a name a key has: the key wins", () => {
-        expect(withoutKeys({ A: "1", TOKEN: "public" }, { TOKEN: { value: "k", origins: [] } })).toEqual({ A: "1" });
-    });
-
     it("reach a world opened with them at its next call, and travel with its plane", async () => {
         const store = await Store.open(new Memory());
-        const keys = /** @type {Record<string, { value: string, origins: string[] }>} */ ({});
-        const profile = {
-            secrets: () => keys,
-            variables: () => withoutKeys(liveVariables("s1"), keys),
-        };
+        const profile = { variables: () => liveVariables("s1") };
         const ws = await store.open("s1", { profile });
         expect((await ws.terminal('echo "${API_URL:-none}"')).stdout).toBe("none\n");
-        putLiveVariables("s1", { API_URL: "https://a.test", TOKEN: "public" });
+        putLiveVariables("s1", { API_URL: "https://a.test" });
         expect((await ws.terminal('echo "$API_URL"')).stdout).toBe("https://a.test\n");
-
-        // a key made available under a variable's name wins
-        keys.TOKEN = { value: "sk_test_fake_0123456789", origins: ["https://api.test"] };
-        expect((await ws.terminal('echo "$TOKEN"')).stdout).toBe("${TOKEN}\n");
 
         // kept on the plane: a fork has them, and a checkout rewinds them
         ws.plane("studio").set(VARIABLES_KEY, { API_URL: "https://a.test" });

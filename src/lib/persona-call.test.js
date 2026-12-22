@@ -113,7 +113,7 @@ function setup({ recaps = {}, approvals = false } = {}) {
             granted[session] = [...(granted[session] ?? []), ...allowed];
             q.answer(allowed.length > 0);
         }),
-        vault: {
+        grants: {
             revokeSites: vi.fn((/** @type {string} */ session, /** @type {string} */ domain) => {
                 granted[session] = (granted[session] ?? []).filter((d) => d !== domain);
             }),
@@ -713,7 +713,7 @@ describe("a call and what its agent asks on screen", () => {
         expect(granted.s1).toEqual(["github.com"]);
         expect(call.allowed).toEqual({ session: "s1", domains: ["github.com"] });
         call.undoAllowed();
-        expect(sites.vault.revokeSites).toHaveBeenCalledWith("s1", "github.com");
+        expect(sites.grants.revokeSites).toHaveBeenCalledWith("s1", "github.com");
         expect(granted.s1).toEqual([]);
         expect(call.allowed).toBeNull();
         expect(fake.notes().at(-1)).toEqual(["context", null, revokedNote(["github.com"])]);

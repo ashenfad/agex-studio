@@ -15,7 +15,6 @@
     import { studio } from './studio.svelte.js'
     import { sync } from './sync.svelte.js'
     import { VARIABLES_KEY, variablesOf } from './variables.js'
-    import { vault } from './vault.svelte.js'
 
     /** @type {{ name: string, onClose: () => void, onPicked?: () => void }} */
     let { name, onClose, onPicked = () => {} } = $props()
@@ -131,8 +130,6 @@
     /** Its variables as read from its plane, when it isn't open here. @type {Record<string, string>} */
     let readVariables = $state({})
     const variables = $derived(openSession?.variables ?? readVariables)
-    /** The names its agent has as keys: a variable under one is left out of the agent's world. */
-    const keyNames = $derived(new Set(Object.keys(vault.agentSecrets(name))))
     /** What's wrong with `changes`, or null when they couldn't be tried.
      *  @param {Record<string, string | null>} changes */
     async function changeVariables(changes) {
@@ -401,7 +398,7 @@
 </SessionSheet>
 
 {#snippet details()}
-    <SessionVariables {variables} hidden={keyNames} bind:open={variablesOpen} onChange={changeVariables} />
+    <SessionVariables {variables} bind:open={variablesOpen} onChange={changeVariables} />
 
     {#if db}
         <details bind:open={databaseOpen}>

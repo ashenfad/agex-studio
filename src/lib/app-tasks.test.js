@@ -3,7 +3,7 @@ import { BURST_MS, MODEL_TASK, RATE, emptyMeter, loadMeter, saveMeter } from "./
 import { needsAsk } from "./app-needs-ask.svelte.js";
 import { AppModelError, checkModelCall, checkSpec, modelSettings } from "./app-agent-core.js";
 import { appAgent } from "./app-tasks.svelte.js";
-import { vault } from "./vault.svelte.js";
+import { grants } from "./grants.svelte.js";
 
 /** Who a session's app is: from elsewhere (`ask`), a bundle's; else the
  *  person's own. @param {string} session @param {boolean} [ask] */
@@ -179,7 +179,7 @@ describe("an app's agent calls", () => {
         await settle();
         needsAsk.answer("a3", {});
         await expect(first).resolves.toBe("done");
-        expect(vault.modelAllowed("bundle:a3")).toBe(true);
+        expect(grants.modelAllowed("bundle:a3")).toBe(true);
         await expect(call("a3", {}, { ask: true, prompt: false })).resolves.toBe("done");
     });
 
@@ -398,7 +398,7 @@ describe("an app's own agent's model call", () => {
         two.abort(new Error("gone two"));
         await expect(second).rejects.toThrow("gone two");
         expect(needsAsk.asking.x7).toBeUndefined();
-        expect(vault.modelAllowed("bundle:x7")).toBe(false);
+        expect(grants.modelAllowed("bundle:x7")).toBe(false);
         // the next call asks afresh
         const third = model("x7", { ask: true });
         await settle();

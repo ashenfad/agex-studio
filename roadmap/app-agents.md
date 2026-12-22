@@ -1,5 +1,10 @@
 # Agents in apps, and what apps need
 
+> Since then (2026-12-22) saved keys are gone: no vault, no
+> `request_secret`, no keys on a Hub. An app in local Studio still
+> declares its secrets, and whoever uses it types them each time the
+> page opens. What follows is the design as it was built.
+
 Status: phase 1 built (2026-10-26): the agex-ts repository's v0.6.3
 release (agex-ts 0.6.1, world 0.1.3, kvgit 0.2.1, kvsql 0.1.1; agex-ts
 #155, #156, #157), studio #161 (`agex.busy`), #162 (`agex.model`), #163 (the

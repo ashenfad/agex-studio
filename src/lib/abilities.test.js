@@ -42,7 +42,7 @@ it("the Hub's agent is told of what it has, and of nothing it lacks but as lacki
     expect(text).toContain("pdf.pages(path)");
     expect(text).toContain("OPENROUTER_API_KEY");
     expect(text).toContain("await browser.open(url)");
-    expect(text).toContain("ask for it with request_secret");
+    expect(text).toContain("You have no keys for services");
     expect(text).toContain("set them with set_variables");
     for (const call of ["await web.search(query)", "await media.image({"]) expect(hubPrimer(profile, tools, { router: true })).toContain(call);
     const [has, lacks] = text.split("Here you don't have:");
@@ -50,6 +50,8 @@ it("the Hub's agent is told of what it has, and of nothing it lacks but as lacki
     for (const { say } of HUB_LACKS) if (say) expect(lacks).toContain(say);
     const skills = Object.fromEntries(profile.skills.map((skill) => [skill.name, skill.files["SKILL.md"]]));
     expect(skills["interactive-app"]).not.toMatch(/<!--\/?(tab|hub)-->|live: true/);
+    expect(skills["interactive-app"]).not.toContain("WEATHER_KEY");
+    expect(skills["app-agents"]).not.toContain("WEATHER_KEY");
     expect(skills["interactive-app"]).toContain("esbuild app/index.jsx --outfile=app/bundle.js");
     expect(skills.browsing).not.toMatch(/<!--\/?(tab|hub)-->|handoff|extension|shared|signed in/);
     expect(skills.scheduling).not.toMatch(/<!--\/?(tab|hub)-->|Studio tab|browser-accessible/);

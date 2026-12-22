@@ -5,11 +5,11 @@
  * carries them. Its agent has them live (`env.NAME` in code, `$NAME` in
  * the shell), its delegates their top session's.
  *
- * A name is a key or a variable, not both: setting one refuses a name
- * the session's agent has as a key, or one the app declares as a secret
- * (`app/agex.json`). A key made available to agents later under a
- * variable's name wins: the variable is left out of the world.
+ * A name is a secret or a variable, not both: setting one refuses a name
+ * the app declares as a secret (`app/agex.json`).
  */
+
+import { NEEDS_PATH, parseNeeds } from "./app-needs.js";
 
 /** The plane key a session's variables are kept under. */
 export const VARIABLES_KEY = "variables";
@@ -80,7 +80,7 @@ export function applyVariables(current, changes, { taken = {} } = {}) {
             continue;
         }
         if (Object.hasOwn(taken, name)) {
-            errors.push(`${name}: ${taken[name]}; a name is a key or a variable, not both`);
+            errors.push(`${name}: ${taken[name]}; a name is a secret or a variable, not both`);
             continue;
         }
         if (typeof value !== "string") {
@@ -98,16 +98,20 @@ export function applyVariables(current, changes, { taken = {} } = {}) {
 }
 
 /**
- * The names a variable can't have, each with why: `keys`, the session's
- * agent's, and the secrets its app declares.
- * @param {string[]} keys @param {import("./app-needs.js").AppNeeds} needs
+ * The names a variable can't have, each with why: the secrets its app
+ * declares.
+ * @param {Pick<import("@agex-ts/world").Workspace, "files">} ws
+ * @returns {Promise<Record<string, string>>}
  */
-export function namesTaken(keys, needs) {
-    /** @type {Record<string, string>} */
-    const taken = {};
-    for (const { name } of needs.secrets) taken[name] = "a secret app/agex.json declares";
-    for (const name of keys) taken[name] = "one of this session's keys";
-    return taken;
+export async function namesTaken({ files }) {
+    /** @type {string | null} */
+    let text = null;
+    try {
+        text = new TextDecoder().decode(await files.read(`/workspace/${NEEDS_PATH}`));
+    } catch {
+        // no app/agex.json: the app declares nothing
+    }
+    return Object.fromEntries(parseNeeds(text).needs.secrets.map(({ name }) => [name, "a secret app/agex.json declares"]));
 }
 
 /** Each open top session's variables, as its world reads them. @type {Map<string, Variables>} */
@@ -139,14 +143,4 @@ export function putLiveVariables(name, variables) {
 /** Forget session `name`'s variables. @param {string} name */
 export function forgetLiveVariables(name) {
     live.delete(name);
-}
-
-/**
- * `variables` without the names `keys` has: a key under a variable's
- * name wins.
- * @param {Variables} variables @param {Record<string, unknown>} keys
- * @returns {Variables}
- */
-export function withoutKeys(variables, keys) {
-    return Object.fromEntries(Object.entries(variables).filter(([name]) => !Object.hasOwn(keys, name)));
 }

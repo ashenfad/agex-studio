@@ -12,7 +12,6 @@
  *     await __studio.sync.sweep(); __studio.sync.state()   // with sync connected
  *     await __studio.db.query('SELECT 1 AS one')   // the session's app database
  *     await __studio.db.announceSync(); __studio.appBusy()   // agex.busy's offer
- *     __studio.vault.add({ label, value, origins }); __studio.vault.entries()   // never values
  *     __studio.extension.status(); await __studio.extension.call('tabs', { session })
  *     __studio.saveRuns()   // the session's runs, with usage, as a JSON download
  *     __studio.images(); await __studio.scriptSeen()   // images by reference
@@ -31,8 +30,7 @@ import { sha256Hex } from "@agex-ts/world";
 import { fullImages } from "./media-read.js";
 import { openStore } from "./store.js";
 import { getSettings, updateSettings } from "./settings.js";
-import { vault } from "./vault.svelte.js";
-import { keyRequests } from "./key-requests.svelte.js";
+import { grants } from "./grants.svelte.js";
 import { siteRequests } from "./site-requests.svelte.js";
 
 /** @typedef {import("./studio.svelte.js").Studio} Studio */
@@ -320,19 +318,19 @@ export function installDevHook(studio, sync) {
                 pausedModel: appAgent.paused[name]?.model ?? null,
                 stopped: appAgent.stopped[name] === true,
                 modelCalls: appAgent.modelCalls(name),
-                modelAllowed: vault.modelAllowed(studio.appKey(name)),
+                modelAllowed: grants.modelAllowed(studio.appKey(name)),
                 asking: Object.fromEntries(
                     Object.entries(needsAsk.asking).map(([k, v]) => [k, { model: v.model, own: v.own, keys: v.needs.secrets.map((s) => s.name) }]),
                 ),
             };
         },
         /** Answer the current session's app's "This app needs…" panel, as
-         *  its buttons do: Allow, with each key's vault entry (by the
-         *  app's name for it), or Don't allow.
-         *  @param {boolean} yes @param {Record<string, string | null>} [grants] */
-        async consent(yes, grants = {}) {
+         *  its buttons do: Allow, with the keys typed (by the app's name
+         *  for each), or Don't allow.
+         *  @param {boolean} yes @param {Record<string, string>} [keys] */
+        async consent(yes, keys = {}) {
             const { needsAsk } = await import("./app-needs-ask.svelte.js");
-            needsAsk.answer(session().name, yes ? grants : null);
+            needsAsk.answer(session().name, yes ? keys : null);
             return this.appAgent();
         },
         /** Answer the limiter's pause: go on, or stop the app's calls.
@@ -419,97 +417,29 @@ export function installDevHook(studio, sync) {
                 return (await appDbs.dbFor(session().name)).newEpoch();
             },
         },
-        /** The vault of keys for apps, and its grants. Nothing here
-         *  returns a key's value. */
-        vault: {
-            /** The entries, each without its value. */
-            entries() {
-                return vault.entries.map((e) => ({ id: e.id, label: e.label, origins: [...e.origins], ...(e.agentName !== undefined && { agentName: e.agentName }), hasValue: true }));
-            },
-            /** Add a key, as settings do; its id.
-             *  @param {{ label: string, value: string, origins: string[] }} fields */
-            add(fields) {
-                return vault.add(fields);
-            },
-            /** @param {string} id */
-            remove(id) {
-                vault.remove(id);
-            },
-            /** Grant app `appKey` the key in entry `entryId` for `need`
-             *  (`{ name, origins }`). @param {string} appKey @param {import("./vault.svelte.js").Need} need @param {string} entryId */
-            grant(appKey, need, entryId) {
-                vault.grant(appKey, need, entryId);
-                return vault.grantsOf(appKey);
-            },
-            /** @param {string} appKey @param {string} [name] */
-            revoke(appKey, name) {
-                vault.revoke(appKey, name);
-                return vault.grantsOf(appKey);
-            },
-            /** @param {string} appKey */
-            grantsOf(appKey) {
-                return vault.grantsOf(appKey);
-            },
-            /** @param {string} id */
-            usedBy(id) {
-                return vault.usedBy(id);
-            },
+        /** What the person allowed: apps the model, and agents sites. */
+        grants: {
             /** The current session's app, as grants name it. */
             appKey() {
                 return studio.appKey(session().name);
             },
             /** The apps allowed the model, by app key. */
             models() {
-                return { ...vault.models };
+                return { ...grants.models };
             },
             /** @param {string} appKey */
             revokeModel(appKey) {
-                vault.revokeModel(appKey);
+                grants.revokeModel(appKey);
                 return this.models();
-            },
-            /** Make entry `id` available to every session's agent as
-             *  `name`, or with null no longer. @param {string} id @param {string | null} name */
-            setAgentName(id, name) {
-                vault.setAgentName(id, name);
-                return this.entries();
-            },
-            /** Grant the current session's agent entry `entryId` as
-             *  `want.name`, for `want.origins`; its grants.
-             *  @param {{ name: string, origins: string[] }} want @param {string} entryId */
-            grantAgent(want, entryId) {
-                vault.grantAgent(session().name, want, entryId);
-                return vault.agentGrantsOf(session().name);
-            },
-            /** @param {string} [name] */
-            revokeAgent(name) {
-                vault.revokeAgent(session().name, name);
-                return vault.agentGrantsOf(session().name);
-            },
-            /** The secrets the current session's agent has: names and
-             *  origins, never values. */
-            agentSecrets() {
-                return Object.fromEntries(Object.entries(vault.agentSecrets(session().name)).map(([n, s]) => [n, s.origins]));
-            },
-            /** The key the current session's agent is asking for
-             *  (`request_secret`), or null. */
-            keyRequest() {
-                const q = keyRequests.open(session().name);
-                return q === undefined ? null : { name: q.name, origins: [...q.origins], why: q.why };
-            },
-            /** Answer it, as the chat's picker does: an entry's id to
-             *  grant, or null for Not now. @param {string | null} entryId */
-            answerKeyRequest(entryId) {
-                keyRequests.answer(session().name, entryId);
-                return vault.agentGrantsOf(session().name);
             },
             /** The sites the current session's agent may open. */
             sites() {
-                return vault.sitesOf(session().name);
+                return grants.sitesOf(session().name);
             },
             /** @param {string} [domain] */
             revokeSites(domain) {
-                vault.revokeSites(session().name, domain);
-                return vault.sitesOf(session().name);
+                grants.revokeSites(session().name, domain);
+                return grants.sitesOf(session().name);
             },
             /** The sites the current session's agent is asking to open
              *  (`request_sites`), or null. */
@@ -521,7 +451,7 @@ export function installDevHook(studio, sync) {
              *  for Not now. @param {string[]} domains */
             answerSitesRequest(domains) {
                 siteRequests.answer(session().name, domains);
-                return vault.sitesOf(session().name);
+                return grants.sitesOf(session().name);
             },
         },
         /** What the current session's agent is asking the person about

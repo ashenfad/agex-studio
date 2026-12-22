@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { APPS_ORIGIN } from "../apps-origin.js";
 import { needsAsk } from "../app-needs-ask.svelte.js";
 import { appAgent } from "../app-tasks.svelte.js";
-import { vault } from "../vault.svelte.js";
+import { grants } from "../grants.svelte.js";
 import { serveAppCalls } from "./app-calls-host.js";
 import { appCalls, installedAppKey } from "./app-calls.js";
 
@@ -111,7 +111,7 @@ it("asks on the Hub, streams the answer and meters both calls against the bound 
     await vi.waitFor(() => expect(posted.at(-1)).toEqual({ type: "agex-task-result", id: "t", value: "Hello", error: null }));
     expect(appAgent.meterOf("calendar")).toMatchObject({ calls: 2, inputTokens: 84, outputTokens: 2 });
     expect(appAgent.meterOf("other")).toBeNull();
-    vault.revokeModel(key);
+    grants.revokeModel(key);
     send(task);
     await vi.waitFor(() => expect(needsAsk.asking.calendar).toBeDefined());
     needsAsk.answer("calendar", null);
@@ -121,7 +121,7 @@ it("asks on the Hub, streams the answer and meters both calls against the bound 
 
 it("refuses a port serving a different revision even if the new one has approval", async () => {
     const { send, posted, connect } = setup("stale");
-    vault.allowModel(installedAppKey({ hubId: "home", appId: "stale", revision: "two" }));
+    grants.allowModel(installedAppKey({ hubId: "home", appId: "stale", revision: "two" }));
     connect({ revision: "two" });
     send(task);
     await vi.waitFor(() => expect(posted[0]?.error).toMatch(/unavailable/));
