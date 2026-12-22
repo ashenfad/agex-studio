@@ -1,0 +1,203 @@
+import { aiSdk } from "agex-ts";
+import { afterEach, expect, it, vi } from "vitest";
+import { createRegistry } from "./registry.mjs";
+
+const prompt = [{ role: "user", content: [{ type: "text", text: "hello" }] }];
+const history = [...prompt, {
+    role: "assistant",
+    content: [{ type: "tool-call", toolCallId: "tool_123", toolName: "run_ts", input: {} }],
+}, {
+    role: "tool",
+    content: [{ type: "tool-result", toolCallId: "tool_123", toolName: "run_ts", output: { type: "text", value: "ok" } }],
+}];
+const env = {
+    HUB_MODEL: "openrouter:some/org:free",
+    HUB_MODELS: "compatible:local:3b, openai:gpt,openrouter:some/org:free,openrouter:another,chatgpt:gpt",
+    OPENROUTER_API_KEY: "secret-router", OPENAI_API_KEY: "secret-openai",
+    COMPATIBLE_BASE_URL: "http://localhost:11434/v1/", COMPATIBLE_API_KEY: "secret-local",
+    ANTHROPIC_API_KEY: "secret-anthropic",
+    MERIDIAN_BASE_URL: "http://127.0.0.1:3456", MERIDIAN_API_KEY: "secret-meridian",
+};
+
+function fixture(config = env) {
+    const requests = [];
+    const registry = createRegistry(config, {
+        fetch: async (url, init) => {
+            const headers = new Headers(init.headers);
+            const body = JSON.parse(init.body);
+            requests.push({
+                url, redirect: init.redirect, body,
+                bearer: headers.get("authorization"), key: headers.get("x-api-key"),
+                affinity: headers.get("x-session-affinity"),
+            });
+            return Response.json({ error: { message: "secret in provider response" } }, { status: 429 });
+        },
+    });
+    async function request(spec, session = "home", messages = prompt) {
+        const model = registry.model(spec, session);
+        expect(model.specificationVersion).toBe("v4");
+        expect(model.provider.split(".")[0]).toBe(spec.split(":")[0]);
+        const error = await model.doStream({ prompt: messages }).catch(error => error);
+        expect(error.message).toBe("Provider request failed (HTTP 429)");
+        expect(JSON.stringify(error)).not.toContain("secret");
+        expect(aiSdk(model).transient(error)).toBe(true);
+        const call = requests.at(-1);
+        expect(call.redirect).toBe("error");
+        expect(call.body.model).toBe(model.modelId);
+        expect(call.body.stream).toBe(true);
+        return call;
+    }
+    return { registry, request };
+}
+
+afterEach(() => vi.unstubAllEnvs());
+
+it("offers configured providers, the default and deduplicated bare suggestions", () => {
+    const { registry } = fixture();
+    expect(registry.defaultModel).toBe(env.HUB_MODEL);
+    expect(registry.providers).toEqual([
+        { id: "openrouter", label: "OpenRouter", models: ["some/org:free", "another"] },
+        { id: "openai", label: "OpenAI", models: ["gpt"] },
+        { id: "compatible", label: "OpenAI-compatible", models: ["local:3b"] },
+        { id: "anthropic", label: "Anthropic", models: [] },
+        { id: "meridian", label: "Meridian", models: [] },
+    ]);
+    expect(JSON.stringify(registry)).not.toMatch(/secret|localhost|127\.0\.0\.1/);
+    expect(registry.supports("openrouter:custom/model:free")).toBe(true);
+    for (const spec of ["chatgpt:gpt", "unknown:slug", "bare", "openai:", "anthropic:a/../b",
+        "openrouter:https://example.org", "compatible:x?token=secret", "openai:a\nb", "openai:" + "x".repeat(250), null]) {
+        expect(registry.supports(spec)).toBe(false);
+        expect(() => registry.model(spec, "home")).toThrow(/^Invalid model or unavailable provider$/);
+    }
+});
+
+it("keeps the credentials and URLs scoped even with ambient SDK configuration", async () => {
+    vi.stubEnv("OPENAI_BASE_URL", "https://untrusted.example");
+    vi.stubEnv("ANTHROPIC_BASE_URL", "https://untrusted.example");
+    const { request } = fixture();
+    expect(await request(env.HUB_MODEL)).toMatchObject({
+        url: "https://openrouter.ai/api/v1/chat/completions", bearer: "Bearer secret-router", key: null,
+        body: { model: "some/org:free" },
+    });
+    expect(await request("openai:gpt")).toMatchObject({
+        url: "https://api.openai.com/v1/chat/completions", bearer: "Bearer secret-openai", key: null,
+    });
+    expect(await request("compatible:local:3b")).toMatchObject({
+        url: "http://localhost:11434/v1/chat/completions", bearer: "Bearer secret-local", key: null,
+        body: { model: "local:3b" },
+    });
+    expect(await request("anthropic:claude", "home", history)).toMatchObject({
+        url: "https://api.anthropic.com/v1/messages", key: "secret-anthropic", bearer: null, affinity: null,
+    });
+    expect(await request("meridian:claude")).toMatchObject({
+        url: "http://127.0.0.1:3456/v1/messages", key: "secret-meridian", bearer: null, affinity: null,
+    });
+    for (const session of ["home", "child"]) {
+        expect((await request("meridian:claude", session, history)).affinity).toBe(`agex-studio:${session}:tool_123`);
+    }
+});
+
+it("never fills in a keyless custom provider's credentials from the process", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "ambient-anthropic");
+    vi.stubEnv("OPENAI_API_KEY", "ambient-openai");
+    const { request, registry } = fixture({
+        HUB_MODEL: "demo:latest", OPENAI_BASE_URL: "http://[::1]:8000/v1",
+        MERIDIAN_BASE_URL: "http://localhost:3456/v1/",
+    });
+    expect(registry.defaultModel).toBe("compatible:demo:latest");
+    expect(registry.supports("openai:demo")).toBe(false);
+    expect(await request(registry.defaultModel)).toMatchObject({
+        url: "http://[::1]:8000/v1/chat/completions", key: null, bearer: null, body: { model: "demo:latest" },
+    });
+    expect(await request("meridian:demo")).toMatchObject({
+        url: "http://localhost:3456/v1/messages", key: null, bearer: null,
+    });
+});
+
+it("uses legacy keys only with their configured endpoint and refuses vanished providers", async () => {
+    const legacy = { HUB_MODEL: "demo", OPENAI_API_KEY: "secret", OPENAI_BASE_URL: "https://example.org/v1" };
+    const { registry, request } = fixture(legacy);
+    expect(registry.defaultModel).toBe("compatible:demo");
+    expect(await request(registry.defaultModel)).toMatchObject({
+        url: "https://example.org/v1/chat/completions", bearer: "Bearer secret",
+    });
+    for (const id of ["openai", "meridian", "anthropic", "chatgpt", "openrouter"]) {
+        expect(() => createRegistry({ ...legacy, HUB_MODEL: `${id}:model` })).toThrow("unavailable");
+    }
+    for (const OPENAI_BASE_URL of [undefined, "https://api.openai.com/v1/"]) {
+        const direct = createRegistry({ ...legacy, OPENAI_BASE_URL });
+        expect(direct.defaultModel).toBe("openai:demo");
+        expect(direct.supports("compatible:demo")).toBe(false);
+    }
+    expect(() => createRegistry({ ...legacy, COMPATIBLE_BASE_URL: "https://example.com" })).toThrow("one custom");
+});
+
+it("refuses invalid configuration without reflecting raw values", () => {
+    expect(() => createRegistry({})).toThrow("HUB_MODEL");
+    expect(() => createRegistry({ HUB_MODEL: "bare" })).toThrow("OPENAI_API_KEY");
+    for (const name of ["OPENAI_BASE_URL", "COMPATIBLE_BASE_URL", "MERIDIAN_BASE_URL"]) {
+        for (const bad of ["http://example.com", "https://alice:secret@localhost", "file:///secret",
+            "https://example.com/?key=secret", "https://example.com/#secret", "secret"]) {
+            expect(() => createRegistry({ ...env, [name]: bad })).toThrow(/^Expected an HTTPS[^]*without credentials, query or fragment$/);
+        }
+    }
+    for (const HUB_MODELS of ["openai:secret-openai", "openrouter:https://example.org", "unknown:model", "bare"]) {
+        expect(() => createRegistry({ ...env, HUB_MODELS })).toThrow(/^Invalid model suggestion in Hub configuration$/);
+    }
+});
+
+it("uses the injected ChatGPT plan only when enabled and signed in", () => {
+    const plan = { models: ["plan-model"], model: vi.fn(id => ({ modelId: id, provider: "chatgpt.responses" })) };
+    const enabled = { ...env, CHATGPT_ENABLED: "true" };
+    expect(createRegistry(env, { plan }).supports("chatgpt:gpt")).toBe(false);
+    expect(createRegistry(enabled).supports("chatgpt:gpt")).toBe(false);
+    const registry = createRegistry(enabled, { plan });
+    expect(registry.providers.at(-1).models).toEqual(["gpt", "plan-model"]);
+    expect(registry.model("chatgpt:other", "work").modelId).toBe("other");
+    expect(plan.model).toHaveBeenCalledWith("other", "work");
+});
+
+it("redacts exceptions, streamed error events and failed stream reads", async () => {
+    const failure = new Error("secret network error");
+    const plan = {
+        models: [],
+        model: id => ({
+            provider: "chatgpt.responses", modelId: id,
+            doGenerate() { throw failure; },
+            doStream() {
+                return { stream: new ReadableStream({
+                    start(controller) {
+                        if (id === "read") controller.error(failure);
+                        else controller.enqueue({ type: "error", error: { message: "secret", type: "overloaded_error" } });
+                    },
+                }) };
+            },
+        }),
+    };
+    const registry = createRegistry({ HUB_MODEL: "chatgpt:mock", CHATGPT_ENABLED: "true" }, { plan });
+    const model = registry.model("chatgpt:mock", "home");
+    await expect(model.doGenerate({ prompt })).rejects.toThrow(/^Provider request failed$/);
+    const result = await model.doStream({ prompt });
+    const { value } = await result.stream.getReader().read();
+    expect(value.error.message).toBe("Provider request failed");
+    expect(aiSdk(model).transient(value.error)).toBe(true);
+    expect(JSON.stringify(value)).not.toContain("secret");
+    const broken = await registry.model("chatgpt:read", "home").doStream({ prompt });
+    await expect(broken.stream.getReader().read()).rejects.toThrow(/^Provider request failed$/);
+});
+
+it("passes successful streamed replies through to an agex-ts run", async () => {
+    const body = [
+        { choices: [{ index: 0, delta: { role: "assistant", content: "hi" }, finish_reason: null }] },
+        { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
+    ].map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join("") + "data: [DONE]\n\n";
+    const registry = createRegistry(env, {
+        fetch: async () => new Response(body, { headers: { "content-type": "text/event-stream" } }),
+    });
+    const provider = aiSdk(registry.model("compatible:local:3b", "home"));
+    const events = await Array.fromAsync(provider.stream([{ role: "user", parts: [{ kind: "text", text: "hello" }] }], [], {}));
+    expect(events).toEqual([
+        { kind: "TextDelta", text: "hi" },
+        expect.objectContaining({ kind: "Reply", message: expect.objectContaining({ model: "local:3b" }) }),
+    ]);
+});
