@@ -108,6 +108,34 @@ it("cancels the hold on stop, signal abort or shutdown", async () => {
     expect(await approvals.controls.approvals("chat")).toEqual([]);
 });
 
+it("asks before a step that commits, one question at a time, granting nothing", async () => {
+    const approvals = new SiteApprovals();
+    const { controls } = approvals;
+    const on = { tab: 1, title: "Book a room", url: "https://example.org/form" };
+    const stop = new AbortController();
+    const first = approvals.confirm("chat", { step: "Click Reserve", ...on }, stop.signal);
+    const second = approvals.confirm("chat", { step: "Click Pay", ...on }, stop.signal);
+    expect((await approvals.tool("chat").call(request)).text).toContain("already pending");
+    const [ask, ...rest] = await controls.approvals("chat");
+    expect(rest).toEqual([]);
+    expect(ask).toEqual({ id: expect.any(String), kind: "confirm", hostOnly: false, step: "Click Reserve", title: on.title, url: on.url });
+    await controls.answer("chat", ask.id, true);
+    await expect(first).resolves.toBe(true);
+    const [next] = await vi.waitFor(async () => {
+        const asked = await controls.approvals("chat");
+        expect(asked).toHaveLength(1);
+        return asked;
+    });
+    expect(next.step).toBe("Click Pay");
+    await expect(controls.answer("chat", ask.id, true)).rejects.toThrow("matching");
+    const third = approvals.confirm("chat", { step: "Click Send", ...on }, stop.signal);
+    stop.abort();
+    await expect(second).rejects.toThrow("cancelled");
+    await expect(third).rejects.toThrow("cancelled");
+    expect(await controls.approvals("chat")).toEqual([]);
+    expect(approvals.sites("chat")).toEqual([]);
+});
+
 it("refuses invalid or overbroad sites and unrelated permissions before asking", async () => {
     const approvals = new SiteApprovals();
     const tool = approvals.tool("chat");

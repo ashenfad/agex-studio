@@ -323,7 +323,7 @@
             {:else if askedSites !== undefined}
                 {#key askedSites}<SitesRequest session={session.name} question={askedSites} />{/key}
             {:else if askedConfirm !== undefined}
-                {#key askedConfirm}<ConfirmRequest session={session.name} question={askedConfirm} />{/key}
+                {#key askedConfirm}<ConfirmRequest question={askedConfirm} onanswer={(yes) => browserAsks.answer(session.name, yes)} />{/key}
             {:else if askedHandoff !== undefined}
                 {#key askedHandoff}<HandoffRequest session={session.name} question={askedHandoff} />{/key}
             {:else if askedGoOn !== undefined}

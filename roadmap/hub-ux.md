@@ -186,7 +186,7 @@ too, and the Hub's agent is told what it lacks from that same list.
 | `agex.task` in its code | Yes | No. An app's own calls work |
 | Secrets and variables | `request_secret`, `set_variables` | No. An app still gets variables already set |
 | Delegates (`ws-sessions`, `ws-git`) | Yes | From schedules only |
-| Browser | Click, type, select, from code too | Open, read, scroll, screenshot |
+| Browser | Yes, signed in, from code too | The same tool, signed out. Not from code, and no handing a tab over |
 
 These aren't on the list, since they aren't tools: long calls going to
 the background, restoring a database checkpoint, `test_app` with `live`,

@@ -55,15 +55,19 @@ agex.studio tab ──port──▶ extension ──▶ the session's tabs (a ta
 | | `grants.js` | domains and the `declarativeNetRequest` rules that hold a tab to them |
 | | `work.js` | the debugger attached with focus emulation while the agent works in a tab |
 | | `outline.js`, `pages.js` | reading a tab (`read`, `scroll`, `waitFor`, `screenshot`, `goto`) |
-| | `act.js` | acting by ref (`click`, `type`, `select`, `press`); stale and committing steps |
+| | `act.js`, `steps.js` | acting by ref (`click`, `type`, `select`, `press`); stale and committing steps. `steps.js` is what a Hub's browser runs too |
 | | `popup.html`, `popup.js`, `badge.js` | the toolbar: share, stop sharing, read only or act; a shared tab's badge |
 | studio | `browser-extension.svelte.js` | finding the extension, the port, the heartbeat |
-| | `browser.js` | the session's tabs for the tool and the host alike; outline versions per caller |
-| | `browser-tool.js`, `browser-host.js` | the `browser` tool (steps) and host object (code) |
+| | `browser-tabs.js`, `browser.js` | the session's tabs for the tool and the host alike (`browser.js` is this page's); outline versions per caller |
+| | `browser-steps.js`, `browser-tool.js`, `browser-host.js` | the `browser` tool (steps; `browser-tool.js` is local Studio's) and host object (code) |
 | | `request-sites.js`, `site-requests.svelte.js`, `site-grants.js`, `site-sync.js` | asking for sites, granting them, telling the extension |
 | | `browser-asks.svelte.js` | the `confirm`, `handoff` and `go-on` cards |
 | | `shared-tabs.svelte.js`, `SharedTabCard.svelte` | shares from the toolbar, given to a session |
 | | `skills/browsing/SKILL.md` | how the agent should go about it |
+
+A Hub's agent has the same tool, working in tabs of the Hub's own
+browser instead (`headless/browser`). Its
+[README](../../headless/browser/README.md) says what differs.
 
 ## Tabs, woken by the debugger
 
@@ -263,7 +267,7 @@ first; the browser adds:
 - **Guard rails, not boundaries:**
   - `confirm`: the extension reports a form submit or a click on a
     control that reads as committing (book, reserve, pay, purchase,
-    send, post, publish, delete, confirm, …; `COMMITS` in `act.js`),
+    send, post, publish, delete, confirm, …; `COMMITS` in `steps.js`),
     and the tool refuses it without a yes. A control in another
     language, "Continue", an icon, an autosaving field or a navigation
     with side effects gets past it; a rule a machine could check (every

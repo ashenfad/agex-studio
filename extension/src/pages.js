@@ -8,22 +8,16 @@ import { hostOf } from "./grants.js";
 import { outlinePage, pageHas } from "./outline.js";
 import { ProtocolError } from "./protocol.js";
 import { change } from "./registry.js";
+import { scrollPage, stillness } from "./steps.js";
 import { mayGo, ownTab, stillOn, unmarked } from "./tabs.js";
-import { inWorld, send, work } from "./work.js";
+import { inWorld, pageOf, send, work } from "./work.js";
 
 /** How long `read` waits for a page still loading before it reads it anyway. */
 const READ_LOAD_MS = 10_000;
 /** How long `goto` waits for the page to load. */
 const GOTO_LOAD_MS = 30_000;
-/** How long `read` with `settle` waits for the page's text to stop changing,
- *  and how long it must hold still to count. */
+/** How long `read` with `settle` waits for the page's text to stop changing. */
 const SETTLE_MS = 10_000;
-const STILL_MS = 1_000;
-/** How many turns of the wheel `scroll` to the bottom takes at most, and
- *  how long, at the bottom, it waits for the page to grow (a list whose
- *  next batch comes over the network) before it counts as the end. */
-const SCROLLS_MAX = 25;
-const GROWTH_MS = 3_000;
 /** `waitFor`'s timeout, and the most it may be given. */
 const WAIT_MS = 10_000;
 const WAIT_MAX_MS = 60_000;
@@ -44,7 +38,7 @@ export const pageOps = {
         await work(tab);
         const loaded = await settled(tab, READ_LOAD_MS);
         // a page that draws its results after it loads: its text left to stop changing
-        const still = settle ? await stillness(tab, settle === true ? SETTLE_MS : /** @type {number} */ (settle)) : true;
+        const still = settle ? await stillness(pageOf(tab), settle === true ? SETTLE_MS : /** @type {number} */ (settle)) : true;
         // the waits can outlast the tab's rest: worked in again to read it
         await work(tab);
         const version = await change((state) => {
@@ -123,33 +117,9 @@ export const pageOps = {
     async scroll(req) {
         const { session, tab, shared } = await ownTab(req, { reading: true });
         const { to = "down" } = req;
-        if (to !== "down" && to !== "bottom") throw bad('to: "down" (a screenful) or "bottom"');
-        await work(tab);
-        let at = await inWorld(tab, scrolledTo, []);
-        // turns of the wheel in a row that moved nothing with more below
-        let missed = 0;
-        for (let i = 0; i < (to === "bottom" ? SCROLLS_MAX : 1); i++) {
-            // each turn puts off the tab's rest, as a scroll to the bottom can outlast it
-            await work(tab);
-            await send(tab, "Input.dispatchMouseEvent", { type: "mouseWheel", x: at.width / 2, y: at.height / 2, deltaX: 0, deltaY: Math.round(at.height * 0.85) });
-            // what the scroll set off: the page moving, and a list loading more, which may
-            // wait on the network; at the bottom, the page has to stay put a while to count
-            const until = Date.now() + (to === "bottom" ? GROWTH_MS : 500);
-            let now = at;
-            while (Date.now() < until) {
-                await new Promise((ok) => setTimeout(ok, 250));
-                now = await inWorld(tab, scrolledTo, []);
-                if (now.length !== at.length || (now.below > 0 && now.top !== at.top)) break;
-            }
-            const stuck = now.top === at.top && now.length === at.length;
-            at = now;
-            if (!stuck) missed = 0;
-            // the bottom is where nothing is below: a turn that moved nothing short of it may
-            // not have reached the page (a background tab drops one now and then), so once more
-            else if (to === "bottom" && (at.below <= 0 || ++missed > 1)) break;
-        }
+        const at = await scrollPage(pageOf(tab), to);
         await stillOn(session, tab, shared);
-        return { top: at.top, below: at.below };
+        return at;
     },
 
     /** The tab as it renders now, a JPEG. */
@@ -163,50 +133,6 @@ export const pageOps = {
         return { mime: "image/jpeg", data };
     },
 };
-
-/**
- * Whether the page's text held still for `STILL_MS`, within `ms`.
- *
- * @param {number} tab @param {number} ms
- */
-async function stillness(tab, ms) {
-    const until = Date.now() + ms;
-    let last = "";
-    let since = Date.now();
-    while (Date.now() < until) {
-        await work(tab); // a long wait outlasts the tab's rest
-        const now = await inWorld(tab, textNow, []).catch(() => "");
-        if (now !== last) {
-            last = now;
-            since = Date.now();
-        } else if (Date.now() - since >= STILL_MS) {
-            return true;
-        }
-        await new Promise((ok) => setTimeout(ok, 250));
-    }
-    return false;
-}
-
-/** The page's text, as a short fingerprint. Runs in the page. */
-function textNow() {
-    const text = document.body?.innerText ?? "";
-    let h = 0;
-    for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
-    return `${document.title}|${text.length}|${h}`;
-}
-
-/** Where the page is scrolled to, how much of it is below, and its
- *  size. Runs in the page. */
-function scrolledTo() {
-    const el = document.scrollingElement ?? document.documentElement;
-    return {
-        top: Math.round(el.scrollTop),
-        below: Math.max(0, Math.round(el.scrollHeight - el.scrollTop - innerHeight)),
-        length: el.scrollHeight,
-        width: innerWidth,
-        height: innerHeight,
-    };
-}
 
 /**
  * Whether the tab's page has loaded, within `ms`.

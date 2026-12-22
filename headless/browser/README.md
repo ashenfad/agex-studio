@@ -20,20 +20,37 @@ try {
 Keep one tool pair per session. A synchronous `allowedSites` returns the
 session's current grants as bare domains, including their subdomains.
 Omitting it denies every site. The Hub supplies grants and must handle
-owner approval before adding sites.
+owner approval before adding sites. `asks.confirm(name, { step, title, url },
+signal)` resolves to the owner's yes or no to a step that commits. Without
+`asks`, such steps are refused.
 
-`browser` opens public HTTPS sites as a browser shows them, with their
-scripts, styles and images, to read, scroll and take screenshots of. Each
-of a session's eight possible tabs has an empty context of its own, so
-it's signed out. Clicking, typing, sign-in and handing a tab to a person
-are unavailable. Some sites turn away a headless browser, which doesn't
-hide that it is one. A read says when it met a CAPTCHA or bot check.
+`browser` is local Studio's own tool (`src/lib/browser-steps.js`). It reads,
+clicks, types, chooses, scrolls and takes screenshots on public HTTPS sites,
+which show as in any browser. `pages.js` answers the calls the
+[extension](../../extension/README.md) answers for local Studio, with the
+extension's code for reading a page and taking a step in it (`outline.js`,
+`steps.js`). A change to either reaches both. On the Hub:
+
+- **Each tab is signed out.** A session has up to eight, each with an empty
+  context of its own. The person can't reach them, so there's no `handoff`.
+  A CAPTCHA or a login ends the way there. Some sites turn away a headless
+  browser, which doesn't hide that it is one.
+- **A step that commits** (book, pay, send, …) waits for the owner's yes on
+  a card in `/hub/` (`../approvals.mjs`). It's the extension's guard rail, by
+  the control's name, with the same gaps. The tab stays open and asleep
+  until they answer.
+- **What a step opens in a new tab** opens as a tab of the session's, if its
+  site is allowed. A form sent to a new tab isn't, since what it sent would
+  be lost.
+- **A page's own dialogs are answered at once:** an alert is accepted, and a
+  question gets a no. The agent is told what each said.
 
 - **A grant covers where a tab goes** (`pages.js`), as the
   [extension's](../../extension/README.md) does. Each load of the tab
   itself is checked before it's sent, redirects included, and one to
-  anywhere else is stopped. What a page loads for itself, from any public
-  site, isn't held to the grants. Popups are blocked.
+  anywhere else is stopped, whether the agent or the page sent it there.
+  What a page loads for itself, from any public site, isn't held to the
+  grants. Popups are blocked.
 - **Nothing reaches this machine or its network** (`proxy.js`). Pages run
   their own code here, so all of the browser's traffic goes through a
   proxy in the Hub. It tunnels to port 443 only. It looks up each host
@@ -41,7 +58,7 @@ hide that it is one. A read says when it met a CAPTCHA or bot check.
   connects to the address it checked. Sites with only IPv6 don't open.
 - **A page runs only while it's used.** Its scripts are off between
   calls. A tab unused for 15 minutes closes, as does one still hanging
-  when its call runs out of time (a minute) or is stopped.
+  when a call on it runs out of time (a minute) or is stopped.
 
 `test_app` (`test-app.mjs`) is local Studio's own (`src/lib/test-app-run.js`),
 bundled with Vite on first use and run on a page here. The app loads in a
