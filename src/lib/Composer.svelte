@@ -127,7 +127,7 @@
     }
 
     const placeholder = $derived(
-        !configured ? (spoke.runs.length > 0 ? 'To carry on the conversation, choose a model in settings' : 'Choose a model to start') : waiting ? 'Write what comes next. It can go when this turn ends.' : spoke.busy ? 'Add a note to the turn running (it reaches the agent with its next step)…' : 'Ask for something…',
+        !configured ? (spoke.runs.length > 0 ? 'Choose a model to carry on the conversation' : 'Choose a model to start') : waiting ? 'Write what comes next. It can go when this turn ends.' : spoke.busy ? 'Add a note to the turn running (it reaches the agent with its next step)…' : 'Ask for something…',
     )
 </script>
 

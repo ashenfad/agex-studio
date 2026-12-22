@@ -8,11 +8,11 @@ import { isUpload, isUploadPart } from "./uploads.js";
  * peer. Never accept a port from an arbitrary page or app preview.
  */
 export const VERSION = 1;
-export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage", "apps", "activity", "config", "edits", "context", "calls", "voices"]);
+export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage", "apps", "activity", "config", "edits", "context", "calls", "voices", "catalog"]);
 
 /** Added since the first v1 Spokes, which reject a welcome naming any
  *  capability they don't know. Offered only to one that says it does. */
-export const LATER = Object.freeze(["models", "manage", "apps", "activity", "config", "edits", "context", "calls", "voices"]);
+export const LATER = Object.freeze(["models", "manage", "apps", "activity", "config", "edits", "context", "calls", "voices", "catalog"]);
 
 /** @param {unknown} value @returns {value is string} */
 export function identifier(value) {
@@ -69,6 +69,7 @@ const operations = {
     getRuns: ["sessions", 0, false],
     modelOptions: ["models", 0, false],
     chooseModel: ["models", 2, true],
+    modelList: ["catalog", 1, false],
     watch: ["turns", 1, false],
     unwatch: ["turns", 0, false],
     send: ["turns", 1, true],
@@ -126,7 +127,7 @@ const operations = {
 };
 
 /** About the Hub rather than one session. */
-const GLOBAL = ["listSessions", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash", "keys", "removeKey", "callToken", "callServices", "phonicVoices", "nuanceToken", "liveAnswer"];
+const GLOBAL = ["listSessions", "modelList", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash", "keys", "removeKey", "callToken", "callServices", "phonicVoices", "nuanceToken", "liveAnswer"];
 
 /** @param {unknown} name */
 const sessionName = (name) => identifier(name) && !/[.@/]/.test(name);
@@ -150,6 +151,7 @@ export function checkCall(peer, call) {
     if (mutation ? !identifier(requestId) : requestId !== undefined) throw new Error("invalid mutation ID");
     if (!Array.isArray(args) || args.length !== count) throw new Error("invalid arguments");
     if (method === "chooseModel" && (!isModelSpec(args[0]) || !isModelRevision(args[1]))) throw new Error("invalid model or revision");
+    if (method === "modelList" && !identifier(args[0])) throw new Error("invalid provider");
     if (capability === "recovery" && !identifier(args[0])) throw new Error("invalid interrupted run ID");
     if ((method === "replicaStart" || method === "replicaChanges") && args.some((arg, i) => !(i === 1 && arg === "") &&
         (typeof arg !== "string" || !/^[a-f0-9]{40}$/.test(arg)))) throw new Error("Invalid replica hash");

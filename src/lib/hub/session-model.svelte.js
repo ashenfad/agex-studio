@@ -1,108 +1,103 @@
 import { errorText } from "../errors.js";
-import { isModelSpec } from "./protocol.js";
+import { readLocalJson, writeLocalJson } from "../local.js";
 
-// One editor per open session and connection. A poll updates the displayed
-// choice, never the revision the user started editing.
+/** @typedef {import("../model-catalog.js").CatalogModel} CatalogModel */
+/** @typedef {import("../model-catalog.js").ModelSource} ModelSource */
+
+/** The model of each session of the last Hub, so it shows before the page
+ *  connects. */
+const KEPT = "agex-hub-models";
+
+/** What each connection has listed. @type {WeakMap<object, Map<string, Promise<CatalogModel[]>>>} */
+const lists = new WeakMap();
+
+/**
+ * The model a Hub's session runs on, and changing it.
+ *
+ * @implements {ModelSource}
+ */
 export class SessionModel {
+    #session;
     #hub;
-    #name;
-    #read = 0;
-    #reading = false;
-    #closed = false;
-    /** @type {import("./remote.js").ModelOptions | null} */
-    options = $state.raw(null);
-    /** @type {{provider: string, model: string, revision: string} | null} */
-    draft = $state(null);
-    saving = $state(false);
-    problem = $state("");
-    readError = $state("");
+    /** As the Hub last said. @type {import("./remote.js").ModelOptions | null} */
+    #options = $state.raw(null);
+    /** Counts what was asked, so an earlier answer never lands on a later one. */
+    #asked = 0;
+    note = "For this session’s next turns and its scheduled work.";
 
-    /** @param {import("./remote.js").RemoteHub} hub @param {string} name */
-    constructor(hub, name) {
+    /** @param {Pick<import("./hub-session.svelte.js").HubSession, "name" | "remote" | "offline" | "busy">} session
+     *  @param {{ readonly id: string, readonly sessions: readonly { name: string }[] }} hub */
+    constructor(session, hub) {
+        this.#session = session;
         this.#hub = hub;
-        this.#name = name;
     }
 
-    close() {
-        this.#closed = true;
-        this.#read++;
+    get providers() { return this.#options?.providers ?? []; }
+    /** Whether the Hub can run it, until it says otherwise. */
+    get available() { return this.#options?.available ?? true; }
+    get current() { return this.#options?.current ?? this.#kept()[this.#session.name] ?? ""; }
+
+    /** Why it can't change now, or empty. */
+    get why() {
+        const { remote, offline, busy } = this.#session;
+        if (!remote) return offline ? "Reconnect to the Hub to change the model." : "Connecting to the Hub…";
+        if (!remote.capabilities.includes("models")) return "This Hub doesn’t let a device change the model.";
+        return busy ? "The model can change once this turn ends." : "";
     }
 
-    refresh() {
-        if (!this.saving) return this.#refresh();
+    /** @returns {Record<string, string>} */
+    #kept() {
+        const kept = readLocalJson(KEPT);
+        return kept?.hub === this.#hub.id && kept.models ? kept.models : {};
     }
 
-    async #refresh() {
-        if (this.#closed || this.#reading) return;
-        const ticket = ++this.#read;
-        this.#reading = true;
-        try {
-            const options = await this.#hub.modelOptions(this.#name);
-            if (ticket !== this.#read) return;
-            this.options = options;
-            this.readError = "";
-        } catch (error) {
-            if (ticket === this.#read) this.readError = errorText(error);
-        } finally {
-            if (ticket === this.#read) this.#reading = false;
+    /** @param {import("./remote.js").ModelOptions} options */
+    #take(options) {
+        this.#options = options;
+        const { name } = this.#session;
+        const models = this.#kept();
+        if (models[name] === options.current) return;
+        const known = new Set(this.#hub.sessions.map((session) => session.name));
+        writeLocalJson(KEPT, { hub: this.#hub.id, models: { ...Object.fromEntries(Object.entries(models).filter(([of]) => known.has(of))), [name]: options.current } });
+    }
+
+    async refresh() {
+        const { remote, name } = this.#session;
+        if (!remote?.capabilities.includes("models")) return;
+        const mine = ++this.#asked;
+        const options = await remote.modelOptions(name);
+        if (mine === this.#asked) this.#take(options);
+    }
+
+    /** @param {string} provider @returns {Promise<CatalogModel[]>} */
+    async list(provider) {
+        const { remote } = this.#session;
+        if (!remote?.capabilities.includes("catalog")) return [];
+        const listed = lists.get(remote) ?? new Map();
+        lists.set(remote, listed);
+        if (!listed.has(provider)) {
+            const asked = remote.modelList(provider);
+            listed.set(provider, asked);
+            asked.catch(() => listed.delete(provider));
         }
+        return listed.get(provider);
     }
 
-    edit() {
-        if (!this.options || this.saving) return;
-        const { current, revision, available } = this.options;
-        const split = current.indexOf(":");
-        // Never preselect a paid replacement for an unavailable provider.
-        this.draft = {
-            provider: available ? current.slice(0, split) : "",
-            model: available ? current.slice(split + 1) : "",
-            revision,
-        };
-        this.problem = "";
-    }
-
-    get provider() {
-        return this.options?.providers.find(row => row.id === this.draft?.provider);
-    }
-
-    get spec() {
-        return this.draft ? this.draft.provider + ":" + this.draft.model.trim() : "";
-    }
-
-    get invalid() {
-        return !!this.provider && !!this.draft?.model.trim() && !isModelSpec(this.spec);
-    }
-
-    get stale() {
-        return this.draft && this.options && this.draft.revision !== this.options.revision;
-    }
-
-    get canSave() {
-        return !this.#closed && !this.saving && !this.readError && !this.stale &&
-            !!this.provider && isModelSpec(this.spec) && this.spec !== this.options?.current;
-    }
-
-    async save() {
-        if (!this.draft || !this.canSave) return;
-        this.#read++;
-        this.#reading = false;
-        this.saving = true;
-        this.problem = "";
+    /** @param {string} spec  `provider:model` */
+    async choose(spec) {
+        const { remote, name } = this.#session;
+        if (!remote || !this.#options) throw new Error("Reconnect to the Hub to change the model.");
+        const mine = ++this.#asked;
         try {
-            const options = await this.#hub.chooseModel(
-                this.#name, this.spec, this.draft.revision, crypto.randomUUID(),
-            );
-            if (this.#closed) return;
-            this.options = options;
-            this.draft = null;
+            const options = await remote.chooseModel(name, spec, this.#options.revision, crypto.randomUUID());
+            if (mine === this.#asked) this.#take(options);
         } catch (error) {
-            if (this.#closed) return;
-            this.problem = errorText(error);
-            // A rejected write may still have reached the Hub. Read back
-            // its current choice before offering another explicit save.
-            await this.#refresh();
-        } finally {
-            this.saving = false;
+            // A change refused may be one made elsewhere, and one whose
+            // answer was lost may have been made.
+            await this.refresh().catch(() => {});
+            if (this.current === spec) return;
+            const text = errorText(error);
+            throw new Error(text.startsWith("The model choice changed") ? "The model was changed somewhere else. Choose again." : text);
         }
     }
 }

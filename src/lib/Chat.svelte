@@ -358,7 +358,7 @@
     {#if session.redoHead !== null || session.notice || (!configured && turn.runs.length > 0)}
         <div class="pills">
             {#if !configured && turn.runs.length > 0}
-                <div class="pill">To carry on the conversation, choose a model. <button onclick={onSettings}>Settings</button></div>
+                <div class="pill">To carry on the conversation, choose a model. <button onclick={onSettings}>Choose</button></div>
             {/if}
             {#if session.redoHead !== null}
                 <div class="pill">Undone: back where that turn began. <button onclick={() => act(() => session.redo())}>Redo</button></div>

@@ -27,8 +27,10 @@
     import CallAudio from './lib/CallAudio.svelte'
     import CallButton from './lib/CallButton.svelte'
     import CallChip from './lib/CallChip.svelte'
+    import ModelButton from './lib/ModelButton.svelte'
     import { CallView } from './lib/call-view.svelte.js'
     import { LocalCalls } from './lib/local-calls.svelte.js'
+    import { LocalModel } from './lib/local-model.svelte.js'
     import { personaCall } from './lib/persona-call.svelte.js'
     import PersonaPane from './lib/PersonaPane.svelte'
 
@@ -168,6 +170,8 @@
     const calls = new LocalCalls()
     personaCall.use({ open: () => calls.open() })
     calls.follow()
+    const model = new LocalModel()
+    model.follow()
 </script>
 
 {#if playing && fetchingGist}
@@ -196,7 +200,7 @@
 {/if}
 
 {#snippet callChip()}<CallChip bar view={call} />{/snippet}
-{#snippet extras()}<CallButton view={call} source={calls} />{/snippet}
+{#snippet extras()}<ModelButton source={model} /><CallButton view={call} source={calls} />{/snippet}
 
 <CallAudio />
 

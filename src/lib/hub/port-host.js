@@ -13,9 +13,11 @@ import { workspaceActions } from "./workspace.js";
 /** @typedef {ReturnType<typeof import("./controls.js").controlActions> & {pauseBackground(name: string, paused: boolean): Promise<null>}} Controls */
 /** @typedef {import("./contract.js").SendResult} SendResult */
 /** @typedef {import("./remote.js").ModelOptions} ModelOptions */
+/** @typedef {import("../model-catalog.js").CatalogModel} CatalogModel */
 /** @typedef {{
  *   modelOptions(name: string): ModelOptions | Promise<ModelOptions>,
- *   chooseModel(name: string, spec: string, revision: string): ModelOptions | Promise<ModelOptions>
+ *   chooseModel(name: string, spec: string, revision: string): ModelOptions | Promise<ModelOptions>,
+ *   modelList?(provider: string): Promise<CatalogModel[]>
  * }} Models */
 /** The owner's keys on the Hub, without their values, and sessions'
  * variables. `giveKey` answers an agent's question for one.
@@ -121,6 +123,20 @@ async function publicModels(read) {
     }
 }
 
+/** A provider's models as a device may have them: only the fields it
+ * reads, and never why a list couldn't be had beyond its status.
+ * @param {string} provider @param {() => Promise<CatalogModel[]>} read */
+async function publicModelList(provider, read) {
+    const listed = await read().catch((error) => {
+        throw new Error(/^(HTTP \d{3}|no answer)$/.test(error?.message) ? error.message : "Model list unavailable");
+    });
+    const number = (/** @type {unknown} */ value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+    const flag = (/** @type {unknown} */ value) => (typeof value === "boolean" ? value : null);
+    return listed.filter(({ id }) => isModelSpec(provider + ":" + id)).slice(0, 5000).map(({ id, name, context, input, output, images, tools }) => ({
+        id, name: String(name).slice(0, 200), context: number(context), input: number(input), output: number(output), images: flag(images), tools: flag(tools),
+    }));
+}
+
 /**
  * A trusted port host for one Studio. A connection only owns its
  * subscriptions. All ports share admission outcomes and the same stream.
@@ -196,6 +212,7 @@ export class PortHost {
                 case "manage": return capabilities.includes("sessions") && !!this.#manage;
                 case "models": return capabilities.includes("sessions") && typeof this.#models?.modelOptions === "function"
                     && typeof this.#models?.chooseModel === "function";
+                case "catalog": return capabilities.includes("models") && typeof this.#models?.modelList === "function";
                 case "approvals": return this.#controls.approvals && this.#controls.answer;
                 case "schedules": return this.#controls.schedules && this.#controls.controlSchedule;
                 case "background": return this.#controls.pauseBackground;
@@ -327,6 +344,7 @@ export class PortHost {
             case "variables": return async () => config.variables(name);
             case "setVariables": return async () => config.setVariables(name, a);
             case "callToken": return async () => this.#calls.token();
+            case "modelList": return () => publicModelList(a, async () => this.#models?.modelList?.(a) ?? []);
             case "callServices": return async () => this.#calls.services();
             case "phonicVoices": return async () => this.#calls.phonicVoices();
             case "nuanceToken": return async () => this.#calls.nuanceToken(a);

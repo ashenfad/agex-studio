@@ -110,14 +110,17 @@ and starts without it, or refuses to start when it is the default.
 ### Change a session
 
 In [connected Studio](REPLICAS.md), open a downloaded chat while connected.
-Click its current model beside **Chat** and **Files**, choose a provider,
-select a suggestion or type a bare model ID, then choose **Save model**.
+Click its current model beside **Send**, then search every configured
+provider's models and pick one, or type any model ID.
 All trusted Spokes can change it. Future turns can send existing history
 to the new provider. Changes during an active or interrupted turn are
 refused. Wait for it to finish or resume or abandon the interrupted turn.
 
-Set `HUB_MODELS` to a comma-separated list of qualified suggestions.
-Every configured provider can accept custom IDs. The Hub checks provider
+The Hub asks each provider for its models with that provider's own key when
+someone opens the picker, and keeps each list a day. OpenAI lists only IDs,
+so its image, audio and other models that don't chat are left out by name.
+Set `HUB_MODELS` to a comma-separated list of qualified suggestions to show
+first. Every configured provider can accept custom IDs. The Hub checks provider
 configuration at startup. A provider may still reject a model ID or
 credential when used. The picker requires a connected, compatible Hub
 and is hidden in scripted mode.

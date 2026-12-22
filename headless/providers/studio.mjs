@@ -12,9 +12,10 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { preview } from "vite";
 
-async function endpoint(t, path, chunks) {
+async function endpoint(t, path, models, chunks) {
     const calls = [];
     const server = createServer(async (req, res) => {
+        if (req.url.startsWith("/v1/models")) return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ data: models }));
         if (req.url !== path) return res.writeHead(404).end();
         const body = JSON.parse(Buffer.concat(await Array.fromAsync(req)));
         calls.push({ body, headers: req.headers });
@@ -32,11 +33,11 @@ async function endpoint(t, path, chunks) {
 }
 
 test("a second Studio sees a model switch and continues the same conversation", { timeout: 90000 }, async t => {
-    const first = await endpoint(t, "/v1/chat/completions", [
+    const first = await endpoint(t, "/v1/chat/completions", [{ id: "local" }, { id: "bigger", max_model_len: 32000 }, { id: "nomic-embed" }], [
         { choices: [{ index: 0, delta: { role: "assistant", content: "First answer" }, finish_reason: null }] },
         { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
     ]);
-    const second = await endpoint(t, "/v1/messages", [
+    const second = await endpoint(t, "/v1/messages", [{ id: "claude-one", display_name: "Claude One", max_input_tokens: 1000000 }], [
         { type: "message_start", message: { id: "msg_test", model: "custom", role: "assistant",
             type: "message", content: [], usage: { input_tokens: 12, output_tokens: 0 } } },
         { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
@@ -76,12 +77,12 @@ test("a second Studio sees a model switch and continues the same conversation", 
             await page.getByLabel("Token").fill(token);
             await page.getByRole("button", { name: "Connect", exact: true }).click();
         };
-        // Settings opens at the model of the session shown.
-        const usesModel = async (page, spec) => {
-            await page.getByLabel("Message", { exact: true }).waitFor();
-            await page.getByRole("button", { name: "Settings", exact: true }).click();
-            await settings(page).getByText("This session uses " + spec + ".").waitFor();
-        };
+        // The composer names the session's model, and opens the choice of another.
+        const modelOf = (page, name) => page.getByRole("button", { name: "Model: " + name, exact: true });
+        const picker = page => page.getByRole("dialog", { name: "Choose a model" });
+        const search = page => picker(page).getByRole("combobox", { name: "Search models" });
+        const option = (page, name) => picker(page).getByRole("option", { name });
+        const shot = async (page, name) => { if (process.env.SHOT) await page.screenshot({ path: join(process.env.SHOT, name + ".png") }); };
         const credentials = await start();
         browser = await chromium.launch({ chromiumSandbox: true, executablePath: process.env.CHROME });
         const received = [];
@@ -94,8 +95,7 @@ test("a second Studio sees a model switch and continues the same conversation", 
             await connect(page, credentials);
             await page.locator("li", { hasText: "home" }).hover();
             await page.getByRole("button", { name: "Download home" }).click();
-            await usesModel(page, "compatible:local");
-            await page.keyboard.press("Escape");
+            await modelOf(page, "local").waitFor();
             return page;
         };
         const turn = async (page, prompt, reply) => {
@@ -112,18 +112,31 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await meter(desktop).click();
         await desktop.getByText("Past 150k, earlier turns fold into a summary on their own.").waitFor();
         assert.equal(await desktop.getByRole("button", { name: "Fold now" }).count(), 0);
-        if (process.env.SHOT) await desktop.screenshot({ path: join(process.env.SHOT, "meter.png") });
+        if (process.env.SHOT) await shot(desktop, "meter");
         await meter(desktop).click();
-        await usesModel(desktop, "compatible:local");
-        const dialog = settings(desktop);
-        await dialog.getByLabel("Provider").selectOption("meridian");
-        assert.equal(await dialog.getByLabel("Model ID").inputValue(), "example");
-        await dialog.getByLabel("Model ID").fill("custom");
-        await dialog.getByRole("button", { name: "Save model" }).click();
-        await dialog.getByText("This session uses meridian:custom.").waitFor();
-        await desktop.keyboard.press("Escape");
-        await usesModel(phone, "meridian:custom");
+        // Each provider's own list, after what the Hub's owner suggests.
+        await modelOf(desktop, "local").click();
+        await option(desktop, /Claude One/).getByText("1M").waitFor();
+        assert.deepEqual(await picker(desktop).getByRole("option").evaluateAll(rows => rows.map(row => row.querySelector(".name").textContent)),
+            ["local", "bigger", "example", "Claude One"]);
+        assert.equal(await option(desktop, "local").getAttribute("aria-selected"), "true");
+        await shot(desktop, "models");
+        await search(desktop).fill("big");
+        await option(desktop, /^bigger/).waitFor();
+        assert.equal(await option(desktop, /Claude/).count(), 0);
+        // One that isn't listed, from the keyboard.
+        await search(desktop).fill("meridian:custom");
+        await option(desktop, "Use “custom” on Meridian").waitFor();
+        await shot(desktop, "models-typed");
+        await desktop.keyboard.press("Enter");
+        await modelOf(desktop, "custom").waitFor();
+        await picker(desktop).waitFor({ state: "detached" });
+        await modelOf(phone, "local").click();
+        await modelOf(phone, "custom").waitFor();
+        await option(phone, /Claude One/).waitFor();
+        await shot(phone, "models-phone");
         await phone.keyboard.press("Escape");
+        await picker(phone).waitFor({ state: "detached" });
         await turn(phone, "Continue", "Second answer");
         assert.equal(first.calls.length, 1);
         assert.equal(first.calls[0].body.model, "local");
@@ -141,8 +154,10 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await desktop.getByRole("button", { name: "Send", exact: true }).waitFor();
         hub.kill("SIGTERM");
         assert.equal((await exit)[0], 0);
+        await desktop.getByText("Offline", { exact: true }).waitFor();
+        assert.ok(await modelOf(desktop, "custom").isDisabled());
+        const dialog = settings(desktop);
         await desktop.getByRole("button", { name: "Settings", exact: true }).click();
-        await dialog.getByText("Reconnect to change it", { exact: false }).waitFor();
         assert.equal(await meter(desktop).count(), 0);
         await desktop.getByText("Second answer", { exact: true }).waitFor();
         await writeFile(join(directory, ".env"),
@@ -150,12 +165,13 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await dialog.getByRole("tab", { name: "Hub" }).click();
         await connect(desktop, await start());
         await dialog.getByText("Connected", { exact: true }).waitFor();
-        await dialog.getByRole("tab", { name: "Model" }).click();
-        await dialog.getByText("This session uses meridian:custom.").waitFor();
-        await dialog.getByText("This model is unavailable. Choose a replacement to continue.").waitFor();
-        await dialog.getByLabel("Provider").selectOption("compatible");
-        await dialog.getByRole("button", { name: "Save model" }).click();
-        await dialog.getByText("This session uses compatible:local.").waitFor();
+        await desktop.keyboard.press("Escape");
+        await desktop.getByRole("button", { name: "Choose", exact: true }).click();
+        await picker(desktop).getByText("meridian:custom is unavailable on this Hub. Choose another to continue.").waitFor();
+        await shot(desktop, "models-missing");
+        await option(desktop, "local").click();
+        await modelOf(desktop, "local").waitFor();
+        await desktop.getByRole("button", { name: "Choose", exact: true }).waitFor({ state: "detached" });
         assert.equal(first.calls.length, 1);
         assert.doesNotMatch(received.join(""), /test-(first|second)-key/);
     } finally {

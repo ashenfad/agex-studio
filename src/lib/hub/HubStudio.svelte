@@ -15,6 +15,7 @@
     import CallAudio from '../CallAudio.svelte'
     import CallButton from '../CallButton.svelte'
     import CallChip from '../CallChip.svelte'
+    import ModelButton from '../ModelButton.svelte'
     import Chat from '../Chat.svelte'
     import { personaCall } from '../persona-call.svelte.js'
     import PersonaPane from '../PersonaPane.svelte'
@@ -37,6 +38,8 @@
     let drawer = $state(false)
     /** The settings tab open, if any. @type {import('./HubSettings.svelte').HubTab | null} */
     let settings = $state(null)
+    /** The session's model is being chosen. */
+    let choosing = $state(false)
     /** What offline use waits for, or empty once it works. */
     let install = $state('Preparing offline access…')
 
@@ -135,14 +138,14 @@
 
 <!-- the roster is read before the copies: wait for both -->
 {#if ready && sync.roster}
-    <Shell title={session?.title ?? hub.name} {mark} calling={call.inHeader} onSettings={() => (settings = session ? 'model' : 'hub')} settingsTitle="Settings: the model, notifications and the Hub" bind:drawer>
+    <Shell title={session?.title ?? hub.name} {mark} calling={call.inHeader} onSettings={() => (settings = 'notify')} settingsTitle="Settings: notifications, keys and the Hub" bind:drawer>
         {#snippet list(onPicked)}<HubSessionList {hub} {onPicked} />{/snippet}
         {#snippet actions()}{#if call.inHeader}<CallChip view={call} />{/if}{/snippet}
         {#if call.expanded}<PersonaPane view={call} />{/if}
         {#if delegate}
             {#key delegate}<Chat session={delegate} />{/key}
         {:else if session}
-            <SessionPane {session} onSettings={() => (settings = 'model')} call={call.inBar ? callChip : undefined} {extras}>
+            <SessionPane {session} onSettings={() => (choosing = true)} call={call.inBar ? callChip : undefined} {extras}>
                 {#snippet asks()}
                     {#if session.remote?.capabilities.includes('approvals')}<SiteApproval hub={session.remote} name={session.name} />{/if}
                 {/snippet}
@@ -177,7 +180,7 @@
 {/if}
 
 {#snippet callChip()}<CallChip bar view={call} />{/snippet}
-{#snippet extras()}<CallButton view={call} source={calls} />{/snippet}
+{#snippet extras()}{#if session}<ModelButton source={session.model} bind:open={choosing} />{/if}<CallButton view={call} source={calls} />{/snippet}
 
 <CallAudio />
 

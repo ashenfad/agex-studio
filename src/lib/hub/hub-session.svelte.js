@@ -6,6 +6,7 @@ import { gathered } from "../notes.js";
 import { sendFailure } from "./contract.js";
 import { HubApp } from "./hub-app.svelte.js";
 import { Spoke } from "./spoke.svelte.js";
+import { SessionModel } from "./session-model.svelte.js";
 import { titleOf } from "./title.js";
 import { uploadProblem } from "./uploads.js";
 
@@ -65,8 +66,6 @@ export class HubSession {
     /** The turn being watched, while its chat shows.
      *  @type {Spoke | null} */
     following = $state.raw(null);
-    /** The session's model isn't one the Hub has now. */
-    modelMissing = $state(false);
 
     /** What the copy here was last read at. An open file follows it. */
     head = $state("");
@@ -100,6 +99,7 @@ export class HubSession {
         this.#hub = hub;
         this.name = name;
         this.#draft = draft;
+        this.model = new SessionModel(this, hub);
     }
 
     get #row() { return this.#hub.sync.roster?.sessions.find((s) => s.name === this.name); }
@@ -135,7 +135,7 @@ export class HubSession {
     get redoHead() { return this.can.undo && this.#undone && this.#undone === this.#copy?.head ? this.#undone : null; }
 
     get busy() { return this.following?.busy ?? false; }
-    get configured() { return !this.modelMissing; }
+    get configured() { return this.model.available; }
     get draft() { return this.#draft.text; }
     set draft(text) { this.#draft.text = text; }
     get attached() { return this.#draft.attached; }
@@ -250,7 +250,7 @@ export class HubSession {
             remote.openSession(this.name).then(() => {
                 if (!active) return;
                 this.#opened = remote;
-                void this.checkModel();
+                this.checkModel();
             }).catch((error) => {
                 if (active) this.#openError = errorText(error);
             });
@@ -293,19 +293,13 @@ export class HubSession {
     async refresh() {
         await this.#hub.sync.bring(this.name);
         await this.load();
-        if (this.modelMissing) void this.checkModel();
+        this.checkModel();
     }
 
-    /** Whether the Hub can still run the session's model. */
-    async checkModel() {
-        const { remote } = this;
-        if (!remote?.capabilities.includes("models")) return;
-        try {
-            const { available } = await remote.modelOptions(this.name);
-            if (remote === this.remote) this.modelMissing = !available;
-        } catch {
-            // A turn says so if it really can't run.
-        }
+    /** What model it runs on now, and whether the Hub still can. */
+    checkModel() {
+        // A turn says so if it really can't run.
+        this.model.refresh().catch((error) => console.warn(`${this.name}: checking its model failed:`, error));
     }
 
     /** A new view of the turn for each connection. @returns {HubView} */
