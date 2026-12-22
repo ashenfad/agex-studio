@@ -30,9 +30,11 @@ export async function readConfig(directory) {
         env = {};
     }
     return {
-        model: env.HUB_MODEL,
-        apiKey: env.OPENAI_API_KEY,
-        baseURL: env.OPENAI_BASE_URL,
+        providers: Object.fromEntries([
+            "HUB_MODEL", "HUB_MODELS", "OPENAI_API_KEY", "OPENAI_BASE_URL",
+            "COMPATIBLE_API_KEY", "COMPATIBLE_BASE_URL", "OPENROUTER_API_KEY",
+            "ANTHROPIC_API_KEY", "MERIDIAN_BASE_URL", "MERIDIAN_API_KEY", "CHATGPT_ENABLED",
+        ].filter(key => Object.hasOwn(env, key)).map(key => [key, env[key]])),
         repo: env.HUB_REPO,
         signalRepo: env.HUB_SIGNAL_REPO,
         signalToken: env.HUB_SIGNAL_TOKEN,
