@@ -6,12 +6,12 @@
 /** A question about the app waiting on the person.
  *  @typedef {{ calls: number, model: boolean, kind?: "allow" | "pause" | "stopped", goOn: () => void, stop: () => void }} CallsQuestion */
 /** What the app needs, waiting on the person: the secrets it declares,
- *  the keys saved, and which of them each has (`granted`, by its name).
- *  `model` is whether it asks for that too, and whether it has it.
+ *  and the names of those it has a key for (`held`). `model` is whether it
+ *  asks for that too, and whether it has it. Its answer is the keys typed,
+ *  by name, or null not to allow it.
  *  @typedef {{
- *   secrets: import("./app-needs.js").SecretNeed[], entries: import("./vault.svelte.js").VaultEntry[], granted: Record<string, string>,
- *   model?: "asked" | "met" | null, hub?: boolean,
- *   answer: (picks: import("./key-fields.js").KeyPicks) => unknown,
+ *   secrets: import("./app-needs.js").SecretNeed[], held: string[], model: "asked" | "met" | null,
+ *   answer: (keys: Record<string, string> | null) => void,
  * }} NeedsQuestion */
 /** The app's data stopped syncing, and why.
  *  @typedef {{ detail: string, save: () => Promise<Uint8Array>, resume: () => Promise<void> }} DataProblem */

@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { replicaSource } from "../src/lib/hub/replica-source.js";
 import { PortHost } from "../src/lib/hub/port-host.js";
@@ -6,7 +7,6 @@ import { HubAppAgent } from "./apps/agent.mjs";
 import { HubCalls } from "./calls.mjs";
 import { HubDatabases } from "./apps/databases.mjs";
 import { createPublicFetch } from "./browser/public-fetch.js";
-import { HubKeys } from "./keys.mjs";
 import { HubPreviews } from "./apps/previews.mjs";
 import { SiteApprovals } from "./approvals.mjs";
 import { HubClock } from "./clock.mjs";
@@ -39,10 +39,10 @@ export async function openRuntime(options) {
         const trash = await Trash.open(options.store);
         const apps = new HubDatabases({ ...options, trash });
         resources.defer(() => apps.close());
-        const keys = new HubKeys(directory);
-        resources.defer(() => keys.close());
+        // The Hub kept the owner's keys for services here once.
+        rmSync(join(directory, "keys.sqlite"), { force: true });
         const network = options.network ?? createPublicFetch();
-        const approvals = new SiteApprovals(keys);
+        const approvals = new SiteApprovals();
         // World checks this again after claiming a run, so one on its way
         // when its session goes to the trash doesn't start.
         const hold = (name, spec) => trash.has(name) ? "This session is in the trash" : holds.hold(name, spec);
@@ -56,10 +56,10 @@ export async function openRuntime(options) {
             modelFor: modelFor ?? (() => model), modelOf: name => choices?.modelOptions(name).current ?? "",
         });
         const calls = new HubCalls({ phonicKey: options.phonicKey, openaiKey: options.openaiKey, nuanceKey: options.nuanceKey, fetch: options.fetch });
-        const studio = await openSessions({ ...options, calls, network, keys, router: options.registry?.router ?? options.router, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash });
+        const studio = await openSessions({ ...options, calls, network, router: options.registry?.router ?? options.router, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash });
         resources.defer(() => studio.close());
         resources.defer(() => approvals.close());
-        const previews = new HubPreviews({ apps, agent, keys, network, studio, store: options.store, identity: options.identity });
+        const previews = new HubPreviews({ apps, agent, studio, store: options.store, identity: options.identity });
         resources.defer(() => previews.close());
 
         let live = [];
@@ -82,7 +82,7 @@ export async function openRuntime(options) {
         });
         resources.defer(() => clock.close());
         const { manage, close } = manageSessions({
-            store: options.store, studio, trash, apps, previews, holds, approvals, keys, clock, choices, budgets,
+            store: options.store, studio, trash, apps, previews, holds, approvals, clock, choices, budgets,
         });
         resources.defer(close);
         const controls = {
@@ -90,10 +90,6 @@ export async function openRuntime(options) {
             ...approvals.controls,
         };
         const config = {
-            keys: async () => keys.overview(),
-            removeKey: async id => keys.remove(id),
-            revokeKey: async (name, who, secret) => keys.revoke(name, who, secret),
-            giveKey: approvals.controls.giveKey,
             variables: studio.variables,
             setVariables: studio.setVariables,
         };

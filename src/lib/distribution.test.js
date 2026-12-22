@@ -15,7 +15,7 @@ vi.mock("./gist.js", () => ({ fetchGistBundle: async () => {}, latestRevision: a
 vi.mock("./snapshot.js", () => ({ snapshotBranch: async () => {} }));
 vi.mock("./store.js", () => ({ PLANE: "studio", metaOf: async () => ({}), newName: () => "s-new", openStore: async () => ({}) }));
 vi.mock("./studio.svelte.js", async () => {
-    const { appKeyOf } = await import("./vault.svelte.js");
+    const { appKeyOf } = await import("./grants.svelte.js");
     return {
         studio: {
             sessions,
@@ -32,37 +32,30 @@ vi.mock("./studio.svelte.js", async () => {
 });
 
 const { distribution } = await import("./distribution.svelte.js");
-const { vault } = await import("./vault.svelte.js");
+const { grants } = await import("./grants.svelte.js");
 
-const need = { name: "STRIPE_KEY", origins: ["https://api.stripe.com"] };
 const gist = { owner: "ada", id: "g1", slug: "prices", revision: "r1", pinned: false };
 
 describe("an import opened again from its gist", () => {
     beforeEach(() => {
         sessions.length = 0;
-        for (const e of [...vault.entries]) vault.remove(e.id);
-        for (const app of Object.keys(vault.grants)) vault.revoke(app);
+        for (const app of Object.keys(grants.models)) grants.revokeModel(app);
     });
 
     it("takes its grants to the app it now is", async () => {
         sessions.push({ name: "s-1", title: "Prices", source: { head: "h1" } });
-        const id = vault.add({ label: "Stripe", value: "sk_test_fake_1", origins: ["https://api.stripe.com"] });
-        vault.grant("bundle:h1", need, id);
+        grants.allowModel("bundle:h1");
 
         const out = await distribution.importBundle(new Uint8Array(), { gist });
         expect(out).toEqual({ name: "s-1", existing: true });
-        expect(vault.grantsOf("gist:ada/g1")).toEqual({ STRIPE_KEY: id });
-        expect(vault.valueFor("gist:ada/g1", need)).toBe("sk_test_fake_1");
         // nothing left behind to come back on a later import of the bundle
-        expect(vault.grantsOf("bundle:h1")).toEqual({});
+        expect(grants.models).toEqual({ "gist:ada/g1": true });
     });
 
     it("leaves the bundle's grants to another copy that is still the bundle", async () => {
         sessions.push({ name: "s-1", title: "Prices", source: { head: "h1" } }, { name: "s-2", title: "Prices", source: { head: "h1" } });
-        const id = vault.add({ label: "Stripe", value: "sk_test_fake_2", origins: ["https://api.stripe.com"] });
-        vault.grant("bundle:h1", need, id);
+        grants.allowModel("bundle:h1");
         await distribution.importBundle(new Uint8Array(), { gist });
-        expect(vault.grantsOf("gist:ada/g1")).toEqual({ STRIPE_KEY: id });
-        expect(vault.grantsOf("bundle:h1")).toEqual({ STRIPE_KEY: id });
+        expect(grants.models).toEqual({ "gist:ada/g1": true, "bundle:h1": true });
     });
 });

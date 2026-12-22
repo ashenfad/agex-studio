@@ -2,14 +2,13 @@
     import { onMount } from "svelte";
     import AskCard from "../AskCard.svelte";
     import ConfirmRequest from "../ConfirmRequest.svelte";
-    import KeyRequest from "../KeyRequest.svelte";
     import { errorText } from "../errors.js";
 
     // A fresh component per live view. The Hub owns the question and
     // checks its ID again when another Spoke might already have answered.
     /** @type {{ hub: import("./remote.js").RemoteHub, name: string }} */
     let { hub, name } = $props();
-    /** @type {{id: string, kind: string, hostOnly: boolean, domains?: string[], why?: string, step?: string, title?: string, url?: string, secret?: string, origins?: string[], entries?: import("./port-host.js").KeyEntry[]} | null} */
+    /** @type {{id: string, kind: string, hostOnly: boolean, domains?: string[], why?: string, step?: string, title?: string, url?: string} | null} */
     let question = $state.raw(null);
     let pending = $state(false);
     let problem = $state("");
@@ -43,21 +42,6 @@
             clearTimeout(timer);
         };
     });
-
-    /** Give the key asked for. A refusal is the card's to show, with what
-     *  was typed still in it.
-     *  @param {string} id @param {import("../key-fields.js").KeyPick} pick */
-    async function give(id, pick) {
-        if (pending || id !== question?.id) return;
-        decision++;
-        pending = true;
-        try {
-            await hub.giveKey(name, id, pick);
-            question = null;
-        } finally {
-            pending = false;
-        }
-    }
 
     /** @param {string} id @param {boolean} allowed */
     async function answer(id, allowed) {
@@ -95,11 +79,6 @@
         {@const { id, step, title = "", url } = question}
         {#key id}
             <ConfirmRequest question={{ step, title, url }} hub disabled={pending} onanswer={(yes) => answer(id, yes)} />
-        {/key}
-    {:else if question.kind === "key" && question.hostOnly === false && question.secret && question.origins?.length && hub.capabilities.includes("config")}
-        {@const { id, secret, origins, why = "", entries = [] } = question}
-        {#key id}
-            <KeyRequest question={{ name: secret, origins, why }} {entries} hub onGive={(pick) => give(id, pick)} onDecline={() => answer(id, false)} />
         {/key}
     {:else}
         <p class="note">A question needs attention at the Hub.</p>

@@ -102,13 +102,12 @@ permission. See [Sessions](#sessions).
 your own, to use them on another device (see [Sessions](#sessions));
 **Publishing** shares a session as a link (see [Sharing](#sharing)).
 
-**Keys** manages keys for apps and session agents, plus model and
-browser access. Keys are stored in this browser and used only with
-their allowed origins.
-
 **Calls** holds the keys voice calls need. See [Voice calls](#calls).
 
-Use **Save changes** to apply preferences. Key and access changes,
+**Browser** shows whether the [extension](#browser) is connected and
+which sites and tabs your agents may use.
+
+Use **Save changes** to apply preferences. Access changes,
 helper pairing, and GitHub sync connections apply immediately.
 
 > [!NOTE]

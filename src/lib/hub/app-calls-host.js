@@ -5,7 +5,7 @@ import { installedAppKey } from "./app-calls.js";
 /**
  * Serve a dedicated trusted port for one published revision. The Hub
  * chooses the owning session (for metering and rate limits), checks its
- * vault on every call and only prompts if a host UI can take the answer.
+ * grants on every call and only prompts if a host UI can take the answer.
  * Closing the port revokes this route and cancels outstanding work.
  *
  * @param {MessagePort} port

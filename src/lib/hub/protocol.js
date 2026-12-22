@@ -1,5 +1,4 @@
 import { isCallRecord } from "../call-record.js";
-import { isKeyPick } from "../key-fields.js";
 import { isUpload, isUploadPart } from "./uploads.js";
 
 /**
@@ -101,12 +100,6 @@ const operations = {
     delegateRuns: ["activity", 1, false],
     delegateFile: ["activity", 2, false],
     watchDelegate: ["activity", 1, false],
-    keys: ["config", 0, false],
-    removeKey: ["config", 1, true],
-    revokeKey: ["config", 2, true],
-    // It can hold a key, which the request ledger mustn't, and a question
-    // is answered once whether or not the reply is lost.
-    giveKey: ["config", 2, false],
     variables: ["config", 0, false],
     setVariables: ["config", 1, true],
     uploadPart: ["edits", 2, false],
@@ -127,7 +120,7 @@ const operations = {
 };
 
 /** About the Hub rather than one session. */
-const GLOBAL = ["listSessions", "modelList", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash", "keys", "removeKey", "callToken", "callServices", "phonicVoices", "nuanceToken", "liveAnswer"];
+const GLOBAL = ["listSessions", "modelList", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash", "callToken", "callServices", "phonicVoices", "nuanceToken", "liveAnswer"];
 
 /** @param {unknown} name */
 const sessionName = (name) => identifier(name) && !/[.@/]/.test(name);
@@ -159,9 +152,7 @@ export function checkCall(peer, call) {
     if (method === "appPort" && args[0] !== "" && !/^db-[a-f0-9]{16}$/.test(args[0])) throw new Error("Invalid database");
     if (["delegateRuns", "delegateFile", "watchDelegate"].includes(method) && !delegateOf(name, args[0])) throw new Error("Invalid delegate");
     if ((method === "uploadPart" || method === "importFiles") && !identifier(args[0])) throw new Error("Invalid upload ID");
-    if (method === "giveKey") {
-        if (!identifier(args[0]) || !isKeyPick(args[1])) throw new Error("invalid choice of key");
-    } else if (method === "setVariables") {
+    if (method === "setVariables") {
         if (args[0] === null || typeof args[0] !== "object" || Array.isArray(args[0])
             || !Object.values(args[0]).every((value) => value === null || typeof value === "string")) throw new Error("invalid variables");
     } else if (method === "uploadPart") {

@@ -164,8 +164,7 @@ The same calls, two ways (`browser.js` serves both):
 Each ask is a card in the chat, under the live turn, from the
 session's one queue (`asks.svelte.js`): one open at a time, whatever
 its kind, "Not now" a result rather than an error so the turn goes on,
-and the turn ending takes it back. `request_secret`'s key card was the
-first; the browser adds:
+and the turn ending takes it back:
 
 | Card | The agent asks | The person answers |
 |---|---|---|
@@ -175,8 +174,8 @@ first; the browser adds:
 | go-on | after the debugging bar's Cancel, to work in tabs again | let it go on, or keep it stopped |
 | share (the person's own, from the toolbar) | which session takes the tab | a session, read only or to act in, or not now |
 
-- **Only the session's own agent asks.** A delegate is refused, as with
-  keys: it stops and answers with its blocker (its tab, what it had
+- **Only the session's own agent asks.** A delegate is refused:
+  it stops and answers with its blocker (its tab, what it had
   done), the agent asks the person, then resumes it (`ws-sessions ask
   --resume NAME …`) with its conversation kept. Code reports a blocked site
   and the agent reruns it once the person has cleared it; a clearance
@@ -187,13 +186,13 @@ first; the browser adds:
 
 ## Grants and holds
 
-- **Site access is a grant per session, by domain**, kept in the vault
-  under `agent:<session>` as an agent's keys are: listed in settings
+- **Site access is a grant per session, by domain**, kept in
+  `grants.svelte.js` under `agent:<session>`: listed in settings
   with a revoke, copied by a fork, held by a delegate through its top
   session. A domain covers its subdomains (`marriott.com` covers
   `www.marriott.com`, where most sites redirect). `site-sync.js` gives
-  each session's grants to the extension (`session`) whenever the vault
-  changes and each time the port opens; a session whose grants went is
+  each session's grants to the extension (`session`) whenever the grants
+  change and each time the port opens; a session whose grants went is
   sent none, so its tabs are held to nothing at once.
 - **A page already there when its grant goes is refused too.** Rules
   hold the loads to come, not the page a tab shows, so every read and
@@ -346,7 +345,7 @@ then the store's, the download's, the package's and the dev build's.
 ## Not built
 
 - **A reload while a card waits** leaves the run with a tool call and
-  no result, as `request_secret` does: whether agex-ts should keep the
+  no result: whether agex-ts should keep the
   waiting call with the run, so a resume asks again.
 - **Many `confirm` cards** (twenty, say) shown so they stay readable.
 - **Firefox and Safari.** `externally_connectable` is Chrome's; the

@@ -86,12 +86,7 @@ try {
         await settleFork(ws, { title: name, createdAt: 1, updatedAt: 1 }, source, "test");
         await ws.close();
     }
-    const keyed = [];
-    const network = async (url, init) => {
-        keyed.push(new Headers(init.headers).get("authorization"));
-        return Response.json({ price: 12 });
-    };
-    const runtime = await openRuntime({ ...storage, model, runner, network, browser: { tools: () => [] } });
+    const runtime = await openRuntime({ ...storage, model, runner, browser: { tools: () => [] } });
     resources.defer(() => runtime.close());
     const data = await runtime.apps.database("home");
     await data.query("CREATE TABLE notes (id INTEGER PRIMARY KEY NOT NULL, text TEXT)");
@@ -152,7 +147,6 @@ try {
     async function connect() {
         if (await button("Settings").count()) {
             await button("Settings").click();
-            await page.getByRole("tab", { name: "Hub" }).click();
         }
         const form = page.locator("details", { has: page.getByLabel("Hub URL") });
         if (!await form.evaluate(element => element.open)) await form.locator("summary").click();
@@ -195,7 +189,6 @@ try {
     await click("tell");
     await out("Shown: false");
     await button("Settings").click();
-    await page.getByRole("tab", { name: "Notifications" }).click();
     await page.getByLabel(/Notify me when/).check();
     await page.keyboard.press("Escape");
     // A click as the dialog closes can miss on a busy machine.
@@ -216,17 +209,9 @@ try {
     await click("task");
     await out("Task: 42");
 
-    // A request with a key, asked for once and sent by the Hub.
+    // A Hub has no keys for an app's requests.
     await click("price");
-    await page.getByText("This app needs…").waitFor();
-    await page.getByLabel("Key", { exact: true }).fill("sk_shop_fake");
-    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace(".png", "-key.png") });
-    await button("Allow").click();
-    await out("Price: 12");
-    await click("price");
-    await until(async () => keyed.length === 2, "The second request never went");
-    await out("Price: 12");
-    assert.deepEqual(keyed, ["Bearer sk_shop_fake", "Bearer sk_shop_fake"]);
+    await out("Failed: agex.fetch: this app is on a Hub, which keeps no keys for services");
 
     // A chart and a table made in code show in the reply.
     await page.getByLabel("Message", { exact: true }).fill("Plot it");
@@ -338,7 +323,6 @@ try {
     await click("add");
     await out("Added");
     await button("Settings").click();
-    await page.getByRole("tab", { name: "Hub" }).click();
     await button("Forget Hub…").click();
     await page.getByText(/changes the Hub doesn’t have yet/).waitFor();
     await button("Forget Hub").click();

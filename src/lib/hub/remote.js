@@ -427,15 +427,6 @@ export class RemoteHub {
         };
     }
 
-    /** The owner's keys on the Hub, and what may use each. @returns {ReturnType<Config["keys"]>} */
-    keys() { return this.#call("keys", ""); }
-    /** @param {string} key @param {string} [id] @returns {ReturnType<Config["removeKey"]>} */
-    removeKey(key, id = crypto.randomUUID()) { return this.#call("removeKey", "", [key], id); }
-    /** @param {string} name @param {"agent" | "app"} who @param {string} secret @param {string} [id] @returns {ReturnType<Config["revokeKey"]>} */
-    revokeKey(name, who, secret, id = crypto.randomUUID()) { return this.#call("revokeKey", name, [who, secret], id); }
-    /** Answer question `question` for a key with one.
-     * @param {string} name @param {string} question @param {import("../key-fields.js").KeyPick} pick @returns {ReturnType<Config["giveKey"]>} */
-    giveKey(name, question, pick) { return this.#call("giveKey", name, [question, pick]); }
     /** @param {string} name @returns {ReturnType<Config["variables"]>} */
     variables(name) { return this.#call("variables", name); }
     /** @param {string} name @param {Record<string, string | null>} changes @param {string} [id] @returns {ReturnType<Config["setVariables"]>} */

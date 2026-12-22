@@ -12,7 +12,7 @@
  * A session of the person's own calls at once; one opened from
  * elsewhere (a bundle, a published link) asks first, since it is
  * someone else's code spending the viewer's key (`app-needs-ask.svelte.js`,
- * whose answer the vault keeps). What the calls cost
+ * whose answer is kept). What the calls cost
  * goes on the session's meter (`app-meter.js`), which the preview
  * shows, and its limiter pauses an app that calls too often, until the
  * person says whether to go on.

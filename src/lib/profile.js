@@ -16,8 +16,7 @@ import { scheduleHold } from "./schedules.js";
 import { scriptedNow } from "./scripted.js";
 import { getSettings } from "./settings.js";
 import { SKILLS } from "./skills/index.js";
-import { liveVariables, withoutKeys } from "./variables.js";
-import { vault } from "./vault.svelte.js";
+import { liveVariables } from "./variables.js";
 import { webHost } from "./web.js";
 import { browser } from "./browser.js";
 import { browserHost } from "./browser-host.js";
@@ -90,7 +89,7 @@ const agentFetch = (input, init) => fetch(input, { ...init, credentials: "omit" 
  * and `agex` for tasks the agent's code defines); `esbuild`, `curl`,
  * `ws-git`, `ws-ps`, `ws-at` and `ws-cron` in the terminal; and the studio's
  * skills (`skills/`: a directory each), mounted read-only under
- * /workspace/skills. A session's secrets are its own (`profileFor`).
+ * /workspace/skills. A session's variables are its own (`profileFor`).
  */
 export const PROFILE = {
     code: {
@@ -111,19 +110,13 @@ export const PROFILE = {
 };
 
 /**
- * The profile session `name`'s world opens with: `PROFILE`, and the
- * keys its agent has (`vault.agentSecrets`) and its variables
- * (`variables.js`), read at each use, so one granted, revoked or set
- * while it is open counts from the next tool call. A key under a
- * variable's name wins: the variable is left out. Its delegates, opened
- * with its settings, have the same.
+ * The profile session `name`'s world opens with: `PROFILE`, and
+ * its variables (`variables.js`), read at each use, so one set while it is
+ * open counts from the next tool call. Its delegates, opened with its
+ * settings, have the same.
  *
  * @param {string} name
  */
 export function profileFor(name) {
-    return {
-        ...PROFILE,
-        secrets: () => vault.agentSecrets(name),
-        variables: () => withoutKeys(liveVariables(name), vault.agentSecrets(name)),
-    };
+    return { ...PROFILE, variables: () => liveVariables(name) };
 }

@@ -36,8 +36,7 @@
     let ready = $state(false)
     let problem = $state('')
     let drawer = $state(false)
-    /** The settings tab open, if any. @type {import('./HubSettings.svelte').HubTab | null} */
-    let settings = $state(null)
+    let settings = $state(false)
     /** The session's model is being chosen. */
     let choosing = $state(false)
     /** What offline use waits for, or empty once it works. */
@@ -78,7 +77,7 @@
     })
 
     const mark = $derived.by(() => {
-        const act = () => { settings = 'hub' }
+        const act = () => { settings = true }
         if (link.problem) return { glyph: '⚠', title: link.problem, act }
         if (sync.problem) return { glyph: '⚠', title: sync.problem }
         if (!link.ready || link.online) return null
@@ -138,7 +137,7 @@
 
 <!-- the roster is read before the copies: wait for both -->
 {#if ready && sync.roster}
-    <Shell title={session?.title ?? hub.name} {mark} calling={call.inHeader} onSettings={() => (settings = 'notify')} settingsTitle="Settings: notifications, keys and the Hub" bind:drawer>
+    <Shell title={session?.title ?? hub.name} {mark} calling={call.inHeader} onSettings={() => (settings = true)} settingsTitle="Settings: notifications and the Hub" bind:drawer>
         {#snippet list(onPicked)}<HubSessionList {hub} {onPicked} />{/snippet}
         {#snippet actions()}{#if call.inHeader}<CallChip view={call} />{/if}{/snippet}
         {#if call.expanded}<PersonaPane view={call} />{/if}
@@ -157,7 +156,7 @@
             </div>
         {/if}
     </Shell>
-    {#if settings}<HubSettings {link} {hub} {install} bind:tab={settings} onClose={() => (settings = null)} />{/if}
+    {#if settings}<HubSettings {link} {hub} {install} onClose={() => (settings = false)} />{/if}
 {:else if ready && link.ready && !sync.roster}
     <div class="landing">
         <main>

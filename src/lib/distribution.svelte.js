@@ -14,7 +14,7 @@ import { getSettings } from "./settings.js";
 import { snapshotBranch } from "./snapshot.js";
 import { PLANE, metaOf, newName, openStore } from "./store.js";
 import { studio } from "./studio.svelte.js";
-import { appKeyOf, vault } from "./vault.svelte.js";
+import { appKeyOf, grants } from "./grants.svelte.js";
 
 /** @typedef {import("./store.js").SessionSource} SessionSource */
 
@@ -74,8 +74,8 @@ class Distribution {
         // from its gist): its grants go with it
         const after = this.studio.appKey(name);
         if (after !== before) {
-            vault.copyGrants(before, after);
-            if (!this.studio.sessions.some((s) => appKeyOf(s) === before)) vault.forgetApp(before);
+            grants.copyApp(before, after);
+            if (!this.studio.sessions.some((s) => appKeyOf(s) === before)) grants.revokeModel(before);
         }
     }
 

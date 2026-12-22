@@ -18,7 +18,7 @@ async function open(steps, options) {
     const store = await Store.open(new Memory());
     await (await store.open("home")).close();
     const model = new ScriptedProvider(steps);
-    const studio = await openSessions({ store, model, runner, ledger, keys: { agentSecrets: () => ({}) }, ...options });
+    const studio = await openSessions({ store, model, runner, ledger, ...options });
     onTestFinished(async () => {
         await studio.close();
         ledger.close();

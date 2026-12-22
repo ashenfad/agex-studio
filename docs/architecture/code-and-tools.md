@@ -21,7 +21,6 @@ A turn's tools come from the world (`worldTools`, inside agex-ts's
 | `run_ts` | run TypeScript in the kernel (below) |
 | `sessions` | delegate: ask, list, result, cancel, keep, resume, published (see [agent-loop.md](agent-loop.md)) |
 | `test_app` | act on the app in a browser (see [app-preview.md](app-preview.md)) |
-| `request_secret` | ask the person for a key, granted to the session's agent by name (see Keys below) |
 | `browser` | work in the session's browser tabs, through the studio's extension, while it's here (see [browser.md](browser.md)) |
 | `request_sites` | ask the person for sites the session's tabs may open (see [browser.md](browser.md)) |
 | `set_variables` | set or remove the session's variables, configuration anyone may read (see Variables below) |
@@ -140,39 +139,11 @@ them. Delegates inherit the profile, so they have them too.
 
 ## Keys
 
-A session's world is opened with `profileFor(name)`: `PROFILE` and a
-`secrets` function, which the world calls at each use (a request, the
-shell's environment, the tools' descriptions), so a key granted or
-revoked while the session is open counts from the next tool call. It
-returns `vault.agentSecrets(name)` (`vault.svelte.js`): each vault
-entry made available to the person's agents, by its name for agents,
-to its own origins; then the session's agent's grants (`agent:<name>`),
-each to the origins the person approved, in place of one made
-available under the same name. The agent sees names, never values: the
-world fills `$NAME` and `secret('NAME')` in at a request to those
-origins, and replaces an echo with the reference.
-
-A fork's agent starts with its parent's agent's grants (`#copyApp`),
-and the fork is opened again with its own profile, since a world's
-fork opens with its parent's settings. A delegate opens with its top
-session's settings, so it has that session's keys, and its grants are
-the top session's (`agentKeyOf`). Removing a session forgets its
-agent's grants; removing a delegate leaves its top session's. An
-agent's grants are apart from its app's (`session:<name>`), so granting
-one gives the other nothing.
-
-**`request_secret`** (`request-secret.js`): the agent asks for a key by
-`name`, `origins` and `why`. One it has already for those origins is
-answered at once. Otherwise the question shows under the turn
-(`KeyRequest.svelte`, its state in `key-requests.svelte.js`): the
-vault's entries that cover the origins, or a new key, which goes into
-the vault (`KeyChoice.svelte`, shared with an app's "This app needs…"
-panel). Give it grants the entry to the session's agent for the origins
-asked (`vault.grantAgent`), and the tool's result names the secret and
-how to use it; Not now answers so the turn goes on; the turn ending
-takes the question back. A delegate's call is refused, telling it to
-say in its answer which key it needs, so the session that asked it can
-ask the person.
+An agent has no keys for services, in local Studio or on a Hub, and no
+way to ask for one; its primer says so. An app in local Studio can
+declare the keys it needs, which whoever uses it types (see
+[app-preview.md](app-preview.md)). Keys that older versions kept in the
+browser are deleted when `grants.svelte.js` loads.
 
 ## Variables
 
@@ -180,7 +151,7 @@ A session's variables (`variables.js`) are configuration anyone may
 read: a service's URL, a public key. They are kept on its plane under
 `variables`, so a checkout rewinds them, a fork copies them and a
 bundle or a publish carries them. `profileFor(name)` gives the world a
-`variables` function beside `secrets`, read at each use (`env.NAME` in
+`variables` function, read at each use (`env.NAME` in
 code, `$NAME` in the shell, the tools' descriptions): a top session's,
 as `ChatSession.reload` last read them or `setVariables` set them, and
 a delegate its top session's.
@@ -189,14 +160,11 @@ The person sets them in the session dialog's Variables section
 (`SessionDialog.svelte`), the agent with `set_variables`
 (`set-variables.js`), without asking, since they are public. A
 delegate's `set_variables` is refused, telling it to say in its answer
-which to set, as `request_secret` does. Both go through
+which to set. Both go through
 `setVariables(changes)`, which sets or removes them (a value sets, null
 removes), checked first: names as the world takes them, values strings
-of 4 KB at most, 64 at most. A name is a key or a variable, not both:
-it refuses a name the session's agent has as a key or the app declares
-as a secret (`app/agex.json`), and `request_secret` refuses a
-variable's name. A key made available to agents later under a
-variable's name wins, and the variable is left out of the world. A
+of 4 KB at most, 64 at most. A name is a secret or a variable, not both: it refuses a
+name the app declares as a secret (`app/agex.json`). A
 change is committed at once (`studio.variables`), a turn running or
 not, and the studio told, so sync takes it. A record read from the
 plane (a bundle's, a gist's, a sync's) is held to the same limits.

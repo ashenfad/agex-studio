@@ -19,16 +19,9 @@ import { workspaceActions } from "./workspace.js";
  *   chooseModel(name: string, spec: string, revision: string): ModelOptions | Promise<ModelOptions>,
  *   modelList?(provider: string): Promise<CatalogModel[]>
  * }} Models */
-/** The owner's keys on the Hub, without their values, and sessions'
- * variables. `giveKey` answers an agent's question for one.
- * @typedef {{ id: string, label: string, origins: string[] }} KeyEntry
- * @typedef {{ session: string, who: "agent" | "app", name: string, origins: string[] }} KeyGrant
+/** Sessions' variables.
  * @typedef {{
- *   keys(): Promise<(KeyEntry & { grants: KeyGrant[] })[]>,
- *   removeKey(id: string): Promise<void>,
- *   revokeKey(name: string, who: "agent" | "app", secret: string): Promise<void>,
- *   giveKey(name: string, id: string, pick: import("../key-fields.js").KeyPick): Promise<null>,
- *   variables(name: string): Promise<{ values: Record<string, string>, hidden: string[] }>,
+ *   variables(name: string): Promise<{ values: Record<string, string> }>,
  *   setVariables(name: string, changes: Record<string, string | null>): Promise<void>
  * }} Config */
 /** Whole sessions, open on this port or not.
@@ -337,10 +330,6 @@ export class PortHost {
             case "trashSession": return async () => manage.trashSession(name);
             case "restoreSession": return async () => manage.restoreSession(name);
             case "emptyTrash": return async () => manage.emptyTrash(a);
-            case "keys": return async () => config.keys();
-            case "removeKey": return async () => config.removeKey(a);
-            case "revokeKey": return async () => config.revokeKey(name, a, b);
-            case "giveKey": return async () => config.giveKey(name, a, b);
             case "variables": return async () => config.variables(name);
             case "setVariables": return async () => config.setVariables(name, a);
             case "callToken": return async () => this.#calls.token();

@@ -1,7 +1,6 @@
 /**
- * What a session's agent asks the person, in the chat: a key
- * (`request_secret`), sites to open (`request_sites`), and the cards to
- * come. Each is an ask of a `kind`, with its fields and its `answer`,
+ * What a session's agent asks the person, in the chat: sites to open
+ * (`request_sites`), a step to confirm, and the like. Each is an ask of a `kind`, with its fields and its `answer`,
  * shown under the live turn by the card for its kind.
  *
  * One ask is open at a time for each session, whatever its kind: the
@@ -14,7 +13,6 @@ import { Questions } from "./questions.js";
 
 /** How the refusal of a second ask names the one waiting. */
 const KIND_NAMES = /** @type {Record<string, string>} */ ({
-    key: "a key request",
     sites: "a request for sites",
     confirm: "a step to confirm",
     handoff: "a handoff",

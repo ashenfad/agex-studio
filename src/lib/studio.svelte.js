@@ -17,7 +17,7 @@ import { snapshotBranch } from "./snapshot.js";
 import { onScreen } from "./status.js";
 import { PLANE, metaOf, newName, openStore, settleFork } from "./store.js";
 import { forgetLiveVariables } from "./variables.js";
-import { appKeyOf, vault } from "./vault.svelte.js";
+import { appKeyOf, grants } from "./grants.svelte.js";
 import { errorText } from "./errors.js";
 import { browserExtension } from "./browser-extension.svelte.js";
 import { watchSites } from "./site-sync.js";
@@ -142,7 +142,7 @@ export class Studio {
     async init({ empty = false } = {}) {
         const sessions = await this.hub.listSessions();
         // the agents' sites, kept given to the browser extension
-        this.#sites ??= watchSites({ vault, extension: browserExtension, titleOf: (name) => this.sessions.find((s) => s.name === name)?.title || "Your agent" });
+        this.#sites ??= watchSites({ grants, extension: browserExtension, titleOf: (name) => this.sessions.find((s) => s.name === name)?.title || "Your agent" });
         // and the tabs the person shares from its toolbar, taken as they come
         this.#watchingShares ??= this.#watchShares();
         const last = readLocal(CURRENT_KEY);
@@ -285,19 +285,19 @@ export class Studio {
         return false;
     }
 
-    /** Who session `name`'s app is to the vault's grants (see
+    /** Who session `name`'s app is to the person's grants (see
      *  `appKeyOf`), as the list knows it. @param {string} name */
     appKey(name) {
         return appKeyOf(this.sessions.find((s) => s.name === name) ?? { name });
     }
 
     /** A fork's app starts as its parent's (its saved data, and its
-     *  grants to the vault's keys), and its agent with its parent's
-     *  agent's grants. @param {string} from @param {string} to */
+     *  use of the model), and its agent with its parent's agent's
+     *  sites. @param {string} from @param {string} to */
     #copyApp(from, to) {
         copyAppStorage(from, to);
-        vault.copyGrants(this.appKey(from), appKeyOf({ name: to }));
-        vault.copyAgentGrants(from, to);
+        grants.copyApp(this.appKey(from), appKeyOf({ name: to }));
+        grants.copySites(from, to);
     }
 
     /** The session `name`, if this page has it open. @param {string} name */
@@ -639,8 +639,8 @@ export class Studio {
         await this.refresh();
         // its grants go, unless another session is the same app (another
         // copy of one gist, say); its agent's go with it
-        if (!this.sessions.some((s) => appKeyOf(s) === appKey)) vault.forgetApp(appKey);
-        vault.forgetAgent(name);
+        if (!this.sessions.some((s) => appKeyOf(s) === appKey)) grants.revokeModel(appKey);
+        grants.forgetAgent(name);
         forgetLiveVariables(name);
         forgetAllowance(name);
         // the session looked at goes, or a delegate's below it

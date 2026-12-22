@@ -162,7 +162,6 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await desktop.getByText("Second answer", { exact: true }).waitFor();
         await writeFile(join(directory, ".env"),
             "HUB_MODEL=compatible:local\nCOMPATIBLE_BASE_URL=" + first.url + "/v1");
-        await dialog.getByRole("tab", { name: "Hub" }).click();
         await connect(desktop, await start());
         await dialog.getByText("Connected", { exact: true }).waitFor();
         await desktop.keyboard.press("Escape");

@@ -254,7 +254,6 @@ const DOING = {
     sessions: "handing part of the work to a helper",
     browser: "working in a browser tab",
     set_variables: "changing the app's settings",
-    request_secret: "waiting for a key, asked for on screen",
 };
 
 /** @param {unknown} path */

@@ -124,7 +124,7 @@ export class HubCalls {
                 },
             },
             // Sites are allowed on screen here: the Hub can't take one back.
-            sites: async () => ({ open: () => undefined, answer() {}, vault: { revokeSites() {} } }),
+            sites: async () => ({ open: () => undefined, answer() {}, grants: { revokeSites() {} } }),
             approvals: () => false,
         };
     }

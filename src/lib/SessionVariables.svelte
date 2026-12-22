@@ -6,15 +6,12 @@
 
     /** @type {{
      *   variables: Record<string, string>,
-     *   hidden: Set<string>,
      *   open?: boolean,
-     *   keysAt?: string,
      *   disabled?: boolean,
      *   onChange: (changes: Record<string, string | null>) => Promise<string[] | null>,
-     * }} `hidden`: the names its agent has as keys, left out of its world.
-     *    `onChange` gives what's wrong with a change, a line each, or null
+     * }} `onChange` gives what's wrong with a change, a line each, or null
      *    when it couldn't be tried. */
-    let { variables, hidden, open = $bindable(false), keysAt = 'in Settings, under Keys', disabled = false, onChange } = $props()
+    let { variables, open = $bindable(false), disabled = false, onChange } = $props()
 
     /** Values being edited, by name. @type {Record<string, string>} */
     let edits = $state({})
@@ -61,7 +58,7 @@
     <div class="body">
         <p class="hint">
             Configuration anyone may read, like a service's URL: the app has them as <code>window.env</code>, the agent as <code>env</code>. They go with the session when
-            it's shared or published, so a secret never goes here: an API token or password belongs {keysAt}. A key made to be public (an anon key) is fine.
+            it's shared or published, so an API token or password never goes here. A key made to be public (an anon key) is fine.
         </p>
         {#if Object.keys(variables).length > 0}
             <ul class="variables">
@@ -78,7 +75,6 @@
                             onblur={() => saveEdit(n)}
                         />
                         <button {disabled} onclick={() => change({ [n]: null })} aria-label="Remove {n}">Remove</button>
-                        {#if hidden.has(n)}<small>Hidden from the agent: one of its keys has this name.</small>{/if}
                     </li>
                 {/each}
             </ul>
@@ -134,11 +130,6 @@
         font-size: 0.8rem;
         min-width: 7rem;
         overflow-wrap: anywhere;
-    }
-    .variables small {
-        flex-basis: 100%;
-        font-size: 0.72rem;
-        color: var(--text-muted);
     }
     .row {
         display: flex;

@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Asks } from "./asks.svelte.js";
-import { KeyRequests } from "./key-requests.svelte.js";
 import { checkRequest, requestSitesTool } from "./request-sites.js";
 import { SiteRequests } from "./site-requests.svelte.js";
-import { Vault } from "./vault.svelte.js";
+import { Grants } from "./grants.svelte.js";
 
 beforeEach(() => {
     const items = new Map();
@@ -16,13 +15,13 @@ beforeEach(() => {
 
 const args = { domains: ["marriott.com", "hyatt.com"], why: "to compare hotels in Lisbon for December 3 to 6" };
 
-/** A vault, the page's asks, its requests for sites, and the tool for session s1. */
+/** A grants, the page's asks, its requests for sites, and the tool for session s1. */
 function setup() {
-    const vault = new Vault();
+    const grants = new Grants();
     const asks = new Asks();
-    const requests = new SiteRequests(vault, asks);
-    const tool = requestSitesTool({ name: "s1" }, { vault, requests });
-    return { vault, asks, requests, tool };
+    const requests = new SiteRequests(grants, asks);
+    const tool = requestSitesTool({ name: "s1" }, { grants, requests });
+    return { grants, asks, requests, tool };
 }
 
 /** Wait for the question to open. */
@@ -41,7 +40,7 @@ describe("request_sites's arguments", () => {
 
 describe("request_sites", () => {
     it("grants the sites the person allows to the session's agent", async () => {
-        const { vault, requests, tool } = setup();
+        const { grants, requests, tool } = setup();
         const pending = tool.call(args);
         await opened();
         expect(requests.open("s1")).toMatchObject({ kind: "sites", ...args });
@@ -49,32 +48,32 @@ describe("request_sites", () => {
         const out = await pending;
         expect(out.isError).toBe(false);
         expect(out.text).toBe("The person allowed marriott.com, hyatt.com (each with its subdomains) for this session.");
-        expect(vault.sitesOf("s1")).toEqual(["marriott.com", "hyatt.com"]);
+        expect(grants.sitesOf("s1")).toEqual(["marriott.com", "hyatt.com"]);
     });
 
     it("says which the person left out", async () => {
-        const { vault, requests, tool } = setup();
+        const { grants, requests, tool } = setup();
         const pending = tool.call(args);
         await opened();
         requests.answer("s1", ["hyatt.com", "ihg.com"]); // one never asked for is ignored
         expect((await pending).text).toMatch(/allowed hyatt\.com .* Not marriott\.com: leave those out, or say why you need them\.$/);
-        expect(vault.sitesOf("s1")).toEqual(["hyatt.com"]);
+        expect(grants.sitesOf("s1")).toEqual(["hyatt.com"]);
     });
 
     it("answers Not now as a result, granting nothing", async () => {
-        const { vault, requests, tool } = setup();
+        const { grants, requests, tool } = setup();
         const pending = tool.call(args);
         await opened();
         requests.answer("s1", []);
         const out = await pending;
         expect(out).toMatchObject({ isError: false });
         expect(out.text).toMatch(/^The person chose not to allow marriott\.com, hyatt\.com now/);
-        expect(vault.sitesOf("s1")).toEqual([]);
+        expect(grants.sitesOf("s1")).toEqual([]);
     });
 
     it("asks only for what the agent doesn't have, and not at all when it has them", async () => {
-        const { vault, requests, tool } = setup();
-        vault.grantSites("s1", ["marriott.com"]);
+        const { grants, requests, tool } = setup();
+        grants.grantSites("s1", ["marriott.com"]);
         const pending = tool.call(args);
         await opened();
         expect(requests.open("s1")?.domains).toEqual(["hyatt.com"]);
@@ -83,17 +82,16 @@ describe("request_sites", () => {
         expect(await tool.call({ domains: ["www.hyatt.com", "book.marriott.com"], why: "x" })).toMatchObject({ isError: false, text: "You may open hyatt.com, book.marriott.com already (each with its subdomains)." });
     });
 
-    it("waits its turn behind a key request: one card at a time", async () => {
-        const { vault, asks, tool } = setup();
-        const keys = new KeyRequests(vault, asks);
-        void keys.ask("s1", { name: "K", origins: ["https://api.example.com"], why: "x" }).catch(() => {});
+    it("waits its turn behind another question: one card at a time", async () => {
+        const { asks, tool } = setup();
+        void asks.ask("s1", "handoff", {}).catch(() => {});
         await opened();
-        expect(await tool.call(args)).toEqual({ text: "a key request of this session's is waiting on the person", images: [], isError: true });
+        expect(await tool.call(args)).toEqual({ text: "a handoff of this session's is waiting on the person", images: [], isError: true });
     });
 
     it("refuses a delegate, saying to name the sites in its answer", async () => {
-        const { vault } = setup();
-        const out = await requestSitesTool({ name: "s1.d1", delegate: true }, { vault }).call(args);
+        const { grants } = setup();
+        const out = await requestSitesTool({ name: "s1.d1", delegate: true }, { grants }).call(args);
         expect(out.isError).toBe(true);
         expect(out.text).toMatch(/you need marriott\.com, hyatt\.com opened and why/);
     });

@@ -189,28 +189,25 @@ stopped, the task failed) rejects with a message the app can show.
 An app's model and keys are asked for in one panel in the preview,
 "This app needs…" (`AppNeedsPanel.svelte`), shown the first time a
 call needs something the app hasn't been given. `needsAsk`
-(`app-needs-ask.svelte.js`) opens it and keeps the answer in the vault
-(`vault.svelte.js`), on this device only:
+(`app-needs-ask.svelte.js`) opens it and keeps the answer:
 
 - **The model.** An app from elsewhere is asked before its first task
   or model call (`allowModel`), whether or not `app/agex.json`
-  declares the model; allowing it is a grant to the app (`vault.models`,
-  by app key), kept across pages, revoked in settings (Keys, "Apps
-  allowed your model"). The person's own app uses the model without
-  asking, its line a ✓.
-- **Each key** the app declares: its name, its `why`, and its origins.
-  One already granted shows the entry it uses ("✓ using …"), with
-  Change. One not granted offers the vault's entries whose origins
-  cover the need's ("Use …"), a new key (a label, the key, and origins
-  that must cover the need's; it goes into the vault and is granted),
-  or none. Each says plainly what allowing it grants: the key goes to
-  those origins only, in the declared header, and a service there that
-  echoes keys back could expose it.
+  declares the model; allowing it is a grant to the app
+  (`grants.models` in `grants.svelte.js`, by app key), kept on this
+  device across pages and revoked in settings (Model, "Apps using your
+  model"). The person's own app uses the model without asking, its line
+  a ✓.
+- **Each key** the app declares: its name, its `why`, its origins, and
+  a field to type it in. It is held in the page's memory for that
+  session alone, for the origins shown, and never stored: a reload asks
+  again. It goes to those origins only, in the declared header, and the
+  panel says a service there that echoes keys back could expose it.
 - **Who sees it.** An app from elsewhere gets everything it declares.
   The person's own app sees the panel only when a key it declares has
-  no grant (`secretFor`, which gives `agex.fetch` a key's value).
-- **Allow** keeps what is chosen: the model, when the panel asks for
-  it, and each key's entry. **Don't allow** refuses the calls waiting.
+  no value yet (`secretFor`, which gives `agex.fetch` one).
+- **Allow** takes what is chosen: the model, when the panel asks for
+  it, and each key typed. **Don't allow** refuses the calls waiting.
   What is turned down (the model, or a key left without one) is refused
   for the rest of the page without asking again; a key refused gives
   its call no value.
@@ -272,17 +269,17 @@ app's `app/agex.json` (`AppPage.needs`): a secret is filled only into
 the header it declares, sent only to its declared origins, over
 `https:`, never to the studio's or the apps' origins; a reference in
 the URL, the query, the body or another header, one to an undeclared
-secret, and one with no grant (`vault.valueFor`, the app's key from
-`studio.appKey`) are refused before anything is sent. The request is
+secret, and one with no key typed (`needsAsk.secretFor`) are refused before anything is sent. The request is
 the world's `request` (no redirect followed, a 10 MB cap, a key the
 response echoes replaced by its reference), with `credentials:
 'omit'`. The reply (`agex-fetch-result`) becomes a `Response` in the
 page; a refusal or failure rejects with a `TypeError` saying why. An
 aborted signal posts `agex-fetch-cancel`, and a page replaced or
 closed has its requests aborted (`cancelFetches`), as its model calls
-are. A hidden test uses the app's grants too, and fails a request with
-no grant rather than asking. It is unmetered: it spends the viewer's
-key with a service, not their model.
+are. A hidden test uses the keys typed too, and fails a request with
+none rather than asking. It is unmetered: it spends the viewer's
+key with a service, not their model. On a Hub, which keeps no keys, a
+request that names a secret is refused.
 
 ### The app's database
 

@@ -11,7 +11,6 @@ import { esbuildCommand } from "../src/lib/esbuild-terminal.js";
 import { mediaHost } from "../src/lib/media.js";
 import { pdfHost } from "../src/lib/pdf.js";
 import { primerFor } from "../src/lib/primer-text.js";
-import { requestSecretTool } from "../src/lib/request-secret.js";
 import { setVariablesTool } from "../src/lib/set-variables.js";
 import { readmeFiles, skillsFrom } from "../src/lib/skills/files.js";
 import { webHost } from "../src/lib/web.js";
@@ -41,11 +40,11 @@ const NO_ROUTER = { options: { account: () => ({ key: null, missing: "this Hub h
  *  run, `network` is the public web's `fetch`, and `openPdf`, `opus` and
  *  `bundle` the Hub's own ways to read a PDF, encode speech and run
  *  esbuild. `router` is its OpenRouter account, and `browser` gives the
- *  tabs that a workspace's code works in. `secrets` and `variables` give
- *  its keys and configuration as they are now. */
-export function hubProfile({ worker, db, agex, hold, network, openPdf, opus, bundle, browser, router = NO_ROUTER, secrets, variables }) {
+ *  tabs that a workspace's code works in. `variables` gives its
+ *  configuration as it is now. */
+export function hubProfile({ worker, db, agex, hold, network, openPdf, opus, bundle, browser, router = NO_ROUTER, variables }) {
     return {
-        ...(secrets && { secrets }), ...(variables && { variables }),
+        ...(variables && { variables }),
         // `ui.chart = spec`: shown in the reply
         code: { worker, resolve: name => ESM + "/" + name, ui: true },
         commands: {
@@ -71,13 +70,9 @@ export function hubPrimer(profile, tools, { delegate = false, router = false, he
     });
 }
 
-/** The tools it has beside the workspace's and the browser's. `asks` puts
- *  a question to the owner, and `setVariables` is its session's. A
- *  delegate has them to be told what to ask its session for. */
-export function hubTools({ name, delegate = false, keys, asks, variables, setVariables }) {
-    const session = { name, delegate, ...(!delegate && { setVariables }) };
-    return [
-        { ...requestSecretTool(session, { vault: keys, requests: asks, variables }), summary: () => "request a key" },
-        setVariablesTool(session),
-    ];
+/** The tools it has beside the workspace's and the browser's.
+ *  `setVariables` is its session's. A delegate has them to be told what to
+ *  ask its session for. */
+export function hubTools({ name, delegate = false, setVariables }) {
+    return [setVariablesTool({ name, delegate, ...(!delegate && { setVariables }) })];
 }

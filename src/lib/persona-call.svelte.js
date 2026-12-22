@@ -51,7 +51,7 @@ const VOICE_GAP_MS = 1_000;
  * @typedef {{
  *   open: (session: string) => { domains: string[] } | undefined,
  *   answer: (session: string, allowed: string[]) => void,
- *   vault: { revokeSites: (session: string, domain?: string) => void },
+ *   grants: { revokeSites: (session: string, domain?: string) => void },
  * }} CallSites
  */
 
@@ -446,7 +446,7 @@ export class PersonaCall {
         const allowed = this.allowed;
         if (allowed === null) return;
         this.#clearAllowed();
-        for (const domain of allowed.domains) this.#sitesNow?.vault.revokeSites(allowed.session, domain);
+        for (const domain of allowed.domains) this.#sitesNow?.grants.revokeSites(allowed.session, domain);
         this.#bridge?.context(revokedNote(allowed.domains));
     }
 

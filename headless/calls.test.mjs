@@ -26,7 +26,7 @@ async function hub(steps, { keys, ...options } = {}) {
     await (await store.open("home")).close();
     const model = new ScriptedProvider(steps);
     const calls = new HubCalls(keys);
-    const studio = await openSessions({ store, model, runner, ledger, calls, keys: { agentSecrets: () => ({}) }, ...options });
+    const studio = await openSessions({ store, model, runner, ledger, calls, ...options });
     const host = new PortHost(studio, { ledger, calls: {
         ...calls.starts, join: (...line) => calls.join(...line), recap: studio.recap, record: studio.recordCall,
     } });

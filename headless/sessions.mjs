@@ -12,10 +12,9 @@ import { recapFor } from "../src/lib/call-recap.js";
 import { importFiles } from "../src/lib/ws-paths.js";
 import { metaOf, newName, PLANE, settleFork } from "../src/lib/store.js";
 import { snapshotBranch } from "../src/lib/snapshot.js";
-import { VARIABLES_KEY, applyVariables, namesTaken, variablesOf, withoutKeys } from "../src/lib/variables.js";
+import { VARIABLES_KEY, applyVariables, namesTaken, variablesOf } from "../src/lib/variables.js";
 import { DEFAULTS } from "../src/lib/settings.js";
 import { hubPrimer, hubProfile, hubTools } from "./agent.mjs";
-import { needsOf, testFetch } from "./apps/keys.mjs";
 import { browserOf } from "./browser/pages.js";
 import { createPublicFetch } from "./browser/public-fetch.js";
 import { Delegates, codeTasks } from "./delegation.mjs";
@@ -508,7 +507,7 @@ class Chat {
     }
 }
 
-export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, approvals, keys, background, trash, calls: voice }) {
+export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, approvals, background, trash, calls: voice }) {
     if (typeof Session.prototype.recover !== "function") throw new Error("Session recovery requires agex-ts 0.15.2 or newer");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
@@ -522,20 +521,17 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
         const agex = codeTasks(() => modelFor ? modelFor(name, `${name}:tasks`) : model);
         // Its delegates have the same ones. The profile reads them live.
         let variables = {};
-        const secrets = () => keys.agentSecrets(name);
-        const shown = () => withoutKeys(variables, secrets());
         const tabs = new Map();
         const profile = hubProfile({
             worker, db: apps?.dbHost(name), agex, hold: background?.hold, network, openPdf: runner.openPdf, opus: runner.opus,
             bundle: runner.bundle, browser: browser && browserOf(tabs), router,
-            secrets, variables: shown,
+            variables: () => variables,
         });
         const ws = await store.open(name, { profile });
         const readVariables = async () => { variables = variablesOf(await ws.plane(PLANE).get(VARIABLES_KEY)); };
         /** Make `changes` to them: what's wrong with those, or nothing. */
         const setVariables = async changes => {
-            const needs = await needsOf(ws.files);
-            const { next, errors } = applyVariables(variables, changes, { taken: namesTaken(Object.keys(secrets()), needs) });
+            const { next, errors } = applyVariables(variables, changes, { taken: await namesTaken(ws) });
             if (next === null) return errors;
             variables = next;
             ws.plane(PLANE).set(VARIABLES_KEY, next);
@@ -554,13 +550,12 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
                 task: (call, options) => appAgent.task(name, call, { ...options, prompt: false }),
                 model: (call, options) => appAgent.model(name, call, { ...options, prompt: false }),
                 variables: () => variables,
-                fetch: testFetch({ name, keys, network, files: ws.files }),
             });
             // A delegate tests its own app and browses in tabs of its own,
             // on the sites its session may see. It can't ask the owner.
             const toolsFor = (ws, asks) => [
                 ...(browser ? [...browser.tools({ ws, allowedSites: sites, reach: reach(ws), asks, tabs }), approvals.tool(ws.session)] : []),
-                ...hubTools({ name: ws.session, delegate: !asks, keys, asks, variables: () => variables, setVariables }),
+                ...hubTools({ name: ws.session, delegate: !asks, setVariables }),
             ];
             const tools = toolsFor(ws, approvals);
             const inbox = ws.inbox();
@@ -688,13 +683,12 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
         return name;
     }
 
-    /** A session's variables, and which its agent has a key in place of. */
+    /** A session's variables. */
     async function variables(name) {
         await known(name);
         const view = await store.resolve(name);
         try {
-            const values = variablesOf(await view.plane(PLANE).get(VARIABLES_KEY));
-            return { values, hidden: Object.keys(keys.agentSecrets(name)).filter(key => Object.hasOwn(values, key)) };
+            return { values: variablesOf(await view.plane(PLANE).get(VARIABLES_KEY)) };
         } finally { await view.close(); }
     }
 

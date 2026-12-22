@@ -182,7 +182,7 @@
         <button class="pill" onclick={() => (playing = false)} title="The conversation and files behind this app">agex studio · how it was made</button>
     </div>
 {:else}
-<Shell title={studio.current?.title ?? ''} mark={syncMark} calling={call.inHeader} onSettings={openSettings} settingsTitle="Settings: the model, sync, publishing and keys for apps" bind:drawer={drawerOpen}>
+<Shell title={studio.current?.title ?? ''} mark={syncMark} calling={call.inHeader} onSettings={openSettings} settingsTitle="Settings: the model, sync, publishing, calls and browser access" bind:drawer={drawerOpen}>
     {#snippet list(onPicked)}<SessionList {onPicked} />{/snippet}
     {#snippet actions()}{#if call.inHeader}<CallChip view={call} />{/if}{/snippet}
     {#if call.expanded}<PersonaPane view={call} />{/if}

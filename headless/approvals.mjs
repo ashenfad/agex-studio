@@ -28,20 +28,16 @@ function requested(args) {
 
 /**
  * What a session's agent asks the owner: sites for the managed browser's
- * tabs, a yes to each step there that commits, and keys for services. The
- * sites last as long as this. Keys are kept (`keys.mjs`). Hold the tool on the Hub while Spokes
- * come and go. A restart retires every question and site. Recovery must ask again even if the transcript records a yes.
+ * tabs, and a yes to each step there that commits. The sites last as long
+ * as this. Hold the tool on the Hub while Spokes come and go. A restart
+ * retires every question and site. Recovery must ask again even if the
+ * transcript records a yes.
  * Only offer these controls to the authenticated owner.
  */
 export class SiteApprovals {
     #pending = new Map();
     #allowed = new Map();
     #closed = false;
-    #keys;
-
-    /** @param {import("./keys.mjs").HubKeys | null} [keys] */
-    constructor(keys = null) { this.#keys = keys; }
-
     sites(name) {
         return [...(this.#allowed.get(name) ?? [])];
     }
@@ -50,25 +46,13 @@ export class SiteApprovals {
         approvals: async (name) => {
             const entry = this.#pending.get(name);
             if (!entry) return [];
-            const { question } = entry;
-            // As they are now: a key may have been deleted meanwhile.
-            return [structuredClone(question.kind === "key" ? { ...question, entries: this.#keys.entries() } : question)];
+            return [structuredClone(entry.question)];
         },
         answer: async (name, id, allowed) => {
             if (typeof allowed !== "boolean") throw new Error("An approval requires a boolean answer.");
             const entry = this.#pending.get(name);
             if (!entry || entry.question.id !== id) throw new Error("No matching question.");
-            if (allowed && entry.question.kind === "key") throw new Error("Choose a key to give.");
             entry.finish(allowed);
-            return null;
-        },
-        /** Say yes to a question for a key, with the key. */
-        giveKey: async (name, id, pick) => {
-            const entry = this.#pending.get(name);
-            if (!entry || entry.question.id !== id || entry.question.kind !== "key") throw new Error("No matching question.");
-            const { secret, origins } = entry.question;
-            this.#keys.give(name, "agent", [[{ name: secret, origins }, pick]]);
-            entry.finish(true);
             return null;
         },
     };
@@ -120,15 +104,6 @@ export class SiteApprovals {
             : await this.#ask(name, { kind: "confirm", hostOnly: false, step, title, url }, signal);
         if (allowed === null) throw new Error("the question was cancelled");
         return allowed;
-    }
-
-    /** Ask the owner for a key (`src/lib/request-secret.js`): whether they
-     * gave one. */
-    async ask(name, { name: secret, origins, why }, signal) {
-        if (this.#pending.has(name)) throw new Error("A question to the owner is already pending.");
-        const given = this.#closed || signal?.aborted ? null : await this.#ask(name, { kind: "key", hostOnly: false, secret, origins, why }, signal);
-        if (given === null) throw new Error("The question was cancelled.");
-        return given;
     }
 
     /** The owner's answer, or null if the question was cancelled. A yes

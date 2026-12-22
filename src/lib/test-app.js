@@ -116,12 +116,9 @@ async function runTest(session, args, signal = null) {
             taskHandler: async (call, opts) => appAgent.call(session.name, /** @type {any} */ (call), { ...(await asker()), ...opts }),
             // and its own agent's model calls, likewise
             modelHandler: async (call, opts) => appAgent.model(session.name, call, { ...(await asker()), ...opts }),
-            // its requests with a secret use the app's grants; one
-            // with none fails rather than asks
-            grantFor: async (need) => {
-                const [{ studio }, { vault }] = await Promise.all([import("./studio.svelte.js"), import("./vault.svelte.js")]);
-                return vault.valueFor(studio.appKey(session.name), need);
-            },
+            // its requests with a secret use the keys typed at the
+            // preview; one with none fails rather than asks
+            grantFor: async (need) => (await import("./app-needs-ask.svelte.js")).needsAsk.keyFor(session.name, need),
             dbHandler: () => (testDb ??= appDbs.testDb(session.name, { empty: args.fresh === true })),
             signal,
         });
