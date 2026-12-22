@@ -39,19 +39,86 @@ to see the reminder in the saved conversation and nine starts left in
 Set `CHROME` in the shell to use an installed Chromium
 executable instead of Playwright's. Its sandbox must work.
 
-For an OpenAI-compatible chat model, omit `--scripted` and set these
-values in the Hub directory's private `.env`. Real model calls can incur
-charges. Set a custom URL to point at your service, including its API
-path. The key may be omitted for a custom endpoint without authentication.
+## Use real providers
 
-```dotenv
-HUB_MODEL=your-model
-OPENAI_API_KEY=your-key
-OPENAI_BASE_URL=https://api.openai.com/v1
+Stop the Hub. Copy the [empty template](providers/.env.example) once,
+then edit the Hub's private file. On macOS or Linux with the default directory,
+run the following from the checkout.
+
+```sh
+cp -n headless/providers/.env.example "$HOME/.studio-hub/.env"
+chmod 600 "$HOME/.studio-hub/.env"
 ```
 
-The URL defaults to OpenAI's v1 endpoint. Use HTTPS except for loopback
-development servers. No browsing domains are enabled by default.
+The Hub reads this file on startup. Set one `HUB_MODEL=provider:model`,
+enable that provider and optionally configure others. Omit `--scripted`
+when serving. Calls can incur charges. Keep the file outside the checkout
+and out of shared logs. Only use endpoints you trust with conversation
+history and tool results. Custom URLs require HTTPS except on loopback.
+
+| Prefix | Hub configuration |
+| --- | --- |
+| `meridian:` | `MERIDIAN_BASE_URL` and optional `MERIDIAN_API_KEY`. Use the server root or its `/v1` path. The Hub sends Anthropic Messages with conversation affinity once a tool call is in history. |
+| `openrouter:` | `OPENROUTER_API_KEY`. Use the full model slug including its vendor and any suffix. |
+| `chatgpt:` | `CHATGPT_ENABLED=true` and a local sign-in with plan access. |
+| `openai:` | `OPENAI_API_KEY` for direct Chat Completions. |
+| `anthropic:` | `ANTHROPIC_API_KEY` for direct Messages. |
+| `compatible:` | `COMPATIBLE_BASE_URL` including the API path and optional `COMPATIBLE_API_KEY`. Can coexist with direct OpenAI. |
+
+For a local Meridian listening on port 3456, replace the model ID below
+with a model served there.
+
+```dotenv
+HUB_MODEL=meridian:your-model
+MERIDIAN_BASE_URL=http://127.0.0.1:3456
+```
+
+**Existing configurations** can keep an unqualified model ID. By default
+it uses direct OpenAI. A custom `OPENAI_BASE_URL` instead assigns both
+the ID and `OPENAI_API_KEY` to that compatible endpoint exclusively.
+Use only one custom compatible endpoint. To use a legacy ID beginning
+with a reserved provider prefix, explicitly add `compatible:` before it.
+
+### ChatGPT plan
+
+With the Hub stopped, run these from the checkout on the Hub computer.
+Use the same `--dir PATH` as for serve if you changed directories.
+
+```sh
+node headless/cli.mjs chatgpt login
+node headless/cli.mjs chatgpt status
+```
+
+Open the private link on that computer within ten minutes. Approve plan
+access. A temporary loopback listener accepts the callback. Keep
+`chatgpt.json` private. Enable `CHATGPT_ENABLED=true` and restart the Hub.
+The picker uses suggestions cached during login. Sign in again to refresh
+them. To remove access, stop the Hub, run `node headless/cli.mjs chatgpt logout`
+and update the default if necessary. Check the output for revocation status.
+
+### Change a session
+
+In [connected Studio](REPLICAS.md), open a downloaded chat while connected.
+Click its current model beside **Chat** and **Files**, choose a provider,
+select a suggestion or type a bare model ID, then choose **Save model**.
+All trusted Spokes can change it. Future turns can send existing history
+to the new provider. Changes during an active or interrupted turn are
+refused. Wait for it to finish or resume or abandon the interrupted turn.
+
+Set `HUB_MODELS` to a comma-separated list of qualified suggestions.
+Every configured provider can accept custom IDs. The Hub checks provider
+configuration at startup. A provider may still reject a model ID or
+credential when used. The picker requires a connected, compatible Hub
+and is hidden in scripted mode.
+
+Sessions follow `HUB_MODEL` until explicitly changed. Choices persist in
+`models.sqlite` across restarts. Keep this file with the Hub. If a saved
+provider disappears, pick a replacement or restore the provider. If the
+default itself is unavailable, fix the configuration before serving.
+
+## Browser access
+
+No browsing domains are enabled by default.
 Repeat `--site example.org` to allow anonymous reads on specified domains
 and their subdomains for sessions on this Hub. See the [browser
 limits](browser/README.md) and [execution policy](chromium/README.md)
@@ -64,8 +131,9 @@ For remote devices, see [pairing a Hub](pairing/README.md).
 Serving a directory enables committed schedules in **every top-level
 session**, including sessions you haven't opened. No extra grant is
 required. Schedules can change files and databases and start paid model
-work while all Spokes are closed. Catch-up after a restart uses the model
-selected for that launch. Use a separate `--dir` for scripted experiments.
+work while all Spokes are closed. New wakes and scheduled delegates use
+the session's selection, including catch-up after a restart. A run in
+progress keeps the model it started with. Use a separate `--dir` for scripted experiments.
 
 Open **Schedules** to inspect the next run, pause a job or pause background
 work across the Hub. Holds survive restart. The shared allowance of ten

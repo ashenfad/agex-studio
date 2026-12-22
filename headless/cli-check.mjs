@@ -11,7 +11,8 @@ import { bridge } from "./transport/bridge.js";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { configuredModel, options } from "./cli.mjs";
+import { createRegistry } from "./providers/registry.mjs";
+import { options } from "./cli.mjs";
 import { openHubStore } from "./store.mjs";
 
 const cli = fileURLToPath(new URL("./cli.mjs", import.meta.url));
@@ -42,10 +43,16 @@ test("the owner must pick a trusted origin, a model or explicit scripted mode", 
     const opts = options(["serve", "--origin", "https://localhost", "--scripted", "--site", "example.org"]);
     assert.equal(opts.scripted, true);
     assert.deepEqual(opts.allowedSites, ["example.org"]);
-    assert.throws(() => configuredModel({}), /HUB_MODEL/);
-    assert.throws(() => configuredModel({ model: "demo" }), /OPENAI_API_KEY/);
-    assert.throws(() => configuredModel({ model: "demo", baseURL: "http://example.org" }), /HTTPS/);
-    assert.equal(configuredModel({ model: "demo", baseURL: "http://127.0.0.1:8000/v1" }).modelId, "demo");
+    assert.throws(() => createRegistry({}), /HUB_MODEL/);
+    assert.throws(() => createRegistry({ HUB_MODEL: "demo" }), /OPENAI_API_KEY/);
+    assert.throws(() => createRegistry({ HUB_MODEL: "demo", OPENAI_BASE_URL: "http://example.org" }), /HTTPS/);
+    const legacy = createRegistry({ HUB_MODEL: "demo", OPENAI_BASE_URL: "http://127.0.0.1:8000/v1" });
+    assert.equal(legacy.model(legacy.defaultModel, "home").modelId, "demo");
+    assert.throws(() => options(["chatgpt", "login", "extra"]));
+    assert.throws(() => options(["chatgpt", "unknown"]));
+    assert.deepEqual(options(["chatgpt", "status", "--dir", "here"]), {
+        command: "chatgpt", action: "status", directory: "here",
+    });
 });
 
 test("the authenticated CLI runs a worker and delivers a scheduled reminder", {
@@ -75,6 +82,7 @@ test("the authenticated CLI runs a worker and delivers a scheduled reminder", {
         const { port1, port2 } = new MessageChannel();
         bridge(socket, port1);
         await remote.connect(port2);
+        assert.ok(!remote.capabilities.includes("models"));
         await remote.openSession("home");
         const done = [0, 1, 2].map(() => Promise.withResolvers());
         let finished = 0;
