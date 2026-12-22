@@ -86,8 +86,9 @@ or **Abandon**. Either choice preserves committed edits.
   including after an external write and after the final commit.
 - [Calendar](../headless/apps/README.md) uses the scoped M3 test port
   for device sync. The development chat UI has no app catalog yet.
-- The managed [browser](../headless/browser/README.md) reads anonymous
-  static pages. Site grants cover a domain and its subdomains. The
+- The managed [browser](../headless/browser/README.md) reads public
+  pages, signed out, and can't reach the Hub's own network. Site grants
+  cover a domain and its subdomains. The
   [code worker](../headless/chromium/README.md) has no direct network
   access or esm.sh imports. App tests render self-contained assets.
   Use trusted test workspaces until resource limits and the security
