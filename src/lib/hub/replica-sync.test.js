@@ -197,6 +197,32 @@ it("downloads several sessions at once, each with its own progress, while refres
     await device.close();
 });
 
+it("knows which sessions are at work while connected, and saves none of it", async () => {
+    const library = cache();
+    const device = new ReplicaSync(async () => library);
+    const remote = hub();
+    const roster = { id: "desktop", name: "Home", sessions: [row("a"), row("b")] };
+    remote.replicaRoster.mockResolvedValue({ ...roster, busy: ["a"] });
+    await device.attach(remote);
+    expect([...device.running]).toEqual(["a"]);
+    expect(await library.roster()).toEqual(roster);
+    expect(device.roster).toEqual(roster);
+    device.ran("b", true);
+    expect([...device.running]).toEqual(["a", "b"]);
+    await device.refresh();
+    expect([...device.running]).toEqual(["a"]);
+    // An older Hub doesn't say.
+    remote.replicaRoster.mockResolvedValue(roster);
+    await device.refresh();
+    expect(device.running.size).toBe(0);
+    device.ran("b", true);
+    device.disconnect();
+    expect(device.running.size).toBe(0);
+    device.ran("b", true);
+    expect(device.running.size).toBe(0);
+    await device.close();
+});
+
 it("fetches a new roster when a turn ended just before a download", async () => {
     const library = cache();
     const device = new ReplicaSync(async () => library);

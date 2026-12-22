@@ -93,7 +93,9 @@ export async function openRuntime(options) {
             variables: studio.variables,
             setVariables: studio.setVariables,
         };
-        const replicas = replicaSource(options.store, options.identity, { hidden: trash.has });
+        const replicas = replicaSource(options.store, options.identity, {
+            hidden: trash.has, busy: name => studio.opened(name)?.busy ?? false,
+        });
         const models = choices && {
             modelOptions: choices.modelOptions,
             chooseModel(name, spec, revision) {

@@ -302,6 +302,10 @@ export class HubSession {
         this.model.refresh().catch((error) => console.warn(`${this.name}: checking its model failed:`, error));
     }
 
+    /** No longer followed: the list goes on showing how it stood.
+     *  @param {boolean} busy */
+    left(busy) { this.#hub.sync.ran(this.name, busy); }
+
     /** A new view of the turn for each connection. @returns {HubView} */
     view() {
         const { remote } = this;
@@ -529,6 +533,7 @@ export class HubView {
         this.#session.following = spoke;
         return () => {
             leave();
+            if (spoke.heard) this.#session.left(spoke.busy);
             if (this.#session.following === spoke) this.#session.following = null;
         };
     }

@@ -20,6 +20,8 @@ export class Spoke {
     ready = $state(false);
     problem = $state("");
     busy = $state(false);
+    /** Whether the Hub has said how the session stands. */
+    heard = $state(false);
     prompt = $state("");
     /** @type {import("../live-parts.js").LivePart[]} */
     live = $state([]);
@@ -49,6 +51,7 @@ export class Spoke {
 
     watch() {
         const leave = this.#hub.watch(this.#name, (update) => {
+            this.heard = true;
             switch (update.type) {
                 case "snapshot":
                     this.#start(update.live?.prompt ?? "");
@@ -72,7 +75,7 @@ export class Spoke {
             if (!error) return void this.refresh();
             this.#read++;
             this.#start("");
-            this.busy = this.ready = false;
+            this.busy = this.ready = this.heard = false;
             this.runs = [];
             this.problem = errorText(error);
         });

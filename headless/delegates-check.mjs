@@ -10,6 +10,8 @@ const TASK = "const say = agex.task({ name: 'say', instructions: 'Say it', param
 const NAP = "await new Promise(r => setTimeout(r, 6000))\nawait fs.writeFile('nap.txt', 'slept well')\nconsole.log('slept')";
 /** Lets the delegate answer. */
 const gate = Promise.withResolvers();
+/** Lets the turn end that the person left. */
+const away = Promise.withResolvers();
 const seen = [];
 const model = new ScriptedProvider(async sent => {
     const told = sent.filter(([r]) => r !== "system"), text = told.map(([, t]) => t).join("\n"), last = told.at(-1)[1];
@@ -25,6 +27,7 @@ const model = new ScriptedProvider(async sent => {
     if (last.includes("slept well")) return step({ text: "It slept." });
     if (last.includes("slept")) return use("terminal", { command: "cat nap.txt; ws-ps" });
     if (last.includes("Hold")) { await new Promise(r => setTimeout(r, 4000)); return step({ text: "Held." }); }
+    if (last.includes("Take your time")) { await away.promise; return step({ text: "Done." }); }
     return step({ text: "ok: " + last.slice(0, 60) });
 });
 const seed = async store => { const home = await store.open("home"); await home.commit({}); await home.close(); };
@@ -69,7 +72,24 @@ await withStudio({ model, worker: true, seed }, async ({ newPage, open }) => {
     await page.waitForFunction(() => document.querySelector("textarea").value === "Not this");
     await page.getByText("Held.").waitFor();
     assert.ok(!seen.some(t => t.includes("Not this")));
-    console.log("A delegate, a task, a background call and a withdrawn message passed.");
+
+    // Its row says it's at work after the person goes to another session, and once it's done.
+    const marker = (page, name) => page.locator("nav li", { hasText: "Ask the scout" }).getByRole("img", { name });
+    await say("Take your time"); await button("Stop").waitFor();
+    await button("+ New session").click();
+    await page.locator("nav li.current", { hasText: "New session" }).waitFor();
+    await marker(page, "Working…").waitFor();
+    // A page opened since hears it from the Hub alone.
+    const other = await newPage();
+    await open(other);
+    await download(other, "Ask the scout");
+    await other.getByRole("button", { name: "+ New session", exact: true }).click();
+    await marker(other, "Working…").waitFor();
+    assert.equal(await marker(page, "Working…").count(), 1);
+    away.resolve();
+    await marker(page, "Finished while you were away").waitFor({ timeout: 20000 });
+    assert.equal(await marker(page, "Working…").count(), 0);
+    console.log("A delegate, a task, a background call, a withdrawn message and the list's markers passed.");
 }).catch(error => {
     console.log("The model last saw", seen.slice(-4));
     throw error;

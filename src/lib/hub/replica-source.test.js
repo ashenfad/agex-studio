@@ -40,7 +40,7 @@ it("pulls a committed snapshot and incremental updates, without opening a live s
     const { client } = await connect();
     const roster = await client.replicaRoster();
     const first = ws.head;
-    expect(roster).toEqual({ ...identity, sessions: [{
+    expect(roster).toEqual({ ...identity, busy: [], sessions: [{
         name: "home", title: "", createdAt: 0, updatedAt: 0, head: first,
     }] });
     const local = await Store.open(new Memory());

@@ -186,7 +186,9 @@ export class HubSessions {
     /** @param {string} name */
     #stateOf(name) {
         const wrong = this.#unseen.get(name);
-        return { busy: this.#open.get(name)?.busy ?? false, folding: false, attention: wrong === true, unseen: wrong !== undefined };
+        // Only the session on screen is followed. The Hub says for the rest.
+        const live = this.#open.get(name)?.following;
+        return { busy: live?.heard ? live.busy : this.sync.running.has(name), folding: false, attention: wrong === true, unseen: wrong !== undefined };
     }
 
     /** @param {string} name */

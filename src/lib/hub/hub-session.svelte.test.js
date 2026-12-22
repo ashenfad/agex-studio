@@ -19,6 +19,8 @@ class Sync {
     copies = $state.raw([{ name: "one", head: "a", syncedAt: 1 }]);
     downloading = $state({});
     problem = "";
+    running = $state.raw(new Set());
+    ran = (name, busy) => { this.running = new Set(busy ? [name] : []); };
     refresh = vi.fn(async () => {});
     bring = vi.fn(() => this.refresh());
     library = {
@@ -391,6 +393,28 @@ it("offers no way to a delegate's own delegate, which can't be opened from here"
     const { session, stop } = open();
     session.openDelegate("one.scout");
     expect(/** @type {import("../session-view.js").SessionView} */ (session.delegate).openDelegate).toBeUndefined();
+    stop();
+});
+
+it("shows a session at work whether or not it's the one on screen", async () => {
+    const sync = new Sync();
+    const remote = remoteHub();
+    sync.remote = remote;
+    const { hub, session, stop } = open(sync);
+    await settle();
+    const view = session.view();
+    expect(hub.statusOf("one")).toBeNull();
+    // It runs what another device sent, and this one hasn't heard yet.
+    sync.running = new Set(["two"]);
+    expect(hub.statusOf("two")).toBe("working");
+    const leave = view.watch();
+    remote.emit({ type: "started", prompt: "Go" });
+    expect(hub.statusOf("one")).toBe("working");
+    leave();
+    expect(hub.statusOf("one")).toBe("working");
+    // The Hub's next word on it.
+    sync.running = new Set();
+    expect(hub.statusOf("one")).toBeNull();
     stop();
 });
 
