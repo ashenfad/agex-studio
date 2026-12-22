@@ -27,7 +27,7 @@ async function fixture(respond, { store, left = 1, browser } = {}) {
         await (await store.open("home")).close();
     }
     let paused = false;
-    const model = new ScriptedProvider(sent => respond(sent));
+    const model = new ScriptedProvider(sent => respond(sent, studio.opened("home")));
     const background = {
         paused: () => paused, now: Date.now,
         allowance: () => ({ status: () => ({ left }), take: () => left > 0 && !!left--, heard() {} }),
@@ -54,9 +54,13 @@ async function fixture(respond, { store, left = 1, browser } = {}) {
     };
 }
 
-/** Asks a delegate, ends its turn, and reads the answer that wakes it. */
-const asks = answer => sent => {
-    if (isDelegate(sent)) return answer(sent);
+/** Asks a delegate, ends its turn, and reads the answer that wakes it. The
+ *  delegate answers once that turn is over, which would read it otherwise. */
+const asks = answer => async (sent, chat) => {
+    if (isDelegate(sent)) {
+        await vi.waitFor(() => expect(chat.busy).toBe(false), 5000);
+        return answer(sent);
+    }
     if (last(sent).includes("delegate home.scout")) return step({ text: "The scout found three." });
     if (textOf(sent).includes("home.scout")) return step({ text: "Waiting for the scout." });
     return shell("ws-sessions ask --name scout 'Count them'");
