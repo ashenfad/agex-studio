@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { curlCommand, httpHost, scheduleCommands, wsGit, wsPs } from "@agex-ts/world";
-import { HUB_LACKS } from "../src/lib/abilities.js";
+import { CODE_TIMEOUT, HUB_LACKS } from "../src/lib/abilities.js";
 import { browserHost } from "../src/lib/browser-host.js";
 import { esbuildCommand } from "../src/lib/esbuild-terminal.js";
 import { mediaHost } from "../src/lib/media.js";
@@ -69,7 +69,7 @@ export function hubProfile({ worker, db, agex, hold, network, openPdf, opus, bun
     return {
         ...(variables && { variables }),
         // `ui.chart = spec`: shown in the reply
-        code: { worker, resolve: (/** @type {string} */ name) => ESM + "/" + name, ui: true },
+        code: { worker, resolve: (/** @type {string} */ name) => ESM + "/" + name, ui: true, timeout: CODE_TIMEOUT },
         commands: {
             esbuild: esbuildCommand(bundle), curl: curlCommand({ fetch: network }), "ws-git": wsGit, "ws-ps": wsPs,
             ...(hold && scheduleCommands({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, hold })),

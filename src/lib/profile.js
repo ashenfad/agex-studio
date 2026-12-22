@@ -7,6 +7,7 @@
 import workerUrl from "@agex-ts/world/worker?worker&url";
 import { curlCommand, httpHost, scheduleCommands, wsGit, wsPs } from "@agex-ts/world";
 import { AGEX_GUIDE, Agent, AiSdkProvider, agentTasks } from "agex-ts";
+import { CODE_TIMEOUT } from "./abilities.js";
 import { esbuildCommand } from "./esbuild-terminal.js";
 import { buildModel, thinkingOf, visionOf } from "./model.js";
 import { dbHost } from "./agent-db.js";
@@ -98,6 +99,7 @@ export const PROFILE = {
         resolve: (name) => `https://esm.sh/${name}`,
         // `ui.chart = spec`: shown in the reply
         ui: true,
+        timeout: CODE_TIMEOUT,
     },
     hostObjects: { web: webHost(), media: mediaHost(), pdf: pdfHost(), db: dbHost(), http: httpHost({ fetch: agentFetch }), browser: browserHost(() => browser), agex },
     // ws-git: the agent's own git, which brings a delegate's work back;

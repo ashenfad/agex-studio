@@ -2,6 +2,7 @@
 // its session. The person at the app is asked before an app from
 // elsewhere spends it, and when one calls so often it may be a loop.
 import { Agent, aiSdk, isLanguageModel } from "agex-ts";
+import { CODE_TIMEOUT } from "../../src/lib/abilities.js";
 import { AppModelError, TASK_STEPS, TASK_TOKENS, checkModelCall, checkSpec, modelSettings, taskOf } from "../../src/lib/app-agent-core.js";
 import { RATE, overRate } from "../../src/lib/app-meter.js";
 import { Questions } from "../../src/lib/questions.js";
@@ -151,7 +152,7 @@ export class HubAppAgent {
         const agent = new Agent({
             model: this.#modelFor(name, `${name}:app`), settings: { maxTokens: TASK_TOKENS }, maxSteps: TASK_STEPS,
             // A world of its own. Nothing of the session is in it.
-            profile: { code: { worker: this.#worker } },
+            profile: { code: { worker: this.#worker, timeout: CODE_TIMEOUT } },
         });
         return agent.task(taskOf(task))(/** @type {Record<string, object>} */ (inputs), { signal });
     }

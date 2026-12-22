@@ -26,6 +26,7 @@
 
 import workerUrl from "@agex-ts/world/worker?worker&url";
 import { Agent, aiSdk, isLanguageModel } from "agex-ts";
+import { CODE_TIMEOUT } from "./abilities.js";
 import { needsAsk } from "./app-needs-ask.svelte.js";
 import { noNeeds } from "./app-needs.js";
 import { AppModelError, TASK_STEPS, TASK_TOKENS, checkModelCall, checkSpec, modelSettings, taskOf } from "./app-agent-core.js";
@@ -47,6 +48,7 @@ const TASK_PROFILE = {
         worker: { target: /** @type {const} */ ("browser"), url: workerUrl },
         /** @param {string} name */
         resolve: (name) => `https://esm.sh/${name}`,
+        timeout: CODE_TIMEOUT,
     },
 };
 
