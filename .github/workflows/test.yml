@@ -145,4 +145,5 @@ jobs:
         pnpm build
         node scripts/check-hub-shell.mjs
         node headless/replicas-check.mjs
+        node headless/providers/studio.mjs
         node --test headless/pairing/studio-check.mjs

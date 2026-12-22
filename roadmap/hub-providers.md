@@ -6,6 +6,9 @@ available choices and change the model for one session. Keep Local Studio
 independent. Keep credentials, sign-in state, routing and endpoints on
 the Hub.
 
+See the [implementation handoff](hub-providers-handoff.md) for the local
+setup, reviewed changes, automated checks and remaining field tests.
+
 ## Owner setup
 
 - Read the private Hub directory's `.env` at startup. Accept
