@@ -165,7 +165,9 @@ export class OwnBrowser {
 
         const child = spawn(executablePath, [
             `--user-data-dir=${profile}`, `--disable-extensions-except=${join(home, "extension")}`, `--load-extension=${join(home, "extension")}`,
-            "--no-first-run", "--no-default-browser-check", "--no-startup-window", "--hide-crash-restore-bubble",
+            "--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble",
+            // Only a Mac's keeps running without a window, and there it needn't show one until it's used.
+            ...(process.platform === "darwin" ? ["--no-startup-window"] : ["--start-minimized", "about:blank"]),
             // Without the bar that says an extension is debugging: this browser is for that.
             "--silent-debugger-extension-api",
             // The profile's own key isn't kept in the system's keychain, which
@@ -183,10 +185,11 @@ export class OwnBrowser {
                 .flatMap((name) => process.env[name] === undefined ? [] : [[name, process.env[name]]])),
         });
         let noise = "";
+        let ending = "";
         child.stderr.on("data", (bytes) => { noise = (noise + bytes).slice(-2000); });
         const ended = /** @type {Promise<void>} */ (new Promise((resolve) => {
-            child.once("error", () => resolve());
-            child.once("exit", () => resolve());
+            child.once("error", (error) => { ending = error.message; resolve(); });
+            child.once("exit", (code, signal) => { ending = signal ?? "code " + code; resolve(); });
         })).then(() => {
             link.close();
             proxy.close();
@@ -204,7 +207,7 @@ export class OwnBrowser {
             clearTimeout(late);
         };
         try {
-            await Promise.race([link.ready(START_MS), ended.then(() => { throw new Error("it ended as it started"); })]);
+            await Promise.race([link.ready(START_MS), ended.then(() => { throw new Error(`it ended as it started (${ending})`); })]);
         } catch (error) {
             await close();
             throw new Error(`the Hub's browser didn't start: ${error.message}${window ? "" : " (it has no window)"}. ${noise.split("\n").filter(Boolean).at(-1) ?? ""}`.trim());
