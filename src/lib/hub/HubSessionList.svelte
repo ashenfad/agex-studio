@@ -90,8 +90,8 @@
             </SessionRow>
         {/each}
     </ul>
-    {#if hub.sync.roster && !hub.sessions.length}
-        <p class="hint">{hub.cloud.length ? 'Download a session to read and continue it here. Its chat and files open offline too.' : 'No sessions yet.'}</p>
+    {#if hub.sync.roster && !hub.sessions.length && !hub.cloud.length}
+        <p class="hint">No sessions yet.</p>
     {/if}
     {#if hub.cloud.length > 0}
         <CloudSessions
