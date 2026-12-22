@@ -9,10 +9,14 @@
  * the Hub or say here that it lacks it.
  */
 
+/** Seconds of its own time a `run_ts` call has before it is stopped.
+ *  What it waits on a host object for doesn't count. */
+export const CODE_TIMEOUT = 120;
+
 /** What local Studio's agent has, by where it's put. */
 export const LOCAL = {
     /** The profile's `code` settings. */
-    code: ["worker", "resolve", "ui"],
+    code: ["worker", "resolve", "ui", "timeout"],
     /** What its TypeScript reaches by name. */
     hosts: ["web", "media", "pdf", "db", "http", "browser", "agex"],
     /** Terminal commands beyond the world's own. */

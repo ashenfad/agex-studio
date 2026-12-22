@@ -63,6 +63,9 @@ objects, `fs`, `cache` and `env` as `import { … } from 'host'`.
   ts-blank-space, which loads (with the TypeScript compiler) on the
   first run, in a chunk of its own, so the studio's first load doesn't
   carry it.
+- **A run has two minutes** of its own time (`CODE_TIMEOUT` in
+  `abilities.js`, for the Hub too) before it is stopped. Waiting on a
+  host object doesn't count.
 - **Bare imports** load from esm.sh (`code.resolve`); a module of the
   session's own is imported by path.
 - **The result** the model reads is what the code printed, its

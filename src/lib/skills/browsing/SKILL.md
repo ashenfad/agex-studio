@@ -164,7 +164,7 @@ console.log(JSON.stringify({
   minutes closes by itself. The person can't look at your tabs, so
   report each page's link.
 <!--/hub-->
-- **Wait through the tab, not with a timer.** Code has about 30 seconds of
+- **Wait through the tab, not with a timer.** Code has two minutes of
   its own time a run; a call on a tab (`waitFor`, `read`) is the
   browser's time, and doesn't count. `await new Promise((r) =>
   setTimeout(r, 3000))` does count, and a few of them cut a fan-out short.
