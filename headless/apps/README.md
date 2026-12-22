@@ -12,6 +12,8 @@ and a kvsql log in the Hub's kvgit repository.
 - `await apps.serve(port, { session, hubId, databaseId })` binds one
   host-selected grant to a trusted M3 MessagePort. It returns the
   disconnect function. Never take a grant from an incoming port message.
+- `HubPreviews` serves the app of a session a device has open: its
+  database, cache, tasks and model calls.
 - `await apps.close()` disconnects clients, drains admitted work and
   closes the databases.
 

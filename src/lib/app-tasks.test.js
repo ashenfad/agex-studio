@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BURST_MS, MODEL_TASK, RATE, emptyMeter, loadMeter, saveMeter } from "./app-meter.js";
 import { needsAsk } from "./app-needs-ask.svelte.js";
-import { AppModelError, appAgent, checkModelCall, checkSpec, modelSettings } from "./app-tasks.svelte.js";
+import { AppModelError, checkModelCall, checkSpec, modelSettings } from "./app-agent-core.js";
+import { appAgent } from "./app-tasks.svelte.js";
 import { vault } from "./vault.svelte.js";
 
 /** Who a session's app is: from elsewhere (`ask`), a bundle's; else the
@@ -239,14 +240,13 @@ describe("an app's own agent's model call", () => {
     });
 
     it("goes with the viewer's thinking, its token cap within the studio's, and no provider-specific settings", () => {
-        const s = /** @type {any} */ ({ thinking: "high" });
-        expect(modelSettings({ maxTokens: 500, temperature: 0.2, thinking: false, extra: { openrouter: { models: ["x"] } } }, s)).toEqual({
+        expect(modelSettings({ maxTokens: 500, temperature: 0.2, thinking: false, extra: { openrouter: { models: ["x"] } } }, "high")).toEqual({
             maxTokens: 500,
             temperature: 0.2,
             thinking: "high",
         });
-        expect(modelSettings({ maxTokens: 1e9 }, /** @type {any} */ ({ thinking: "off" }))).toEqual({ maxTokens: 16_000, thinking: false });
-        expect(modelSettings({}, s).maxTokens).toBe(8000);
+        expect(modelSettings({ maxTokens: 1e9 }, false)).toEqual({ maxTokens: 16_000, thinking: false });
+        expect(modelSettings({}, "high").maxTokens).toBe(8000);
     });
 
     let now = 5_000_000;

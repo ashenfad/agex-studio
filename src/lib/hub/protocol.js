@@ -4,11 +4,11 @@
  * peer. Never accept a port from an arbitrary page or app preview.
  */
 export const VERSION = 1;
-export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage"]);
+export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage", "apps"]);
 
 /** Added since the first v1 Spokes, which reject a welcome naming any
  *  capability they don't know. Offered only to one that says it does. */
-export const LATER = Object.freeze(["models", "manage"]);
+export const LATER = Object.freeze(["models", "manage", "apps"]);
 
 /** @param {unknown} value @returns {value is string} */
 export function identifier(value) {
@@ -89,6 +89,7 @@ const operations = {
     trashSession: ["manage", 0, true],
     restoreSession: ["manage", 0, true],
     emptyTrash: ["manage", 1, true],
+    appPort: ["apps", 1, false],
 };
 
 /** About the Hub rather than one session. */
@@ -116,6 +117,7 @@ export function checkCall(peer, call) {
     if ((method === "replicaStart" || method === "replicaChanges") && args.some((arg, i) => !(i === 1 && arg === "") &&
         (typeof arg !== "string" || !/^[a-f0-9]{40}$/.test(arg)))) throw new Error("Invalid replica hash");
     if ((method === "replicaRead" || method === "replicaCancel") && !identifier(args[0])) throw new Error("Invalid replica cursor");
+    if (method === "appPort" && args[0] !== "" && !/^db-[a-f0-9]{16}$/.test(args[0])) throw new Error("Invalid database");
     if (method === "emptyTrash") {
         if (!Array.isArray(args[0]) || !args[0].every(sessionName)) throw new Error("invalid session name");
     } else if (method === "watch") {

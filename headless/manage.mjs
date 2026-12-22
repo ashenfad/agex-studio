@@ -3,7 +3,7 @@
 // moves with it here, so no caller has to remember which stores there are.
 import { Sweeper } from "../src/lib/store-sweep.js";
 
-export function manageSessions({ store, studio, trash, apps, holds, approvals, clock, choices, budgets }) {
+export function manageSessions({ store, studio, trash, apps, previews, holds, approvals, clock, choices, budgets }) {
     // One change to the trash at a time. It settles before the next reads it.
     let tail = Promise.resolve();
     function queued(work) {
@@ -46,6 +46,7 @@ export function manageSessions({ store, studio, trash, apps, holds, approvals, c
             // even after a crash. Then stop what's already running.
             await trash.put(name);
             apps.disconnect(name);
+            previews.disconnect(name);
             await studio.retire(name, ws => clock.retire(ws));
             approvals.forget(name);
         }),

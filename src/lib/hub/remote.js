@@ -2,6 +2,7 @@ import { cborCodec } from "@agex-ts/kvgit";
 import { decodePack } from "@agex-ts/kvgit/github";
 import { errorText } from "../errors.js";
 import { sendFailure } from "./contract.js";
+import { portChannels } from "./port-channels.js";
 import { LATER, VERSION, checkCall, negotiate } from "./protocol.js";
 
 /** @typedef {import("./journal.js").Frame} Frame */
@@ -43,6 +44,8 @@ export class RemoteHub {
     #watches = new Map();
     /** @type {Map<string, string>} */
     #runs = new Map();
+    /** @type {ReturnType<typeof portChannels> | undefined} */
+    #channels;
 
     get hubId() { return this.#hubId; }
     get capabilities() { return this.#peer?.capabilities.slice() ?? []; }
@@ -52,6 +55,7 @@ export class RemoteHub {
         if (this.#port) throw new Error("already connected");
         if (this.#hubId && hubId !== this.#hubId) throw new Error("wrong Hub");
         this.#port = port;
+        const channels = this.#channels = portChannels((message) => port.postMessage(message));
         const lost = () => {
             if (this.#port === port) this.disconnect();
         };
@@ -60,6 +64,7 @@ export class RemoteHub {
         port.onmessage = ({ data }) => {
             if (this.#port !== port) return;
             if (data.type === "disconnect") return lost();
+            if (data.type === "port") return channels.receive(data);
             if (data.type === "frame") return this.#deliver(data.id, data.frame);
             const id = data.id ?? "";
             const pending = this.#pending.get(id);
@@ -108,6 +113,7 @@ export class RemoteHub {
         port.onmessage = port.onmessageerror = null;
         for (const pending of this.#pending.values()) pending.reject(new Error("Hub disconnected"));
         this.#pending.clear();
+        this.#channels?.close();
         port.postMessage({ type: "disconnect" });
         port.close();
     }
@@ -339,6 +345,27 @@ export class RemoteHub {
     /** For good, on every device: the ones the person was shown.
      * @param {string[]} names @param {string} [id] @returns {ReturnType<Manage["emptyTrash"]>} */
     emptyTrash(names, id = crypto.randomUUID()) { return this.#call("emptyTrash", "", [names], id); }
+
+    /**
+     * A port for a session's app: its calls to the Hub, or with a
+     * database's ID, the exchange with this device's copy of it. It
+     * closes with the connection.
+     * @param {string} name @param {string} [databaseId] @returns {Promise<MessagePort>}
+     */
+    async appPort(name, databaseId = "") {
+        const id = crypto.randomUUID();
+        const channels = this.#channels;
+        if (!this.#peer || !channels) throw new Error("Hub disconnected");
+        // Before the reply, which the Hub's first message may follow at once.
+        const port = channels.open(id);
+        try {
+            await this.#call("appPort", name, [databaseId], undefined, id);
+            return port;
+        } catch (error) {
+            channels.drop(id);
+            throw error;
+        }
+    }
 
     /** @param {string} name @returns {ReturnType<Controls["approvals"]>} */
     approvals(name) { return this.#call("approvals", name); }
