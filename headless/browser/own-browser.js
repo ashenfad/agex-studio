@@ -200,7 +200,14 @@ export class OwnBrowser {
         process.once("exit", kill);
         void ended.then(() => process.off("exit", kill));
 
+        let joined = false;
         const close = async () => {
+            // Elsewhere than on a Mac, a signal ends it before it has saved
+            // the latest cookies. Closing its windows quits it in order.
+            if (joined && process.platform !== "darwin") {
+                void link.call("quit").catch(() => {});
+                await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, STOP_MS / 2))]);
+            }
             child.kill();
             const late = setTimeout(kill, STOP_MS);
             await ended;
@@ -208,6 +215,7 @@ export class OwnBrowser {
         };
         try {
             await Promise.race([link.ready(START_MS), ended.then(() => { throw new Error(`it ended as it started (${ending})`); })]);
+            joined = true;
         } catch (error) {
             await close();
             throw new Error(`the Hub's browser didn't start: ${error.message}${window ? "" : " (it has no window)"}. ${noise.split("\n").filter(Boolean).at(-1) ?? ""}`.trim());

@@ -73,6 +73,10 @@ const step = (act) => async (req, port) => {
 /** @type {Record<string, import("../src/port.js").Op>} */
 const ops = {
     ping: () => null,
+    async quit() {
+        for (const { id } of await chrome.windows.getAll()) if (id !== undefined) await chrome.windows.remove(id);
+        return null;
+    },
     session: tabOps.session,
     tabs: tabOps.tabs,
     close: tabOps.close,
