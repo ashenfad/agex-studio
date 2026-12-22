@@ -1,6 +1,7 @@
 <script>
     import { errorText } from '../errors.js'
     import HubChat from './HubChat.svelte'
+    import HubModel from './HubModel.svelte'
     import HubFiles from './HubFiles.svelte'
 
     /** @type {{
@@ -58,6 +59,9 @@
 <div class="bar">
     <button class:active={!files} aria-pressed={!files} onclick={() => files = false}>Chat</button>
     <button class:active={files} aria-pressed={files} onclick={() => files = true}>Files</button>
+    {#if available && opened && opened === sync.remote && opened.capabilities.includes('models')}
+        {#key opened}<HubModel hub={opened} {name} />{/key}
+    {/if}
     <small>{available ? 'Last synced' : 'Saved copy'} · {new Date(syncedAt).toLocaleString()}</small>
 </div>
 {#if openError || readError}<p role="alert">{openError || readError}</p>{/if}
@@ -69,7 +73,7 @@
 {/if}
 
 <style>
-    .bar { display:flex; align-items:center; gap:.4rem; border-bottom:1px solid var(--border); padding:.4rem .8rem; }
+    .bar { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; border-bottom:1px solid var(--border); padding:.4rem .8rem; }
     button { font:inherit; font-size:.9rem; color:#acb4ce; background:none; border:none; padding:.45rem .7rem; cursor:pointer; border-radius:5px; }
     button.active { background:var(--input-bg); color:white; }
     small { margin-left:auto; font-size:.76rem; color:#aeb5ca; text-align:right; }
