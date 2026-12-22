@@ -16,6 +16,10 @@ import { dbLog, epochOf, takenAt } from "../db-sync.js";
  * }} ReplicaRemote */
 /** @typedef {Pick<import("@agex-ts/kvsql/client").DatabaseClient, "info" | "rebase" | "flush" | "checkpoint">} Client */
 /** @typedef {{repo: Repo<unknown>, db: Client, id: string}} Replica */
+/** What an exchange takes of the Hub's own database.
+ * @typedef {Pick<Client, "rebase" | "flush"> & {
+ *   info(): Promise<Pick<import("@agex-ts/kvsql/client").DatabaseInfo, "branch" | "base">>
+ * }} Source */
 /** @typedef {{
  *   state: "synced" | "rejected" | "blocked" | "waiting", moved: boolean,
  *   detail: string, head?: string, base?: string,
@@ -29,7 +33,7 @@ function epoch(id, branch) {
     return n;
 }
 
-/** @param {Client} db @param {string} id */
+/** @param {Source} db @param {string} id */
 async function current(db, id) {
     await db.flush();
     const { branch, base: head } = await db.info();
@@ -82,7 +86,7 @@ export class DatabaseExchange {
     /** @type {Tip | null} */
     #prepared = null;
 
-    /** @param {Replica & {kv: KVStore}} deps */
+    /** @param {Omit<Replica, "db"> & {db: Source, kv: KVStore}} deps */
     constructor({ repo, db, id, kv }) {
         if (repo.store === kv) throw new Error("Use a separate exchange store");
         this.repo = repo;

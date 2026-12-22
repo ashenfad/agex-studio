@@ -50,7 +50,8 @@ export async function appsFile(path, parent) {
 }
 
 /** Serve it to the Hub's own browser (`createManagedBrowser`'s
- *  `serveApps`), whose test page is at Studio's address. */
+ *  `serveApps`), whose test page is at Studio's address.
+ *  @param {import("playwright").BrowserContext} context */
 export const serveApps = (context) => context.route("https://apps.agex.studio/**", async (route) => {
     const file = await appsFile(new URL(route.request().url()).pathname, "https://agex.studio");
     return file ? route.fulfill(file) : route.fulfill({ status: 404, body: "" });
@@ -58,10 +59,12 @@ export const serveApps = (context) => context.route("https://apps.agex.studio/**
 
 /** Serve it to a browser of a check's own, over HTTPS on this machine.
  *  `answer` gives a path's file, or null to hang up; `args` are what the
- *  browser is launched with to come here for it. */
+ *  browser is launched with to come here for it.
+ *  @param {(path: string) => Promise<{ status?: number, contentType: string, body: string } | null>} answer */
 export async function serveAppsSite(answer) {
     const root = await mkdtemp(join(tmpdir(), "apps-site-"));
     const [key, cert] = [join(root, "key"), join(root, "cert")];
+    /** @type {import("node:https").Server} */
     let server;
     try {
         execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=apps.agex.studio", "-keyout", key, "-out", cert], { stdio: "ignore" });
@@ -73,9 +76,10 @@ export async function serveAppsSite(answer) {
     } finally {
         await rm(root, { recursive: true, force: true });
     }
-    await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    await /** @type {Promise<void>} */ (new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve)));
+    const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
     return {
-        args: [`--host-resolver-rules=MAP apps.agex.studio:443 127.0.0.1:${server.address().port}`, "--ignore-certificate-errors"],
-        close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }),
+        args: [`--host-resolver-rules=MAP apps.agex.studio:443 127.0.0.1:${port}`, "--ignore-certificate-errors"],
+        close: () => /** @type {Promise<void>} */ (new Promise((resolve) => { server.close(() => resolve()); server.closeAllConnections(); })),
     };
 }

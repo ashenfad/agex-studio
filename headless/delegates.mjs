@@ -1,9 +1,18 @@
 import { Agent } from "agex-ts";
 
+/** @typedef {import("agex-ts").AgentOptions["model"]} Model */
+
 // World owns the child branch, the per-occurrence scope and quiet answers.
 // Each new ask or resume enters run once. There are no child wake loops.
+/** @param {{
+ *   model?: Model, modelFor?: (name: string, session?: string) => Model,
+ *   compaction?: import("agex-ts").Policy | null,
+ *   allowance: (name: string) => import("../src/lib/allowance.js").Allowance,
+ *   hold?: (name: string, spec: import("@agex-ts/world").ScheduleSpec) => string | null,
+ * }} options `modelFor` in place of `model`, where sessions choose theirs
+ * @returns {import("@agex-ts/world").ScheduledRunner} */
 export function scheduledRunner({ model, modelFor, compaction = null, allowance, hold }) {
-    const agentFor = model => new Agent({
+    const agentFor = (/** @type {Model} */ model) => new Agent({
         model, settings: { maxTokens: 16000 }, maxToolCalls: 60, compaction,
         primer: "You are running an unattended check. Report findings in your reply. File changes stay on your branch. Database writes are live. You have no browser, approval tools, scheduling or further delegation.",
     });
@@ -30,6 +39,7 @@ export function scheduledRunner({ model, modelFor, compaction = null, allowance,
                 ...home.settings,
                 profile: { code, hostObjects: db ? { db } : {} },
             });
+            /** @type {import("agex-ts").Session | undefined} */
             let delegate;
             const stop = () => delegate.cancel("stopped");
             try {

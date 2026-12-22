@@ -14,20 +14,51 @@ import { announceDbChange } from "../../src/lib/hub/db-notices.js";
 import { serveGrantedDatabase } from "../../src/lib/hub/db-port.js";
 import { identifier } from "../../src/lib/hub/protocol.js";
 
-const isDatabase = ref => /^db-[0-9a-f]{16}$/.test(ref.id) && ref.branch === dbBranch(ref.id);
+/** @typedef {import("@agex-ts/world").Store} Store */
+/** @typedef {import("../../src/lib/app-db.js").DbRef} DbRef */
+/** @typedef {import("@agex-ts/kvsql/client").DatabaseClient} DatabaseClient */
+/** @typedef {import("@agex-ts/kvsql").CopyTarget} CopyTarget */
+/** @typedef {{ hubId: string, databaseId: string }} Grant */
+/** What a session's app and its agent's `db` call.
+ * @typedef {Pick<DatabaseClient, "query" | "transaction" | "checkpoint" | "checkpoints" | "flush"> & {
+ *   databaseId: string, info(): Promise<Info>,
+ * }} HubClient
+ * @typedef {Pick<import("@agex-ts/kvsql/client").DatabaseInfo, "branch" | "base" | "schemaVersion" | "pendingCount" | "seq">} Info */
+/** A database open here, and what a connection to a device's copy takes.
+ * @typedef {{
+ *   client: HubClient,
+ *   copy(ref: DbRef): Promise<unknown>,
+ *   detach(target: CopyTarget): Promise<unknown>,
+ *   exclusive<T>(work: () => T | Promise<T>): Promise<T>,
+ *   portOptions: Pick<Parameters<typeof serveGrantedDatabase>[1], "repo" | "exclusive" | "key" | "db">,
+ *   close(): Promise<void>,
+ * }} OpenDatabase */
+/** A test's own copy, deleted by `close()`.
+ * @typedef {Pick<DatabaseClient, "query" | "transaction"> & {
+ *   call(name: string, args: unknown): Promise<unknown>, close(): Promise<void>,
+ * }} TestDatabase */
+
+const isDatabase = (/** @type {DbRef} */ ref) => /^db-[0-9a-f]{16}$/.test(ref.id) && ref.branch === dbBranch(ref.id);
 
 export class HubDatabases {
     #root;
     #trashed;
     #store;
     #hubId;
+    /** @type {Map<string, Promise<OpenDatabase>>} */
     #opening = new Map();
+    /** @type {Promise<unknown>} */
     #registry = Promise.resolve();
-    /** What ends each device's connection, and the session it was for. */
+    /** What ends each device's connection, and the session it was for.
+     *  @type {Map<() => void, string>} */
     #connections = new Map();
+    /** @type {Set<Promise<unknown>>} */
     #pending = new Set();
+    /** @type {Promise<void> | undefined} */
     #closing;
 
+    /** @param {Pick<import("../store.mjs").HubStore, "directory" | "store" | "identity"> & {
+     *    trash?: Pick<import("../trash.mjs").Trash, "has"> }} options */
     constructor({ directory, store, identity, trash }) {
         this.#trashed = trash?.has ?? (() => false);
         this.#root = join(directory, "databases");
@@ -39,6 +70,7 @@ export class HubDatabases {
 
     get #tests() { return join(this.#root, ".tests"); }
 
+    /** @template T @param {() => Promise<T>} work @returns {Promise<T>} */
     #start(work) {
         if (this.#closing) return Promise.reject(new Error("Hub databases closed"));
         const task = work();
@@ -48,12 +80,14 @@ export class HubDatabases {
 
     // Different sessions can mint their first database at the same time.
     // The registry has one shared head. Leave the lock before opening files.
+    /** @template T @param {() => T | Promise<T>} work @returns {Promise<T>} */
     #registered(work) {
         const done = this.#registry.then(work);
         this.#registry = done.catch(() => {});
         return done;
     }
 
+    /** @param {string} session @param {Grant} [grant] */
     async #resolve(session, grant) {
         if (!identifier(session) || /[.@/]/.test(session) || !await this.#store.repo.branches.has(session)) {
             throw new Error("Unknown Studio session");
@@ -74,6 +108,7 @@ export class HubDatabases {
         return opening;
     }
 
+    /** @param {DbRef} ref @returns {Promise<OpenDatabase>} */
     async #open({ id, branch }) {
         // The workspace uses CBOR while kvsql logs store raw bytes on
         // their own branches of the same kvgit store.
@@ -83,7 +118,9 @@ export class HubDatabases {
         const key = JSON.stringify([this.#hubId, id]);
         // Keep each acceptance atomic with respect to local writes. The
         // queue is never held while waiting for a Spoke to reply.
+        /** @type {Promise<unknown>} */
         let tail = Promise.resolve();
+        /** @type {OpenDatabase["portOptions"]["exclusive"]} */
         const exclusive = (_, work) => {
             if (this.#closing) return Promise.reject(new Error("Hub databases closed"));
             const next = tail.then(work);
@@ -94,12 +131,14 @@ export class HubDatabases {
             branch: log.branch, base: log.base, schemaVersion: log.schemaVersion,
             pendingCount: log.pendingCount, seq: log.seq,
         });
-        const call = method => (...args) => exclusive(key, async () => {
+        /** @template {"query" | "transaction" | "checkpoint" | "checkpoints" | "flush"} M
+         * @param {M} method @returns {HubClient[M]} */
+        const call = method => /** @type {any} it takes and gives what the log's does */ ((/** @type {any[]} */ ...args) => exclusive(key, async () => {
             const before = log.seq;
-            const result = await log[method](...args);
+            const result = await /** @type {(...args: any[]) => Promise<unknown>} */ (log[method])(...args);
             if (log.seq !== before) announceDbChange(key);
             return result;
-        });
+        }));
         const client = {
             databaseId: id, query: call("query"), transaction: call("transaction"),
             checkpoint: call("checkpoint"), checkpoints: call("checkpoints"),
@@ -125,12 +164,14 @@ export class HubDatabases {
         };
     }
 
+    /** @param {string} session @returns {Promise<HubClient>} */
     database(session) {
         return this.#start(async () => (await this.#resolve(session)).client);
     }
 
     /** A copy of `session`'s data for a test to write to, or an empty
-     *  database. `close()` deletes it. */
+     *  database. `close()` deletes it.
+     *  @param {string} session @param {{ empty?: boolean }} [options] @returns {Promise<TestDatabase>} */
     testCopy(session, { empty = false } = {}) {
         return this.#start(async () => {
             const path = join(this.#tests, crypto.randomUUID());
@@ -162,6 +203,7 @@ export class HubDatabases {
 
     // Only grant the database of the explicit session and its delegates.
     // Restore stays unavailable until there's an owner approval path.
+    /** @param {string} session */
     dbHost(session) {
         return typedHost(hostFactory(ws => new DatabaseTools(() => {
             if (ws.session.split(".")[0] !== session) throw new Error("Wrong database session");
@@ -169,6 +211,7 @@ export class HubDatabases {
         })), dbMethods);
     }
 
+    /** @param {MessagePort} port @param {Grant & { session: string }} grant @returns {Promise<() => void>} */
     serve(port, { hubId, session, databaseId }) {
         let lost = false;
         const disconnect = () => { lost = true; };
@@ -188,13 +231,14 @@ export class HubDatabases {
     }
 
     /** Session `name` is going to the trash. Its data stays, but installed
-     *  apps can't reach it until the session is back. */
+     *  apps can't reach it until the session is back. @param {string} name */
     disconnect(name) {
         for (const [stop, session] of [...this.#connections]) if (session === name) stop();
     }
 
     /** Fork `to`, not made yet, gets a copy of `from`'s data, if any.
-     *  Returns what discards it again. */
+     *  Returns what discards it again.
+     *  @param {string} from @param {string} to @returns {Promise<() => Promise<void>>} */
     copyTo(from, to) {
         return this.#start(async () => {
             if (!await this.#registered(() => dbOf(this.#store, from))) return async () => {};
@@ -213,7 +257,7 @@ export class HubDatabases {
     }
 
     /** Session `name` is gone for good. So is its data, unless another
-     *  session shares it. */
+     *  session shares it. @param {string} name */
     forget(name) {
         return this.#start(async () => {
             const unlinked = await this.#registered(() => unlinkDb(this.#store, name));
@@ -229,6 +273,7 @@ export class HubDatabases {
         });
     }
 
+    /** @param {DbRef} ref */
     async #erase({ id, branch }) {
         const repo = await Repo.open(this.#store.repo.store, { codec: "bytes" });
         await deleteLog(repo, branch);

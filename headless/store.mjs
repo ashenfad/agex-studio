@@ -8,6 +8,7 @@ import { storeIdentity } from "../src/lib/hub/identity.js";
 
 // A separate database holds the writer lock. SQLite releases it even
 // after SIGKILL, without stale PID files or a timer that can expire.
+/** @param {string} directory */
 function lock(directory) {
     const db = new DatabaseSync(join(directory, "owner.sqlite"));
     try {
@@ -20,8 +21,10 @@ function lock(directory) {
     }
 }
 
+/** @param {string} directory */
 export async function readConfig(directory) {
     // Do not load arbitrary .env values into the process, browsers or workers.
+    /** @type {NodeJS.Dict<string>} */
     let env;
     try {
         env = parseEnv(await readFile(join(directory, ".env"), "utf8"));
@@ -46,6 +49,8 @@ export async function readConfig(directory) {
 
 // Init creates a new, private directory. Serve must never silently start
 // with an empty store on a typo or a missing volume.
+/** @typedef {Awaited<ReturnType<typeof openHubStore>>} HubStore */
+/** @param {string} path @param {{ init?: boolean, name?: string }} [options] */
 export async function openHubStore(path, { init = false, name } = {}) {
     const directory = resolve(path);
     const file = join(directory, "workspace.sqlite");
@@ -56,6 +61,7 @@ export async function openHubStore(path, { init = false, name } = {}) {
     }
     if (!init && !(await lstat(file)).isFile()) throw new Error("Invalid Hub database");
     const owner = lock(directory);
+    /** @type {Sqlite | undefined} */
     let kv;
     function close() {
         try { kv?.close(); } finally { owner.close(); }

@@ -10,17 +10,24 @@ const FETCH_MS = 20_000;
 const KEEP_MS = 10 * 60_000;
 const KEEP_BYTES = 64 << 20;
 
+/** @typedef {{ at: number, status: number, contentType: string, body: Buffer }} File */
+/** @typedef {ReturnType<typeof createPackages>} Packages */
+
 /** `get(url)`: a module's type and text. Kept a while: every run starts
- *  with an empty browser. */
+ *  with an empty browser.
+ *  @param {{ fetch?: typeof globalThis.fetch, now?: () => number }} [options] */
 export function createPackages({ fetch = globalThis.fetch, now = Date.now } = {}) {
+    /** @type {Map<string, File>} */
     const kept = new Map();
     let bytes = 0;
 
+    /** @param {string} url */
     function drop(url) {
         bytes -= kept.get(url)?.body.length ?? 0;
         kept.delete(url);
     }
 
+    /** @param {string} url @returns {Promise<File>} */
     return async function get(url) {
         const hit = kept.get(url);
         if (hit && now() - hit.at < KEEP_MS) return hit;

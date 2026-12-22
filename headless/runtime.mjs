@@ -18,14 +18,36 @@ import { openChoices } from "./providers/choices.mjs";
 import { openSessions } from "./sessions.mjs";
 import { Trash } from "./trash.mjs";
 
+/** @typedef {import("agex-ts").AgentOptions["model"]} Model */
+/** @typedef {import("../src/lib/hub/port-host.js").Models} Models */
+/** @typedef {Awaited<ReturnType<typeof openRuntime>>} Runtime */
+/**
+ * An open Hub store, and what runs on it: `registry`'s models, or `model`
+ * alone. `deferStart` leaves starting the clock to the caller. `network`,
+ * `router`, `fetch` and the rest of `scheduling` are for tests.
+ *
+ * @typedef {Pick<import("./store.mjs").HubStore, "directory" | "store" | "identity"> & {
+ *   model?: Model,
+ *   registry?: import("./providers/registry.mjs").Registry,
+ *   scheduling?: { now?: () => number, interval?: number, capacity?: number, deferStart?: boolean },
+ *   phonicKey?: string,
+ *   openaiKey?: string,
+ *   nuanceKey?: string,
+ *   fetch?: typeof fetch,
+ * } & Pick<import("./sessions.mjs").SessionsOptions, "runner" | "browser" | "allowedSites" | "network" | "router">} RuntimeOptions
+ */
+
 // One controller for the lifetime of the locked installation. Recover
 // every checkpoint before the first poll. Drain accepted fires while
 // their session workspaces and databases are still open.
+/** @param {RuntimeOptions} options */
 export async function openRuntime(options) {
     const { directory, model, scheduling = {} } = options;
     const { now, interval, capacity } = scheduling;
     const resources = new AsyncDisposableStack();
+    /** @type {Map<string, Allowance>} */
     const budgets = new Map();
+    /** @param {string} name @returns {Allowance} */
     function allowance(name) {
         if (!budgets.has(name)) budgets.set(name, new Allowance({ now, capacity }));
         return budgets.get(name);
@@ -45,7 +67,7 @@ export async function openRuntime(options) {
         const approvals = new SiteApprovals();
         // World checks this again after claiming a run, so one on its way
         // when its session goes to the trash doesn't start.
-        const hold = (name, spec) => trash.has(name) ? "This session is in the trash" : holds.hold(name, spec);
+        const hold = (/** @type {string} */ name, /** @type {import("@agex-ts/world").ScheduleSpec} */ spec) => trash.has(name) ? "This session is in the trash" : holds.hold(name, spec);
         const background = { allowance, now, hold, paused: () => closing || holds.paused };
         const choices = options.registry && openChoices(directory, options.registry);
         if (choices) resources.defer(() => choices.close());
@@ -62,6 +84,7 @@ export async function openRuntime(options) {
         const previews = new HubPreviews({ apps, agent, studio, store: options.store, identity: options.identity });
         resources.defer(() => previews.close());
 
+        /** @type {import("@agex-ts/world").Workspace[]} */
         let live = [];
         const clock = new HubClock({
             now, interval, hold,
@@ -85,10 +108,12 @@ export async function openRuntime(options) {
             store: options.store, studio, trash, apps, previews, holds, approvals, clock, choices, budgets,
         });
         resources.defer(close);
+        /** @type {import("../src/lib/hub/port-host.js").Controls} */
         const controls = {
             ...scheduleControls({ holds, allowance, chat: studio.opened, clock }),
             ...approvals.controls,
         };
+        /** @type {import("../src/lib/hub/port-host.js").Config} */
         const config = {
             variables: studio.variables,
             setVariables: studio.setVariables,
@@ -96,6 +121,7 @@ export async function openRuntime(options) {
         const replicas = replicaSource(options.store, options.identity, {
             hidden: trash.has, busy: name => studio.opened(name)?.busy ?? false,
         });
+        /** @type {Models | undefined} */
         const models = choices && {
             modelOptions: choices.modelOptions,
             chooseModel(name, spec, revision) {
@@ -105,11 +131,13 @@ export async function openRuntime(options) {
         };
         const capabilities = ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas", "undo", "manage", "apps", "activity", "config", "edits", "context", "calls", "voices"];
         if (models) capabilities.push("models", "catalog");
-        const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, activity: studio.activity, config,
-            calls: { ...calls.starts, join: (...line) => calls.join(...line), recap: studio.recap, record: studio.recordCall } });
+        /** @type {import("../src/lib/hub/port-host.js").Calls} */
+        const voice = { ...calls.starts, join: (...line) => calls.join(...line), recap: studio.recap, record: studio.recordCall };
+        const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, activity: studio.activity, config, calls: voice });
         resources.defer(() => host.close());
         const { hub } = studio;
-        const command = (method, execute) => (name, arg, requestId) =>
+        /** @template T @param {string} method @param {(name: string, arg: string, requestId: string) => T | Promise<T>} execute */
+        const command = (method, execute) => (/** @type {string} */ name, /** @type {string} */ arg, /** @type {string} */ requestId) =>
             ledger.run(requestId, { name, method, args: [arg] }, () => execute(name, arg, requestId));
         if (!scheduling.deferStart) clock.start();
         return {
@@ -117,7 +145,7 @@ export async function openRuntime(options) {
             send: command("send", hub.sendTracked),
             resume: command("resume", hub.resume),
             abandon: command("abandon", hub.abandon),
-            serve: port => host.serve(port, capabilities),
+            serve: (/** @type {MessagePort} */ port) => host.serve(port, capabilities),
             close() {
                 closing = true;
                 return resources.disposeAsync();

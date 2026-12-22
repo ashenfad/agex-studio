@@ -18,8 +18,16 @@ const usage = `init NAME [--dir PATH]
 chatgpt login|status|logout [--dir PATH]
 serve --origin ORIGIN [--dir PATH] [--port PORT] [--site DOMAIN ...] [--share-db SESSION ...] [--scripted]`;
 
+/**
+ * @typedef {{ command: "init", directory: string, name: string }
+ *   | { command: "chatgpt", directory: string, action: string, name?: undefined }
+ *   | { command: "serve", directory: string, origin: string, port: number, allowedSites: string[], shared: string[], scripted: boolean, name?: undefined }
+ * } Options
+ */
+
+/** @param {string[]} argv @returns {Options} */
 export function options([command, ...args]) {
-    const dir = { type: "string", default: join(homedir(), ".studio-hub") };
+    const dir = /** @type {{ type: "string", multiple: false, default: string }} */ ({ type: "string", default: join(homedir(), ".studio-hub") });
     if (command === "init") {
         const { values, positionals } = parseArgs({ args, options: { dir }, allowPositionals: true });
         const name = positionals[0]?.trim();
@@ -50,8 +58,10 @@ export function options([command, ...args]) {
     return { command, directory: values.dir, origin, port: Number(port), allowedSites: site, shared: values["share-db"], scripted };
 }
 
+/** @param {readonly import("@agex-ts/world/conformance").Sent[]} sent @returns {import("@agex-ts/world/conformance").ModelStep} */
 function demo(sent) {
     const [role, input] = sent.at(-1) ?? [];
+    /** @type {import("@agex-ts/world/conformance").ModelStep} */
     const step = { kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0 };
     if (role === "user" && input === "schedule demo") {
         const command = `ws-at --late 1m +15s 'ws-wake "Studio reminder"'`;
@@ -67,6 +77,7 @@ function demo(sent) {
     return { ...step, text: role === "tool" ? input : "Hello from the headless Hub." };
 }
 
+/** @param {string[]} argv */
 export async function main(argv) {
     const opts = options(argv);
     const hub = await openHubStore(opts.directory, { init: opts.command === "init", name: opts.name });
@@ -93,7 +104,10 @@ export async function main(argv) {
         process.on("SIGINT", stop.resolve);
         process.on("SIGTERM", stop.resolve);
         try {
-            let model, registry;
+            /** @type {ScriptedProvider | undefined} */
+            let model;
+            /** @type {import("./providers/registry.mjs").Registry | undefined} */
+            let registry;
             if (opts.scripted) {
                 model = new ScriptedProvider(demo);
             } else {

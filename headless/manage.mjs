@@ -5,9 +5,27 @@ import { SWEEP_EVERY, sweepStore } from "../src/lib/retention.js";
 import { DEFAULTS } from "../src/lib/settings.js";
 import { Sweeper } from "../src/lib/store-sweep.js";
 
+/**
+ * The port host's `Manage`, and `close`, which waits for what's under way.
+ *
+ * @param {{
+ *   store: import("@agex-ts/world").Store,
+ *   studio: import("./sessions.mjs").HubSessions,
+ *   trash: import("./trash.mjs").Trash,
+ *   apps: import("./apps/databases.mjs").HubDatabases,
+ *   previews: import("./apps/previews.mjs").HubPreviews,
+ *   holds: import("./schedule-controls.mjs").ScheduleHolds,
+ *   approvals: import("./approvals.mjs").SiteApprovals,
+ *   clock: import("./clock.mjs").HubClock,
+ *   choices?: import("./providers/choices.mjs").Choices,
+ *   budgets: Map<string, import("../src/lib/allowance.js").Allowance>,
+ * }} options
+ */
 export function manageSessions({ store, studio, trash, apps, previews, holds, approvals, clock, choices, budgets }) {
     // One change to the trash at a time. It settles before the next reads it.
+    /** @type {Promise<unknown>} */
     let tail = Promise.resolve();
+    /** @template T @param {() => T | Promise<T>} work @returns {Promise<T>} */
     function queued(work) {
         const done = tail.then(work);
         tail = done.catch(() => {});
@@ -33,6 +51,7 @@ export function manageSessions({ store, studio, trash, apps, previews, holds, ap
         }
     }
 
+    /** @type {import("../src/lib/hub/port-host.js").Manage} */
     const manage = {
         createSession: () => studio.start(),
         renameSession: (name, title) => studio.rename(name, title),

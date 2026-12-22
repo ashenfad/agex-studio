@@ -9,7 +9,9 @@ import { publicAddresses } from "./sites.js";
 
 const CONNECT_MS = 15_000;
 
-/** A connection to a public host, on port 443. */
+/** @typedef {(host: string) => Promise<import("node:net").Socket>} Dial */
+
+/** A connection to a public host, on port 443. @type {Dial} */
 export async function dialPublic(host) {
     const addresses = (await publicAddresses(host)).map((address) => ({ address, family: 4 }));
     return connect({
@@ -20,7 +22,9 @@ export async function dialPublic(host) {
 
 /** Tunnels to port 443 (HTTPS and secure WebSockets), and nothing else. */
 export async function openProxy(dial = dialPublic) {
+    /** @type {Set<import("node:stream").Duplex>} */
     const sockets = new Set();
+    /** @template {import("node:stream").Duplex} S @param {S} socket */
     const keep = (socket) => {
         sockets.add(socket);
         socket.on("error", () => socket.destroy());
@@ -51,10 +55,10 @@ export async function openProxy(dial = dialPublic) {
             refuse();
         }
     });
-    await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    await /** @type {Promise<void>} */ (new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve)));
     server.unref();
     return {
-        url: "http://127.0.0.1:" + server.address().port,
+        url: "http://127.0.0.1:" + /** @type {import("node:net").AddressInfo} */ (server.address()).port,
         close() {
             server.close();
             for (const socket of sockets) socket.destroy();

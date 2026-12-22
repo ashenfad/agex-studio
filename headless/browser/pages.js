@@ -34,12 +34,30 @@ const IDLE_MS = 15 * 60_000;
 /** A page's own dialog, as much of it as the agent is told. */
 const DIALOG_MAX = 200;
 
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const bad = (message) => new ProtocolError("bad-request", message);
-const isWait = (value) => Number.isInteger(value) && value >= 0 && value <= 60_000;
+/** @typedef {import("playwright").BrowserContext} BrowserContext */
+/** @typedef {import("playwright").CDPSession} CDPSession */
+/** A load that was stopped. @typedef {{ url: string, at: number }} Blocked */
+/**
+ * A tab. `asked` to `blocked` are of the load under way, or the last, and
+ * `opened` and `dialogs` what the page did as a step was taken.
+ *
+ * @typedef {{
+ *   context: BrowserContext, page: import("playwright").Page, cdp: CDPSession,
+ *   view: import("../../extension/src/steps.js").Page,
+ *   title: string, reads: number, frames: CDPSession[], using: number, kept: number, idle: NodeJS.Timeout | null,
+ *   asked: string, loading: boolean, status: number, blocked: Blocked | null,
+ *   opened: string | null, dialogs: string[],
+ * }} Tab
+ */
+/** Each agent's tabs, by its session. @typedef {Map<string, Pages>} Tabs */
+
+const pause = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const bad = (/** @type {string} */ message) => new ProtocolError("bad-request", message);
+const isWait = (/** @type {any} */ value) => Number.isInteger(value) && value >= 0 && value <= 60_000;
 
 /** Whether `page` made `request`. A new tab's first has no frame yet, and
- *  asking for it throws. */
+ *  asking for it throws.
+ *  @param {import("playwright").Request} request @param {Tab["page"]} page */
 function ownRequest(request, page) {
     try {
         return request.frame().page() === page;
@@ -49,6 +67,7 @@ function ownRequest(request, page) {
 }
 
 export class Pages {
+    /** @type {Map<number, Tab>} */
     #tabs = new Map();
     #serial = 0;
     /** Tabs on their way, which code may ask for many of at once. */
@@ -58,6 +77,8 @@ export class Pages {
     #resolve;
     #idle;
 
+    /** @param {() => Promise<BrowserContext>} newContext @param {() => string[]} allowedSites
+     *  @param {{ resolve?: (host: string) => Promise<string[]>, idle?: number }} [options] */
     constructor(newContext, allowedSites, { resolve = publicAddresses, idle = IDLE_MS } = {}) {
         this.#newContext = newContext;
         this.#allowed = allowedSites;
@@ -66,7 +87,8 @@ export class Pages {
     }
 
     /** These tabs as `Browser` (`browser-tabs.js`) reaches them, for one
-     *  call of the tool, which `signal` ends. */
+     *  call of the tool, which `signal` ends.
+     *  @param {AbortSignal} [signal] @returns {ConstructorParameters<typeof Browser>[0]} */
     port(signal) {
         return {
             status: "found",
@@ -83,7 +105,8 @@ export class Pages {
     }
 
     /** `work`, the tab kept open meanwhile however long it takes: the owner
-     *  has been asked about it. */
+     *  has been asked about it.
+     *  @template T @param {number} id @param {() => Promise<T>} work */
     async keep(id, work) {
         const tab = this.#tabs.get(id);
         if (!tab) return work();
@@ -97,6 +120,8 @@ export class Pages {
         }
     }
 
+    /** By name, each checking what it's given, as the extension does.
+     *  @type {Record<string, (args: any, signal?: AbortSignal) => Promise<unknown>>} */
     #ops = {
         tabs: async () => Array.from(this.#tabs, ([id, tab]) => ({
             id, title: tab.title, url: this.#at(tab), working: tab.using > 0, ...(tab.blocked && { blocked: tab.blocked }),
@@ -157,6 +182,7 @@ export class Pages {
         press: (args, signal) => this.#step("press", args, signal),
     };
 
+    /** @param {number} id */
     #tab(id) {
         const tab = this.#tabs.get(id);
         if (!tab) throw new ProtocolError("not-found", `no such tab, ${id}: it has closed, or never was; open the page again`);
@@ -175,16 +201,18 @@ export class Pages {
         }
     }
 
-    /** Where a tab is: at the page it asked for, when that failed to load. */
+    /** Where a tab is: at the page it asked for, when that failed to load. @param {Tab} tab */
     #at(tab) {
         const url = tab.page.url();
         return url.startsWith("chrome-error:") ? tab.asked : url;
     }
 
+    /** @param {Tab} tab */
     #check(tab) {
         this.#granted(this.#at(tab));
     }
 
+    /** @param {string} address */
     #granted(address) {
         const url = new URL(address);
         try {
@@ -195,6 +223,7 @@ export class Pages {
         }
     }
 
+    /** @param {unknown} address */
     async #address(address) {
         if (typeof address !== "string" || !URL.canParse(address)) throw bad("url: an https URL");
         this.#granted(address);
@@ -203,9 +232,13 @@ export class Pages {
         return url.href;
     }
 
+    /** @param {unknown} address @param {AbortSignal} [signal] */
     async #open(address, signal) {
         if (this.#tabs.size + this.#opening >= TABS_MAX) throw new ProtocolError("failed", `${TABS_MAX} tabs are open, the most there can be: close one first`);
-        let url, tab;
+        /** @type {string} */
+        let url;
+        /** @type {Tab} */
+        let tab;
         this.#opening++;
         try {
             url = await this.#address(address);
@@ -231,6 +264,7 @@ export class Pages {
 
     async #blank() {
         const context = await this.#newContext();
+        /** @type {Tab} */
         const tab = {
             context, page: null, cdp: null, view: null, title: "", reads: 0, frames: [], using: 0, kept: 0, idle: null,
             // The load under way, or the last: where to, whether it's still
@@ -243,7 +277,7 @@ export class Pages {
             tab.page = await context.newPage();
             tab.page.once("crash", () => void context.close().catch(() => {}));
             tab.cdp = await context.newCDPSession(tab.page);
-            const send = (method, params) => tab.cdp.send(method, params);
+            const send = (/** @type {any} one of CDP's */ method, /** @type {any} */ params) => tab.cdp.send(method, params);
             tab.view = { send, inWorld: (fn, args) => inPage(send, fn, args), work: async () => {} };
             await this.#hold(tab);
             return tab;
@@ -255,7 +289,7 @@ export class Pages {
 
     /** Check each load of the tab itself before it's sent, every redirect
      *  included. Playwright's own routes don't see redirects. One that's
-     *  stopped leaves the page as it was. */
+     *  stopped leaves the page as it was. @param {Tab} tab */
     async #hold(tab) {
         const { cdp, page, context } = tab;
         // Whatever the page opens is closed (`index.js`), but by then it may
@@ -267,6 +301,7 @@ export class Pages {
         const { frameTree } = await cdp.send("Page.getFrameTree");
         const main = frameTree.frame.id;
         cdp.on("Fetch.requestPaused", ({ requestId, frameId, request }) => {
+            /** @type {() => Promise<unknown>} */
             let send = () => cdp.send("Fetch.continueRequest", { requestId });
             if (frameId === main) {
                 try {
@@ -297,6 +332,7 @@ export class Pages {
         await cdp.send("Fetch.enable", { patterns: [{ resourceType: "Document" }] });
     }
 
+    /** @param {Tab} tab @param {string} url */
     async #go(tab, url) {
         const { page } = tab;
         tab.blocked = null;
@@ -313,7 +349,7 @@ export class Pages {
         return { url: this.#at(tab), title: tab.title, ...(tab.loading && { loading: true }) };
     }
 
-    /** Whether the tab's page has loaded, within `ms`. */
+    /** Whether the tab's page has loaded, within `ms`. @param {Tab} tab @param {number} ms */
     async #settled(tab, ms) {
         for (const until = Date.now() + ms; tab.loading; await pause(100)) {
             if (Date.now() >= until) return false;
@@ -321,7 +357,8 @@ export class Pages {
         return true;
     }
 
-    /** A step by a ref of the tab's latest outline, and what it led to. */
+    /** A step by a ref of the tab's latest outline, and what it led to.
+     *  @param {"click" | "type" | "select" | "press"} kind @param {any} args @param {AbortSignal} [signal] */
     async #step(kind, { tab: id, ...args }, signal) {
         const { opened, ...result } = await this.#using(id, signal, async (tab) => {
             const { aim, started, chosen } = await takeStep(tab.view, kind, args, tab.reads, async () => {
@@ -357,9 +394,9 @@ export class Pages {
 
     /** Turn the scripts of a page off or on, its frames' included: one from
      *  another site is a process of its own. Chromium freezes only pages
-     *  that are hidden, which these never are. */
+     *  that are hidden, which these never are. @param {Tab} tab @param {boolean} value */
     async #rest(tab, value) {
-        const send = (cdp) => cdp.send("Emulation.setScriptExecutionDisabled", { value });
+        const send = (/** @type {CDPSession} */ cdp) => cdp.send("Emulation.setScriptExecutionDisabled", { value });
         if (value) {
             // Those in the page's own process have no session to give.
             const frames = tab.page.frames().slice(1).map((frame) => tab.context.newCDPSession(frame).catch(() => null));
@@ -369,7 +406,7 @@ export class Pages {
         if (!value) tab.frames.splice(0).forEach((cdp) => void cdp.detach().catch(() => {}));
     }
 
-    /** Close a tab once nobody has used it for a while. */
+    /** Close a tab once nobody has used it for a while. @param {number} id @param {Tab} tab */
     #doze(id, tab) {
         clearTimeout(tab.idle);
         if (tab.using || tab.kept || this.#tabs.get(id) !== tab) return;
@@ -382,12 +419,15 @@ export class Pages {
      * on the Hub between calls. A tab that hangs, past `signal` or the time
      * a call may take (and `more`, a wait it asked for), is closed, since a
      * page's own script can block everything asked of it.
+     *
+     * @template T @param {number} id @param {AbortSignal | undefined} signal
+     * @param {(tab: Tab) => Promise<T>} work
      */
     async #using(id, signal, work, more = 0) {
         const tab = this.#tab(id);
         const late = AbortSignal.timeout(CALL_MS + more);
         const stop = signal ? AbortSignal.any([signal, late]) : late;
-        const stopped = Promise.withResolvers();
+        const stopped = /** @type {PromiseWithResolvers<never>} */ (Promise.withResolvers());
         const halt = () => {
             this.#tabs.delete(id);
             void tab.context.close().catch(() => {});
@@ -426,7 +466,7 @@ export class Pages {
  * does. `tabs` holds each agent's by its session, a delegate's its own.
  * A call runs on a fork of the session, named under it.
  */
-export const browserOf = (tabs) => ({ session }) => new Browser({
+export const browserOf = (/** @type {Tabs} */ tabs) => (/** @type {{ session: string }} */ { session }) => new Browser({
     status: "found",
     async call(op, args) {
         let name = session;

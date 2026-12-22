@@ -17,6 +17,21 @@ const PAGE = STUDIO + "/hub-test/";
 const CALL_MS = 5 * 60_000;
 const ACTIONS_MAX = 200;
 
+/** @typedef {import("playwright").BrowserContext} BrowserContext */
+/** @typedef {import("@agex-ts/world").Workspace} Workspace */
+/**
+ * What an app under test may reach: a copy of its database, its agent
+ * calls and its session's variables.
+ *
+ * @typedef {{
+ *   database(options: { empty: boolean }): Promise<import("../apps/databases.mjs").TestDatabase>,
+ *   task(call: any, options: { signal: AbortSignal }): Promise<unknown>,
+ *   model(call: any, options: { signal: AbortSignal, onEvent: (event: unknown) => void }): Promise<unknown>,
+ *   variables(): Record<string, string> | Promise<Record<string, string>>,
+ * }} Reach
+ */
+
+/** @type {Promise<string> | undefined} */
 let bundle;
 
 /** The page's script, built once from the source local Studio is. */
@@ -42,7 +57,9 @@ async function buildPage() {
         },
     });
     try {
-        return (await built).output.find(({ fileName }) => fileName === "page.js").code;
+        // One output, which isn't watched.
+        const { output } = /** @type {import("vite").Rollup.RollupOutput} */ (await built);
+        return /** @type {import("vite").Rollup.OutputChunk} */ (output.find(({ fileName }) => fileName === "page.js")).code;
     } finally {
         if (NODE_ENV === undefined) delete process.env.NODE_ENV;
         else process.env.NODE_ENV = NODE_ENV;
@@ -50,12 +67,13 @@ async function buildPage() {
 }
 
 /** An error as the page rebuilds it: a model's says whether to try
- *  again, and a transaction's which statement failed. */
+ *  again, and a transaction's which statement failed. @param {any} error */
 function plain(error) {
     const { name = "Error", message = String(error), index, transient, description } = error ?? {};
     return { name: String(name), message: String(message), index, transient, description };
 }
 
+/** @param {BrowserContext} context */
 async function serve(context) {
     const script = await pageScript();
     await context.route(STUDIO + "/**", (route) => {
@@ -67,18 +85,15 @@ async function serve(context) {
 }
 
 /**
- * What an app under test may reach: `database({ empty })` gives a copy
- * with `close()`, `task` and `model` run its agent calls, and
- * `variables()` are its session's.
- *
- * @param {{ newContext: () => Promise<any>, ws: any, reach?: Record<string, any>, serveApps?: (context: any) => Promise<void> }} options
+ * @param {{ newContext: () => Promise<BrowserContext>, ws: Workspace, reach?: Partial<Reach>, serveApps?: (context: BrowserContext) => Promise<void> }} options
+ * @returns {import("@agex-ts/world").Tool}
  */
 export function testAppTool({ newContext, ws, reach = {}, serveApps }) {
     return {
         ...testAppSpec({ hub: true }),
         async call(args, { signal } = {}) {
             signal?.throwIfAborted();
-            const failed = (text) => ({ text, images: [], isError: true });
+            const failed = (/** @type {string} */ text) => ({ text, images: [], isError: true });
             if (args.live) return failed("live: there's no preview to act on from the Hub: test without live");
             if (!Array.isArray(args.actions) || args.actions.length > ACTIONS_MAX) return failed(`actions: a list of up to ${ACTIONS_MAX}`);
             const app = await readApp(ws);
@@ -88,13 +103,17 @@ export function testAppTool({ newContext, ws, reach = {}, serveApps }) {
             const ended = new AbortController();
             const timeout = AbortSignal.timeout(CALL_MS);
             const stop = AbortSignal.any([ended.signal, timeout, ...(signal ? [signal] : [])]);
+            /** @type {Map<number, AbortController>} */
             const running = new Map();
+            /** @type {ReturnType<Reach["database"]> | undefined} */
             let copy;
+            /** By kind, each taking what the page sent, which it checks.
+             *  @type {Record<string, (args: any, options: { signal: AbortSignal, onEvent: (event: unknown) => void }) => unknown>} */
             const answers = {
                 db: async ({ op, args: given }) => {
                     if (!["query", "transaction", "call"].includes(op)) throw new Error("Unknown database call");
                     copy ??= reach.database({ empty: args.fresh === true });
-                    return (await copy)[op](...given);
+                    return (await copy)[/** @type {"query"} one of the three */ (op)](.../** @type {[any]} */ (given));
                 },
                 cache: (key) => ws.cache.get(String(key)),
                 task: (spec, options) => reach.task(spec, options),
@@ -111,7 +130,7 @@ export function testAppTool({ newContext, ws, reach = {}, serveApps }) {
                 const page = await context.newPage();
                 // Room for the largest preset, so all of it is in view.
                 await page.setViewportSize({ width: 1440, height: 1100 });
-                await page.exposeBinding("hubCall", async ({ frame }, { id, kind, args: given } = {}) => {
+                await page.exposeBinding("hubCall", async ({ frame }, /** @type {any} */ { id, kind, args: given } = {}) => {
                     if (frame !== page.mainFrame() || frame.url() !== PAGE) return { error: { name: "Error", message: "Refused" } };
                     if (kind === "cancel") return void running.get(id)?.abort();
                     if (!Object.hasOwn(answers, kind)) return { error: { name: "Error", message: "Unknown call" } };
@@ -119,9 +138,10 @@ export function testAppTool({ newContext, ws, reach = {}, serveApps }) {
                     running.set(id, cancel);
                     try {
                         // In order: each is on its way before the next, and before the answer.
+                        /** @type {Promise<unknown>} */
                         let told = Promise.resolve();
-                        const onEvent = (event) => {
-                            told = told.then(() => page.evaluate(([id, event]) => window.hubEvent(id, event), [id, event]));
+                        const onEvent = (/** @type {unknown} */ event) => {
+                            told = told.then(() => page.evaluate(([id, event]) => window.hubEvent(id, event), /** @type {[number, unknown]} */ ([id, event])));
                             told.catch(() => {});
                         };
                         const value = await answers[kind](given, { signal: AbortSignal.any([stop, cancel.signal]), onEvent });

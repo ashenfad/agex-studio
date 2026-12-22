@@ -3,6 +3,10 @@ import { DatabaseSync } from "node:sqlite";
 import { scheduleStatuses } from "@agex-ts/world";
 import { scheduleView } from "../src/lib/hub/schedule-view.js";
 
+/** @typedef {import("@agex-ts/world").Workspace} Workspace */
+/** @typedef {import("@agex-ts/world").ScheduleSpec} ScheduleSpec */
+
+/** @param {boolean} paused @param {boolean} held */
 function reason(paused, held) {
     if (paused) return "Background work is paused on the Hub";
     return held ? "Paused on the Hub" : null;
@@ -15,6 +19,7 @@ export class ScheduleHolds {
     #db;
     #find;
 
+    /** @param {string} directory */
     constructor(directory) {
         this.#db = new DatabaseSync(join(directory, "schedules.sqlite"));
         try {
@@ -37,12 +42,14 @@ export class ScheduleHolds {
 
     // Read synchronously at every admission. A storage error must never
     // turn into permission to dispatch.
-    hold = (name, spec) => reason(this.paused, !!this.#find.get(name, spec.name));
+    hold = (/** @type {string} */ name, /** @type {Pick<ScheduleSpec, "name">} */ spec) => reason(this.paused, !!this.#find.get(name, spec.name));
 
+    /** @param {string} name */
     forget(name) {
         if (name) this.#db.prepare("DELETE FROM holds WHERE session = ?").run(name);
     }
 
+    /** @param {string} name @param {string} job @param {boolean} paused */
     set(name, job, paused) {
         if (paused) this.#db.prepare("INSERT OR IGNORE INTO holds VALUES (?, ?)").run(name, job);
         else this.#db.prepare("DELETE FROM holds WHERE session = ? AND job = ?").run(name, job);
@@ -50,17 +57,24 @@ export class ScheduleHolds {
 
     // Keep per-row status and the switches in agreement throughout the
     // asynchronous read. The clock always checks the live policy instead.
+    /** @param {string} name */
     snapshot(name) {
         const paused = this.paused;
         const rows = this.#db.prepare("SELECT job FROM holds WHERE session = ?").all(name);
         const jobs = new Set(rows.map(row => row.job));
-        return { paused, jobs, hold: (_, spec) => reason(paused, jobs.has(spec.name)) };
+        return { paused, jobs, hold: (/** @type {string} */ _, /** @type {ScheduleSpec} */ spec) => reason(paused, jobs.has(spec.name)) };
     }
 
     close() { this.#db.close(); }
 }
 
+/** The schedules half of the port host's `Controls`.
+ * @param {{
+ *   holds: ScheduleHolds, chat: (name: string) => { ws: Workspace } | undefined,
+ *   allowance: (name: string) => import("../src/lib/allowance.js").Allowance, clock: import("./clock.mjs").HubClock,
+ * }} options */
 export function scheduleControls({ holds, chat, allowance, clock }) {
+    /** @param {string} name */
     function opened(name) {
         const ws = chat(name)?.ws;
         if (!ws || ws.closed || ws.session !== name || name.includes(".")) throw new Error("An open top-level chat is required.");
@@ -68,6 +82,7 @@ export function scheduleControls({ holds, chat, allowance, clock }) {
     }
 
     return {
+        /** @param {string} name */
         async schedules(name) {
             const ws = opened(name);
             const policy = holds.snapshot(name);
@@ -82,6 +97,7 @@ export function scheduleControls({ holds, chat, allowance, clock }) {
             };
         },
 
+        /** @param {string} name @param {boolean} paused @returns {Promise<null>} */
         async pauseBackground(name, paused) {
             opened(name);
             if (typeof paused !== "boolean") throw new Error("A pause requires a boolean.");
@@ -90,6 +106,8 @@ export function scheduleControls({ holds, chat, allowance, clock }) {
             return null;
         },
 
+        /** @param {string} name @param {string} job @param {string} revision
+         * @param {"pause" | "resume" | "run"} action */
         async controlSchedule(name, job, revision, action) {
             if (!["pause", "resume", "run"].includes(action)) throw new Error("Unsupported schedule control.");
             const ws = opened(name);

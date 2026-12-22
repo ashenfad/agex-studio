@@ -7,6 +7,10 @@ import { hostFactory, withCall, withStub } from "@agex-ts/world";
 import { CollectingSessions, DelegateRunner, cancelRunning, doingOf, keepEvent, unreadOf } from "../src/lib/delegates.js";
 import { workspacePath } from "../src/lib/hub/workspace.js";
 
+/** @typedef {import("@agex-ts/world").Workspace} Workspace */
+/** @typedef {import("../src/lib/hub/contract.js").Observation} Observation */
+/** @typedef {{ doing: string, live: { prompt: string, events: import("@agex-ts/world").TurnEvent[] } | null, opening: string | undefined }} DelegateTurn */
+
 /** How long an answer may take to reach the inbox once its run is over. */
 const LANDS_MS = 10_000;
 /** How much of a task its card's title shows. */
@@ -20,6 +24,8 @@ const NOT_NESTED = "A helper can't define tasks of its own. Do this one yourself
  * `modelNow` gives as each request goes, since the owner may choose
  * another meanwhile. A schedule runs unattended, and its model use is
  * counted by its delegates and wakes, so its own command can't call this.
+ *
+ * @param {() => import("agex-ts").AgentOptions["model"]} modelNow
  */
 export function codeTasks(modelNow) {
     const provider = () => {
@@ -57,13 +63,21 @@ export class Delegates {
     #onAnswer;
     #closing = new AbortController();
     #running = 0;
-    /** The run of each delegate at work: its turn so far, if one is on. */
+    /** The run of each delegate at work: its turn so far, if one is on.
+     *  @type {Map<string, DelegateTurn>} */
     #turns = new Map();
+    /** @type {Set<{ name: string, listener: (update: Observation) => void }>} */
     #watchers = new Set();
 
     /** `agent` and `tools` are what a delegate runs with, by its name and
      *  its workspace. `onCollect` hears of each answer the session reads
-     *  through `ws-sessions`, `onAnswer` that one may be waiting. */
+     *  through `ws-sessions`, `onAnswer` that one may be waiting.
+     *  @param {{
+     *    ws: Workspace, inbox: import("@agex-ts/world").Inbox, calls: import("@agex-ts/world").CallTable,
+     *    agent: (name: string) => Agent, tools: (ws: Workspace) => import("@agex-ts/world").Tool[],
+     *    toolOptions: ReturnType<import("../src/lib/delegates.js").DelegateHost["toolOptions"]>,
+     *    onCollect: CollectingSessions["onCollect"], onAnswer: () => unknown,
+     *  }} options */
     constructor({ ws, inbox, calls, agent, tools, toolOptions, onCollect, onAnswer }) {
         this.#ws = ws;
         this.#inbox = inbox;
@@ -83,6 +97,7 @@ export class Delegates {
 
     get busy() { return this.#running > 0; }
 
+    /** @param {string} name @param {Observation} update */
     #emit(name, update) {
         for (const watcher of this.#watchers) {
             if (watcher.name !== name) continue;
@@ -91,7 +106,9 @@ export class Delegates {
         }
     }
 
+    /** @param {string} name @returns {import("../src/lib/delegates.js").Follower} */
     #follow(name) {
+        /** @type {DelegateTurn} */
         const turn = { doing: "starting", live: null, opening: undefined };
         this.#turns.set(name, turn);
         return {
@@ -113,7 +130,7 @@ export class Delegates {
             },
             ended: ({ status, text, message }) => {
                 turn.live = null;
-                this.#emit(name, { type: "ended", status, reply: text, error: message ?? null });
+                this.#emit(name, { type: "ended", status: /** @type {import("@agex-ts/world").RunStatus} */ (status), reply: text, error: message ?? null });
             },
             close: () => {
                 if (this.#turns.get(name) === turn) this.#turns.delete(name);
@@ -123,7 +140,8 @@ export class Delegates {
         };
     }
 
-    /** Each delegate as the chat shows it, oldest first. */
+    /** Each delegate as the chat shows it, oldest first.
+     *  @returns {Promise<import("../src/lib/hub/port-host.js").DelegateRow[]>} */
     async list() {
         const [jobs, pending, rows] = await Promise.all([this.helper.list(), this.#inbox.pending(), this.#calls.calls()]);
         const unread = new Set(unreadOf(jobs, pending, rows));
@@ -133,7 +151,8 @@ export class Delegates {
         }));
     }
 
-    /** Only this session's own, never any session by its name. */
+    /** Only this session's own, never any session by its name.
+     *  @template T @param {string} name @param {(view: Workspace) => T | Promise<T>} read */
     async #read(name, read) {
         const job = (await this.helper.list()).find(job => job.name === name);
         if (!job) throw new Error("No such delegate");
@@ -143,10 +162,13 @@ export class Delegates {
         finally { await view.close(); }
     }
 
+    /** @param {string} name */
     runs(name) { return this.#read(name, readRuns); }
+    /** @param {string} name @param {string} path */
     readFile(name, path) { return this.#read(name, view => view.files.read(workspacePath(path))); }
 
-    /** Its turns from now, the one running from its start. */
+    /** Its turns from now, the one running from its start.
+     *  @param {string} name @param {(update: Observation) => void} listener */
     watch(name, listener) {
         const watcher = { name, listener };
         listener({ type: "snapshot", live: structuredClone(this.#turns.get(name)?.live ?? null) });

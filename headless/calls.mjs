@@ -6,6 +6,12 @@ import { createPhonicHandler } from "../minter/phonic.js";
 import { loadSetups, localUserId } from "../minter/setups.mjs";
 import { LiveError, sessionConfig, startSession } from "../src/lib/live-channel.js";
 
+/** @typedef {import("../src/lib/hub/port-host.js").Calls} HostCalls */
+/** What the device says came of what the agent asked.
+ * @typedef {{ text: string, isError: boolean }} Answer */
+/** A call under way. `left` once it moved to another session.
+ * @typedef {{ voice: string, ask: (asked: object) => Promise<Answer | null>, left: boolean }} Line */
+
 /** How long a device may take to do what the agent asked of the call. */
 const ANSWER_MS = 10_000;
 const SILENT = "The person's device didn't answer in time, so it may not have been done. The person reads your reply on screen.";
@@ -19,7 +25,9 @@ const MINT = "http://hub.invalid";
  *  could quote the key. @param {unknown} code */
 const plain = code => typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(code) ? `, ${code}` : "";
 
-/** Why a minter gave no token. */
+/** Why a minter gave no token.
+ *  @param {string} service @param {string} variable
+ *  @param {{ error?: string, status?: number, retry_after_seconds?: number, nuance?: any }} body  the minter's, `nuance` the service's own */
 function refusal(service, variable, body) {
     return {
         no_key: `This Hub has no ${service} key. Set ${variable} in its .env and restart it.`,
@@ -45,13 +53,21 @@ export class HubCalls {
     #phonic;
     #nuance;
     #openaiKey;
+    /** @type {typeof fetch} */
     #fetch;
-    /** The services there is a key for, the default first. */
+    /** The services there is a key for, the default first.
+     *  @type {Awaited<ReturnType<HostCalls["services"]>>} */
     #services;
-    /** The call about each session: a later device's takes an earlier one's place. */
+    /** The call about each session: a later device's takes an earlier one's place.
+     *  @type {Map<string, Line>} */
     #lines = new Map();
     #answerMs;
 
+    /** `setups`, `fetch` and `answerMs` are for tests.
+     *  @param {{
+     *    phonicKey?: string, openaiKey?: string, nuanceKey?: string,
+     *    setups?: ReturnType<typeof loadSetups>, fetch?: typeof fetch, answerMs?: number,
+     *  }} [options] */
     constructor({ phonicKey, openaiKey, nuanceKey, setups, fetch = globalThis.fetch, answerMs = ANSWER_MS } = {}) {
         this.#answerMs = answerMs;
         // A redirect must never forward the key.
@@ -68,7 +84,8 @@ export class HubCalls {
         ];
     }
 
-    /** What a device starts a call with. */
+    /** What a device starts a call with.
+     *  @returns {Pick<HostCalls, "services" | "token" | "phonicVoices" | "nuanceToken" | "liveAnswer">} */
     get starts() {
         return {
             services: async () => this.#services,
@@ -79,7 +96,8 @@ export class HubCalls {
         };
     }
 
-    /** A refusal keeps its status, never its body. */
+    /** A refusal keeps its status, never its body.
+     *  @param {string} method @param {string} path */
     async #askPhonic(method, path) {
         const response = await this.#phonic(new Request(MINT + path, { method }));
         const body = await response.json();
@@ -87,17 +105,19 @@ export class HubCalls {
         return body;
     }
 
-    /** A Phonic token for one call. */
+    /** A Phonic token for one call. @returns {Promise<string>} */
     async token() {
         return (await this.#askPhonic("POST", "/phonic/token")).token;
     }
 
-    /** The voices Phonic has for this Hub's account, its own among them. */
+    /** The voices Phonic has for this Hub's account, its own among them.
+     *  @returns {ReturnType<HostCalls["phonicVoices"]>} */
     async phonicVoices() {
         return (await this.#askPhonic("GET", "/phonic/voices")).voices;
     }
 
-    /** A Nuance Live token for one call with persona `setup`. */
+    /** A Nuance Live token for one call with persona `setup`.
+     *  @param {string} setup @returns {Promise<string>} */
     async nuanceToken(setup) {
         if (!this.#services.some(({ id }) => id === "nuance")) throw new Error(refusal("Nuance", "NUANCE_API_KEY", { error: "no_key" }));
         const response = await this.#nuance(new Request(MINT + "/token", {
@@ -108,7 +128,8 @@ export class HubCalls {
         return body.token;
     }
 
-    /** Starts a GPT-Live call on the device's WebRTC offer: OpenAI's answer to it. */
+    /** Starts a GPT-Live call on the device's WebRTC offer: OpenAI's answer to it.
+     *  @param {string} model @param {string} voice @param {string} offer */
     async liveAnswer(model, voice, offer) {
         if (!this.#openaiKey) throw new Error(refusal("OpenAI", "OPENAI_API_KEY", { error: "no_key" }));
         const waiting = new AbortController();
@@ -127,9 +148,12 @@ export class HubCalls {
         }
     }
 
-    /** A device's call about session `name`, until its port closes. */
+    /** A device's call about session `name`, until its port closes.
+     *  @param {MessagePort} port @param {string} name @param {string} voice */
     join(port, name, voice) {
+        /** @type {Map<string, (answer: Answer | null) => void>} */
         const waiting = new Map();
+        /** @type {Line} */
         const line = { voice, ask: null, left: false };
         const leave = () => {
             if (this.#lines.get(name) === line) this.#lines.delete(name);
@@ -140,7 +164,7 @@ export class HubCalls {
         };
         line.ask = (asked) => {
             const id = crypto.randomUUID();
-            const { promise, resolve } = Promise.withResolvers();
+            const { promise, resolve } = /** @type {PromiseWithResolvers<Answer | null>} */ (Promise.withResolvers());
             const timer = setTimeout(resolve, this.#answerMs, { text: SILENT, isError: false });
             waiting.set(id, resolve);
             port.postMessage({ id, ...asked });
@@ -159,22 +183,27 @@ export class HubCalls {
         this.#lines.set(name, line);
     }
 
-    /** The voice on the call about session `name`, or null. */
+    /** The voice on the call about session `name`, or null. @param {string} name */
     voice(name) {
         const line = this.#lines.get(name);
         return line && !line.left ? line.voice : null;
     }
 
+    /** @param {string} name @param {object} asked @returns {Promise<Answer>} */
     async #ask(name, asked) {
         return await this.#lines.get(name)?.ask(asked) ?? { text: NO_CALL, isError: false };
     }
 
-    /** What a turn of the session gets while a call runs. */
+    /** What a turn of the session gets while a call runs.
+     *  @param {string} name @param {import("@agex-ts/world").Workspace} ws
+     *  @returns {import("@agex-ts/world").Tool[]} */
     tools(name, ws) {
         const voice = this.voice(name);
         if (voice === null) return [];
+        // `sayTool` reaches the session itself only without a `speak`.
+        const session = /** @type {import("../src/lib/persona-bridge.js").BridgeSession} */ ({ name });
         return [
-            { ...sayTool({ name }, voice, async words => (await this.#ask(name, { type: "say", text: words })).text), summary: () => "say it on the call" },
+            { ...sayTool(session, voice, async words => (await this.#ask(name, { type: "say", text: words })).text), summary: () => "say it on the call" },
             { ...viewToolOver(ws, (show, hasApp) => this.#ask(name, { type: "view", show, hasApp })), summary: () => "change the view" },
         ];
     }

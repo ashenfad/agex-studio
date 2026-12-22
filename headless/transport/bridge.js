@@ -5,13 +5,16 @@ import { cborCodec } from "@agex-ts/kvgit";
 // frame or retry a mutation when a peer can't keep up.
 export const MAX_FRAME = 16 * 1024 * 1024;
 
+/** @param {unknown} token */
 export function checkToken(token) {
     if (typeof token !== "string" || !/^[A-Za-z0-9_-]{32,128}$/.test(token)) {
         throw new Error("Expected a random loopback token (32–128 base64url characters)");
     }
 }
 
-/** Only bridge after authentication. Both ends use the browser socket API. */
+/** Only bridge after authentication. Both ends use the browser socket API.
+ * @param {Pick<WebSocket, "binaryType" | "bufferedAmount" | "send" | "close" | "addEventListener">} socket
+ * @param {MessagePort} port @param {() => void} [dispose] */
 export function bridge(socket, port, dispose) {
     socket.binaryType = "arraybuffer";
     let closed = false;
