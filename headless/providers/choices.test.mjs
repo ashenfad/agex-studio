@@ -77,6 +77,8 @@ it("requires an explicit replacement for an unavailable provider, including for 
     const unavailable = next.modelOptions("a");
     expect(unavailable).toMatchObject({ current: "remote:other", available: false, providers: [local] });
     expect(() => next.modelFor("a", "a.worker")).toThrow(/unavailable/);
+    expect(next.modelReady("a")).toBe(false);
+    expect(next.modelReady("b")).toBe(true);
     expect(next.model).not.toHaveBeenCalled();
     expect(next.chooseModel("a", "local:base", unavailable.revision).available).toBe(true);
     expect(next.modelFor("a").spec).toBe("local:base");

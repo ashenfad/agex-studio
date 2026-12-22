@@ -34,8 +34,9 @@ export async function openRuntime(options) {
         const background = { allowance, now, hold: holds.hold, paused: () => closing || holds.paused };
         const choices = options.registry && openChoices(directory, options.registry);
         if (choices) resources.defer(() => choices.close());
-        const modelFor = choices?.modelFor;
-        const studio = await openSessions({ ...options, modelFor, ledger, apps, approvals, background });
+        const { modelFor, modelReady } = choices ?? {};
+        const compaction = options.registry?.compaction ?? null;
+        const studio = await openSessions({ ...options, modelFor, modelReady, compaction, ledger, apps, approvals, background });
         resources.defer(() => studio.close());
         resources.defer(() => approvals.close());
 
@@ -46,7 +47,7 @@ export async function openRuntime(options) {
                 live = await studio.workspaces();
                 return live;
             },
-            scheduledRunner: scheduledRunner({ model, modelFor, allowance, hold: holds.hold }),
+            scheduledRunner: scheduledRunner({ model, modelFor, compaction, allowance, hold: holds.hold }),
             onWake: name => studio.opened(name)?.checkWake(),
             async afterTick() {
                 // Also look for alerts left by a previous process, a busy

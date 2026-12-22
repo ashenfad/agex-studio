@@ -27,6 +27,9 @@ test("init creates a private named Hub with one home session", async (t) => {
     await assert.rejects(init(), /EEXIST/);
     const status = () => promisify(execFile)(process.execPath, [cli, "chatgpt", "status", "--dir", directory]);
     assert.match((await status()).stdout, /Signed out/);
+    await writeFile(join(directory, ".env"), "HUB_MODEL=chatgpt:test\nCHATGPT_ENABLED=true");
+    const serve = promisify(execFile)(process.execPath, [cli, "serve", "--origin", "http://127.0.0.1:5173", "--dir", directory]);
+    await assert.rejects(serve, error => error.code === 1 && /run chatgpt login/.test(error.stderr));
     const handle = await openHubStore(directory);
     try {
         await assert.rejects(status(), /already in use/);

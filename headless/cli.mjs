@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { createRegistry } from "./providers/registry.mjs";
+import { CHATGPT_SIGN_IN, createRegistry } from "./providers/registry.mjs";
 import { chatgptCommand, openChatGPT } from "./providers/chatgpt.mjs";
 import { ScriptedProvider } from "agex-ts";
 import { isDomain } from "../src/lib/site-grants.js";
@@ -97,9 +97,12 @@ export async function main(argv) {
             if (opts.scripted) {
                 model = new ScriptedProvider(demo);
             } else {
-                const plan = providers.CHATGPT_ENABLED === "true" ? await openChatGPT(hub.directory) : null;
+                const enabled = providers.CHATGPT_ENABLED === "true";
+                const plan = enabled ? await openChatGPT(hub.directory) : null;
                 if (plan) resources.defer(() => plan.close());
                 registry = createRegistry(providers, { plan });
+                // The other providers still work, so start without it.
+                if (enabled && !plan) console.warn(CHATGPT_SIGN_IN);
             }
             const runner = createChromiumRunner({ executablePath });
             resources.defer(() => runner.close());
