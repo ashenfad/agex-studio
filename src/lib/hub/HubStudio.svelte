@@ -1,102 +1,107 @@
 <script>
     /**
-     * Studio at /hub/: the same frame, chat and workbench as on this
-     * device, over the sessions a Hub runs. It never starts what local
-     * Studio does (its writers, clocks and GitHub sync).
+     * The sessions a Hub runs, in the same frame, chat and workbench as
+     * this browser's own. It keeps its connection and what it knows of
+     * them while those are the ones `shown`, and starts nothing of theirs
+     * (their writers, clocks and GitHub sync).
      */
     import { onMount, untrack } from 'svelte'
     import { errorText } from '../errors.js'
-    import { setFaviconStatus } from '../favicon.js'
     import { layout } from '../layout.svelte.js'
     import { onNotificationClick } from '../notify.js'
     import { getSettings } from '../settings.js'
     import { overall } from '../status.js'
     import { CallView } from '../call-view.svelte.js'
-    import CallAudio from '../CallAudio.svelte'
     import CallButton from '../CallButton.svelte'
     import CallChip from '../CallChip.svelte'
     import ModelButton from '../ModelButton.svelte'
     import Chat from '../Chat.svelte'
-    import { personaCall } from '../persona-call.svelte.js'
     import PersonaPane from '../PersonaPane.svelte'
+    import { places } from '../places.svelte.js'
     import SessionPane from '../SessionPane.svelte'
     import Shell from '../Shell.svelte'
     import { HubCalls } from './hub-calls.svelte.js'
     import { HubSessions } from './hub-sessions.svelte.js'
     import HubConnect from './HubConnect.svelte'
     import HubSessionList from './HubSessionList.svelte'
-    import HubSettings from './HubSettings.svelte'
     import { HubLink } from './link.svelte.js'
     import { rememberedHub } from './replica-sync.svelte.js'
     import SiteApproval from './SiteApproval.svelte'
 
+    /** @type {{ shown: boolean }} */
+    let { shown } = $props()
+
     const hub = new HubSessions()
+    $effect.pre(() => { hub.away = !shown })
     const { sync } = hub
-    const link = new HubLink(sync, () => hub.restore())
+    const link = new HubLink(sync, () => hub.restore(), () => places.restart())
+    places.hub = { hub, link }
     let ready = $state(false)
     let problem = $state('')
     let drawer = $state(false)
-    let settings = $state(false)
     /** The session's model is being chosen. */
     let choosing = $state(false)
-    /** What offline use waits for, or empty once it works. */
-    let install = $state('Preparing offline access…')
 
     const session = $derived(hub.current)
     /** One of its delegates, looked at in its place. */
     const delegate = $derived(session?.delegate ?? null)
-    $effect(() => session?.follow())
+    $effect(() => (shown ? session?.follow() : undefined))
     hub.followEndings()
     const calls = new HubCalls(hub)
-    personaCall.use(calls.deps)
-    calls.follow()
     const call = new CallView({
-        shown: () => hub.current?.name ?? null,
+        shown: () => (hub.away ? null : hub.current?.name ?? null),
         titleOf: (name) => hub.sessions.find((s) => s.name === name)?.title ?? 'New session',
         has: (name) => hub.sessions.some((s) => s.name === name),
         leaving: (name) => hub.leaving(name),
-        open: (name) => hub.switchTo(name),
-    })
+        open: (name) => {
+            places.show('hub')
+            hub.switchTo(name)
+        },
+    }, () => calls.deps)
     call.follow()
-    // the tab's icon carries the sessions' status, for a person in another tab
-    $effect(() => { void setFaviconStatus(overall(hub.states)) })
-    // as in local Studio: a turn's opens its chat, an app's its app
+    calls.follow(() => call.ours)
+    $effect(() => { places.status.hub = overall(hub.states) })
+    // as for this browser's: a turn's opens its chat, an app's its app
     onNotificationClick((name, kind) => {
-        const shown = hub.current?.name === name
+        if (!shown) places.show('hub')
+        const here = hub.current?.name === name
         drawer = false
         if (kind === 'turn') {
             layout.fullscreen = false
             layout.mobileView = 'chat'
-        } else if (!shown) layout.mobileView = 'app'
-        // even when shown: a delegate's chat may be open in it
+        } else if (!here) layout.mobileView = 'app'
+        // even when it's here: a delegate's chat may be open in it
         hub.switchTo(name)
-    })
+    }, 'hub')
     $effect(() => {
         const { remote } = sync
         if (remote) untrack(() => void hub.sendUnsent(remote))
     })
 
     const mark = $derived.by(() => {
-        const act = () => { settings = true }
+        const act = () => { places.settings = 'hub' }
         if (link.problem) return { glyph: '⚠', title: link.problem, act }
         if (sync.problem) return { glyph: '⚠', title: sync.problem }
         if (!link.ready || link.online) return null
         return { glyph: '⊘', title: link.connecting ? 'Connecting to the Hub…' : 'Offline: showing the copies on this device', act }
     })
 
+    async function forget() {
+        try {
+            await hub.forget(link)
+        } catch (error) {
+            problem = errorText(error)
+            return
+        }
+        places.restart()
+    }
+
     // a phone with no session open has only the list to show
     $effect(() => {
-        if (ready && layout.narrow && sync.roster && !session) drawer = true
+        if (shown && ready && layout.narrow && sync.roster && !session) drawer = true
     })
 
     onMount(() => {
-        const unavailable = 'Opening Studio offline isn’t available in this browser.'
-        if (!import.meta.env.PROD) install = 'Opening Studio offline needs a production build.'
-        else if (!('serviceWorker' in navigator)) install = unavailable
-        else {
-            void navigator.serviceWorker.ready.then(() => { install = '' })
-            void navigator.serviceWorker.getRegistration().catch(() => { install = unavailable })
-        }
         let stop = () => {}
         let closed = false
         void (async () => {
@@ -118,7 +123,7 @@
         }
         const timer = setInterval(poll, 10000)
         const changed = () => {
-            if (sync.roster && rememberedHub() !== sync.roster.id) location.reload()
+            if (sync.roster && rememberedHub() !== sync.roster.id) places.restart()
         }
         window.addEventListener('storage', changed)
         window.addEventListener('focus', poll)
@@ -130,16 +135,20 @@
             window.removeEventListener('focus', poll)
             document.removeEventListener('visibilitychange', poll)
             stop()
+            if (places.hub?.hub === hub) places.hub = null
+            places.status.hub = null
             void sync.close()
         }
     })
 </script>
 
 <!-- the roster is read before the copies: wait for both -->
-{#if ready && sync.roster}
-    <Shell title={session?.title ?? hub.name} {mark} calling={call.inHeader} onSettings={() => (settings = true)} settingsTitle="Settings: notifications and the Hub" bind:drawer>
-        {#snippet list(onPicked)}<HubSessionList {hub} {onPicked} />{/snippet}
-        {#snippet actions()}{#if call.inHeader}<CallChip view={call} />{/if}{/snippet}
+{#if !shown}
+    <!-- this browser's sessions are -->
+{:else if ready && sync.roster}
+    <Shell title={session?.title ?? hub.name} {mark} calling={call.inHeader} onSettings={() => (places.settings = 'hub')} settingsTitle="Settings: the Hub, notifications and this browser" bind:drawer>
+        {#snippet list(onPicked)}<HubSessionList {hub} {call} {onPicked} />{/snippet}
+        {#snippet actions()}{#if call.inHeader}<CallChip view={call.holder} />{/if}{/snippet}
         {#if call.expanded}<PersonaPane view={call} />{/if}
         {#if delegate}
             {#key delegate}<Chat session={delegate} />{/key}
@@ -156,7 +165,6 @@
             </div>
         {/if}
     </Shell>
-    {#if settings}<HubSettings {link} {hub} {install} onClose={() => (settings = false)} />{/if}
 {:else if ready && link.ready && !sync.roster}
     <div class="landing">
         <main>
@@ -166,25 +174,22 @@
             {#if problem || link.problem}<p role="alert">{problem || link.problem}</p>{/if}
             {#if link.status}<p role="status">{link.status}</p>{/if}
             {#if link.damaged}
-                <button class="btn" onclick={() => hub.forget(link).catch((error) => (problem = errorText(error)))}>Forget this pairing</button>
+                <button class="btn" onclick={forget}>Forget this pairing</button>
             {:else if link.profile}
                 <button class="btn" disabled={link.connecting} onclick={() => link.reconnect()}>Reconnect</button>
-                <button class="btn secondary" onclick={() => hub.forget(link).catch((error) => (problem = errorText(error)))}>Forget this pairing</button>
+                <button class="btn secondary" onclick={forget}>Forget this pairing</button>
             {:else}
                 <HubConnect {link} />
             {/if}
-            <p><a href="/">Use this browser on its own</a></p>
+            <button class="btn secondary" onclick={() => places.show('local')}>Use this browser on its own</button>
         </main>
     </div>
 {/if}
 
-{#snippet callChip()}<CallChip bar view={call} />{/snippet}
+{#snippet callChip()}<CallChip bar view={call.holder} />{/snippet}
 {#snippet extras()}{#if session}<ModelButton source={session.model} bind:open={choosing} />{/if}<CallButton view={call} source={calls} />{/snippet}
 
-<CallAudio />
-
 <style>
-    a { color: var(--accent); }
     .welcome { margin: auto; width: min(30rem, 85%); text-align: center; }
     .welcome h1 { font-family: var(--font-display); font-size: 1.6rem; font-weight: 400; }
     .welcome p { margin: 0.7rem auto; color: var(--text-muted); }

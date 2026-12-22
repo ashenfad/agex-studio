@@ -53,16 +53,14 @@ export function statusOf(s) {
     return null;
 }
 
-/** The most pressing of several sessions' statuses: working, then
- *  attention, then unseen. @param {Iterable<StatusSource>} sessions
- *  @returns {Status | null} */
+/** The most pressing of several statuses: working, then attention, then
+ *  unseen. @param {(Status | null)[]} statuses @returns {Status | null} */
+export function pressing(statuses) {
+    return /** @type {const} */ (["working", "attention", "unseen"]).find((status) => statuses.includes(status)) ?? null;
+}
+
+/** The most pressing of several sessions'.
+ *  @param {Iterable<StatusSource>} sessions */
 export function overall(sessions) {
-    /** @type {Status | null} */
-    let best = null;
-    for (const s of sessions) {
-        const status = statusOf(s);
-        if (status === "working") return status;
-        if (status === "attention" || (status === "unseen" && best === null)) best = status;
-    }
-    return best;
+    return pressing(Array.from(sessions, statusOf));
 }

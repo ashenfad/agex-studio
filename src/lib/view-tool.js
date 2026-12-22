@@ -59,5 +59,5 @@ export async function showView(name, view, hasApp, { layout, onScreen }) {
  *  when needed, so this module loads without it. @returns {Promise<ViewDeps>} */
 async function pageDeps() {
     const { studio } = await import("./studio.svelte.js");
-    return { layout: pageLayout, onScreen: async () => studio.current?.name ?? null };
+    return { layout: pageLayout, onScreen: async () => (studio.away ? null : studio.current?.name ?? null) };
 }

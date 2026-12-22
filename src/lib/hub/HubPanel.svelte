@@ -2,15 +2,12 @@
     /** This browser's connection to its Hub, and what applies to all of
      *  the Hub's sessions. */
     import { errorText } from '../errors.js'
+    import { offline } from '../offline-shell.svelte.js'
+    import { places } from '../places.svelte.js'
     import HubConnect from './HubConnect.svelte'
 
-    /** @type {{
-     *   link: import('./link.svelte.js').HubLink,
-     *   hub: import('./hub-sessions.svelte.js').HubSessions,
-     *   install: string,
-     *   onForgotten: () => void,
-     * }} */
-    let { link, hub, install, onForgotten } = $props()
+    /** @type {import('../places.svelte.js').Connection} */
+    let { link, hub } = $props()
 
     const sync = $derived(hub.sync)
     const session = $derived(hub.current)
@@ -71,7 +68,7 @@
 
     const forget = () => act(async () => {
         await hub.forget(link)
-        onForgotten()
+        places.forgotten()
     })
 </script>
 
@@ -114,8 +111,7 @@
 
 <section>
     <h3>This browser</h3>
-    {#if install}<p>{install}</p>{/if}
-    <p><a href="/">Use this browser on its own</a>, with its own sessions and model.</p>
+    {#if offline.note}<p>{offline.note}</p>{/if}
     {#if forgetting}
         <p>
             Forget {hub.name} and the saved credentials?
@@ -139,7 +135,6 @@
     h3 { font: 600 0.95rem var(--font-body); }
     p, label { font-size: 0.88rem; line-height: 1.5; color: var(--text-muted); overflow-wrap: anywhere; }
     [role='alert'] { color: var(--caution); }
-    a { color: var(--accent); }
     form { display: flex; flex-direction: column; gap: 0.6rem; }
     .input { margin-top: 0.25rem; }
     .tools { display: flex; flex-wrap: wrap; gap: 0.5rem; }

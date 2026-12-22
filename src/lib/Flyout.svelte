@@ -1,16 +1,17 @@
 <script>
     /**
-     * A button in the composer's row and the panel it opens over it.
-     * Escape, a click elsewhere, or the focus leaving closes it.
+     * A button and the panel it opens: over it, in the composer's row, or
+     * `below` it, as wide as it is. Escape, a click elsewhere, or the focus leaving closes it.
      *
      * @type {{
      *   label: string,
      *   wide?: boolean,
+     *   below?: boolean,
      *   open?: boolean,
      *   button: import('svelte').Snippet<[{ 'aria-haspopup': 'dialog', 'aria-expanded': boolean, onclick: () => void }]>,
      *   children: import('svelte').Snippet,
      * }} */
-    let { label, wide = false, open = $bindable(false), button, children } = $props()
+    let { label, wide = false, below = false, open = $bindable(false), button, children } = $props()
     /** @type {HTMLElement | undefined} */
     let root = $state()
 
@@ -31,9 +32,9 @@
 <svelte:window onpointerdown={elsewhere} onfocusin={elsewhere} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="flyout" bind:this={root} onkeydown={onKey}>
+<div class="flyout" class:under={below} bind:this={root} onkeydown={onKey}>
     {@render button({ 'aria-haspopup': 'dialog', 'aria-expanded': open, onclick: () => (open = !open) })}
-    {#if open}<div class="panel" class:wide role="dialog" aria-label={label}>{@render children()}</div>{/if}
+    {#if open}<div class="panel" class:wide class:below role="dialog" aria-label={label}>{@render children()}</div>{/if}
 </div>
 
 <style>
@@ -63,5 +64,15 @@
     }
     .panel.wide {
         width: 26rem;
+    }
+    .under {
+        position: relative;
+        flex-direction: column;
+    }
+    .panel.below {
+        top: calc(100% + 0.3rem);
+        bottom: auto;
+        left: 0;
+        width: auto;
     }
 </style>

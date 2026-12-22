@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { ScriptedProvider } from "agex-ts";
 import { step, use } from "./check/scripted.mjs";
-import { shot as shotOf, withStudio } from "./check/studio.mjs";
+import { goTo, shot as shotOf, withStudio } from "./check/studio.mjs";
 
 const KEY = "ph_fake_long_lived";
 const [OPENAI, NUANCE] = ["sk-fake-long-lived", "nk_fake_long_lived"];
@@ -226,6 +226,18 @@ await withStudio({ model, hub, args: ["--disable-audio-output"] }, async ({ orig
     await page.getByText("Answer to Voice: I'll get the builder on it.").waitFor();
     await told("generate_reply", "Answer to");
 
+    // This browser's own sessions show the Hub's call on hold, and the way
+    // back to it. Only one on the Hub can take it.
+    await goTo(page, /^This browser/);
+    const chip = page.getByRole("status").filter({ has: button("Hang up") });
+    await chip.getByText("On hold").waitFor();
+    await shot("elsewhere");
+    assert.equal(await button("Move here").count(), 0);
+    assert.equal(await page.locator("nav").getByRole("img", { name: "Call on hold" }).count(), 0);
+    await chip.getByRole("button", { name: "Back" }).click();
+    await page.locator("nav li.current").getByRole("img", { name: "On a call with Grant" }).waitFor();
+    await band.waitFor();
+
     await page.setViewportSize({ width: 390, height: 780 });
     await shot("phone");
     await page.setViewportSize({ width: 1200, height: 800 });
@@ -298,7 +310,7 @@ await withStudio({ model, hub, args: ["--disable-audio-output"] }, async ({ orig
     await shot("offline");
 
     // On this device, it takes a key of its own.
-    await page.goto(origin + "/", { waitUntil: "domcontentloaded" });
+    await goTo(page, /^This browser/);
     await message.waitFor();
     assert.equal(await button("Call options").count(), 0);
     await button("Settings").click();

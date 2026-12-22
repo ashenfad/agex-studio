@@ -3,12 +3,12 @@
     import { personaCall } from './persona-call.svelte.js'
     import PhoneIcon from './PhoneIcon.svelte'
 
-    /** @type {{ name: string }} */
-    let { name } = $props()
+    /** @type {{ name: string, view: import('./call-view.svelte.js').CallView }} */
+    let { name, view } = $props()
     const on = $derived(`On a call with ${personaCall.name}`)
 </script>
 
-{#if personaCall.active && personaCall.session === name}
+{#if view.ours && personaCall.active && personaCall.session === name}
     <span
         class:held={personaCall.held}
         role="img"

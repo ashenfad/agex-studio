@@ -35,15 +35,18 @@ export async function requestNotificationPermission() {
 /** What a notification is about: a turn that ended, or what an app
  *  asked to show. @typedef {"turn" | "app"} NoticeKind */
 
+/** @typedef {import("./places.svelte.js").Place} Place */
+
 /** What clicking a notification does with its session's name and its
- *  kind, after the window comes forward.
- *  @type {(session: string, kind: NoticeKind) => void} */
-let activate = () => {};
+ *  kind, after the window comes forward: by where the session runs, since
+ *  one here and one on the Hub can share a name.
+ *  @type {Partial<Record<Place, (session: string, kind: NoticeKind) => void>>} */
+const activate = {};
 
 /** Set what clicking a notification does.
- *  @param {(session: string, kind: NoticeKind) => void} fn */
-export function onNotificationClick(fn) {
-    activate = fn;
+ *  @param {(session: string, kind: NoticeKind) => void} fn @param {Place} [place] */
+export function onNotificationClick(fn, place = "local") {
+    activate[place] = fn;
 }
 
 /** @param {string} text @param {number} max */
@@ -57,15 +60,15 @@ function cap(text, max) {
  * tagged one that replaces another rather than showing it.
  *
  * @param {string} session @param {string} title @param {string} body
- * @param {NoticeKind} kind
+ * @param {NoticeKind} kind @param {Place} place
  */
-function show(session, title, body, kind) {
+function show(session, title, body, kind, place) {
     if (notificationPermission() !== "granted") return false;
     try {
         const n = new Notification(cap(title, 100), { body: cap(body, 250) });
         n.onclick = () => {
             window.focus();
-            activate(session, kind);
+            activate[place]?.(session, kind);
             n.close();
         };
         return true;
@@ -111,15 +114,16 @@ export function turnNotice({ title, status, reply, error }) {
  * when they turned it on and the browser allows it. Whether it was
  * shown.
  *
- * @param {{ session: string, title: string, status: string, reply: string, error: string | null }} turn
+ * @param {{ session: string, title: string, status: string, reply: string, error: string | null, place?: Place }} turn
  */
 export function notifyTurnEnded(turn) {
     if (!getSettings().notifyOnFinish) return false;
     const { title, body } = turnNotice(turn);
-    return show(turn.session, title, body, "turn");
+    return show(turn.session, title, body, "turn", turn.place ?? "local");
 }
 
-/** When each session's app last showed notifications, for the cap.
+/** When each session's app last showed notifications, for the cap, by
+ *  its place and name.
  *  @type {Map<string, number[]>} */
 const appShown = new Map();
 
@@ -129,22 +133,23 @@ const appShown = new Map();
  * on the studio, so it can't ask), and up to `APP_NOTIFY_MAX` a minute.
  * Whether it was shown, and why not.
  *
- * @param {{ session: string, title: string, body: string }} ask
+ * @param {{ session: string, title: string, body: string, place?: Place }} ask
  * @param {number} [now]
  * @returns {{ shown: boolean, reason: string | null }}
  */
-export function appNotify({ session, title, body }, now = Date.now()) {
+export function appNotify({ session, title, body, place = "local" }, now = Date.now()) {
     const permission = notificationPermission();
     if (permission === "unsupported") return { shown: false, reason: "this browser doesn't show notifications" };
     if (permission !== "granted") {
         return { shown: false, reason: "notifications aren't allowed: the person can turn them on in the studio's settings" };
     }
-    const recent = (appShown.get(session) ?? []).filter((t) => now - t < APP_NOTIFY_WINDOW_MS);
+    const key = `${place}:${session}`;
+    const recent = (appShown.get(key) ?? []).filter((t) => now - t < APP_NOTIFY_WINDOW_MS);
     if (recent.length >= APP_NOTIFY_MAX) {
-        appShown.set(session, recent);
+        appShown.set(key, recent);
         return { shown: false, reason: `at most ${APP_NOTIFY_MAX} notifications a minute: try again shortly` };
     }
-    if (!show(session, title || "agex studio", body, "app")) return { shown: false, reason: "the browser didn't show it" };
-    appShown.set(session, [...recent, now]);
+    if (!show(session, title || "agex studio", body, "app", place)) return { shown: false, reason: "the browser didn't show it" };
+    appShown.set(key, [...recent, now]);
     return { shown: true, reason: null };
 }

@@ -464,7 +464,7 @@ over a WebSocket, billed by the minute. A real call on it went well.
 
 ## Calls about a Hub's sessions
 
-At `/hub/` the call is the same (`PersonaCall`, the bridge, the band and
+On the Hub's sessions the call is the same (`PersonaCall`, the bridge, the band and
 chip). The audio stays between the device and its service, and the rest
 goes to the Hub (`headless/calls.mjs`, `hub/hub-calls.svelte.js`):
 

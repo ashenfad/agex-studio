@@ -154,7 +154,7 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await desktop.getByRole("button", { name: "Send", exact: true }).waitFor();
         hub.kill("SIGTERM");
         assert.equal((await exit)[0], 0);
-        await desktop.getByText("Offline", { exact: true }).waitFor();
+        await desktop.getByRole("main").getByText("Offline", { exact: true }).waitFor();
         assert.ok(await modelOf(desktop, "custom").isDisabled());
         const dialog = settings(desktop);
         await desktop.getByRole("button", { name: "Settings", exact: true }).click();

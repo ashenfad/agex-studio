@@ -116,6 +116,7 @@ export const HOLD_CHECK_MS = 30_000;
  * What a call needs of its page.
  *
  * @typedef {object} CallDeps
+ * @property {boolean} [hosted]  its sessions are a Hub's, which can share a name with this browser's
  * @property {() => Channel} [open]  a channel for one call, on the service the settings choose
  * @property {(name: string) => Promise<CallSession | null>} [find]  a session open in this page, by name
  * @property {(name: string) => Promise<import("./call-recap.js").Recap | null>} [brief]  a session's recap, by name
@@ -130,6 +131,7 @@ export const HOLD_CHECK_MS = 30_000;
 
 /** This page's own Studio. @type {Required<CallDeps>} */
 const USUAL = {
+    hosted: false,
     open: () => {
         const settings = getSettings();
         return (SERVICES.find(({ id }) => id === settings.callService) ?? SERVICES[0]).open(settings);
@@ -252,6 +254,9 @@ export class PersonaCall {
     /** The page's sessions, and what a call needs of them (`use`).
      *  @type {Required<CallDeps>} */
     #deps = USUAL;
+    /** Whose sessions the call is about: the view that started it.
+     *  @type {object | null} */
+    view = $state.raw(null);
 
     /** @param {CallDeps} [deps] */
     constructor(deps = {}) {
@@ -259,9 +264,10 @@ export class PersonaCall {
     }
 
     /** What the next call runs on: what isn't given is this page's own
-     *  Studio's. @param {CallDeps} deps */
-    use(deps) {
+     *  Studio's. @param {CallDeps} deps @param {object | null} [view] */
+    use(deps, view = null) {
         this.#deps = { ...USUAL, ...deps };
+        this.view = view;
     }
 
     /** Whether a call is starting, running or ending. */
@@ -318,6 +324,7 @@ export class PersonaCall {
         liveCall.bridge = bridge;
         liveCall.session = session;
         liveCall.name = channel.name;
+        liveCall.hosted = this.#deps.hosted;
         // the recap is made while the call connects: its token, joining and face take seconds
         this.#recap = null;
         this.#greeted = false;

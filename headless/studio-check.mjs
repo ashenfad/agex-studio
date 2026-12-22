@@ -129,7 +129,10 @@ await withStudio({ model, seed, hub: { browser: { tools: about => [book(about)] 
     await button("Forget Hub…").click();
     await settings.getByText(/also removes the downloaded session from this device/).waitFor();
     await button("Forget Hub").click();
-    await page.getByText("Connect to a Studio Hub").waitFor();
+    // What's left is this browser's own sessions, with the Hub gone from the menu.
+    await message.waitFor();
+    await page.getByTitle("Where these sessions run").click();
+    await page.getByRole("button", { name: /Connect a Hub/ }).waitFor();
     assert.equal(await page.evaluate(() => localStorage.getItem("agex-connected-hub") || null), null);
     assert.ok((await runtime.studio.hub.getRuns("home")).length >= 2);
     console.log("Approval, a held message, Stop, Resume, schedules, background pause and forgetting the Hub passed.");

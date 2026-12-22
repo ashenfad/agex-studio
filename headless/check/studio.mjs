@@ -46,6 +46,13 @@ export async function openHubList(page) {
     if (await list.count() && !await list.evaluate(isOpen)) await list.locator("summary").click();
 }
 
+/** Shows the sessions of a place, by its name in the menu above them.
+ *  @param {import("playwright").Page} page @param {string | RegExp} name */
+export async function goTo(page, name) {
+    await page.locator("nav").getByTitle("Where these sessions run").click();
+    await page.getByRole("dialog", { name: "Where sessions run" }).getByRole("button", { name }).click();
+}
+
 /** @param {import("playwright").Page} page @param {string} title */
 export async function download(page, title) {
     await openHubList(page);

@@ -174,7 +174,7 @@ its format. A gist holds the bundle, so it carries them too.
 
 ## Connected Studio
 
-The page at `/hub/` keeps copies of a Hub's sessions in an IndexedDB
+A page connected to a Hub keeps copies of a Hub's sessions in an IndexedDB
 database of its own, named for the Hub's ID. A copy is the session's
 current state, without its history, and is never edited, pushed or
 swept by local Studio's GitHub sync. The chat and the files are read

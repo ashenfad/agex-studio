@@ -1,5 +1,7 @@
 <script>
-    /** Draft preferences, with connections and what's allowed applied as they change. */
+    /** Everything the person sets: draft preferences, with connections and
+     *  what's allowed applied as they change. Most is for this browser's
+     *  own sessions, and the Hub's tab for the Hub's. */
     import { untrack } from 'svelte'
     import { errorText } from './errors.js'
     import Dialog from './Dialog.svelte'
@@ -7,8 +9,9 @@
     import CallSettings from './CallSettings.svelte'
     import ModelSettings from './ModelSettings.svelte'
     import { getSettings, updateSettings } from './settings.js'
-    import HubEnrollment from './hub/HubEnrollment.svelte'
-    import { paired } from './hub/pairing/label.svelte.js'
+    import HubPanel from './hub/HubPanel.svelte'
+    import { offline } from './offline-shell.svelte.js'
+    import { places } from './places.svelte.js'
     import { HUB_NAME_LIMIT, hubIdentity, renameHub } from './hub/identity.js'
     import { GIST_TOKEN_URL } from './gist.js'
     import { IMAGES_BY_REFERENCE } from './image-compact.js'
@@ -35,12 +38,13 @@
         ['sync', 'Sync & sharing'],
         ['calls', 'Calls'],
         ['browser', 'Browser'],
+        ['hub', 'Hub'],
     ])
     /** @typedef {(typeof tabs)[number][0]} Tab */
-    /** @type {{ onClose: () => void, tab?: Tab }} */
+    /** @type {{ onClose: () => void, tab?: string }} */
     let { onClose, tab: firstTab = 'model' } = $props()
 
-    let tab = $state(untrack(() => firstTab))
+    let tab = $state(untrack(() => /** @type {Tab} */ (tabs.find(([id]) => id === firstTab)?.[0] ?? 'model')))
     /** The tabs the person shared with sessions, asked of the extension
      *  when the dialog opens and after each stop. */
     let sharedTabs = $state(studio.shares.sharedNow())
@@ -68,7 +72,6 @@
             ? JSON.stringify(value) !== JSON.stringify(saved.routerRouting)
             : value !== saved[key]
     })))
-    let enrolling = $state(false)
     let hubName = $state('')
     let originalHubName = $state('')
     let hubError = $state('')
@@ -151,6 +154,15 @@
     }
 
     const modalId = $props.id()
+    /** What isn't among this browser's sessions: removed, unless they
+     *  haven't been read yet. @param {'app' | 'session'} what */
+    const unknown = (what) => (places.local ? `A removed ${what}` : what === 'app' ? 'An app in this browser' : 'A session in this browser')
+
+    function connectHub() {
+        onClose()
+        places.connecting = true
+    }
+
     /** A session's title, for its agent's grants; null when it's gone.
      *  @param {string} name */
     function sessionTitle(name) {
@@ -176,6 +188,9 @@
     {/snippet}
 
     <div class="panel" role="tabpanel" id={modalId + '-panel'} aria-labelledby={modalId + '-' + tab}>
+        {#if places.current === 'hub' && tab !== 'hub' && tab !== 'notify'}
+            <p class="hint">For the sessions in this browser. The Hub has its own.</p>
+        {/if}
         {#if tab === 'model'}
             <ModelSettings bind:settings={s} />
             {#if Object.keys(grants.models).length > 0}
@@ -183,7 +198,7 @@
                     <h3>Apps using your model</h3>
                     <ul class="users">
                         {#each Object.keys(grants.models) as appKey (appKey)}
-                            {@const name = appName(appKey) ?? 'A removed app'}
+                            {@const name = appName(appKey) ?? unknown('app')}
                             <li>
                                 <span>{name}</span>
                                 <button class="btn secondary small" onclick={() => grants.revokeModel(appKey)} aria-label={'Revoke ' + name + '’s use of your model'}>Revoke</button>
@@ -194,6 +209,13 @@
             {/if}
         {:else if tab === 'notify'}
             <NotifySettings bind:on={s.notifyOnFinish} bind:requesting={requestingNotifications} />
+        {:else if tab === 'hub'}
+            {#if places.hasHub && places.hub}
+                <HubPanel {...places.hub} />
+            {:else}
+                <p class="hint">A Hub is a computer of yours that runs agents and their schedules, so they keep working when this page is closed. GitHub helps your devices find it, and sessions travel directly between them.</p>
+                <div><button class="btn secondary" onclick={connectHub}>Connect a Hub</button></div>
+            {/if}
         {:else if tab === 'calls'}
             <CallSettings bind:settings={s} />
         {:else if tab === 'browser'}
@@ -223,7 +245,7 @@
                     <ul class="users">
                         {#each Object.entries(grants.agentSites) as [agent, domains] (agent)}
                             {@const session = agent.slice('agent:'.length)}
-                            {@const name = (sessionTitle(session) ?? 'A removed session') + '’s agent'}
+                            {@const name = (sessionTitle(session) ?? unknown('session')) + '’s agent'}
                             <li class="sites">
                                 <span>{name}</span>
                                 {#each domains as domain (domain)}
@@ -248,7 +270,7 @@
                         {:else}
                             <ul class="users">
                                 {#each shared as { session, tab } (tab.id)}
-                                    {@const name = sessionTitle(session) ?? 'A removed session'}
+                                    {@const name = sessionTitle(session) ?? unknown('session')}
                                     <li class="shared-tab">
                                         <div><strong>{tab.title || tab.url}</strong><p class="hint">{tab.shared} · {name} · {tab.acts ? 'Can act' : 'Read only'}</p></div>
                                         <div class="actions-row">
@@ -266,31 +288,15 @@
             {/if}
         {:else}
             <section class="group">
-                <h3>This Hub</h3>
+                <h3>This browser</h3>
                 <label class="row">
-                    <span>Hub name</span>
+                    <span>Name</span>
                     <input class="input" bind:value={hubName} maxlength={HUB_NAME_LIMIT} autocomplete="off"
                         disabled={!originalHubName || savingHub} oninput={() => (hubError = '')} />
                 </label>
-                <p class="hint under">Renaming this Hub keeps its ID and app data.</p>
+                <p class="hint under">Renaming it keeps its apps and their data.</p>
+                {#if offline.note}<p class="hint under">{offline.note}</p>{/if}
                 {#if hubError}<p class="hint warn" role="alert">{hubError}</p>{/if}
-            </section>
-            <section class="group">
-                <h3>Remote Hub</h3>
-                {#if paired.name}
-                    <div class="action-row">
-                        <span class="connection">{paired.name}</span>
-                        <a class="btn secondary" href="/hub/">Open Hub</a>
-                    </div>
-                {:else if enrolling}
-                    <HubEnrollment syncRepo={s.syncRepo} syncToken={s.syncToken} cancel={() => enrolling = false} />
-                {:else}
-                    <p class="hint">Your Hub runs agents and schedules. GitHub helps the devices connect. Sessions travel directly between them.</p>
-                    <div class="action-row">
-                        <button class="btn secondary" onclick={() => enrolling = true}>Pair a Hub</button>
-                        <a href="/hub/">Open Hub view</a>
-                    </div>
-                {/if}
             </section>
             <section class="group">
                 <h3>GitHub sync</h3>
@@ -381,9 +387,6 @@
     .group {
         gap: 0.5rem;
         align-items: stretch;
-    }
-    .group > button {
-        align-self: flex-start;
     }
     .action-row,
     .connection {

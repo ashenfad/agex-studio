@@ -32,6 +32,7 @@ export class HubLink {
 
     #sync;
     #connected;
+    #gone;
     /** @type {ReturnType<typeof githubMailbox> | undefined} */
     #mailbox;
     #retry = false;
@@ -41,10 +42,12 @@ export class HubLink {
     #closed = false;
 
     /** @param {import("./replica-sync.svelte.js").ReplicaSync} sync
-     *  @param {() => void} connected  once the sessions are up to date */
-    constructor(sync, connected) {
+     *  @param {() => void} connected  once the sessions are up to date
+     *  @param {() => void} gone  another tab forgot the pairing */
+    constructor(sync, connected, gone) {
         this.#sync = sync;
         this.#connected = connected;
+        this.#gone = gone;
     }
 
     get online() { return this.#sync.remote !== null; }
@@ -65,7 +68,7 @@ export class HubLink {
         const stored = (event) => {
             if (this.profile && (event.key === null || event.key === "agex-paired-hub-name") && !event.newValue) {
                 this.stop();
-                location.reload();
+                this.#gone();
             }
         };
         window.addEventListener("online", resume);

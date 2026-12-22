@@ -214,10 +214,11 @@ await withStudio({ model, serve }, async ({ storage, runtime, newPage, open, han
     // A turn that ends in one the person isn't looking at marks its row,
     // and tells them once they've asked for that.
     await a.button("Settings").click();
+    await a.page.getByRole("tab", { name: "Notifications" }).click();
     await a.page.getByLabel(/Notify me when/).check();
     await a.page.getByText("Your apps can show their own, even with this off.").waitFor();
     await a.shot("notifications");
-    await a.page.keyboard.press("Escape");
+    await a.button("Save changes").click();
     await b.message.fill("Add a tram ride");
     await b.button("Send").click();
     await b.answer("Add a tram ride").waitFor();

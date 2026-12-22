@@ -136,8 +136,9 @@ await withStudio({ model, worker: true, seed, args: apps.args }, async ({ runtim
     await click("tell");
     await out("Shown: false");
     await button("Settings").click();
+    await page.getByRole("tab", { name: "Notifications" }).click();
     await page.getByLabel(/Notify me when/).check();
-    await page.keyboard.press("Escape");
+    await button("Save changes").click();
     // A click as the dialog closes can miss on a busy machine.
     await until(async () => {
         await click("tell");

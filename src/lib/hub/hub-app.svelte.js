@@ -135,7 +135,7 @@ export class HubApp {
     needs = null;
 
     /** In this browser, which is what allows them. @param {Record<string, any>} data */
-    notify(data) { return appNotify({ session: this.#session.name, title: String(data.title ?? ""), body: String(data.body ?? "") }); }
+    notify(data) { return appNotify({ place: "hub", session: this.#session.name, title: String(data.title ?? ""), body: String(data.body ?? "") }); }
 
     get asking() { return this.#question !== null && this.#question.kind !== "stopped"; }
 

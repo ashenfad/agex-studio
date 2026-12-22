@@ -1,10 +1,10 @@
 <script>
-    /** Whether this browser tells the person of a turn that ended, for
-     *  local Studio's settings and a Hub's. */
+    /** Whether this browser tells the person of a turn that ended, here
+     *  or on their Hub. */
     import { notificationPermission, requestNotificationPermission } from './notify.js'
 
-    /** @type {{ on: boolean, requesting?: boolean, onChange?: (on: boolean) => void }} */
-    let { on = $bindable(), requesting = $bindable(false), onChange } = $props()
+    /** @type {{ on: boolean, requesting?: boolean }} */
+    let { on = $bindable(), requesting = $bindable(false) } = $props()
     let permission = $state(notificationPermission())
 
     /** Notifications turned on ask the browser first, from this click:
@@ -19,7 +19,6 @@
                 requesting = false
             }
         }
-        onChange?.(on)
     }
 </script>
 
