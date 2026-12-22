@@ -10,6 +10,10 @@ import { metaOf } from "../../src/lib/store.js";
 const STOPPED = "The person stopped this app's agent calls. They can let it go on from the app's preview.";
 const ON_PLAN = "Apps' agents don't run on a ChatGPT plan: it pays for the studio's own agent only. Choose another model for this session.";
 
+/** Why a test's call is refused, with nobody looking at it to ask. */
+const UNSEEN = "This app came from elsewhere, so the person has to allow its agent calls first, in the app's preview.";
+const BUSY = "This app made so many agent calls inside a minute that they pause until the person says to go on, and a test has nobody to ask. Make fewer.";
+
 export class HubAppAgent {
     #store;
     #worker;
@@ -93,10 +97,11 @@ export class HubAppAgent {
 
     /** Hold a call until it may go. Counted as it goes, so calls that
      *  start together can't all pass on one count. */
-    async #admit(name, model, signal) {
+    async #admit(name, model, signal, prompt) {
         if (this.#modelOf(name).startsWith("chatgpt:")) throw new Error(ON_PLAN);
         const app = this.#app(name);
         const ask = async (kind, calls) => {
+            if (!prompt) throw new Error(kind === "allow" ? UNSEEN : BUSY);
             if (!await this.#questions.wait(name, { kind, calls, model }, signal)) throw new Error(STOPPED);
         };
         if (app.stopped) throw new Error(STOPPED);
@@ -112,12 +117,13 @@ export class HubAppAgent {
         app[kind].push(this.#now());
     }
 
-    async task(name, { spec, inputs } = {}, { signal }) {
+    /** `prompt` false: a test's, which asks nobody. */
+    async task(name, { spec, inputs } = {}, { signal, prompt = true }) {
         const task = checkSpec(spec);
         if (inputs === null || typeof inputs !== "object" || Array.isArray(inputs)) {
             throw new Error(`agex.task ${task.name}: call it with an object of its inputs`);
         }
-        await this.#admit(name, false, signal);
+        await this.#admit(name, false, signal, prompt);
         const agent = new Agent({
             model: this.#modelFor(name, `${name}:app`), settings: { maxTokens: TASK_TOKENS }, maxSteps: TASK_STEPS,
             // A world of its own. Nothing of the session is in it.
@@ -126,9 +132,9 @@ export class HubAppAgent {
         return agent.task(taskOf(task))(inputs, { signal });
     }
 
-    async model(name, call, { signal, onEvent }) {
+    async model(name, call, { signal, onEvent, prompt = true }) {
         const { messages, tools, settings } = checkModelCall(call ?? {});
-        await this.#admit(name, true, signal);
+        await this.#admit(name, true, signal, prompt);
         const base = this.#modelFor(name, `${name}:app`);
         const provider = isLanguageModel(base) ? aiSdk(base) : base;
         try {

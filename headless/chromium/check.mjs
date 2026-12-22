@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createChromiumRunner } from "./index.js";
+import { createPackages } from "./packages.js";
 
 function run(handle, code, runId = 1, receive = assert.fail) {
     return new Promise((resolve, reject) => {
@@ -27,7 +28,18 @@ function run(handle, code, runId = 1, receive = assert.fail) {
 }
 
 test("real world Web Worker", { timeout: 30000 }, async (t) => {
-    const runner = createChromiumRunner({ executablePath: process.env.CHROME });
+    const asked = [];
+    const site = {
+        "https://esm.sh/sum": () => new Response(null, { status: 302, headers: { location: "/sum@1.0.0" } }),
+        "https://esm.sh/sum@1.0.0": () => new Response('export * from "/sum@1.0.0/es.mjs"', { headers: { "content-type": "text/javascript" } }),
+        "https://esm.sh/sum@1.0.0/es.mjs": () => new Response("export const sum = (a, b) => a + b", { headers: { "content-type": "text/javascript" } }),
+        "https://esm.sh/away": () => new Response(null, { status: 302, headers: { location: "https://outside.invalid/x.js" } }),
+    };
+    const packages = createPackages({ fetch: async (url) => {
+        asked.push(url);
+        return site[url]?.() ?? new Response("missing", { status: 404 });
+    } });
+    const runner = createChromiumRunner({ executablePath: process.env.CHROME, packages });
     t.after(() => runner.close());
     const { factory, url, target } = runner.worker;
     const handle = await factory(url, target);
@@ -57,6 +69,18 @@ test("real world Web Worker", { timeout: 30000 }, async (t) => {
     `, 3);
     assert.equal(second.error, null);
     assert.equal(second.value, "blocked");
+
+    // npm packages load from esm.sh, once. Nothing else does, even by import.
+    const load = (runId, from) => run(handle, `return await import("${from}").then((m) => m.sum(2, 3), () => "refused")`, runId);
+    assert.equal((await load(10, "https://esm.sh/sum")).value, "5");
+    assert.equal((await load(11, "https://esm.sh/sum")).value, "5");
+    assert.deepEqual(asked, Object.keys(site).slice(0, 3));
+    for (const [i, from] of ["https://esm.sh/away", "https://esm.sh/none", "https://outside.invalid/x.js", "http://esm.sh/sum", "https://esm.sh.outside.invalid/x.js"].entries()) {
+        assert.equal((await load(12 + i, from)).value, "refused", from);
+    }
+    assert.ok(asked.every((url) => url.startsWith("https://esm.sh/")));
+    const fetched = await run(handle, 'return await fetch("https://esm.sh/sum").then(() => "connected", () => "blocked")', 20);
+    assert.equal(fetched.value, "blocked");
 
     // The sandbox sees no binding to invoke host methods except the
     // world's. Reject forged envelopes before the kernel receives them.

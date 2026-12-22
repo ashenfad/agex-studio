@@ -44,13 +44,13 @@ export async function openRuntime(options) {
         if (choices) resources.defer(() => choices.close());
         const { modelFor, modelReady } = choices ?? {};
         const compaction = options.registry?.compaction ?? null;
-        const studio = await openSessions({ ...options, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash });
-        resources.defer(() => studio.close());
-        resources.defer(() => approvals.close());
         const agent = new HubAppAgent({
             store: options.store, worker: options.runner.worker, now,
             modelFor: modelFor ?? (() => model), modelOf: name => choices?.modelOptions(name).current ?? "",
         });
+        const studio = await openSessions({ ...options, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash });
+        resources.defer(() => studio.close());
+        resources.defer(() => approvals.close());
         const previews = new HubPreviews({ apps, agent, studio, store: options.store, identity: options.identity });
         resources.defer(() => previews.close());
 

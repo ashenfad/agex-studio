@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SKILLS, readmeFiles, skillsFrom } from "./index.js";
+import { readmeFiles, skillsFrom } from "./files.js";
+import { SKILLS } from "./index.js";
 
 describe("the studio's skills", () => {
     it("are one per directory, with the files beside SKILL.md", () => {
@@ -12,6 +13,15 @@ describe("the studio's skills", () => {
             { name: "media", files: { "SKILL.md": "m" } },
             { name: "video", files: { "SKILL.md": "---\nname: video\n---", "references/scene.js": "export default 1" } },
         ]);
+    });
+
+    it("say what's so where the agent works", () => {
+        const text = "Both.\n<!--tab-->\nIn a tab.\n<!--/tab-->\n<!--hub-->\nOn a Hub.\n<!--/hub-->\nRun<!--tab--> here<!--/tab-->.";
+        const at = (place) => skillsFrom({ "./a/SKILL.md": text, "./a/x.html": "<!--tab-->x<!--/tab-->" }, place)[0].files;
+        expect(at("tab")["SKILL.md"]).toBe("Both.\nIn a tab.\nRun here.");
+        expect(at("hub")["SKILL.md"]).toBe("Both.\nOn a Hub.\nRun.");
+        expect(at("hub")["x.html"]).toBe("<!--tab-->x<!--/tab-->");
+        for (const skill of SKILLS) expect(skill.files["SKILL.md"]).not.toMatch(/<!--\/?(tab|hub)-->/);
     });
 
     it("are found in this directory, each with its SKILL.md", () => {

@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest'
 import { appDigest, hasApp, readApp } from './app-files.js'
 import { GRID_MAX, gridLayout } from './grid.js'
 import { COMPACT_MIN } from './image-compact.js'
-import { HIDDEN_NOTE, actionsSummary, compactShot, formatResults, testAppTool, watchHidden } from './test-app.js'
+import { HIDDEN_NOTE, testAppTool, watchHidden } from './test-app.js'
+import { compactShot, formatResults } from './test-app-run.js'
+import { actionsSummary } from './test-app-spec.js'
 
 describe('the app’s files', () => {
     it('are read by app/ path, text apart from binary, with a fingerprint that follows them', async () => {

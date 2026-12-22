@@ -10,11 +10,19 @@ and avoid duplicates. `ws-at -l` lists only one-shots. Delegates and
 scheduled commands can list schedules and read logs. Only the main
 agent can use these commands to edit or preview schedules.
 
+<!--tab-->
 Tell the person to keep this session open in a Studio tab on this
 device. Hidden tabs can run late. A recent missed run may catch up
 on reopening. `ws-wake` leaves a note for the agent. It can start
 a turn, but after reopening, automatic turns wait for the person's
 first message. Without Web Locks, schedules cannot run.
+<!--/tab-->
+<!--hub-->
+Schedules run on the Hub, with no device connected, while the Hub is
+running. A recent missed run may catch up when it starts again.
+`ws-wake` leaves a note for the agent, which can start a turn.
+Automatic turns and scheduled delegates share a limited allowance.
+<!--/hub-->
 
 ## Remind once or every weekday
 
@@ -25,7 +33,12 @@ ws-cron add --name standup --tz Europe/Berlin '0 9 * * 1-5' 'ws-wake "Summarize 
 
 Put options first. Quote the time expression and command separately.
 Single quotes defer variables such as `$CRON_DUE` until the run.
+<!--tab-->
 Check the next time and zone printed (the browser's zone by default).
+<!--/tab-->
+<!--hub-->
+Check the next time and zone printed (the Hub's zone by default).
+<!--/hub-->
 If held, report the reason. Finished or expired one-shots show as
 `done`. The next successful creation with `ws-at` or `ws-cron add`
 removes those files.
@@ -56,6 +69,7 @@ One-shots (even `+20m`) and recurring jobs at least an hour apart
 can write files and cache by default. A recurring job with a shortest
 interval under an hour is read-only unless you pass `--writes`.
 
+<!--tab-->
 For a stock alert, save this as `/workspace/stock.ts`. Replace the
 example URL with a browser-accessible API and verify its response.
 
@@ -70,13 +84,34 @@ if (previous !== available) await cache.set("stock.available", available)
 if (available && !previous) console.log(`In stock now (${count} available)`)
 ```
 
+<!--/tab-->
+<!--hub-->
+Code on the Hub has no network, so a check works on what the session
+has: its files, its cache and its database (`db`). To watch orders, save
+this as `/workspace/stock.ts`:
+
+```ts
+const { rows } = await db.query('SELECT name FROM items WHERE quantity = 0')
+const out = rows.map((row) => row.name).sort().join(', ')
+if (out !== (await cache.get('stock.out') ?? '')) {
+    await cache.set('stock.out', out)
+    if (out) console.log(`Out of stock: ${out}`)
+}
+```
+
+<!--/hub-->
 ```sh
 ws-cron add --name stock --writes --every 5m 'run-ts stock.ts | ws-wake -'
 ```
 
 Print just the finding to stdout. Empty input to `ws-wake -` leaves no
+<!--tab-->
 note. Here the cache prevents repeated alerts until stock runs out
 and returns.
+<!--/tab-->
+<!--hub-->
+note. Here the cache prevents repeated alerts for the same items.
+<!--/hub-->
 
 ## Test and troubleshoot
 
@@ -107,7 +142,12 @@ ws-cron add --name review @daily 'ws-sessions ask --allow-nothing "Read report.m
 ```
 
 Ask the person to open **Schedules**, expand **review** and turn on
+<!--tab-->
 **Allow scheduled delegation**. This applies on this device to this
+<!--/tab-->
+<!--hub-->
+**Allow scheduled delegation**. This applies on this Hub to this
+<!--/hub-->
 definition, including **Run now**. A changed definition needs approval
 again. Each invocation can spend model credits. A terminal preview with
 `ws-cron run` cannot start a delegate.

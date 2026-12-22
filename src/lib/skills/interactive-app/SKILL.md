@@ -38,11 +38,17 @@ Globals, no import needed:
   app").
 - `agex.db`: the app's SQLite database, for the data it keeps (see
   "Keeping data: `agex.db`").
+<!--tab-->
 - `notify(title, body)`: a desktop notification (a timer done, a long
   job finished), shown by the studio only if the person has allowed
   notifications in its settings, at most 5 a minute. Resolves `true`
   if shown, `false` if not; it never throws, so show the news in the
   page too.
+<!--/tab-->
+<!--hub-->
+- `notify(title, body)`: shows nothing in a session on the Hub, and
+  resolves `false`. Show the news in the page.
+<!--/hub-->
 
 Pin a version when it matters (`'recharts@2.10.0'`). Only *static*
 `import ... from '...'` statements are resolved, so `import(variable)`
@@ -84,6 +90,7 @@ render(html`<${App} />`, document.getElementById('app'))
 
 For a trivial UI, plain DOM is fine too.
 
+<!--tab-->
 ## The JSX path: `esbuild`
 
 For real JSX (a tutorial component verbatim, a big tree), write `.jsx`
@@ -100,6 +107,7 @@ errors point at your source. The first run downloads esbuild (~10 MB);
 later ones take under a second. **Re-run it after every change**: the
 page loads the bundle, not your source. `esbuild --help` lists the flags.
 
+<!--/tab-->
 ## Data from you to the app
 
 There's no server, so nothing to fetch the agent's data from. Use the
@@ -119,9 +127,14 @@ Plotly.newPlot('chart', [{ ...data, type: 'bar' }], { template: 'plotly_dark' })
 Values must survive structured cloning (strings, numbers, arrays, plain
 objects, typed arrays). It works for config too: a theme object read at
 mount and applied as CSS variables lets you restyle without rewriting
+<!--tab-->
 files. To apply a new one to the open preview at once, re-run the apply
 step with `test_app` and `live: true` (`{eval: ...}`), rather than
 reloading the page.
+<!--/tab-->
+<!--hub-->
+files. The open preview reads a new one when it reloads.
+<!--/hub-->
 
 ## Keeping data: `agex.db`
 
@@ -265,9 +278,14 @@ at the call (kept across `{reload: true}`, gone after the call), so a
 test runs on real data and still never changes it: write freely, even
 migrate, and check the result. `fresh: true` gives an empty database
 instead; seed what a test needs from its actions (`{eval:
+<!--tab-->
 "agex.db.query(...)"}`). With `live: true` the app is on the person's
 database, and what a test writes there stays: write only when the
 person asked.
+<!--/tab-->
+<!--hub-->
+"agex.db.query(...)"}`).
+<!--/hub-->
 
 ## An agent in the app: `agex.task`
 
@@ -353,6 +371,11 @@ API, a maps service) never holds the key: it declares what it needs,
 and each viewer brings their own. Don't ask for a key in the app, write
 one into its code, or keep one in `agex.db` or `localStorage`.
 
+<!--hub-->
+In a session on the Hub no key can be given yet, so such a call fails in
+the preview. Say so before building an app that needs one.
+
+<!--/hub-->
 **Declare it** in `app/agex.json`:
 
 ```json
@@ -417,9 +440,15 @@ Configuration anyone may read (a service's base URL, a Supabase URL and
 its anon key, a map style) belongs in the session's variables, not the
 app's code: the page has them as `window.env`, frozen, before its own
 scripts run. A copy of the app pointed elsewhere changes a variable,
+<!--tab-->
 not code. Set them with `set_variables` (`{"API_URL":
 "https://api.example.com"}`; null removes one); the person can in the
 session dialog. The preview rebuilds with them.
+<!--/tab-->
+<!--hub-->
+not code. You can't set them here: read the ones there are, with a
+fallback.
+<!--/hub-->
 
 ```js
 const api = window.env.API_URL ?? 'https://api.example.com'
@@ -480,8 +509,14 @@ Options beside `actions`:
 
 - `viewport`: the iframe's starting size (default 800×600). Presets are
   `desktop` (1280×800), `tablet` (768×1024) and `mobile` (390×844).
+<!--tab-->
 - `fresh: true`: start with empty app storage (by default it is seeded
   from the person's, and the test's writes are thrown away).
+<!--/tab-->
+<!--hub-->
+- `fresh: true`: start with an empty `agex.db`. App storage starts empty
+  either way: the person's is on their devices.
+<!--/hub-->
 - `standIns`: canned responses for the services the app calls, so a
   test needs no key and doesn't reach the services they stand in for:
   `[{"url": "https://api.weather.example/v1/forecast", "json": {"temp": 21}}]`,
@@ -493,12 +528,19 @@ Options beside `actions`:
   real, so give a stand-in to every request the test shouldn't send.
   Each answer shows in the console output as
   `[stand-in] GET … → 200`, with the header that named the key, as its
+<!--tab-->
   reference. Not with `live`.
+<!--/tab-->
+<!--hub-->
+  reference.
+<!--/hub-->
+<!--tab-->
 - `live: true`: act on the preview **the person is looking at** instead,
   to read what they entered or selected, or to apply something to the
   open app. A change you just wrote is in it: the call waits for the
   preview to rebuild and load. `viewport` and `reload` aren't available
   live.
+<!--/tab-->
 
 Use `assert` for a known condition, `eval` when you need the value to
 decide what to do, and a screenshot for layout and look; text checks are
@@ -517,12 +559,14 @@ throws is reported and the actions go on.
   a timer moves while the test reads it. Assert with a tolerance
   (`Math.abs(heat() - 5) < 0.5`), or expose a hook to pause or step it
   (`window.engine.tick(dt)`) and test with that.
+<!--tab-->
 - **The studio's window has to be at least partly visible:** in a
   background tab (or a window covered entirely) the browser stops
   `requestAnimationFrame` and slows timers to about one a second, so a
   rAF loop doesn't run and timings stretch. The result says when this
   happened: don't trust its timing, and ask the person to keep the
   studio window showing while you test again.
+<!--/tab-->
 - **Many checks in one call:** `soft: true` on the asserts reports every
   failure rather than stopping at the first.
 

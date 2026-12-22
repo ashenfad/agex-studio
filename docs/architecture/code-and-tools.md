@@ -4,7 +4,9 @@ What the agent can do in a session: the tools a turn hands the model,
 the TypeScript kernel behind `run_ts`, the studio's host objects, the
 skills, and `ui` artifacts. The tools and the kernel are the world's
 (`@agex-ts/world`); `PROFILE` in `profile.js` is what the studio grants
-every session.
+every session. A Hub's agent is put together in `headless/agent.mjs`.
+`abilities.js` lists what each has, and `abilities.test.js` holds both to
+it: give a new ability to the Hub, or say there that it lacks it.
 
 ## The tools
 
@@ -206,7 +208,9 @@ name.
 
 `PROFILE.skills` mounts the studio's skills read-only under
 `/workspace/skills/<name>/`, in every session and its forks. Each is a
-directory under `src/lib/skills/` (`skills/index.js` gathers them):
+directory under `src/lib/skills/` (`skills/index.js` gathers them; a
+passage between `<!--tab-->` and `<!--/tab-->` is for local Studio only,
+and `<!--hub-->` for a Hub's):
 its `SKILL.md`, and any files beside it (references, examples) the
 agent reads when the skill points to them.
 

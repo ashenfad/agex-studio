@@ -21,9 +21,14 @@ installed world module worker. The worker exchanges typed messages with
 the kernel. Only the kernel handles workspace and host calls. Keep the
 execution browser separate from app tests and authenticated browsing.
 
-This is a feasibility adapter for controlled tests. The worker cannot
-load esm.sh or use native network requests. Local world modules still
-travel over the kernel protocol. The Hub must authorize every host
-operation independently, including calls that could access the network,
-and only send public profile values to code. Keep untrusted remote turns
-disabled pending resource limits and an isolation review.
+**npm packages** load by `import` from esm.sh, and only from there
+(`packages.js`). The Hub fetches them and hands them to the worker, whose
+context stays offline: code has no `fetch` or socket. The Hub keeps what
+it fetched for ten minutes. An import's address is still something code
+can send out, to esm.sh alone.
+
+Local world modules travel over the kernel protocol. The Hub must
+authorize every host operation independently, including calls that could
+access the network, and only send public profile values to code. Keep
+untrusted remote turns disabled pending resource limits and an isolation
+review.

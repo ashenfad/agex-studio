@@ -1,12 +1,14 @@
 // The Hub owns one log per database. Session names and grants come from
 // trusted Hub code. A Spoke receives only a scoped M3 exchange port.
+import { rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Repo } from "@agex-ts/kvgit";
-import { deleteLog, openLog } from "@agex-ts/kvsql";
+import { deleteLog, openDetached, openLog } from "@agex-ts/kvsql";
 import { NodeDirectory } from "@agex-ts/kvsql/node";
 import { hostFactory, typedHost } from "@agex-ts/world";
 import { DatabaseTools, dbMethods } from "../../src/lib/agent-db-core.js";
+import { KV_PROCEDURES } from "../../src/lib/app-kv.js";
 import { dbBranch, dbOf, dropDbRecord, ensureDb, nameDb, newDbId, unlinkDb } from "../../src/lib/app-db.js";
 import { announceDbChange } from "../../src/lib/hub/db-notices.js";
 import { serveGrantedDatabase } from "../../src/lib/hub/db-port.js";
@@ -29,9 +31,13 @@ export class HubDatabases {
     constructor({ directory, store, identity, trash }) {
         this.#trashed = trash?.has ?? (() => false);
         this.#root = join(directory, "databases");
+        // Left by a Hub that stopped during a test.
+        rmSync(this.#tests, { recursive: true, force: true });
         this.#store = store;
         this.#hubId = identity.id;
     }
+
+    get #tests() { return join(this.#root, ".tests"); }
 
     #start(work) {
         if (this.#closing) return Promise.reject(new Error("Hub databases closed"));
@@ -106,6 +112,8 @@ export class HubDatabases {
             copy: async ref => log.copy({
                 dir: await NodeDirectory.at(join(this.#root, ref.id)), name: "app.db", repo, branch: ref.branch,
             }),
+            // The file alone. Nothing written to it goes anywhere.
+            detach: target => exclusive(key, () => log.copy(target)),
             exclusive: work => exclusive(key, work),
             portOptions: { repo, exclusive, key, db: {
                 info, flush: () => log.flush(), rebase: head => log.rebase(head),
@@ -119,6 +127,37 @@ export class HubDatabases {
 
     database(session) {
         return this.#start(async () => (await this.#resolve(session)).client);
+    }
+
+    /** A copy of `session`'s data for a test to write to, or an empty
+     *  database. `close()` deletes it. */
+    testCopy(session, { empty = false } = {}) {
+        return this.#start(async () => {
+            const path = join(this.#tests, crypto.randomUUID());
+            const remove = () => rm(path, { recursive: true, force: true });
+            try {
+                const target = { dir: await NodeDirectory.at(path), name: "app.db" };
+                // Looking names no database: a session without one tests on an empty one.
+                if (!empty && await this.#registered(() => dbOf(this.#store, session))) {
+                    await (await this.#resolve(session)).detach(target);
+                }
+                const db = await openDetached({ ...target, label: "agex.db" });
+                return {
+                    query: (sql, params) => db.query(sql, params),
+                    transaction: statements => db.transaction(statements),
+                    call: (name, args) => {
+                        if (!Object.hasOwn(KV_PROCEDURES, name)) throw new Error("Unknown database call");
+                        return db.transact(tx => KV_PROCEDURES[name](tx, args));
+                    },
+                    close: async () => {
+                        try { await db.close(); } finally { await remove(); }
+                    },
+                };
+            } catch (error) {
+                await remove();
+                throw error;
+            }
+        });
     }
 
     // Only grant the database of the explicit session and its delegates.

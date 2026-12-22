@@ -383,6 +383,10 @@ page posts: nothing syncs its copy of the database.
 
 ## `test_app`
 
+Its description is in `test-app-spec.js` and the test itself in
+`test-app-run.js`. A Hub runs the same test on a page of its own browser
+(`headless/browser/README.md`).
+
 `testAppTool` (`test-app.js`) acts on the app in a browser:
 
 - **By default**, `runTestApp` (`app-control.js`) builds the app from
