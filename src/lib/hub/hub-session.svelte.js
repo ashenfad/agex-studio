@@ -379,9 +379,18 @@ export class HubSession {
         await this.load();
     }
 
-    /** @param {string} path  under /workspace */
+    /** A file as it is now. The copy gets what a turn writes once it
+     *  ends, so while one runs the Hub is asked first.
+     *  @param {string} path  under /workspace */
     async readFile(path) {
         void this.head;
+        const { remote } = this;
+        if (this.busy && remote?.capabilities.includes("files")) return remote.readFile(this.name, path).catch(() => this.#copied(path));
+        return this.#copied(path);
+    }
+
+    /** @param {string} path  under /workspace */
+    async #copied(path) {
         const { library } = this.#hub.sync;
         if (!library) throw new Error("The copy on this device isn’t open.");
         return library.readFile(this.name, path);
@@ -406,7 +415,7 @@ export class HubSession {
 
     /** @param {string} file  under /workspace */
     #readCopied(file) {
-        return this.readFile(file).catch((error) => {
+        return this.#copied(file).catch((error) => {
             // The turn that wrote it is still running. It comes with the copy.
             if (this.busy) return /** @type {Promise<never>} */ (new Promise(() => {}));
             throw error;

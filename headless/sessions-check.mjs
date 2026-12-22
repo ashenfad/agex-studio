@@ -12,7 +12,10 @@ import { ScriptedProvider } from "agex-ts";
 import { listenHub } from "./transport/server.mjs";
 import { openHubStore } from "./store.mjs";
 import { openRuntime } from "./runtime.mjs";
+import { MERMAID_URL } from "../src/lib/cdn.js";
 
+/** A reply with a link to a file, and a diagram. */
+const LINKED = "See [the trams](/workspace/uploads/trams.csv).\n\n```mermaid\nflowchart LR; Rossio-->Alfama\n```";
 /** What the agent was asked last. */
 let asked = "";
 const model = new ScriptedProvider(sent => {
@@ -20,7 +23,7 @@ const model = new ScriptedProvider(sent => {
     const step = { kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0 };
     return asked === "List the prices"
         ? { ...step, tool_calls: [{ name: "request_secret", args: { name: "SHOP_KEY", origins: ["https://shop.example"], why: "to list its prices" } }] }
-        : { ...step, text: "Answer to " + (asked.startsWith("The person granted SHOP_KEY") ? "the key" : asked.replace(/^\[attached: .*\]\n/, "")) };
+        : { ...step, text: asked === "Draw the route" ? LINKED : "Answer to " + (asked.startsWith("The person granted SHOP_KEY") ? "the key" : asked.replace(/^\[attached: .*\]\n/, "")) };
 });
 const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
 const resources = new AsyncDisposableStack();
@@ -67,6 +70,10 @@ try {
         page.setDefaultTimeout(15000);
         page.on("pageerror", error => errors.push(error.message));
         await page.route("https://**/*", route => route.abort());
+        await page.route(MERMAID_URL, route => route.fulfill({
+            contentType: "text/javascript", headers: { "access-control-allow-origin": "*" },
+            body: "export default { initialize() {}, render: async (id, code) => ({ svg: `<svg role='img' aria-label='${code.trim()}'></svg>` }) };",
+        }));
         await page.goto(origin + "/hub/", { waitUntil: "domcontentloaded" });
         await page.getByText("Use a Hub on this computer").click();
         await page.getByLabel("Hub URL").fill(server.url);
@@ -213,6 +220,14 @@ try {
     await chip(a.page, "trams.csv").click();
     await a.dialog.getByText("line,stops").waitFor();
     await a.shot("attachment-open");
+    await a.page.keyboard.press("Escape");
+    // A reply's link opens the file, and its diagram is drawn.
+    await a.message.fill("Draw the route");
+    await a.button("Send").click();
+    await a.page.getByRole("img", { name: "flowchart LR; Rossio-->Alfama" }).waitFor();
+    await a.page.getByRole("link", { name: "the trams" }).click();
+    await a.dialog.getByText("line,stops").waitFor();
+    await a.shot("link-open");
     await a.page.keyboard.press("Escape");
     // How full the context is needs the size it folds at, which this Hub has none of.
     assert.equal(await a.page.getByRole("button", { name: /^Context/ }).count(), 0);

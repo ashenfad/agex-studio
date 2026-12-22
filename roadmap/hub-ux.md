@@ -218,8 +218,7 @@ These aren't on the list, since they aren't tools: restoring a database
 checkpoint, `test_app` with `live`, a thinking level, and models that take no images (every model is taken
 to see them).
 
-In the chat, a Hub session also lacks voice calls, folding on request, workspace file links and
-diagrams in replies, and an earlier reply's chart once a later one reuses
+In the chat, a Hub session also lacks voice calls, folding on request, and an earlier reply's chart once a later one reuses
 its name. Keys can't be edited, or given to every session at once.
 
 ## Steps

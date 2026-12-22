@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { primer } from "./primer.js";
+import { primerFor } from "./primer-text.js";
 import { DEFAULTS } from "./settings.js";
 
 describe("primer", () => {
@@ -49,6 +50,12 @@ describe("primer", () => {
 
     it("tells the agent it can draw a diagram in a mermaid block", () => {
         expect(primer(DEFAULTS)).toContain("```mermaid block in your reply");
+    });
+
+    it("tells a Hub's agent the same of links and diagrams", () => {
+        const text = primerFor({ hub: true, hosts: [], tools: [] });
+        expect(text).toContain("[the plan](/workspace/notes/plan.md)");
+        expect(text).toContain("```mermaid block in your reply");
     });
 
     it("says web and media can't run without a key, and what to do without vision", () => {

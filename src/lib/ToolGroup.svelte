@@ -11,8 +11,8 @@
     import ThinkingBlock from './ThinkingBlock.svelte'
     import ToolStep from './ToolStep.svelte'
 
-    /** @type {{ entries: import('./activity.js').Item[], live?: boolean, replica?: boolean }} */
-    let { entries, live = false, replica = false } = $props()
+    /** @type {{ entries: import('./activity.js').Item[], live?: boolean }} */
+    let { entries, live = false } = $props()
 
     let open = $state(false)
     const tools = $derived(
@@ -30,7 +30,7 @@
         {#if e.kind === 'tool'}
             <ToolStep tool={e} {live} />
         {:else if e.kind === 'thinking'}
-            <ThinkingBlock {replica} text={e.text} />
+            <ThinkingBlock text={e.text} />
         {/if}
     {/each}
 {/snippet}
