@@ -225,6 +225,46 @@ it("says nothing of turns from before the call, or taken back during a drop", as
     expect(f.told).toEqual([{ type: "ended", status: "cancelled", reply: "", error: null }]);
 });
 
+it("says the agent's words after the start of its turn, however late that is told", async () => {
+    const f = await open();
+    liveCall.bridge = /** @type {any} */ ({ speak: (_session, words) => (f.told.push(words), SAID) });
+    const pulled = Promise.withResolvers();
+    f.hub.sync.bring = vi.fn(() => pulled.promise);
+    const next = await f.reconnect();
+    next.emit("one", { type: "started", prompt: "Make a clock" });
+    next.emit("one", { type: "event", event: began("r2") });
+    next.ports[0].port.postMessage({ id: "1", type: "say", text: "It ticks." });
+    await settle();
+    expect(f.told).toEqual([]);
+    next.emit("one", { type: "ended", status: "completed", reply: "Done.", error: null });
+    pulled.resolve();
+    await settle();
+    expect(f.told.map((told) => told.type ?? told)).toEqual(["started", "event", "It ticks.", "ended"]);
+    expect(next.ports[0].got).toEqual([{ id: "1", text: SAID, isError: false }]);
+});
+
+it("leaves words unsaid when the connection drops before their turn is told", async () => {
+    const f = await open();
+    const speak = vi.fn(() => SAID);
+    liveCall.bridge = /** @type {any} */ ({ speak });
+    const pulled = Promise.withResolvers();
+    f.hub.sync.bring = vi.fn(() => pulled.promise);
+    const next = await f.reconnect();
+    next.emit("one", { type: "started", prompt: "Make a clock" });
+    next.emit("one", { type: "event", event: began("r2") });
+    next.ports[0].port.postMessage({ id: "1", type: "say", text: "It ticks." });
+    await settle();
+    // It ends unseen, so its reply is what the call hears.
+    await f.reconnect(connection(), () => { f.hub.sync.runs = [...f.hub.sync.runs, run("r2", "Make a clock", "It ticks.")]; });
+    pulled.resolve();
+    await settle();
+    expect(speak).not.toHaveBeenCalled();
+    expect(f.told).toEqual([
+        { type: "started", prompt: "Make a clock" },
+        { type: "ended", status: "completed", reply: "It ticks.", error: null },
+    ]);
+});
+
 it("does what the agent asks of the call, where the call is", async () => {
     const f = await open();
     const speak = vi.fn(() => SAID);
