@@ -31,7 +31,7 @@ import { change } from "./registry.js";
 import { settled } from "./pages.js";
 import { takeStep } from "./steps.js";
 import { ownTab, unmarked } from "./tabs.js";
-import { pageOf } from "./work.js";
+import { notBarred, pageOf } from "./work.js";
 
 /** How long an action waits for the page to settle after it. */
 const AFTER_MS = 10_000;
@@ -59,6 +59,7 @@ async function before(tab) {
 async function after(tab, started, aim) {
     await new Promise((ok) => setTimeout(ok, 300)); // a navigation the step began shows as loading by now
     const loaded = await settled(tab, AFTER_MS);
+    notBarred(tab); // where the person went on to is theirs
     const now = await chrome.tabs.get(tab);
     const blocked = await change((state) => state.tabs[tab]?.blocked);
     return {

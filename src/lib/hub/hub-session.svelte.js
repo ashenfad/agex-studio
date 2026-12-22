@@ -226,7 +226,8 @@ export class HubSession {
     /** A message the Hub refused goes back before what was typed since.
      *  @param {string} message */
     unsend(message) {
-        const { words, paths } = gathered([message]);
+        const { words, paths, shares } = gathered([message]);
+        this.sharedTabs = [...shares, ...this.sharedTabs.filter((s) => !shares.some((t) => t.tab === s.tab))];
         this.draft = [...words, ...(this.draft ? [this.draft] : [])].join("\n\n");
         this.attached = [...new Set([...paths, ...this.attached])];
     }

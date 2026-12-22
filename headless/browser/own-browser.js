@@ -123,6 +123,16 @@ export class OwnBrowser {
         this.#options = options;
     }
 
+    /** What the extension says unasked, that it has joined (`linked`), maybe
+     *  again, and the browser's end, for the owner's views (`views.js`). @type {(event: any) => void} */
+    onEvent = () => {};
+    onEnd = () => {};
+
+    /** Whether it has a window. */
+    get window() {
+        return !!this.#options.window;
+    }
+
     get started() {
         return this.#boot !== null;
     }
@@ -134,7 +144,11 @@ export class OwnBrowser {
         if (!this.#boot) {
             this.run++;
             const boot = this.#boot = this.#start();
-            const over = () => { if (this.#boot === boot) this.#boot = null; };
+            const over = () => {
+                if (this.#boot !== boot) return;
+                this.#boot = null;
+                this.onEnd();
+            };
             boot.then(({ ended }) => ended.then(over), over);
         }
         return (await this.#boot).call(op, args);
@@ -159,7 +173,7 @@ export class OwnBrowser {
         try { kept = JSON.parse(readFileSync(preferences, "utf8")); } catch { /* none yet, or cut short: Chromium starts afresh too */ }
         writeFileSync(preferences, JSON.stringify(merge(kept, preferencesFor(join(home, "downloads")))), { mode: 0o600 });
         const token = randomBytes(32).toString("base64url");
-        const link = openLink(token);
+        const link = openLink(token, (event) => this.onEvent(event));
         writeExtension(join(home, "extension"), { url: `ws://${LINK}/`, token });
         const proxy = await openProxy(dial, { [LINK]: link.accept });
 
@@ -168,6 +182,8 @@ export class OwnBrowser {
             "--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble",
             // Only a Mac's keeps running without a window, and there it needn't show one until it's used.
             ...(process.platform === "darwin" ? ["--no-startup-window"] : ["--start-minimized", "about:blank"]),
+            // It would play at the Hub, whoever is watching from elsewhere.
+            "--mute-audio",
             // Without the bar that says an extension is debugging: this browser is for that.
             "--silent-debugger-extension-api",
             // The profile's own key isn't kept in the system's keychain, which
@@ -224,8 +240,9 @@ export class OwnBrowser {
     }
 }
 
-/** The Hub's end of the extension's connection. @param {string} token */
-export function openLink(token) {
+/** The Hub's end of the extension's connection. `heard` gets what it says unasked.
+ *  @param {string} token @param {(event: any) => void} [heard] */
+export function openLink(token, heard = () => {}) {
     const secret = Buffer.from(token);
     const origin = "chrome-extension://" + idOf(readFileSync(join(extension, "hub/key.pub"), "utf8").trim());
     const sockets = new WebSocketServer({ noServer: true, maxPayload: MESSAGE_MAX, perMessageDeflate: false });
@@ -260,7 +277,9 @@ export function openLink(token) {
                 live = socket;
                 const beat = setInterval(() => { ask(socket, "ping").catch(() => {}); }, HEARTBEAT_MS);
                 socket.on("message", (/** @type {Buffer} */ data) => {
-                    const { id, value, error } = JSON.parse(data.toString());
+                    const message = JSON.parse(data.toString());
+                    if (message.event) return heard(message);
+                    const { id, value, error } = message;
                     const answer = waiting.get(id);
                     waiting.delete(id);
                     if (error) answer?.reject(new ExtensionError(error.code, error.message));
@@ -273,7 +292,7 @@ export function openLink(token) {
                     for (const answer of waiting.values()) answer.reject(new ExtensionError("failed", "the Hub's browser stopped answering: try again"));
                     waiting.clear();
                 });
-                await ask(socket, "hello", { protocol: PROTOCOL }).catch(() => socket.terminate());
+                await ask(socket, "hello", { protocol: PROTOCOL }).then(() => heard({ event: "linked" }), () => socket.terminate());
                 for (const arrived of arrivals) arrived();
             });
         });

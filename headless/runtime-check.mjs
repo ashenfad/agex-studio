@@ -28,8 +28,8 @@ async function fixture(t, model) {
         runtime.serve(port1);
         const spoke = new RemoteHub();
         await spoke.connect(port2);
-        // All there are, but for choosing a model: this Hub has the one.
-        assert.deepEqual(spoke.capabilities, CAPABILITIES.filter(name => name !== "models" && name !== "catalog"));
+        // All there are, but for choosing a model and browsing: this Hub has the one, and no browser.
+        assert.deepEqual(spoke.capabilities, CAPABILITIES.filter(name => !["models", "catalog", "browser"].includes(name)));
         await spoke.openSession("home");
         return spoke;
     };

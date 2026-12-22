@@ -118,7 +118,8 @@ device's copy is updated before the live view goes.
 ### Port channels
 
 `port-channels.js` opens further `MessagePort`s over the same
-connection, for an app (`appPort`) and for a voice call (`callPort`).
+connection, for an app (`appPort`), a voice call (`callPort`) and the Hub's own
+browser (`browserPort`).
 Messages go in small acknowledged parts, so a large one doesn't hold up
 the chat.
 
@@ -209,7 +210,8 @@ allowance (`allowance.js`), the primer's text (`primer-text.js`) and
 - **Recovery.** Checkpoints and a ledger, below. A page that closes loses
   its delegates.
 - **Browser tabs** are in the Hub's own browser, signed in only where the
-  person signed in there. They can't be handed to the person.
+  person signed in there. The person sees and uses them in Studio's
+  Browser tab ([how](../../headless/browser/README.md#seen-from-a-device)).
 - **Database checkpoints** can be taken by the agent, not restored.
 - **Export and publishing** are local Studio's only.
 
@@ -357,7 +359,8 @@ can't start an empty Hub.
 - **The Hub's browser holds real sign-ins,** in one profile for every
   session. A session's tabs load only the sites it was allowed, and that
   is what keeps it from the others. On a site it was allowed, an agent
-  can do what the person can.
+  can do what the person can. So can anyone using a paired device, from
+  its view of that browser.
 - **A paired device acts as the owner.** There are no roles. Its own
   credentials are encrypted in IndexedDB, under a secret its page can
   read and a worker can't.

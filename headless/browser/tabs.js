@@ -18,7 +18,7 @@ const IDLE_MS = 15 * 60_000;
 /** What `settle` waits when it doesn't say. */
 const SETTLE_MS = 10_000;
 /** The extension's ops an agent has here. */
-const OPS = ["tabs", "open", "close", "goto", "read", "waitFor", "scroll", "screenshot", "click", "type", "select", "press"];
+const OPS = ["tabs", "open", "close", "goto", "read", "waitFor", "scroll", "screenshot", "click", "type", "select", "press", "show"];
 
 /** Each agent's tabs, by its session. @typedef {Map<string, SessionTabs>} Tabs */
 
@@ -27,12 +27,14 @@ const OPS = ["tabs", "open", "close", "goto", "read", "waitFor", "scroll", "scre
 let serial = 0;
 
 export class SessionTabs {
-    #key = String(++serial);
+    /** Its name in the browser. */
+    key = String(++serial);
     #name;
     #browser;
     #allowed;
     #resolve;
     #idle;
+    #free;
     /** The browser's run and the sites it was told of. */
     #told = "";
     /** @type {Promise<unknown>} */
@@ -48,8 +50,10 @@ export class SessionTabs {
     #sweep;
 
     /** @param {string} name @param {import("./own-browser.js").OwnBrowser} browser @param {() => string[]} allowedSites
-     *  @param {{ resolve?: (host: string) => Promise<unknown>, idle?: number }} [options] */
-    constructor(name, browser, allowedSites, { resolve = publicAddresses, idle = IDLE_MS } = {}) {
+     *  @param {{ resolve?: (host: string) => Promise<unknown>, idle?: number, free?: (tab: number, signal?: AbortSignal) => Promise<void> }} [options]
+     *    `free`: resolves once the owner isn't using a tab */
+    constructor(name, browser, allowedSites, { resolve = publicAddresses, idle = IDLE_MS, free = async () => {} } = {}) {
+        this.#free = free;
         this.#name = name || "Agent";
         this.#browser = browser;
         this.#allowed = allowedSites;
@@ -58,14 +62,15 @@ export class SessionTabs {
     }
 
     /** These tabs as `Browser` (`browser-tabs.js`) reaches them, for one
-     *  call of the tool, which `signal` ends.
-     *  @param {AbortSignal} [signal] @returns {ConstructorParameters<typeof Browser>[0]} */
-    port(signal) {
+     *  call of the tool, which `signal` ends. `wait`: whether a call waits
+     *  for a tab the owner is using, or is refused.
+     *  @param {AbortSignal} [signal] @param {boolean} [wait] @returns {ConstructorParameters<typeof Browser>[0]} */
+    port(signal, wait = true) {
         return {
             status: "found",
             call: async (op, args) => {
                 try {
-                    return await this.#call(op, args ?? {}, signal);
+                    return await this.#call(op, args ?? {}, signal, wait);
                 } catch (error) {
                     throw error instanceof ProtocolError ? new ExtensionError(error.code, error.message) : error;
                 }
@@ -88,21 +93,35 @@ export class SessionTabs {
         }
     }
 
-    /** @param {string} op @param {Record<string, any>} args @param {AbortSignal} [signal] */
-    async #call(op, args, signal) {
+    /** @param {string} op @param {Record<string, any>} args @param {AbortSignal | undefined} signal @param {boolean} wait */
+    async #call(op, args, signal, wait) {
         signal?.throwIfAborted();
         if (!OPS.includes(op)) throw new ProtocolError("unknown-op", `no ${op} here`);
-        if (op === "open" || op === "goto") await this.#address(args.url);
+        if (op === "open") await this.#address(args.url);
         if (op !== "open" && !this.#browser.started) {
             if (op === "tabs") return [];
             throw new ProtocolError("not-found", `no such tab, ${args.tab}: it has closed, or never was; open the page again`);
         }
         await this.#tell();
-        if (op !== "open") return this.#run(op, args, signal);
+        if (op === "tabs") return (await this.#ask("tabs")).map(({ driven, ...tab }) => driven ? { ...tab, url: "", title: "(the person is using it now)" } : tab);
+        if (op !== "open") {
+            for (;;) {
+                if (wait) await this.keep(args.tab, () => this.#free(args.tab, signal));
+                if (op === "goto") await this.#address(args.url, await this.#sharedOn(args.tab));
+                try {
+                    return await this.#run(op, args, signal);
+                } catch (error) {
+                    // Taken over since: a step that hadn't begun waits its turn again.
+                    if (error?.code !== "in-use" || !wait) throw error;
+                    await new Promise((resolve) => setTimeout(resolve, 100));
+                    signal?.throwIfAborted();
+                }
+            }
+        }
 
         this.#opening++;
         try {
-            if ((await this.#ask("tabs")).length + this.#opening > TABS_MAX) {
+            if ((await this.#own()).length + this.#opening > TABS_MAX) {
                 throw new ProtocolError("failed", `${TABS_MAX} tabs are open, the most there can be: close one first`);
             }
             const opened = await this.#run("open", { url: args.url }, signal);
@@ -115,7 +134,36 @@ export class SessionTabs {
 
     /** @param {string} op @param {object} [args] */
     #ask(op, args) {
-        return this.#browser.call(op, { ...args, session: this.#key });
+        return this.#browser.call(op, { ...args, session: this.key });
+    }
+
+    /** Its tabs, without those the owner shared: they aren't the agent's to close.
+     *  @returns {Promise<any[]>} */
+    async #own() {
+        return (await this.#ask("tabs")).filter((/** @type {{ shared?: string }} */ { shared }) => shared === undefined);
+    }
+
+    /** The sites of a tab the owner shared, or none. @param {number} tab @returns {Promise<string[]>} */
+    async #sharedOn(tab) {
+        const { shared } = (await this.#ask("tabs")).find((/** @type {{ id: number }} */ { id }) => id === tab) ?? {};
+        return shared === undefined ? [] : [shared, shared.replace(/^www\./, "")];
+    }
+
+    /** One of the owner's tabs shared with this agent, on the site it's on:
+     *  to read, or to act in too. That site. @param {number} tab @param {boolean} acts @returns {Promise<string>} */
+    async share(tab, acts) {
+        await this.#tell();
+        return (await this.#ask("share", { tab, acts })).domain;
+    }
+
+    /** @param {number} tab @param {boolean} acts */
+    async shareMode(tab, acts) {
+        await this.#ask("shareMode", { tab, acts });
+    }
+
+    /** @param {number} tab */
+    async unshare(tab) {
+        await this.#ask("unshare", { tab });
     }
 
     /** Tell the browser which sites these tabs may load, when it hasn't
@@ -129,7 +177,8 @@ export class SessionTabs {
             await this.#ask("session", { name: this.#name, domains });
             // The run it reached, should that call have started it.
             this.#told = JSON.stringify([this.#browser.run, domains]);
-            for (const { id, url } of await this.#ask("tabs")) {
+            for (const { id, url, driven } of await this.#own()) {
+                if (driven) continue;
                 try {
                     if (url !== "about:blank") this.#granted(url);
                 } catch {
@@ -183,35 +232,36 @@ export class SessionTabs {
     /** Close the tabs nobody has used for a while. */
     async #tidy() {
         this.#sweep = undefined;
-        const tabs = this.#browser.started ? await this.#ask("tabs") : [];
+        const tabs = this.#browser.started ? await this.#own() : [];
+        const theirs = new Set(tabs.filter(({ driven }) => driven).map(({ id }) => id));
         const open = new Set(tabs.map((/** @type {{ id: number }} */ { id }) => id));
         for (const tab of this.#used.keys()) if (!open.has(tab)) this.#used.delete(tab);
         let next = Infinity;
         for (const tab of open) {
             // One a page opened by itself counts from when it's first seen.
             if (!this.#used.has(tab)) this.#used.set(tab, Date.now());
-            const left = this.#kept.has(tab) ? this.#idle : /** @type {number} */ (this.#used.get(tab)) + this.#idle - Date.now();
+            const left = this.#kept.has(tab) || theirs.has(tab) ? this.#idle : /** @type {number} */ (this.#used.get(tab)) + this.#idle - Date.now();
             if (left > 0) next = Math.min(next, left);
             else await this.#close(tab);
         }
         if (next < Infinity) this.#sweep ??= setTimeout(() => void this.#tidy().catch(() => {}), next + 10).unref();
     }
 
-    /** @param {string} address */
-    #granted(address) {
+    /** @param {string} address @param {string[]} [more] */
+    #granted(address, more = []) {
         const url = new URL(address);
         try {
-            checkSite(url, this.#allowed());
+            checkSite(url, [...this.#allowed(), ...more]);
         } catch {
             if (url.protocol !== "https:" || url.port) throw new ProtocolError("failed", `the Hub's browser opens only https sites, on their usual port, not ${url.origin}`);
             throw new ProtocolError("not-granted", `this session holds no grant for ${url.hostname}`);
         }
     }
 
-    /** @param {unknown} address */
-    async #address(address) {
+    /** @param {unknown} address @param {string[]} [more] */
+    async #address(address, more) {
         if (typeof address !== "string" || !URL.canParse(address)) throw new ProtocolError("bad-request", "url: an https URL");
-        this.#granted(address);
+        this.#granted(address, more);
         await this.#resolve(new URL(address).hostname);
     }
 }
@@ -219,7 +269,8 @@ export class SessionTabs {
 /**
  * For `browserHost`: a session's code works in the tabs its browser tool
  * does. `tabs` holds each agent's by its session, a delegate's its own.
- * A call runs on a fork of the session, named under it.
+ * A call runs on a fork of the session, named under it. It can't tell when
+ * its run is stopped, so it never waits for a tab the owner is using.
  */
 export const browserOf = (/** @type {Tabs} */ tabs) => (/** @type {{ session: string }} */ { session }) => new Browser({
     status: "found",
@@ -227,6 +278,6 @@ export const browserOf = (/** @type {Tabs} */ tabs) => (/** @type {{ session: st
         let name = session;
         while (name && !tabs.has(name)) name = name.slice(0, Math.max(0, name.lastIndexOf(".")));
         if (!name) throw new Error("a task's helper has no browser tabs: read the page first, and give the task its text");
-        return /** @type {SessionTabs} */ (tabs.get(name)).port().call(op, args);
+        return /** @type {SessionTabs} */ (tabs.get(name)).port(undefined, false).call(op, args);
     },
 });

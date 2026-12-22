@@ -6,9 +6,9 @@
 
     // A fresh component per live view. The Hub owns the question and
     // checks its ID again when another Spoke might already have answered.
-    /** @type {{ hub: import("./remote.js").RemoteHub, name: string }} */
-    let { hub, name } = $props();
-    /** @type {{id: string, kind: string, hostOnly: boolean, domains?: string[], why?: string, step?: string, title?: string, url?: string} | null} */
+    /** @type {{ hub: import("./remote.js").RemoteHub, name: string, browser: import("./hub-browser.svelte.js").HubBrowser }} */
+    let { hub, name, browser } = $props();
+    /** @type {{id: string, kind: string, hostOnly: boolean, domains?: string[], why?: string, step?: string, title?: string, url?: string, what?: string, tab?: number} | null} */
     let question = $state.raw(null);
     let pending = $state(false);
     let problem = $state("");
@@ -43,6 +43,14 @@
         };
     });
 
+    // The browser's own view has its buttons too, where the person's hands are.
+    $effect(() => {
+        if (question?.kind !== "handoff" || !question.what || question.tab === undefined) return;
+        const { id, what, tab } = question;
+        browser.handoff = { id, session: name, what, tab, answer: (done) => answer(id, done) };
+        return () => { if (browser.handoff?.id === id) browser.handoff = null; };
+    });
+
     /** @param {string} id @param {boolean} allowed */
     async function answer(id, allowed) {
         if (pending || !id || id !== question?.id) return;
@@ -68,7 +76,7 @@
             <AskCard why={why ?? ""}>
                 {#snippet title()}Your agent asks to open {domains.length === 1 ? "a site" : `${domains.length} sites`} in the Hub’s browser{/snippet}
                 <ul>{#each domains as domain (domain)}<li><code>{domain}</code></li>{/each}</ul>
-                {#snippet note()}For this session until the Hub restarts: pages on {domains.length === 1 ? "this domain and its" : "these domains and their"} subdomains. <strong>If you’ve signed in there in the Hub’s browser, your agent can see and do what you can.</strong>{/snippet}
+                {#snippet note()}Includes subdomains, until the Hub restarts. <strong>Where you’re signed in, your agent can act as you.</strong>{/snippet}
                 {#snippet actions()}
                     <button class="btn" disabled={pending} onclick={() => answer(id, true)}>Allow {domains.length === 1 ? "it" : "them"}</button>
                     <button class="btn secondary" disabled={pending} onclick={() => answer(id, false)}>Not now</button>
@@ -76,9 +84,23 @@
             </AskCard>
         {/key}
     {:else if question.kind === "confirm" && question.hostOnly === false && question.step && question.url}
-        {@const { id, step, title = "", url } = question}
+        {@const { id, step, title = "", url, tab } = question}
         {#key id}
-            <ConfirmRequest question={{ step, title, url }} hub disabled={pending} onanswer={(yes) => answer(id, yes)} />
+            <ConfirmRequest question={{ step, title, url }} hub disabled={pending} onanswer={(yes) => answer(id, yes)} onlook={tab !== undefined && browser.available ? () => browser.show(name, tab) : undefined} />
+        {/key}
+    {:else if question.kind === "handoff" && question.hostOnly === false && question.what && question.tab !== undefined && browser.available}
+        {@const { id, what, tab, title: page, url } = question}
+        {#key id}
+            <AskCard why={what}>
+                {#snippet title()}Your agent needs your hands in a tab{/snippet}
+                <p class="page">On <strong>{page || "a tab"}</strong> · <code>{url}</code></p>
+                {#snippet note()}The agent waits until you’re done. Sign-ins are kept for your agents.{/snippet}
+                {#snippet actions()}
+                    <button class="btn" disabled={pending} onclick={() => browser.show(name, tab, true)}>Open the tab</button>
+                    <button class="btn secondary" disabled={pending} onclick={() => answer(id, true)}>Done</button>
+                    <button class="btn secondary" disabled={pending} onclick={() => answer(id, false)}>Skip</button>
+                {/snippet}
+            </AskCard>
         {/key}
     {:else}
         <p class="note">A question needs attention at the Hub.</p>
@@ -93,6 +115,10 @@
         display: flex;
         flex-wrap: wrap;
         gap: 0.2rem 0.9rem;
+    }
+    .page {
+        margin: 0;
+        overflow-wrap: anywhere;
     }
     .note {
         margin: 0.5rem 0;

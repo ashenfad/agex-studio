@@ -151,9 +151,11 @@ limits](browser/README.md) and [execution policy](chromium/README.md)
 before trying tools. Use only trusted test workspaces.
 
 The Hub's browser is a Chromium of its own, apart from yours. It starts
-the first time an agent browses, with its window minimized. Open the
-window from the Dock and sign in to a site there, in a tab of your own,
-and agents are signed in there too, after a restart as well. **An agent
+the first time an agent browses or you do, with its window minimized.
+Use it from Studio, in **Browser** beside the chat, on a phone too: sign
+in to a site there, and agents are signed in there as well, after a
+restart too. If a site refuses a sign-in made that way, open the window
+from the Dock and sign in there. **An agent
 you allow on a site you're signed in to can see and do there what you
 can.** It asks before a step that reads as committing (book, pay, send),
 going by the control's name, which misses some.
@@ -162,7 +164,7 @@ The sign-ins are in `browser/profile` in the Hub's folder. Like the keys
 in `.env`, they're protected by your computer's account and not
 encrypted further. To sign out everywhere, stop the Hub and delete
 `browser`. With `--no-window`, or on a computer without a screen, the
-browser has no window and nobody can sign in.
+browser has no window, and Studio is the only way to sign in.
 
 For remote devices, see [pairing a Hub](pairing/README.md).
 

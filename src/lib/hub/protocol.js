@@ -31,6 +31,7 @@ export const capabilities = {
     apps: {},
     config: {},
     edits: {},
+    browser: { needs: "approvals" },
 };
 export const CAPABILITIES = Object.freeze(Object.keys(capabilities));
 
@@ -190,6 +191,8 @@ export const operations = /** @type {const} @satisfies {Record<string, Operation
     nuanceToken: { capability: "voices", service: "calls", about: "hub", takes: [id("voice")] },
     liveAnswer: { capability: "voices", service: "calls", about: "hub", takes: [id("voice"), id("voice"), offer] },
 
+    // The device's own name for itself, so it finds the tabs it had taken over.
+    browserPort: { capability: "browser", service: "browser", about: "hub", takes: [id("device")], own: true },
     appPort: { capability: "apps", service: "apps", about: "session", takes: [databaseOrNone], own: true },
     replicaRoster: { capability: "replicas", service: "replicas", about: "hub", takes: [], own: true },
     replicaStart: { capability: "replicas", service: "replicas", about: "session", takes: [hash, hashOrNone], own: true },

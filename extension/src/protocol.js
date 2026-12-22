@@ -131,7 +131,7 @@ export const HEARTBEAT_MS = 20_000;
  * @typedef {{ id: number, op: string, [arg: string]: unknown }} Request
  * @typedef {{ code: ErrorCode, message: string }} ReplyError
  * @typedef {{ id: number, value: unknown } | { id: number, error: ReplyError }} Reply
- * @typedef {"protocol" | "hello-first" | "unknown-op" | "bad-request" | "not-found" | "not-granted" | "timeout" | "stopped" | "stale" | "confirm" | "read-only" | "moved" | "failed"} ErrorCode
+ * @typedef {"protocol" | "hello-first" | "unknown-op" | "bad-request" | "not-found" | "not-granted" | "timeout" | "stopped" | "stale" | "confirm" | "read-only" | "moved" | "in-use" | "failed"} ErrorCode
  */
 
 /** What `hello` answers. @typedef {{ protocol: number, version: string }} Hello */

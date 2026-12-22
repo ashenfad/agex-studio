@@ -9,8 +9,8 @@
     import SplitPane from './SplitPane.svelte'
     import Workbench from './Workbench.svelte'
 
-    /** @type {{ session: import('./session-view.js').SessionView, onSettings: () => void, asks?: import('svelte').Snippet, call?: import('svelte').Snippet, extras?: import('svelte').Snippet }} */
-    let { session, onSettings, asks, call, extras } = $props()
+    /** @type {{ session: import('./session-view.js').SessionView, onSettings: () => void, asks?: import('svelte').Snippet, call?: import('svelte').Snippet, extras?: import('svelte').Snippet, browser?: import('./session-view.js').BrowserPane }} */
+    let { session, onSettings, asks, call, extras, browser } = $props()
 
     const narrow = $derived(layout.narrow)
     const fullscreen = $derived(layout.fullscreen)
@@ -33,6 +33,7 @@
                 onFullscreen={(on) => (layout.fullscreen = on)}
                 onChat={narrow ? () => layout.show('chat') : undefined}
                 {call}
+                {browser}
             />
         {/snippet}
     </SplitPane>

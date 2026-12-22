@@ -76,7 +76,7 @@ export function askNote(ask, { byVoice = false, names = null } = {}) {
         }
         case "handoff": {
             const what = quotable(ask.what);
-            return `The builder needs the person's hands in a browser tab${what ? `, in its words: "${what}"` : ""}. Tell them the tab is in front, and to press Done on screen when they've finished.`;
+            return `The builder needs the person's hands in a browser tab${what ? `, in its words: "${what}"` : ""}. Tell them to open the tab from the card on screen, if it isn't in front already, and to press Done on screen when they've finished.`;
         }
         case "go-on":
             return "The builder stopped working in its browser tabs because their debugging was cancelled. Tell the person to answer on screen whether it may go on.";

@@ -25,7 +25,7 @@ it("rejects unsupported actions and missing grants before browser startup", asyn
     ]) {
         const result = await tool.call(args);
         expect(result.isError).toBe(true);
-        expect(result.text).toMatch(/no grant|only https|does one thing|no tab|test without live|a list/);
+        expect(result.text).toMatch(/no grant|only https|does one thing|can't hand a tab|no tab|test without live|a list/);
     }
     await hub.close();
 });

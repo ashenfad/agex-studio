@@ -69,7 +69,7 @@ import { Delegates, codeTasks } from "./delegation.mjs";
  *   runner: import("./chromium/index.js").Runner,
  *   router?: import("./agent.mjs").Router,
  *   network?: typeof fetch,
- *   browser?: Pick<import("./browser/index.js").ManagedBrowser, "tools">,
+ *   browser?: Pick<import("./browser/index.js").ManagedBrowser, "tools" | "view">,
  *   allowedSites?: readonly string[],
  *   apps?: import("./apps/databases.mjs").HubDatabases,
  *   appAgent?: import("./apps/agent.mjs").HubAppAgent,

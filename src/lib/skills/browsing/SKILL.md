@@ -1,6 +1,6 @@
 ---
 name: browsing
-description: Search and compare many sites <!--tab-->in the person's own browser <!--/tab--><!--hub-->in the Hub's own browser <!--/hub-->(hotels, flights, products, listings) <!--tab-->through the studio's browser extension <!--/tab-->— one sites card up front, one site learned by hand with the browser tool, the rest searched from run_ts code at once with each page read by an agex.task, delegates for sites that need driving step by step, a blocked site (a CAPTCHA, a login) <!--tab-->handed to the person and rerun<!--/tab--><!--hub-->left out and reported<!--/hub-->, and stopping before anything that books or pays. Read it before a task that visits more than one or two sites.
+description: Search and compare many sites <!--tab-->in the person's own browser <!--/tab--><!--hub-->in the Hub's own browser <!--/hub-->(hotels, flights, products, listings) <!--tab-->through the studio's browser extension <!--/tab-->— one sites card up front, one site learned by hand with the browser tool, the rest searched from run_ts code at once with each page read by an agex.task, delegates for sites that need driving step by step, a blocked site (a CAPTCHA, a login) handed to the person and rerun, and stopping before anything that books or pays. Read it before a task that visits more than one or two sites.
 ---
 
 # Browsing
@@ -13,13 +13,13 @@ both work in the same tabs:
 <!--hub-->
 Your tabs are in the Hub's own browser, on the computer the Hub runs on,
 and nobody may be at it. They open only https pages, and are signed in
-only where the person has signed in there, in that browser's own window.
-The person can't see or reach them from the chat. You reach them two
-ways, and both work in the same tabs:
+only where the person has signed in there. The person can see them in
+Studio, under Browser beside the chat, and take one over. You reach them
+two ways, and both work in the same tabs:
 <!--/hub-->
 
 - **the `browser` tool**, for steps you take one at a time and look at:
-  learning a site, filling a form<!--tab-->, handing a tab to the person<!--/tab-->;
+  learning a site, filling a form, handing a tab to the person;
 - **`browser` in run_ts**, for many sites at once, from code, where each
   page stays in a variable instead of your context.
 
@@ -162,8 +162,7 @@ console.log(JSON.stringify({
 - **Keep the fan-out to the sites asked for.** You can have eight tabs
   open, and another is refused: for more sites, go eight at a time, and
   close each tab once it's read (`tab.close()`). One unused for 15
-  minutes closes by itself. The person can't look at your tabs, so
-  report each page's link.
+  minutes closes by itself, so report each page's link.
 <!--/hub-->
 - **Wait through the tab, not with a timer.** Code has two minutes of
   its own time a run; a call on a tab (`waitFor`, `read`) is the
@@ -174,7 +173,7 @@ console.log(JSON.stringify({
   yourself (sections 1 and 5). A page that went on to another domain
   reads with `blocked` (the load the browser stopped): ask for that
   domain, saying why. A sign-in wall comes back in the task's `note`:
-  <!--tab-->hand that tab to the person<!--/tab--><!--hub-->that site is blocked here<!--/hub--> (section 5).
+  hand that tab to the person (section 5).
 
 ## 4. Delegates, for sites driven step by step
 
@@ -202,15 +201,6 @@ step that needs the person's yes, and says so in its answer.
 
 ## 5. A blocked site
 
-<!--hub-->
-From code, a blocked site is marked and the rest go on. A bot check may
-clear by itself: wait, and read the tab once more. Nobody can get past a
-CAPTCHA or a login in these tabs, so don't try, and don't look for a way
-round one. Get the same thing from another source if there is one, give
-the person the link to open themselves, and say in your report what you
-couldn't read.
-<!--/hub-->
-<!--tab-->
 From code, a blocked site is marked and the rest go on. Once the
 fan-out is done, hand each blocked tab to the person:
 
@@ -218,6 +208,24 @@ fan-out is done, hand each blocked tab to the person:
 browser({ tab: 1234, actions: [{ handoff: "Solve the check on hilton.com, then come back here" }] })
 ```
 
+<!--hub-->
+A card in the chat opens the tab for them in Studio, and the call waits
+until they say it's done (or skip it). Then rerun that site: read the
+tab again (a clearance or a login stays in the Hub's browser, so a new
+tab gets through too). A bot check may clear by itself: wait, and read
+the tab once more before you hand it over. Never try a CAPTCHA yourself,
+or look for a way round one. If they skip it, get the same thing from
+another source if there is one, and say in your report what you couldn't
+read.
+
+For a delegate that stopped at one: open the page it named in a tab of
+your own, hand that over, then resume it, its conversation kept:
+
+```
+ws-sessions ask --resume NAME "The person signed in to example.com; go on from where you stopped."
+```
+<!--/hub-->
+<!--tab-->
 The tab comes to the front, and the call waits until they say it's done
 (or skip it). Then rerun that site: read the tab again (a clearance the
 site sets is in the person's profile, so a new tab gets through too).
@@ -243,10 +251,6 @@ click Book or Reserve unless the person asked you to book. When they
 did, the browser tool asks them first ("Click button "Reserve"", on its
 page) and takes the step only on their yes; a no means don't, by any
 route. Code and delegates never take such a step.
-<!--hub-->
-What needs an account they haven't signed in to in the Hub's browser is
-the person's to finish, from the link.
-<!--/hub-->
 
 ## 7. Report
 
@@ -256,9 +260,9 @@ why: a site blocked and skipped, a domain not allowed, rates that didn't
 load. Say where prices aren't comparable (per night against the whole
 stay, with or without taxes).
 
-<!--tab-->
 ## A tab the person shares
 
+<!--tab-->
 The person can share a tab of their own with the session, from the
 extension's toolbar button. You never see their open tabs: when you need
 a page they have open in a particular state (a draft, a cart, a booking
@@ -267,6 +271,17 @@ Studio button in the toolbar on that tab, then Share"); a delegate says
 in its answer which page it needs shared instead. For a signed-in
 site in general, ask for its domain and open a tab of your own instead:
 it's signed in wherever they are, and a login is a handoff.
+<!--/tab-->
+<!--hub-->
+The person browses in the Hub's browser too, from Studio, and can share
+a tab of theirs there with the session. You never see their other tabs:
+when you need a page in a particular state (a draft, a cart, a booking
+half done), ask them in words to open it there and share it ("open
+Browser beside the chat, go to that page, then Share"); a delegate says
+in its answer which page it needs instead. For a site in general, ask
+for its domain and open a tab of your own instead: it's signed in where
+they are, and a login is a handoff.
+<!--/hub-->
 
 Once shared, their next message names it first, with its id, before
 their words: `[shared tab 9: "Inbox" · https://mail.example/inbox; read
@@ -291,7 +306,6 @@ step says the tab moved: tell the person, who can take it back or share
 it again. Keep what you read there in the session: don't send it to
 another site, or put it in something published, unless the person asks.
 
-<!--/tab-->
 ## If you are a delegate
 
 <!--tab-->
@@ -303,7 +317,8 @@ with the tab's id, what you had done and what you need.
 <!--hub-->
 Stop at a CAPTCHA, a login, a bot check or a step that would commit, and
 answer with the page's link, what you had done and what you need. The
-agent that asked you can't reach your tabs.
+agent that asked you can't reach your tabs, nor you a tab the person
+shared with it.
 <!--/hub-->
 Your answer goes to the agent that asked you, which
 asks the person and resumes you.

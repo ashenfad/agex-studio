@@ -1,7 +1,7 @@
 <script>
     /**
      * What sits beside the chat: the app the session builds, its
-     * files and its schedules. The bar carries what the tab
+     * files and its schedules, and a Hub's own browser. The bar carries what the tab
      * shown can do: rebuilding the app, its agent meter, full screen; or
      * adding files. The app stays loaded while the files are shown. A
      * compact call leads the bar's actions when the app pane is on its
@@ -10,6 +10,7 @@
      * bar starts with the way back to the chat; on a phone, adding files
      * is two icons.
      */
+    import { untrack } from 'svelte'
     import AgentMeter from './AgentMeter.svelte'
     import AppPreview from './AppPreview.svelte'
     import { appAgent } from './app-tasks.svelte.js'
@@ -18,11 +19,18 @@
     import SchedulesPanel from './SchedulesPanel.svelte'
     import { ChatSession } from './session.svelte.js'
 
-    /** @type {{ session: import('./session-view.js').SessionView, fullscreen?: boolean, onFullscreen?: (on: boolean) => void, onChat?: () => void, call?: import('svelte').Snippet }} */
-    let { session, fullscreen = false, onFullscreen, onChat, call } = $props()
+    /** @type {{ session: import('./session-view.js').SessionView, fullscreen?: boolean, onFullscreen?: (on: boolean) => void, onChat?: () => void, call?: import('svelte').Snippet, browser?: import('./session-view.js').BrowserPane }} */
+    let { session, fullscreen = false, onFullscreen, onChat, call, browser } = $props()
 
-    /** @type {'app' | 'files' | 'schedules'} */
-    let tab = $state('app')
+    /** @type {'app' | 'files' | 'schedules' | 'browser'} */
+    let chosen = $state('app')
+    /** Full screen is for what draws: the app, or the browser. */
+    const tab = $derived(shownOf(chosen))
+    /** @param {typeof chosen} want @returns {typeof chosen} */
+    function shownOf(want) {
+        if (want === 'browser') return browser ? want : 'app'
+        return fullscreen ? 'app' : want
+    }
     /** The session when this page runs it: only then are its app's calls metered here. */
     const local = $derived(session instanceof ChatSession ? session : null)
     let loading = $state(false)
@@ -39,7 +47,15 @@
     // the app's data, waits on the person, and the question shows with
     // the app: its tab comes forward
     $effect(() => {
-        if (asking) tab = 'app'
+        if (asking) chosen = 'app'
+    })
+    // so does the browser's, when it's asked for
+    let asked = untrack(() => browser?.asked ?? 0)
+    $effect(() => {
+        if (browser && browser.asked !== asked) {
+            asked = browser.asked
+            chosen = 'browser'
+        }
     })
 
     /** The files listed, folders aside. */
@@ -61,15 +77,16 @@
             </button>
         {/if}
         {#if !fullscreen}
-            <button role="tab" class="tab" class:on={tab === 'app'} aria-selected={tab === 'app'} onclick={() => (tab = 'app')}>App</button>
-            <button role="tab" class="tab" class:on={tab === 'files'} aria-selected={tab === 'files'} onclick={() => (tab = 'files')}>
+            <button role="tab" class="tab" class:on={tab === 'app'} aria-selected={tab === 'app'} onclick={() => (chosen = 'app')}>App</button>
+            <button role="tab" class="tab" class:on={tab === 'files'} aria-selected={tab === 'files'} onclick={() => (chosen = 'files')}>
                 Files{#if fileCount}<span class="count">{fileCount}</span>{/if}
             </button>
-            <button role="tab" class="tab" class:on={tab === 'schedules'} aria-selected={tab === 'schedules'} onclick={() => (tab = 'schedules')}>Schedules</button>
+            <button role="tab" class="tab" class:on={tab === 'schedules'} aria-selected={tab === 'schedules'} onclick={() => (chosen = 'schedules')}>Schedules</button>
+            {#if browser}<button role="tab" class="tab" class:on={tab === 'browser'} aria-selected={tab === 'browser'} onclick={() => (chosen = 'browser')} title="The Hub’s own browser">Browser</button>{/if}
         {/if}
         <span class="gap"></span>
         {#if call}{@render call()}{/if}
-        {#if tab === 'app' || fullscreen}
+        {#if tab === 'app'}
             {#if loading}<span class="muted">loading…</span>{/if}
             {#if meter || held}
                 <button
@@ -84,10 +101,12 @@
                 </button>
             {/if}
             <button class="act" onclick={() => preview?.rebuild()} disabled={empty} title="Rebuild the app from its files" aria-label="Rebuild the app">↻</button>
+        {/if}
+        {#if tab === 'app' || tab === 'browser'}
             <button
                 class="act full"
                 onclick={() => onFullscreen?.(!fullscreen)}
-                title={fullscreen ? 'Back to the studio (Esc)' : 'The app alone, full screen'}
+                title={fullscreen ? 'Back to the studio (Esc)' : tab === 'browser' ? 'The browser alone, full screen' : 'The app alone, full screen'}
                 aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
             >
                 {#if fullscreen}
@@ -109,13 +128,15 @@
             {/if}
         {/if}
     </div>
-    <div class="panel" hidden={tab !== 'app' && !fullscreen}>
+    <div class="panel" hidden={tab !== 'app'}>
         <AppPreview bind:this={preview} bind:loading bind:empty bind:asking {session} />
     </div>
-    {#if tab === 'files' && !fullscreen}
+    {#if tab === 'files'}
         <FilesPanel bind:this={files} {session} />
-    {:else if tab === 'schedules' && !fullscreen}
+    {:else if tab === 'schedules'}
         <SchedulesPanel {session} />
+    {:else if tab === 'browser'}
+        {@render browser?.view()}
     {/if}
 </div>
 {#if meterOpen}

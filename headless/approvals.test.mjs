@@ -118,7 +118,7 @@ it("asks before a step that commits, one question at a time, granting nothing", 
     expect((await approvals.tool("chat").call(request)).text).toContain("already pending");
     const [ask, ...rest] = await controls.approvals("chat");
     expect(rest).toEqual([]);
-    expect(ask).toEqual({ id: expect.any(String), kind: "confirm", hostOnly: false, step: "Click Reserve", title: on.title, url: on.url });
+    expect(ask).toEqual({ id: expect.any(String), kind: "confirm", hostOnly: false, step: "Click Reserve", ...on });
     await controls.answer("chat", ask.id, true);
     await expect(first).resolves.toBe(true);
     const [next] = await vi.waitFor(async () => {
@@ -134,6 +134,21 @@ it("asks before a step that commits, one question at a time, granting nothing", 
     await expect(third).rejects.toThrow("cancelled");
     expect(await controls.approvals("chat")).toEqual([]);
     expect(approvals.sites("chat")).toEqual([]);
+});
+
+it("asks for the owner's hands on a tab, and says whether they're done", async () => {
+    const approvals = new SiteApprovals();
+    const on = { tab: 1, title: "Sign in", url: "https://example.org/login" };
+    for (const done of [true, false]) {
+        const asked = approvals.handoff("chat", { what: "Sign in", ...on });
+        const [question] = await approvals.controls.approvals("chat");
+        expect(question).toEqual({ id: expect.any(String), kind: "handoff", hostOnly: false, what: "Sign in", ...on });
+        await approvals.controls.answer("chat", question.id, done);
+        await expect(asked).resolves.toBe(done);
+    }
+    const asked = approvals.handoff("chat", { what: "Sign in", ...on });
+    approvals.cancel("chat");
+    await expect(asked).rejects.toThrow("cancelled");
 });
 
 it("refuses invalid or overbroad sites and unrelated permissions before asking", async () => {

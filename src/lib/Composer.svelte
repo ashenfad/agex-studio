@@ -85,7 +85,7 @@
 
     function send() {
         if (!written || !configured || attaching || waiting || spoke.hold) return
-        void sendDraft(spoke, session, studio.shares)
+        void sendDraft(spoke, session, session.replica ? undefined : studio.shares)
     }
 
     function stop() {
@@ -123,7 +123,7 @@
     function unmention(tab) {
         const left = session.sharedTabs.filter((s) => s.tab === tab)
         session.sharedTabs = session.sharedTabs.filter((s) => s.tab !== tab)
-        studio.shares.told(session.name, left)
+        if (!session.replica) studio.shares.told(session.name, left)
     }
 
     const placeholder = $derived(

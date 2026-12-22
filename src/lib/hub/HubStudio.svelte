@@ -20,6 +20,8 @@
     import { places } from '../places.svelte.js'
     import SessionPane from '../SessionPane.svelte'
     import Shell from '../Shell.svelte'
+    import HubBrowser from './HubBrowser.svelte'
+    import { HubBrowser as BrowserView } from './hub-browser.svelte.js'
     import { HubCalls } from './hub-calls.svelte.js'
     import { HubSessions } from './hub-sessions.svelte.js'
     import HubConnect from './HubConnect.svelte'
@@ -47,6 +49,14 @@
     const delegate = $derived(session?.delegate ?? null)
     $effect(() => (shown ? session?.follow() : undefined))
     hub.followEndings()
+    const browser = new BrowserView(hub)
+    // It comes forward beside the chat, or in its place on a phone.
+    let asked = 0
+    $effect(() => {
+        if (browser.asked === asked) return
+        asked = browser.asked
+        untrack(() => { if (layout.view === 'chat') layout.show('split') })
+    })
     const calls = new HubCalls(hub)
     const call = new CallView({
         shown: () => (hub.away ? null : hub.current?.name ?? null),
@@ -153,9 +163,9 @@
         {#if delegate}
             {#key delegate}<Chat session={delegate} />{/key}
         {:else if session}
-            <SessionPane {session} onSettings={() => (choosing = true)} call={call.inBar ? callChip : undefined} {extras}>
+            <SessionPane {session} onSettings={() => (choosing = true)} call={call.inBar ? callChip : undefined} {extras} browser={browser.available ? { get asked() { return browser.asked }, view: browserPane } : undefined}>
                 {#snippet asks()}
-                    {#if session.remote?.capabilities.includes('approvals')}<SiteApproval hub={session.remote} name={session.name} />{/if}
+                    {#if session.remote?.capabilities.includes('approvals')}<SiteApproval hub={session.remote} name={session.name} {browser} />{/if}
                 {/snippet}
             </SessionPane>
         {:else}
@@ -186,6 +196,7 @@
     </div>
 {/if}
 
+{#snippet browserPane()}{#if session}<HubBrowser view={browser} {session} onShared={() => { if (layout.narrow) layout.show('chat') }} />{/if}{/snippet}
 {#snippet callChip()}<CallChip bar view={call.holder} />{/snippet}
 {#snippet extras()}{#if session}<ModelButton source={session.model} bind:open={choosing} />{/if}<CallButton view={call} source={calls} />{/snippet}
 
