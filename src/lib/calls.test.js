@@ -64,6 +64,14 @@ describe("a channel whose service loads as it connects", () => {
         expect(inner.connect).not.toHaveBeenCalled();
     });
 
+    it("says to reload a page whose files a newer studio replaced", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const gone = new TypeError("Failed to fetch dynamically imported module: https://agex.studio/assets/phonic-channel-old.js");
+        const channel = deferredChannel(async () => Promise.reject(gone), { name: "Sam", hasFace: true });
+        const failed = await channel.connect().catch((error) => error);
+        expect(channel.explain(failed)).toMatch(/Reload the page and call again/);
+    });
+
     it("explains a failure to load in its own words", async () => {
         const channel = deferredChannel(async () => Promise.reject(new Error("The service's code couldn't load.")), { name: "Sam", hasFace: true });
         await expect(channel.connect()).rejects.toThrow();
