@@ -51,7 +51,15 @@ const s = { Northern: [-2, 0, 4], Southern: [23, 23, 21] };
 ui.temps = { data: Object.entries(s).map(([name, y]) => ({ type: 'scatter', mode: 'lines+markers', name, x: months, y })),
     layout: { title: { text: 'Monthly temperature' } } };
 ui.rows = [{ month: 'Jan', degrees: -2 }, { month: 'Feb', degrees: 0 }];`;
-const model = new ScriptedProvider(messages => JSON.stringify(messages).includes("Plot it")
+// A table placed in its text by a turn that then works on.
+const placed = async messages => {
+    const last = messages.at(-1)[1];
+    if (last.includes("worked on")) return step({ text: "All placed" });
+    if (!last.includes("ui artifacts:")) return step({ tool_calls: [{ name: "run_ts", args: { code: "ui.early = [{ city: 'Oslo' }]" } }] });
+    return step({ text: "First this.\n\n![early](/workspace/ui/early.table.json)", tool_calls: [{ name: "run_ts", args: { code: "await new Promise(r => setTimeout(r, 4000)); console.log('worked on')" } }] });
+};
+const model = new ScriptedProvider(messages => JSON.stringify(messages).includes("Place it") ? placed(messages)
+    : JSON.stringify(messages).includes("Plot it")
     ? JSON.stringify(messages).includes("ui artifacts:") ? step({ text: "Here they are" }) : step({ tool_calls: [{ name: "run_ts", args: { code: plot } }] })
     : JSON.stringify(messages).includes("Double n.")
     ? step({ tool_calls: [{ name: "run_ts", args: { code: "await task.success(n * 2)" } }] })
@@ -184,6 +192,15 @@ try {
     assert.equal(await page.locator(".artifact").count(), 2);
     assert.equal(await page.locator(".artifact").getByText(/isn't in the workspace/).count(), 0);
     if (process.env.SHOT) await page.waitForTimeout(3000).then(() => page.screenshot({ path: process.env.SHOT.replace(".png", "-ui.png") }));
+
+    // One the agent places in its text shows while its turn still runs.
+    await page.getByLabel("Message", { exact: true }).fill("Place it");
+    await button("Send").click();
+    await page.locator(".artifact").getByRole("cell", { name: "Oslo", exact: true }).waitFor();
+    assert.equal(await page.getByText("All placed", { exact: true }).count(), 0);
+    assert.ok(await button("Stop").isVisible());
+    await page.getByText("All placed", { exact: true }).waitFor();
+    await button("Stop").waitFor({ state: "hidden" });
 
     // A new revision shows by itself. Its saved settings stay.
     await ws.files.write("app/index.html", app("Notes 2"));
