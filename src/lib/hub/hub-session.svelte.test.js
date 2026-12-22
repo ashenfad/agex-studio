@@ -19,6 +19,7 @@ class Sync {
     downloading = $state({});
     problem = "";
     refresh = vi.fn(async () => {});
+    bring = vi.fn(() => this.refresh());
     library = {
         runs: vi.fn(async () => [run("r1")]),
         files: vi.fn(async () => ["skills/x.md", "notes.md"]),
@@ -329,5 +330,21 @@ it("shows a reply's chart from the copy, but not one a later reply wrote over", 
     await session.readPart("/workspace/ui/sales.table.json", "r3");
     expect(sync.library.readFile.mock.calls).toEqual([["one", "ui/costs.table.json"], ["one", "ui/sales.table.json"]]);
     await expect(session.readPart("/workspace/ui/sales.table.json", "r1")).rejects.toThrow("a later reply replaced it");
+    stop();
+});
+
+it("reads the running turn's plots from the Hub, and earlier ones from the copy", async () => {
+    const plot = new TextEncoder().encode("{}");
+    const readFile = vi.fn(async () => plot);
+    const { sync, session, stop } = await online(remoteHub({ capabilities: ["sessions", "turns", "files"], readFile }));
+    expect(await session.readPart("/workspace/ui/peaks.plotly.json", null)).toBe(plot);
+    expect(readFile).toHaveBeenCalledExactlyOnceWith("one", "ui/peaks.plotly.json");
+    expect(sync.library.readFile).not.toHaveBeenCalled();
+    await session.readPart("/workspace/ui/peaks.plotly.json", "r1");
+    expect(sync.library.readFile).toHaveBeenCalledExactlyOnceWith("one", "ui/peaks.plotly.json");
+    expect(readFile).toHaveBeenCalledOnce();
+    readFile.mockRejectedValue(new Error("Hub disconnected"));
+    await session.readPart("/workspace/ui/peaks.plotly.json", null);
+    expect(sync.library.readFile).toHaveBeenCalledTimes(2);
     stop();
 });

@@ -243,3 +243,51 @@ it("drops copies of sessions the Hub says were deleted, and only those", async (
     expect(device.trash).toEqual([]);
     await device.close();
 });
+
+it("brings the session being looked at up to date without waiting for a large one", async () => {
+    const library = cache();
+    const device = new ReplicaSync(async () => library);
+    const remote = hub();
+    await device.attach(remote);
+    await device.download("a");
+    await device.download("b");
+    remote.replicaRoster.mockResolvedValue({ id: "desktop", name: "Home", sessions: [row("a", "two"), row("b", "two")] });
+    const large = Promise.withResolvers();
+    library.pull.mockImplementation(async (_, next) => {
+        if (next.name === "a") await large.promise;
+        library.keep(next);
+    });
+    const scan = device.refresh();
+    await vi.waitFor(() => expect(library.pull).toHaveBeenLastCalledWith(remote, row("a", "two"), { refresh: true }));
+    await device.bring("b");
+    expect(device.copies).toContainEqual(row("b", "two"));
+    // The same again leaves the chat's subscription alone.
+    const { copies } = device;
+    await device.bring("b");
+    expect(device.copies).toBe(copies);
+    expect(device.copies).toContainEqual(row("a"));
+    large.resolve();
+    await scan;
+    await vi.waitFor(() => expect(device.copies).toContainEqual(row("a", "two")));
+    expect(device.problem).toBe("");
+    await device.close();
+});
+
+it("says nothing of a scan that a session brought here first got ahead of", async () => {
+    const library = cache();
+    const device = new ReplicaSync(async () => library);
+    const remote = hub();
+    await device.attach(remote);
+    await device.download("a");
+    remote.replicaRoster.mockResolvedValue({ id: "desktop", name: "Home", sessions: [row("a", "two")] });
+    library.pull.mockImplementationOnce(async () => {
+        library.keep(row("a", "three"));
+        throw new Error("Session changed. Refresh the roster.");
+    });
+    await device.refresh();
+    expect(device.problem).toBe("");
+    library.pull.mockRejectedValue(new Error("Connection lost"));
+    await device.bring("a");
+    expect(device.problem).toContain("Connection lost");
+    await device.close();
+});
