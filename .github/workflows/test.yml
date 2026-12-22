@@ -131,6 +131,7 @@ jobs:
         node headless/schedule-check.mjs
         node headless/schedule-recovery/check.mjs
         node --test headless/cli-check.mjs
+        node --test headless/providers/*-check.mjs
         node --test headless/pairing/rtc-check.mjs
         node --test headless/pairing/listener-check.mjs
         node headless/apps/test.mjs

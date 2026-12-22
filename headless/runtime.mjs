@@ -7,6 +7,7 @@ import { SiteApprovals } from "./approvals.mjs";
 import { HubClock } from "./clock.mjs";
 import { Allowance, scheduledRunner } from "./delegates.mjs";
 import { ScheduleHolds, scheduleControls } from "./schedule-controls.mjs";
+import { openChoices } from "./providers/choices.mjs";
 import { openSessions } from "./sessions.mjs";
 
 // One controller for the lifetime of the locked installation. Recover
@@ -31,7 +32,10 @@ export async function openRuntime(options) {
         resources.defer(() => apps.close());
         const approvals = new SiteApprovals();
         const background = { allowance, now, hold: holds.hold, paused: () => closing || holds.paused };
-        const studio = await openSessions({ ...options, ledger, apps, approvals, background });
+        const choices = options.registry && openChoices(directory, options.registry);
+        if (choices) resources.defer(() => choices.close());
+        const modelFor = choices?.modelFor;
+        const studio = await openSessions({ ...options, modelFor, ledger, apps, approvals, background });
         resources.defer(() => studio.close());
         resources.defer(() => approvals.close());
 
@@ -42,7 +46,7 @@ export async function openRuntime(options) {
                 live = await studio.workspaces();
                 return live;
             },
-            scheduledRunner: scheduledRunner({ model, allowance, hold: holds.hold }),
+            scheduledRunner: scheduledRunner({ model, modelFor, allowance, hold: holds.hold }),
             onWake: name => studio.opened(name)?.checkWake(),
             async afterTick() {
                 // Also look for alerts left by a previous process, a busy
@@ -59,7 +63,15 @@ export async function openRuntime(options) {
             ...(options.browser ? approvals.controls : {}),
         };
         const replicas = replicaSource(options.store, options.identity);
-        const host = new PortHost(studio, { ledger, controls, replicas });
+        const models = choices && {
+            modelOptions: choices.modelOptions,
+            chooseModel(name, spec, revision) {
+                return studio.opened(name).changeModel(() => choices.chooseModel(name, spec, revision));
+            },
+        };
+        const capabilities = ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas"];
+        if (models) capabilities.push("models");
+        const host = new PortHost(studio, { ledger, controls, replicas, models });
         resources.defer(() => host.close());
         const { hub } = studio;
         const command = (method, execute) => (name, arg, requestId) =>
@@ -70,7 +82,7 @@ export async function openRuntime(options) {
             send: command("send", hub.sendTracked),
             resume: command("resume", hub.resume),
             abandon: command("abandon", hub.abandon),
-            serve: port => host.serve(port, ["sessions", "turns", "files", "recovery", "approvals", "schedules", "background", "replicas"]),
+            serve: port => host.serve(port, capabilities),
             close() {
                 closing = true;
                 return resources.disposeAsync();
