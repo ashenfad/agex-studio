@@ -10,6 +10,11 @@ import { VERSION, checkCall, negotiate } from "./protocol.js";
 /** @typedef {ReturnType<typeof import("./workspace.js").workspaceActions>} Workspace */
 /** @typedef {ReturnType<typeof import("./controls.js").controlActions>} Controls */
 
+/** @typedef {{
+ *   providers: {id: string, label: string, models: string[]}[],
+ *   defaultModel: string, current: string, revision: string, available: boolean
+ * }} ModelOptions */
+
 /** @typedef {Awaited<ReturnType<Controls["schedules"]>>} ScheduleView */
 /** @typedef {Omit<ScheduleView, "schedules"> & {
  *   globalPaused?: boolean,
@@ -65,7 +70,7 @@ export class RemoteHub {
         };
 
         try {
-            const hello = { type: "hello", version: VERSION, hubId, requires };
+            const hello = { type: "hello", version: VERSION, hubId, requires, supports: ["models"] };
             const welcome = await this.#request("", hello);
             if (port !== this.#port) throw new Error("disconnected");
             this.#peer = negotiate(welcome.hubId, welcome.capabilities, { ...hello, version: welcome.version });
@@ -251,6 +256,14 @@ export class RemoteHub {
     openSession(name) { return this.#call("openSession", name); }
     /** @param {string} name @returns {ReturnType<Hub["getRuns"]>} */
     getRuns(name) { return this.#call("getRuns", name); }
+
+    /** @param {string} name @returns {Promise<ModelOptions>} */
+    modelOptions(name) { return this.#call("modelOptions", name); }
+    /** @param {string} name @param {string} spec @param {string} revision
+     * @param {string} [requestId] @returns {Promise<ModelOptions>} */
+    chooseModel(name, spec, revision, requestId = crypto.randomUUID()) {
+        return this.#call("chooseModel", name, [spec, revision], requestId);
+    }
 
     /** @param {string} name @param {string} prompt @param {string} [requestId]
      * @returns {Promise<import("./contract.js").SendResult & {requestId?: string}>} */

@@ -70,3 +70,66 @@ it("requires both recovery handlers, a grant and a valid expected run ID", async
     expect(hub.resume).not.toHaveBeenCalled();
     expect(hub.abandon).not.toHaveBeenCalled();
 });
+
+const options = {
+    providers: [{ id: "openrouter", label: "OpenRouter", models: ["org/model:free"] }],
+    defaultModel: "openrouter:org/model:free",
+    current: "meridian:previous",
+    available: false,
+    revision: "r1",
+};
+
+it("requires both model handlers and a grant without preventing old Hubs from connecting", async () => {
+    const models = { modelOptions: vi.fn(), chooseModel: vi.fn() };
+    const older = await open({});
+    const partial = await open({}, { models: { modelOptions: models.modelOptions } });
+    const restricted = await open({}, { models }, ["sessions", "turns"]);
+    for (const remote of [older, partial, restricted]) {
+        expect(remote.capabilities).not.toContain("models");
+        await expect(remote.modelOptions("chat")).rejects.toThrow("capability");
+        await expect(remote.chooseModel("chat", options.defaultModel, "r1")).rejects.toThrow("capability");
+    }
+    expect(models.modelOptions).not.toHaveBeenCalled();
+    expect(models.chooseModel).not.toHaveBeenCalled();
+});
+
+it("returns public fields for opened sessions and deduplicates model changes across ports", async () => {
+    const ledger = new RequestLedger();
+    const privateOptions = {
+        ...options,
+        providers: [{ ...options.providers[0], apiKey: "secret", url: "private" }],
+        token: "secret",
+    };
+    const changed = { ...options, revision: "r2", available: true, current: options.defaultModel };
+    const models = {
+        modelOptions: vi.fn(() => privateOptions),
+        chooseModel: vi.fn(async () => ({ ...changed, token: "secret", providers: privateOptions.providers })),
+    };
+    const remote = await open({}, { models, ledger });
+    expect(remote.capabilities).toContain("models");
+    await expect(remote.modelOptions("other")).rejects.toThrow("open the session");
+    await expect(remote.chooseModel("other", options.defaultModel, "r1")).rejects.toThrow("open the session");
+    await expect(remote.modelOptions("chat")).resolves.toStrictEqual(options);
+    expect(models.modelOptions).toHaveBeenCalledExactlyOnceWith("chat");
+    await expect(remote.chooseModel("chat", options.defaultModel, "r1", "pick")).resolves.toStrictEqual(changed);
+
+    const second = await open({}, { models, ledger });
+    await expect(second.chooseModel("chat", options.defaultModel, "r1", "pick")).resolves.toStrictEqual(changed);
+    await expect(second.chooseModel("chat", "openrouter:custom", "r1", "pick")).rejects.toThrow("different payload");
+    await expect(second.chooseModel("chat", options.defaultModel, "r2", "pick")).rejects.toThrow("different payload");
+    expect(models.chooseModel).toHaveBeenCalledExactlyOnceWith("chat", options.defaultModel, "r1");
+});
+
+it("exposes safe refusals while hiding provider errors and malformed choices", async () => {
+    const models = {
+        modelOptions: () => ({ ...options, providers: [{ ...options.providers[0], models: [{ apiKey: "secret" }] }] }),
+        chooseModel: vi.fn().mockRejectedValueOnce(new Error("Session busy"))
+            .mockRejectedValueOnce(new Error("The model choice changed. Refresh and try again."))
+            .mockRejectedValue(new Error("token=secret")),
+    };
+    const remote = await open({}, { models });
+    await expect(remote.modelOptions("chat")).rejects.toThrow("Hub model options unavailable");
+    await expect(remote.chooseModel("chat", options.defaultModel, "r1")).rejects.toThrow("Session busy");
+    await expect(remote.chooseModel("chat", options.defaultModel, "r1")).rejects.toThrow("The model choice changed");
+    await expect(remote.chooseModel("chat", options.defaultModel, "r1")).rejects.toThrow("Hub model options unavailable");
+});
