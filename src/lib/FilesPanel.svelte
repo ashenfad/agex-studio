@@ -10,7 +10,7 @@
     import FileTree from './FileTree.svelte'
     import FileModal from './FileModal.svelte'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession }} */
+    /** @type {{ session: import('./session-view.js').SessionView }} */
     let { session } = $props()
 
     /** @type {string | null} */
@@ -71,7 +71,7 @@
         <p class="added">{added} <button class="dismiss" onclick={() => (added = '')} aria-label="Dismiss">✕</button></p>
     {/if}
     {#if session.files.length === 0}
-        <p class="empty">No files yet. The agent's work lands here, and files you add go under <code>uploads/</code>.</p>
+        <p class="empty">No files yet. The agent's work lands here{#if session.can.attach}, and files you add go under <code>uploads/</code>{/if}.</p>
     {:else}
         <FileTree paths={session.files} onOpen={(path) => (opened = path)} />
     {/if}

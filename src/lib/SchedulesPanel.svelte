@@ -1,22 +1,20 @@
 <script>
-    import { scheduleStatuses } from '@agex-ts/world'
     import { onMount } from 'svelte'
     import { SvelteSet } from 'svelte/reactivity'
     import { errorText } from './errors.js'
-    import { canDelegate, scheduleHold } from './schedules.js'
+    import { canDelegate } from './schedules.js'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession }} */
+    /** @type {{ session: import('./session-view.js').SessionView }} */
     let { session } = $props()
 
-    /** @type {import('@agex-ts/world').ScheduleStatusSnapshot | null} */
+    /** @type {import('./session-view.js').ScheduleReport | null} */
     let snapshot = $state.raw(null)
     const commit = $derived(snapshot?.commit)
     const names = $derived(snapshot ? [...snapshot.schedules.keys(), ...snapshot.errors.keys()].sort() : [])
     const expanded = new SvelteSet()
     const running = new SvelteSet()
     const changing = new SvelteSet()
-    /** @type {string | null} */
-    let issue = $state(null)
+    const issue = $derived(snapshot?.issue ?? null)
     let loadError = $state('')
     let actionError = $state('')
     let version = 0
@@ -25,15 +23,11 @@
     // A control action supersedes an older read. Ordinary ticks wait
     // for that read so a slow store can still show results.
     async function refresh() {
-        const ws = session.ws
-        if (!ws) return
         const read = ++version
         reading = true
-        const problem = session.scheduleIssue
         try {
-            const next = await scheduleStatuses(ws, { hold: problem ? () => problem : scheduleHold })
-            if (read !== version) return
-            issue = problem
+            const next = await session.readSchedules()
+            if (read !== version || !next) return
             snapshot = next
             loadError = ''
         } catch (error) {
@@ -50,7 +44,7 @@
     })
 
     /** Keep Pause available during a manual run, even a slow one.
-     * @param {import('@agex-ts/world').ScheduleSpec} spec
+     * @param {import('./session-view.js').ScheduleSpec} spec
      * @param {'pause' | 'resume' | 'run' | 'grant' | 'revoke'} action */
     async function act(spec, action) {
         const pending = action === 'run' ? running : changing
@@ -69,19 +63,6 @@
         }
     }
 
-    /** Read the exact committed definition, including invalid files.
-     * @param {string} commit @param {string} path */
-    async function definition(commit, path) {
-        const ws = session.ws
-        if (!ws) return ''
-        const view = await ws.store.resolve(`${ws.session}@${commit}`, { root: ws.root })
-        try {
-            return new TextDecoder().decode(await view.files.read(path))
-        } finally {
-            await view.close()
-        }
-    }
-
     /** @param {number} seconds @param {string} timeZone */
     function time(seconds, timeZone) {
         return new Intl.DateTimeFormat(undefined, {
@@ -94,11 +75,11 @@
 <div class="schedules">
     <p class="device" class:issue={!!issue}>
         {#if !snapshot}
-            Checking scheduling on this device…
+            {session.replica ? 'Checking schedules…' : 'Checking scheduling on this device…'}
         {:else if issue}
-            Scheduling inactive on this device. {issue}
+            {session.replica ? '' : 'Scheduling inactive on this device. '}{issue}
         {:else}
-            Scheduling active on this device while this chat is open in Studio.
+            {snapshot.note}
         {/if}
     </p>
     {#if loadError || actionError}
@@ -113,7 +94,8 @@
         {@const invalid = snapshot?.errors.get(name)}
         {@const spec = status?.spec}
         {@const last = status?.last}
-        {@const delegates = spec && canDelegate(session.name, spec)}
+        {@const delegates = spec && (status.delegates ?? canDelegate(session.name, spec))}
+        {@const held = status?.held ?? !!status?.hold}
         {@const until = spec && 'until' in spec && typeof spec.until === 'number' ? spec.until : null}
         {@const ended = until != null && status?.state === 'done'}
         {@const open = expanded.has(name)}
@@ -135,10 +117,10 @@
                 </button>
                 {#if !issue && spec?.home === session.name && status && status.state !== 'not enabled here'}
                     <div class="actions" role="group" aria-label={name}>
-                        {#if !ended || status.hold}
+                        {#if !ended || held}
                             <button disabled={changing.has(name) || !!loadError}
-                                onclick={() => act(spec, status.hold ? 'resume' : 'pause')}>
-                                {status.hold ? (ended ? 'Clear hold' : 'Resume') : 'Pause'}
+                                onclick={() => act(spec, held ? 'resume' : 'pause')}>
+                                {held ? (ended ? 'Clear hold' : 'Resume') : 'Pause'}
                             </button>
                         {/if}
                         <button disabled={changing.has(name) || running.has(name) || !!status.hold || !!status.running || !!loadError || session.busy || session.folding}
@@ -159,8 +141,10 @@
                 <div class="details">
                     {#if spec}
                         <dl>
-                            <dt>Command</dt>
-                            <dd><code>{spec.command}</code></dd>
+                            {#if spec.command !== undefined}
+                                <dt>Command</dt>
+                                <dd><code>{spec.command}</code></dd>
+                            {/if}
                             <dt>Schedule</dt>
                             <dd>{spec.when} · {spec.tz}</dd>
                             {#if until != null}
@@ -184,7 +168,7 @@
                             </dd>
                         </dl>
                     {/if}
-                    {#if !issue && spec?.home === session.name && spec}
+                    {#if session.can.grant && !issue && spec?.home === session.name && spec}
                         <label class="grant">
                             <input type="checkbox" checked={!!delegates} disabled={changing.has(name) || !!loadError}
                                 onchange={(event) => {
@@ -198,7 +182,7 @@
                     {#if commit}
                         {@const path = spec?.path ?? invalid?.path ?? ''}
                         <div>Definition · <code>{path}</code></div>
-                        {#await definition(commit, path) then contents}
+                        {#await session.readDefinition(commit, path) then contents}
                             <pre>{contents}</pre>
                         {:catch error}
                             <p class="issue">{errorText(error)}</p>

@@ -21,12 +21,12 @@ function pauseKey(session, name) {
 
 /** Grants are local to this device and bound to the exact committed
  * schedule bytes. A new definition has no permission by default.
- * @param {string} session @param {ScheduleSpec} spec */
+ * @param {string} session @param {Pick<ScheduleSpec, "name">} spec */
 function grantKey(session, spec) {
     return `agex-studio:scheduled-delegation:${session}/${spec.name}`;
 }
 
-/** @param {string} session @param {ScheduleSpec} spec */
+/** @param {string} session @param {Pick<ScheduleSpec, "name" | "home" | "revision">} spec */
 export function canDelegate(session, spec) {
     try {
         return spec.home === session && !!spec.revision && localStorage.getItem(grantKey(session, spec)) === spec.revision;

@@ -7,7 +7,7 @@
  * read again and the live view dropped.
  */
 
-import { Policy, Sessions, Wake, noteParts, renderAnswer } from "@agex-ts/world";
+import { Policy, Sessions, Wake, noteParts, renderAnswer, scheduleStatuses } from "@agex-ts/world";
 import { Agent, RunStream, ScriptedProvider } from "agex-ts";
 import { dbRestores } from "./db-restore.svelte.js";
 import { CollectingSessions, DELEGATE_TOOL_CALLS, StudioRunner, WAKES, cancelRunning, delegationOptions, keepEvent, openings, turnSoFar } from "./delegation.svelte.js";
@@ -27,6 +27,7 @@ import { setVariablesTool } from "./set-variables.js";
 import { appendPart } from "./live-parts.js";
 import { keepUnchanged } from "./runs.js";
 import { SessionClock, scheduleHold } from "./schedules.js";
+import { EVERYTHING } from "./session-view.js";
 import { scriptedNow } from "./scripted.js";
 import { getSettings, isConfigured } from "./settings.js";
 import { looking } from "./status.js";
@@ -173,6 +174,8 @@ export class NotSent extends Error {
 export class ChatSession {
     /** @type {string} */
     name;
+    /** What the person can do with it from here. */
+    can = EVERYTHING;
     title = $state("");
     /** When the session was made: kept so a turn's metadata is written
      *  at once, within the turn. */
@@ -467,6 +470,27 @@ export class ChatSession {
         else await this.#clock.setPaused(spec, action === "pause");
     }
 
+    /** The schedules as they stand, or null before the session is open.
+     *  @returns {Promise<import("./session-view.js").ScheduleReport | null>} */
+    async readSchedules() {
+        if (this.ws === null) return null;
+        const issue = this.scheduleIssue;
+        const { commit, schedules, errors } = await scheduleStatuses(this.ws, { hold: issue ? () => issue : scheduleHold });
+        return { commit, schedules, errors, issue, note: "Scheduling active on this device while this chat is open in Studio." };
+    }
+
+    /** A schedule's file as it was committed, an invalid one's too.
+     *  @param {string} commit @param {string} path */
+    async readDefinition(commit, path) {
+        if (this.ws === null) return "";
+        const view = await this.ws.store.resolve(`${this.ws.session}@${commit}`, { root: this.ws.root });
+        try {
+            return new TextDecoder().decode(await view.files.read(path));
+        } finally {
+            await view.close();
+        }
+    }
+
     /** The parent of a delegate's session. */
     get parent() {
         return this.readonly ? this.name.slice(0, this.name.lastIndexOf(".")) : null;
@@ -717,6 +741,19 @@ export class ChatSession {
         // the skills mounted under skills/ are the studio's, not the session's work
         const all = await this.ws.files.list("/workspace", { recursive: true }).catch(() => []);
         this.files = all.filter((p) => p !== "skills" && !p.startsWith("skills/"));
+    }
+
+    /** A file's bytes as they are now. @param {string} path  under /workspace */
+    async readFile(path) {
+        if (this.ws === null) throw new Error("The session isn't open.");
+        return this.ws.files.read(`/workspace/${path}`);
+    }
+
+    /** @param {string} path  under /workspace */
+    async removeFile(path) {
+        if (this.ws === null) return;
+        await this.ws.files.remove(`/workspace/${path}`);
+        await this.refreshFiles();
     }
 
     /** Keep the gate while taking the turn lock, sharing it with this
