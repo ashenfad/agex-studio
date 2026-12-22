@@ -2,7 +2,7 @@ import { errorText } from "../errors.js";
 import { RequestLedger } from "./admission.js";
 import { replicaTransfers } from "./replica-source.js";
 import { TurnJournal } from "./journal.js";
-import { CAPABILITIES, checkCall, negotiate } from "./protocol.js";
+import { CAPABILITIES, checkCall, identifier, isModelRevision, isModelSpec, negotiate } from "./protocol.js";
 import { workspaceActions } from "./workspace.js";
 
 /** @typedef {import("./protocol.js").Call} Call */
@@ -10,6 +10,11 @@ import { workspaceActions } from "./workspace.js";
 /** @typedef {import("../session.svelte.js").ChatSession} ChatSession */
 /** @typedef {ReturnType<typeof import("./controls.js").controlActions> & {pauseBackground(name: string, paused: boolean): Promise<null>}} Controls */
 /** @typedef {import("./contract.js").SendResult} SendResult */
+/** @typedef {import("./remote.js").ModelOptions} ModelOptions */
+/** @typedef {{
+ *   modelOptions(name: string): ModelOptions | Promise<ModelOptions>,
+ *   chooseModel(name: string, spec: string, revision: string): ModelOptions | Promise<ModelOptions>
+ * }} Models */
 /**
  * The runtime must check the expected interrupted run under the session
  * lock when admitting resume or abandon. The port only checks the wire
@@ -23,6 +28,34 @@ import { workspaceActions } from "./workspace.js";
  * @typedef {Pick<import("../studio.svelte.js").Studio, "opened" | "beingDeleted" | "refresh"> & {hub: PortHub}} HostStudio
  */
 
+/** Copy only display fields before replying or recording a mutation in
+ * the ledger. Never forward provider objects or raw provider errors.
+ * @param {() => ModelOptions | Promise<ModelOptions>} read
+ * @returns {Promise<ModelOptions>} */
+async function publicModels(read) {
+    try {
+        const { providers, defaultModel, current, revision, available } = await read();
+        if (!Array.isArray(providers) || !isModelSpec(defaultModel) || !isModelSpec(current)
+            || !isModelRevision(revision) || typeof available !== "boolean") throw new Error();
+        const choices = providers.map(({ id, label, models }) => {
+            if (!identifier(id) || !/^[a-z][a-z0-9-]*$/.test(id) || !identifier(label)
+                || !Array.isArray(models) || !models.every(model => typeof model === "string" && isModelSpec(`${id}:${model}`))) {
+                throw new Error();
+            }
+            return { id, label, models: [...models] };
+        });
+        return { providers: choices, defaultModel, current, revision, available };
+    } catch (error) {
+        const safe = [
+            "Session busy", "Session unavailable", "Resume or abandon the interrupted turn first",
+            "The model choice changed. Refresh and try again.", "Model unavailable on this Hub.",
+            "Selected model unavailable. Choose another model on the Hub.",
+        ];
+        const message = error?.message;
+        throw new Error(safe.includes(message) ? message : "Hub model options unavailable");
+    }
+}
+
 /**
  * A trusted port host for one Studio. A connection only owns its
  * subscriptions. All ports share admission outcomes and the same stream.
@@ -33,6 +66,7 @@ export class PortHost {
     #studio;
     #workspace;
     #controls;
+    #models;
     #replicas;
     #limit;
     #ledger;
@@ -43,11 +77,12 @@ export class PortHost {
     #closed = false;
 
     /** @param {HostStudio} studio
-     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, replicas?: Replicas, replayLimit?: number }} [options] */
-    constructor(studio, { ledger = new RequestLedger(), controls = {}, replicas, replayLimit = 256 } = {}) {
+     * @param {{ ledger?: Pick<RequestLedger, "run">, controls?: Partial<Controls>, models?: Models, replicas?: Replicas, replayLimit?: number }} [options] */
+    constructor(studio, { ledger = new RequestLedger(), controls = {}, models, replicas, replayLimit = 256 } = {}) {
         this.#studio = studio;
         this.#workspace = workspaceActions(studio);
         this.#controls = controls;
+        this.#models = models;
         this.#replicas = replicas;
         this.#ledger = ledger;
         this.#limit = replayLimit;
@@ -79,6 +114,8 @@ export class PortHost {
         const offered = capabilities.filter((capability) => {
             switch (capability) {
                 case "replicas": return !!this.#replicas;
+                case "models": return capabilities.includes("sessions") && typeof this.#models?.modelOptions === "function"
+                    && typeof this.#models?.chooseModel === "function";
                 case "approvals": return this.#controls.approvals && this.#controls.answer;
                 case "schedules": return this.#controls.schedules && this.#controls.controlSchedule;
                 case "background": return this.#controls.pauseBackground;
@@ -160,6 +197,8 @@ export class PortHost {
         const hub = this.#studio.hub;
         switch (method) {
             case "getRuns": return hub.getRuns(name);
+            case "modelOptions": return publicModels(() => this.#models.modelOptions(name));
+            case "chooseModel": return publicModels(() => this.#models.chooseModel(name, a, b));
             case "send": return hub.sendTracked(name, a, requestId);
             case "resume": return hub.resume(name, a, requestId);
             case "abandon": return hub.abandon(name, a, requestId);
