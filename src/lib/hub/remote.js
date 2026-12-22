@@ -438,7 +438,16 @@ export class RemoteHub {
     /** @param {string} name @param {Record<string, string | null>} changes @param {string} [id] @returns {ReturnType<Config["setVariables"]>} */
     setVariables(name, changes, id = crypto.randomUUID()) { return this.#call("setVariables", name, [changes], id); }
 
-    /** A token to start one voice call with. @returns {ReturnType<Calls["token"]>} */
+    /** The services voice calls can be made on. @returns {ReturnType<Calls["services"]>} */
+    callServices() { return this.#call("callServices", ""); }
+    /** @param {string} setup @returns {ReturnType<Calls["nuanceToken"]>} */
+    nuanceToken(setup) { return this.#call("nuanceToken", "", [setup]); }
+    /** Start a GPT-Live call on this device's WebRTC offer.
+     * @param {string} model @param {string} voice @param {string} offer @returns {ReturnType<Calls["liveAnswer"]>} */
+    liveAnswer(model, voice, offer) { return this.#call("liveAnswer", "", [model, voice, offer]); }
+    /** @param {string} model @param {string} voice @returns {ReturnType<Calls["liveCheck"]>} */
+    liveCheck(model, voice) { return this.#call("liveCheck", "", [model, voice]); }
+    /** A token to start one voice call on Phonic with. @returns {ReturnType<Calls["token"]>} */
     callToken() { return this.#call("callToken", ""); }
     /** A port that stays open while this device is on a call about session
      * `name` with `voice`. What the agent asks of the call comes over it.

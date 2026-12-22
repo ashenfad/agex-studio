@@ -8,11 +8,11 @@ import { isUpload, isUploadPart } from "./uploads.js";
  * peer. Never accept a port from an arbitrary page or app preview.
  */
 export const VERSION = 1;
-export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage", "apps", "activity", "config", "edits", "context", "calls"]);
+export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage", "apps", "activity", "config", "edits", "context", "calls", "voices"]);
 
 /** Added since the first v1 Spokes, which reject a welcome naming any
  *  capability they don't know. Offered only to one that says it does. */
-export const LATER = Object.freeze(["models", "manage", "apps", "activity", "config", "edits", "context", "calls"]);
+export const LATER = Object.freeze(["models", "manage", "apps", "activity", "config", "edits", "context", "calls", "voices"]);
 
 /** @param {unknown} value @returns {value is string} */
 export function identifier(value) {
@@ -117,10 +117,16 @@ const operations = {
     callPort: ["calls", 1, false],
     recap: ["calls", 0, false],
     recordCall: ["calls", 1, true],
+    // Calls on more than Phonic. As with the token, what starts one stays
+    // out of the ledger, and an offer sent twice would start two.
+    callServices: ["voices", 0, false],
+    nuanceToken: ["voices", 1, false],
+    liveAnswer: ["voices", 3, false],
+    liveCheck: ["voices", 2, false],
 };
 
 /** About the Hub rather than one session. */
-const GLOBAL = ["listSessions", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash", "keys", "removeKey", "callToken"];
+const GLOBAL = ["listSessions", "replicaRoster", "replicaRead", "replicaCancel", "createSession", "trash", "emptyTrash", "keys", "removeKey", "callToken", "callServices", "nuanceToken", "liveAnswer", "liveCheck"];
 
 /** @param {unknown} name */
 const sessionName = (name) => identifier(name) && !/[.@/]/.test(name);
@@ -162,6 +168,10 @@ export function checkCall(peer, call) {
         if (!isUpload(args[1])) throw new Error("Invalid upload");
     } else if (method === "callPort") {
         if (!identifier(args[0])) throw new Error("Invalid voice");
+    } else if (capability === "voices") {
+        const [offer, names] = [args[2], args.slice(0, 2)];
+        if (!names.every(identifier)) throw new Error("Invalid voice");
+        if (method === "liveAnswer" && !(typeof offer === "string" && offer.startsWith("v=0") && offer.length <= 65536)) throw new Error("Invalid call offer");
     } else if (method === "recordCall") {
         if (!isCallRecord(args[0])) throw new Error("Invalid call record");
     } else if (method === "emptyTrash") {

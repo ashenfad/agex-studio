@@ -462,12 +462,20 @@ over a WebSocket, billed by the minute. A real call on it went well.
 ## Calls about a Hub's sessions
 
 At `/hub/` the call is the same (`PersonaCall`, the bridge, the band and
-chip), on Phonic. The audio stays between the device and Phonic, and the
-rest goes to the Hub (`headless/calls.mjs`, `hub/hub-calls.svelte.js`):
+chip). The audio stays between the device and its service, and the rest
+goes to the Hub (`headless/calls.mjs`, `hub/hub-calls.svelte.js`):
 
-- **The Hub mints.** It holds `PHONIC_API_KEY` and makes each call a
-  token, as the helper does. The token is read, never a mutation, so it
-  stays out of the request ledger.
+- **The Hub starts the call** on a key it keeps. For Phonic and Nuance
+  Live it mints a token, as the helper does. GPT-Live has none, so the
+  device's WebRTC offer goes to the Hub, which sends it to OpenAI and
+  returns the answer. The Hub builds the session too, so a device
+  chooses only its model and voice. None of these are mutations, so
+  they stay out of the request ledger, and an offer is never sent twice:
+  each starts a call.
+- **It says which services it has keys for** (`callServices`), and the
+  settings list those. An earlier Hub, without the `voices` capability,
+  has Phonic alone. A service's refusal keeps its status and code, never
+  its words, which could quote the key.
 - **A hand-off is a message**, sent under one request ID however often
   the connection drops. Its session's turns are followed whichever
   session shows. What ended during a drop is told from the record.

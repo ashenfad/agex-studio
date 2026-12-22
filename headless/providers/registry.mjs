@@ -105,6 +105,12 @@ function routerFor(key, send) {
     };
 }
 
+/** The key for OpenAI itself. A custom OPENAI_BASE_URL owns OPENAI_API_KEY
+ * exclusively, so then there's none. */
+export function openaiKey(env) {
+    return (endpoint(env, "OPENAI_BASE_URL") ?? OPENAI) === OPENAI ? env.OPENAI_API_KEY?.trim() || undefined : undefined;
+}
+
 /** The Hub's private .env and optional signed-in ChatGPT adapter. Only
  * defaultModel and providers are public. compaction applies to every model. Suggestions are not an allowlist. */
 export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
@@ -126,10 +132,10 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
         });
         factories.set("openrouter", id => router(id));
     }
-    // A custom OPENAI_BASE_URL owns OPENAI_API_KEY exclusively, including
-    // when another provider is the default. No inferred OpenAI credential.
-    if (!legacy && key("OPENAI_API_KEY")) {
-        const direct = createOpenAI({ baseURL: OPENAI, apiKey: key("OPENAI_API_KEY"), fetch: send });
+    // Even when another provider is the default. No inferred OpenAI credential.
+    const openaiOwn = openaiKey(env);
+    if (openaiOwn) {
+        const direct = createOpenAI({ baseURL: OPENAI, apiKey: openaiOwn, fetch: send });
         factories.set("openai", id => direct.chat(id));
     }
     if (legacy || compatible) {

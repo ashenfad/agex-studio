@@ -33,8 +33,8 @@
     let settings = $state({ ...getSettings() })
     // kept as they change, as the notifications are
     $effect(() => {
-        const { personaCalls, phonicVoice, callHoldMinutes } = settings
-        updateSettings({ personaCalls, phonicVoice, ...(callHoldMinutes >= 1 && { callHoldMinutes }) })
+        const { personaCalls, callService, phonicVoice, liveVoice, liveOverride, callSetup, callHoldMinutes } = settings
+        updateSettings({ personaCalls, callService, phonicVoice, liveVoice, liveOverride, callSetup, ...(callHoldMinutes >= 1 && { callHoldMinutes }) })
     })
     const session = $derived(hub.current)
     const { remote } = $derived(hub.sync)

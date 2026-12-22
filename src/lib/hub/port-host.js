@@ -60,11 +60,17 @@ import { workspaceActions } from "./workspace.js";
  *   delegateFile(name: string, child: string, path: string): Promise<Uint8Array>,
  *   watchDelegate(name: string, child: string, listener: (update: import("./contract.js").Observation) => void): () => void
  * }} Activity */
-/** Voice calls, which the owner's device makes: a token for one, a port the
+/** Voice calls, which the owner's device makes: the services there is a key
+ * for, a token for one (Phonic, Nuance Live) or an answer to its offer
+ * (GPT-Live), a port the
  * session's turns reach it over, what its voice is told of the session,
  * and the call kept there.
  * @typedef {{
+ *   services(): Promise<{ id: string, setups?: { name: string, description: string }[] }[]>,
  *   token(): Promise<string>,
+ *   nuanceToken(setup: string): Promise<string>,
+ *   liveAnswer(model: string, voice: string, offer: string): Promise<string>,
+ *   liveCheck(model: string, voice: string): Promise<{ ok: boolean, text: string }>,
  *   join(port: MessagePort, name: string, voice: string): void,
  *   recap(name: string): Promise<import("../call-recap.js").Recap>,
  *   record(name: string, record: import("../persona-call.svelte.js").CallRecord): Promise<void>
@@ -303,7 +309,7 @@ export class PortHost {
 
     /** One for a whole session, which needn't be open on this port.
      * @param {Call} call @returns {(() => Promise<any>) | null} */
-    #managed({ method, name, args: [a, b] }) {
+    #managed({ method, name, args: [a, b, c] }) {
         const manage = this.#manage;
         const config = this.#config;
         switch (method) {
@@ -321,6 +327,10 @@ export class PortHost {
             case "variables": return async () => config.variables(name);
             case "setVariables": return async () => config.setVariables(name, a);
             case "callToken": return async () => this.#calls.token();
+            case "callServices": return async () => this.#calls.services();
+            case "nuanceToken": return async () => this.#calls.nuanceToken(a);
+            case "liveAnswer": return async () => this.#calls.liveAnswer(a, b, c);
+            case "liveCheck": return async () => this.#calls.liveCheck(a, b);
             case "recordCall": return async () => this.#calls.record(name, a);
             default: return null;
         }

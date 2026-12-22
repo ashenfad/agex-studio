@@ -65,10 +65,14 @@ history and tool results. Custom URLs require HTTPS except on loopback.
 | `anthropic:` | `ANTHROPIC_API_KEY` for direct Messages. |
 | `compatible:` | `COMPATIBLE_BASE_URL` including the API path and optional `COMPATIBLE_API_KEY`. Can coexist with direct OpenAI. |
 
-Voice calls about a session run on [Phonic](https://phonic.ai), with
-`PHONIC_API_KEY` set here. The device's microphone and the voice go
-between it and Phonic directly. The Hub gives it a token for each call,
-good for five minutes to start one, and never the key.
+Voice calls about a session run on whichever of these have a key here:
+[Phonic](https://phonic.ai) (`PHONIC_API_KEY`), OpenAI's GPT-Live
+(`OPENAI_API_KEY`, unless `OPENAI_BASE_URL` gives it to another server)
+and Nuance Live (`NUANCE_API_KEY`, with the personas in
+[minter/setups](../minter/README.md)). The device's microphone and the
+voice go between it and the service directly. The Hub starts each call,
+with a short-lived token for Phonic and Nuance or by sending OpenAI the
+device's offer, and never gives a device the key.
 
 For a local Meridian listening on port 3456, replace the model ID below
 with a model served there.

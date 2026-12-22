@@ -1,9 +1,13 @@
 import { untrack } from "svelte";
+import { KEY_NAMES, SERVICES } from "../call-services.js";
 import { errorText } from "../errors.js";
 import { layout } from "../layout.svelte.js";
+import { LIVE_VOICES, LiveError, liveModelOf, liveOn } from "../live-channel.js";
+import { MinterError } from "../minter-client.js";
 import { lastWords } from "../notify.js";
 import { MARKER, NO_CALL, liveCall } from "../persona-bridge.js";
 import { personaCall } from "../persona-call.svelte.js";
+import { nuanceOn } from "../nuance-service.js";
 import { PhonicError, phonicOn } from "../phonic-service.js";
 import { getSettings } from "../settings.js";
 import { showView } from "../view-tool.js";
@@ -25,6 +29,19 @@ const SAY_MS = 60_000;
 /** The same for a token. Phonic holds a dropped call for 30 seconds. */
 const TOKEN_MS = 20_000;
 
+/**
+ * A service the Hub starts calls on: `setups`, Nuance Live's personas.
+ * @typedef {{ id: string, label: string, setups: { name: string, description: string }[] }} HubService
+ */
+
+/** @param {{ id: string, setups?: HubService["setups"] }[]} offered @returns {HubService[]} */
+function known(offered) {
+    return offered.flatMap(({ id, setups = [] }) => {
+        const service = SERVICES.find((s) => s.id === id);
+        return service ? [{ id, label: service.label, setups }] : [];
+    });
+}
+
 /** @param {LiveTurn | null} live */
 function runIdOf(live) {
     const start = live?.events.find((event) => event.kind === "RunStarted");
@@ -39,7 +56,7 @@ function textsOf(run, role) {
 
 /**
  * Voice calls about a Hub's sessions: what `personaCall` needs of them.
- * The call runs between this device and Phonic, on a token the Hub mints.
+ * The call runs between this device and its service, and the Hub starts it.
  * What the person asks for goes to the Hub as a message, its turns are
  * followed whichever session shows, and while the call runs a port stays
  * open for what the agent asks of it.
@@ -60,6 +77,9 @@ export class HubCalls {
     #listeners = new Set();
     /** The last question the voice was told of. */
     #told = "";
+    /** What the Hub can call with, the default first, once it has said.
+     *  @type {HubService[] | null} */
+    services = $state.raw(null);
 
     /** @param {import("./hub-sessions.svelte.js").HubSessions} hub */
     constructor(hub, call = personaCall) {
@@ -71,7 +91,15 @@ export class HubCalls {
     get why() {
         const { remote } = this.#hub.sync;
         if (!remote) return "Reconnect to the Hub to start a call.";
-        return remote.capabilities.includes("calls") ? "" : `Restart ${this.#hub.name} on the latest version to call from here.`;
+        if (!remote.capabilities.includes("calls")) return `Restart ${this.#hub.name} on the latest version to call from here.`;
+        if (this.services === null) return "Asking the Hub what it can call with…";
+        return this.services.length > 0 ? "" : `To call from here, put ${Object.values(KEY_NAMES).join(", ").replace(/, (?=[^,]*$)/, " or ")} in the Hub’s .env and restart it.`;
+    }
+
+    /** The service the settings choose, or the Hub's first. Undefined when
+     *  it has none. @param {import("../settings.js").Settings} settings */
+    serviceOf(settings) {
+        return this.services?.find(({ id }) => id === settings.callService) ?? this.services?.[0];
     }
 
     /** @type {import("../persona-call.svelte.js").CallDeps} */
@@ -80,7 +108,7 @@ export class HubCalls {
             open: () => {
                 this.#sessions = new Map();
                 this.#told = "";
-                return phonicOn(getSettings(), () => this.token());
+                return this.#open(getSettings());
             },
             find: async (name) => this.session(name),
             brief: async (name) => {
@@ -109,7 +137,38 @@ export class HubCalls {
         };
     }
 
-    /** A token to start or resume a call with. */
+    /** A channel for one call. @param {import("../settings.js").Settings} settings */
+    #open(settings) {
+        const id = this.serviceOf(settings)?.id;
+        if (id === "gpt-live") return liveOn(settings, { begin: (offer, signal) => this.#answerTo(settings, offer, signal) });
+        if (id === "nuance") return nuanceOn(async () => {
+            try {
+                return await (await this.#connection(TOKEN_MS)).nuanceToken(settings.callSetup);
+            } catch (error) {
+                throw new MinterError(errorText(error));
+            }
+        });
+        return phonicOn(settings, () => this.token());
+    }
+
+    /** OpenAI's answer to this device's offer, which the Hub sends on. Never
+     *  sent twice: each starts a call.
+     *  @param {import("../settings.js").Settings} settings @param {string} offer @param {AbortSignal} signal @returns {Promise<string>} */
+    async #answerTo(settings, offer, signal) {
+        const gone = Promise.withResolvers();
+        const stop = () => gone.reject(signal.reason);
+        signal.addEventListener("abort", stop, { once: true });
+        try {
+            const remote = await Promise.race([this.#connection(TOKEN_MS), gone.promise]);
+            return await Promise.race([remote.liveAnswer(liveModelOf(settings), settings.liveVoice || LIVE_VOICES[0], offer), gone.promise]);
+        } catch (error) {
+            throw error instanceof LiveError ? error : new LiveError(errorText(error));
+        } finally {
+            signal.removeEventListener("abort", stop);
+        }
+    }
+
+    /** A token to start or resume a call on Phonic with. */
     async token() {
         try {
             return await (await this.#connection(TOKEN_MS)).callToken();
@@ -118,10 +177,19 @@ export class HubCalls {
         }
     }
 
-    /** Whether the Hub can start calls, in words for the person. */
-    async check() {
+    /** Whether the Hub can start calls as `settings` have them, in words for
+     *  the person. @param {{ service: string, model: string, voice: string, setup: string }} settings
+     *  @returns {Promise<{ ok: boolean, text: string }>} */
+    async check({ service, model, voice, setup }) {
         try {
-            await (await this.#connection(0)).callToken();
+            const remote = await this.#connection(0);
+            if (service === "gpt-live") return await remote.liveCheck(model, voice);
+            if (service === "nuance") {
+                // A token would count against the hour's calls.
+                const ok = this.services?.some(({ setups }) => setups.some(({ name }) => name === setup)) === true;
+                return { ok, text: ok ? "The Hub has a Nuance key, which the first call tries." : `The Hub has no persona named ${setup}.` };
+            }
+            await remote.callToken();
             return { ok: true, text: "The Hub answers, and Phonic takes its key." };
         } catch (error) {
             return { ok: false, text: errorText(error) };
@@ -181,6 +249,14 @@ export class HubCalls {
     #connected() {
         for (const look of [...this.#waiting]) look();
         for (const session of this.#sessions.values()) session.rejoin();
+        const { remote } = this.#hub.sync;
+        if (!remote?.capabilities.includes("voices")) return void (this.services = known([{ id: "phonic" }]));
+        remote.callServices().then(known, (error) => {
+            console.warn("What the Hub can call with isn't known:", error);
+            return known([{ id: "phonic" }]);
+        }).then((services) => {
+            if (this.#hub.sync.remote === remote) this.services = services;
+        });
     }
 
     /** The connection, once there is one. @param {number} patience @returns {Promise<RemoteHub>} */

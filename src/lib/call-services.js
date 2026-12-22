@@ -10,6 +10,9 @@ import { phonicService } from "./phonic-service.js";
 /** @type {import("./calls.js").CallService[]} */
 export const SERVICES = [nuanceService, liveService, phonicService];
 
+/** What each one's key is named in a Hub's .env, by id. @type {Record<string, string>} */
+export const KEY_NAMES = { phonic: "PHONIC_API_KEY", "gpt-live": "OPENAI_API_KEY", nuance: "NUANCE_API_KEY" };
+
 /**
  * The service the settings choose; the first, for one this studio
  * doesn't know.

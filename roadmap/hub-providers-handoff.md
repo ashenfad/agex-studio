@@ -100,8 +100,10 @@ computer. These they can't show:
 - **ChatGPT** authorization, model visibility and one short turn. Model
   suggestions are hints, and there is no automatic fallback. Leave
   credentials and private login URLs out of reports.
-- **A Phonic call** about a Hub session, with `PHONIC_API_KEY` in the
-  Hub's `.env`. The checks stand in for Phonic.
+- **A call on each service** about a Hub session: Phonic, GPT-Live and
+  Nuance Live, with `PHONIC_API_KEY`, `OPENAI_API_KEY` and
+  `NUANCE_API_KEY` in the Hub's `.env`. The checks stand in for Phonic
+  and OpenAI, and follow a Nuance call only as far as its token.
 - **A physical phone**, by [pairing](../headless/pairing/README.md) with a
   trusted HTTPS Spoke build containing this branch. A phone cannot reach
   the Mac through its own loopback URL. Test Wi-Fi and cellular, offline
@@ -142,7 +144,6 @@ checklist](../docs/operations/deploy.md#the-checklist).
 The Hub's agent has all that local Studio's has (`HUB_LACKS` is empty).
 [hub-ux.md](hub-ux.md) lists what its chat still lacks.
 
-Voice calls run on Phonic ([how](calls-design.md#calls-about-a-hubs-sessions)).
-GPT-Live is untried: the Hub would relay a session's offer, so its key
-stays there. Desktop packaging (M6c) and migration (M7) remain in the
+Voice calls run on Phonic, GPT-Live and Nuance Live
+([how](calls-design.md#calls-about-a-hubs-sessions)). Desktop packaging (M6c) and migration (M7) remain in the
 [Hub/Spoke roadmap](hub-spoke.md).

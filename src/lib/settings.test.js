@@ -52,6 +52,15 @@ describe('settings', () => {
         expect(migrate(saved({ minterUrl: 'x' }))).not.toHaveProperty('minterUrl')
     })
 
+    it('moves to the current GPT-Live model, unless another was chosen', async () => {
+        const { DEFAULTS, migrate } = await import('./settings.js')
+        const saved = (/** @type {any} */ fields) => migrate({ ...DEFAULTS, ...fields })
+        expect(saved({ liveModel: 'gpt-live-1.1' })).toEqual(DEFAULTS)
+        expect(saved({ liveModel: 'gpt-live-1' }).liveOverride).toBe('gpt-live-1')
+        expect(saved({ liveOverride: 'gpt-live-1.1' }).liveOverride).toBe('gpt-live-1.1')
+        expect(saved({ liveModel: 'gpt-live-1', liveOverride: 'gpt-live-1.1' }).liveOverride).toBe('gpt-live-1.1')
+    })
+
     it('say a ChatGPT plan reaches a model once one is chosen', async () => {
         const { DEFAULTS, isConfigured } = await import('./settings.js')
         expect(isConfigured({ ...DEFAULTS, accessMode: 'chatgpt' })).toBe(false)

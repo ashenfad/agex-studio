@@ -340,11 +340,87 @@ it("gets a token from the Hub, or says why not", async () => {
     expect(f.calls.why).toBe("");
     expect(await f.calls.token()).toBe("short");
     f.remote.callToken.mockRejectedValue(new Error("This Hub has no Phonic key."));
-    expect(await f.calls.check()).toEqual({ ok: false, text: "This Hub has no Phonic key." });
+    expect(await f.calls.check({ service: "phonic", model: "", voice: "", setup: "" })).toEqual({ ok: false, text: "This Hub has no Phonic key." });
     f.hub.sync.remote = connection({ capabilities: ["sessions", "turns"] });
     expect(f.calls.why).toBe("Restart Desk on the latest version to call from here.");
     f.hub.sync.remote = null;
     expect(f.calls.why).toMatch(/^Reconnect/);
     // Nobody waits for a recap: the voice says it couldn't catch up.
     await expect(f.calls.deps.brief("one")).rejects.toThrow("isn’t connected");
+});
+
+/** A Hub that says what it can call with. */
+const voices = (services, fields = {}) => connection({
+    capabilities: ["sessions", "turns", "calls", "voices"],
+    callServices: vi.fn(async () => services),
+    nuanceToken: vi.fn(async () => "nuance-short"),
+    liveAnswer: vi.fn(async () => "v=answer"),
+    liveCheck: vi.fn(async () => ({ ok: true, text: "Taken." })),
+    ...fields,
+});
+const PERSONAS = [{ name: "builder", description: "" }];
+
+it("calls on the service chosen of those the Hub has keys for, or its first", async () => {
+    // An earlier Hub has Phonic alone.
+    const f = await open();
+    expect(f.calls.serviceOf({ callService: "nuance" })).toMatchObject({ id: "phonic", label: "Phonic" });
+
+    await f.reconnect(voices([{ id: "gpt-live" }, { id: "nuance", setups: PERSONAS }, { id: "later" }]));
+    expect(f.calls.services.map(({ id }) => id)).toEqual(["gpt-live", "nuance"]);
+    expect(f.calls.serviceOf({ callService: "nuance" })).toMatchObject({ id: "nuance", setups: PERSONAS });
+    expect(f.calls.serviceOf({ callService: "phonic" }).id).toBe("gpt-live");
+    const { remote } = f.hub.sync;
+    expect(await f.calls.check({ service: "gpt-live", model: "m", voice: "cedar", setup: "" })).toEqual({ ok: true, text: "Taken." });
+    expect(remote.liveCheck).toHaveBeenCalledWith("m", "cedar");
+    expect(await f.calls.check({ service: "nuance", model: "", voice: "", setup: "builder" })).toMatchObject({ ok: true });
+    expect(await f.calls.check({ service: "nuance", model: "", voice: "", setup: "gone" })).toMatchObject({ ok: false });
+    expect(remote.nuanceToken).not.toHaveBeenCalled();
+
+    // Not known yet, none at all, and one that can't say.
+    const asked = Promise.withResolvers();
+    await f.reconnect(voices([], { callServices: () => asked.promise }));
+    asked.resolve([]);
+    await settle();
+    expect(f.calls.why).toBe("To call from here, put PHONIC_API_KEY, OPENAI_API_KEY or NUANCE_API_KEY in the Hub’s .env and restart it.");
+    await f.reconnect(voices([], { callServices: async () => { throw new Error("Hub disconnected"); } }));
+    expect(f.calls.serviceOf({ callService: "nuance" }).id).toBe("phonic");
+});
+
+/** The browser's side of a GPT-Live call. */
+function browser() {
+    const track = { stop: vi.fn(), enabled: true };
+    const mic = { getTracks: () => [track], getAudioTracks: () => [track] };
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: async () => mic } });
+    vi.stubGlobal("RTCPeerConnection", class extends EventTarget {
+        iceGatheringState = "complete";
+        localDescription = { sdp: "v=0 offer" };
+        addTrack() {}
+        createDataChannel = () => Object.assign(new EventTarget(), { close() {} });
+        createOffer = async () => ({ sdp: "v=0 offer" });
+        async setLocalDescription() {}
+        async setRemoteDescription() {}
+        close() {}
+    });
+    return track;
+}
+
+it("sends a GPT-Live offer to the Hub once, and says why it couldn't start", async () => {
+    const track = browser();
+    const f = await open({ remote: voices([{ id: "gpt-live" }], { liveAnswer: vi.fn(async () => { throw new Error("OpenAI refused the Hub’s key (401)."); }) }) });
+    const channel = f.calls.deps.open();
+    expect(channel).toMatchObject({ name: "Marin", hasFace: false });
+    const failed = await channel.connect().catch((error) => error);
+    expect(channel.explain(failed)).toBe("OpenAI refused the Hub’s key (401).");
+    expect(f.remote.liveAnswer.mock.calls).toEqual([["gpt-live-1.2", "marin", "v=0 offer"]]);
+    expect(track.stop).toHaveBeenCalled();
+});
+
+it("drops a GPT-Live call hung up while the Hub starts it", async () => {
+    browser();
+    const f = await open({ remote: voices([{ id: "gpt-live" }], { liveAnswer: vi.fn(() => new Promise(() => {})) }) });
+    const channel = f.calls.deps.open();
+    const failed = channel.connect().catch((error) => error.message);
+    await vi.waitFor(() => expect(f.remote.liveAnswer).toHaveBeenCalled());
+    await channel.disconnect();
+    expect(await failed).toBe("The call closed before it started.");
 });
