@@ -122,10 +122,9 @@ export class HubSessions {
         }
     }
 
-    /** When this page began to look for turns that end. */
-    #since = Date.now();
     /** The head each copy was last looked over at, and when the last turn
-     *  known to have ended in it did. @type {Map<string, { head: string, ended: number }>} */
+     *  known to have ended in it did (by the Hub's clock): at first, the
+     *  last it came with. @type {Map<string, { head: string, ended: number }>} */
     #looked = new Map();
     #looking = Promise.resolve();
     /** Those a turn ended in while the person wasn't looking, and whether
@@ -138,11 +137,12 @@ export class HubSessions {
         $effect(() => {
             const { copies, library } = this.sync;
             untrack(() => {
+                if (!library) return;
                 for (const { name, head } of copies) {
                     const before = this.#looked.get(name);
                     if (before?.head === head) continue;
-                    this.#looked.set(name, { head, ended: before?.ended ?? this.#since });
-                    if (before && library) this.#looking = this.#looking.then(() => this.#lookOver(library, name)).catch((error) => console.warn(`${name}: looking for a turn's end failed`, error));
+                    this.#looked.set(name, { head, ended: before?.ended ?? 0 });
+                    this.#looking = this.#looking.then(() => this.#lookOver(library, name, !before)).catch((error) => console.warn(`${name}: looking for a turn's end failed`, error));
                 }
             });
         });
@@ -152,14 +152,14 @@ export class HubSessions {
         });
     }
 
-    /** @param {NonNullable<ReplicaSync["library"]>} library @param {string} name */
-    async #lookOver(library, name) {
+    /** @param {NonNullable<ReplicaSync["library"]>} library @param {string} name @param {boolean} first */
+    async #lookOver(library, name, first) {
         // One still running reads as interrupted. An undo brings back one that ended before.
         const run = (await library.runs(name)).findLast((r) => r.status && r.status !== "interrupted");
         const looked = this.#looked.get(name);
         if (!run?.endedAt || !looked || run.endedAt <= looked.ended) return;
         looked.ended = run.endedAt;
-        if (looking(this.current?.name === name)) return;
+        if (first || looking(this.current?.name === name)) return;
         this.#unseen.set(name, run.status === "failed");
         const title = titleOf(this.sync.roster?.sessions.find((s) => s.name === name) ?? { name });
         notifyTurnEnded({ session: name, title, status: run.status ?? "", reply: lastReply(run), error: null });
