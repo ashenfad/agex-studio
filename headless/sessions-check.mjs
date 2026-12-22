@@ -1,17 +1,11 @@
-// Run after vite build. Two devices on one Hub: make a session, undo and
+// Two devices on one Hub: make a session, undo and
 // redo a turn, rename, fork, then delete it from one and restore it from the
 // other. Attach files on one and delete them from the other, refuse one too
 // large, and cut an upload off. A scripted model, loopback only. SHOT=dir keeps screenshots.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { chromium } from "playwright";
-import { preview } from "vite";
 import { ScriptedProvider } from "agex-ts";
-import { listenHub } from "./transport/server.mjs";
-import { openHubStore } from "./store.mjs";
-import { openRuntime } from "./runtime.mjs";
+import { step } from "./check/scripted.mjs";
+import { shot, withStudio } from "./check/studio.mjs";
 import { MERMAID_URL } from "../src/lib/cdn.js";
 
 /** A reply with a link to a file, and a diagram. */
@@ -20,41 +14,21 @@ const LINKED = "See [the trams](/workspace/uploads/trams.csv).\n\n```mermaid\nfl
 let asked = "";
 const model = new ScriptedProvider(sent => {
     asked = sent.at(-1)[1];
-    const step = { kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0 };
-    return { ...step, text: asked === "Draw the route" ? LINKED : "Answer to " + asked.replace(/^\[attached: .*\]\n/, "") };
+    return step({ text: asked === "Draw the route" ? LINKED : "Answer to " + asked.replace(/^\[attached: .*\]\n/, "") });
 });
-const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
-const resources = new AsyncDisposableStack();
-const pages = [];
-const errors = [];
-try {
-    const root = await mkdtemp(join(tmpdir(), "sessions-check-"));
-    resources.defer(() => rm(root, { recursive: true, force: true }));
-    const vite = await preview({ preview: { port: 0, host: "127.0.0.1" }, logLevel: "error" });
-    resources.defer(() => vite.close());
-    const origin = "http://127.0.0.1:" + vite.httpServer.address().port;
-    const storage = await openHubStore(join(root, "desk"), { init: true, name: "Desk" });
-    resources.defer(() => storage.close());
-    const runtime = await openRuntime({ ...storage, model, runner });
-    resources.defer(() => runtime.close());
-    const token = crypto.randomUUID();
-    // Told of each part of an upload the Hub gets.
-    let onPart = () => {};
-    const server = await listenHub({ origin, token, serve(port) {
-        const leave = runtime.serve(port);
-        const { onmessage } = port;
-        port.onmessage = event => { if (event.data?.method === "uploadPart") onPart(); return onmessage(event); };
-        return leave;
-    } });
-    let serving = true;
-    resources.defer(() => serving && server.close());
-    const browser = await chromium.launch({ chromiumSandbox: true, executablePath: process.env.CHROME });
-    resources.defer(() => browser.close());
+// Told of each part of an upload the Hub gets.
+let onPart = () => {};
+function serve(port, next) {
+    const leave = next(port);
+    const { onmessage } = port;
+    port.onmessage = event => { if (event.data?.method === "uploadPart") onPart(); return onmessage(event); };
+    return leave;
+}
 
+await withStudio({ model, serve }, async ({ storage, runtime, newPage, open, hangUp }) => {
     async function device() {
-        const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, colorScheme: "dark" });
         // Notifications kept, not shown.
-        await context.addInitScript(() => {
+        const before = context => context.addInitScript(() => {
             window.shown = [];
             window.Notification = class {
                 static permission = sessionStorage.getItem("allowed") ?? "default";
@@ -63,20 +37,12 @@ try {
                 close() {}
             };
         });
-        const page = await context.newPage();
-        pages.push(page);
-        page.setDefaultTimeout(15000);
-        page.on("pageerror", error => errors.push(error.message));
-        await page.route("https://**/*", route => route.abort());
+        const page = await newPage({ viewport: { width: 1200, height: 800 }, before });
         await page.route(MERMAID_URL, route => route.fulfill({
             contentType: "text/javascript", headers: { "access-control-allow-origin": "*" },
             body: "export default { initialize() {}, render: async (id, code) => ({ svg: `<svg role='img' aria-label='${code.trim()}'></svg>` }) };",
         }));
-        await page.goto(origin + "/hub/", { waitUntil: "domcontentloaded" });
-        await page.getByText("Use a Hub on this computer").click();
-        await page.getByLabel("Hub URL").fill(server.url);
-        await page.getByLabel("Token").fill(token);
-        await page.getByRole("button", { name: "Connect", exact: true }).click();
+        await open(page);
         const button = name => page.getByRole("button", { name, exact: true });
         const row = title => page.locator("nav > ul > li").filter({ has: page.getByText(title, { exact: true }) });
         const tool = async (title, name) => {
@@ -91,7 +57,7 @@ try {
             // As when the person comes back to the tab.
             look: () => page.evaluate(() => window.dispatchEvent(new Event("focus"))),
             answer: text => page.getByText("Answer to " + text, { exact: true }),
-            shot: async name => { if (process.env.SHOT) await page.screenshot({ path: join(process.env.SHOT, name + ".png") }); },
+            shot: name => shot(page, name),
         };
     }
     const [a, b] = await Promise.all([device(), device()]);
@@ -316,8 +282,7 @@ try {
     onPart = () => { if (++parts === 3) midway.resolve(); };
     const upload = picker(b.page).setInputFiles({ name: "cut-off.bin", mimeType: "", buffer: Buffer.alloc(40 * 1024 * 1024) });
     await midway.promise;
-    serving = false;
-    await server.close();
+    await hangUp();
     await upload;
     await b.page.getByText("The connection to the Hub was lost. Try again once it’s back.").waitFor();
     assert.equal(await b.message.inputValue(), "What’s in this?");
@@ -330,12 +295,5 @@ try {
     assert.equal(await b.button("Fork…").count(), 0);
     await b.shot("offline");
 
-    assert.deepEqual(errors, []);
     console.log("New session, undo, redo, files, rename, forks, trash on two devices, restore, emptying and offline passed.");
-} catch (error) {
-    for (const page of pages) if (!page.isClosed()) console.error("----\n" + (await page.locator("body").innerText()).slice(0, 700));
-    console.error("page errors", errors);
-    throw error;
-} finally {
-    await resources.disposeAsync();
-}
+});

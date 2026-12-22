@@ -4,15 +4,14 @@ import { join } from "node:path";
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store, commandFactory } from "@agex-ts/world";
 import { ScriptedProvider } from "agex-ts";
+import { noWorker, step } from "./check/scripted.mjs";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { codeTasks } from "./delegation.mjs";
 import { DurableRequestLedger } from "./ledger.mjs";
 import { manageSessions } from "./manage.mjs";
 import { openSessions } from "./sessions.mjs";
 
-const step = o => ({ kind: "model", text: "", thinking: "", fail: "", tool_calls: [], input_tokens: 0, ...o });
 const shell = command => step({ tool_calls: [{ name: "terminal", args: { command } }] });
-const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
 
 const isDelegate = sent => sent.some(([role, text]) => role === "user" && text.includes("you are a delegate of"));
 /** What it was told, without its instructions. */
@@ -34,7 +33,7 @@ async function fixture(respond, { store, left = 1, browser } = {}) {
         allowance: () => ({ status: () => ({ left }), take: () => left > 0 && !!left--, heard() {} }),
     };
     const approvals = { sites: () => [], cancel() {}, tool: () => ({ name: "request_sites", description: "", parameters: {}, call: async () => ({ text: "", images: [], isError: false }) }) };
-    const studio = await openSessions({ store, model, runner, ledger, background, approvals, browser });
+    const studio = await openSessions({ store, model, runner: noWorker, ledger, background, approvals, browser });
     await studio.workspaces();
     const chat = studio.opened("home");
     let closed = false;

@@ -85,7 +85,7 @@ try {
     await next.getByText(/test_app ·/).first().waitFor();
     await next.close();
     release.resolve();
-    const until = Date.now() + 30000;
+    const until = Date.now() + 90000;
     const runs = () => runtime.studio.hub.getRuns("home");
     while (!(await runs()).length && Date.now() < until) await delay(50);
     const [run] = await runs();

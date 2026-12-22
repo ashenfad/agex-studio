@@ -42,6 +42,8 @@ const appOf = (files) => ({
 // Chrome doesn't always close when asked. Playwright ends it after 30 s.
 const CLOSE_MS = 40_000;
 
+if (!process.env.CHROME) console.warn("Skipping the tests that need a browser. To run them: pnpm hub:check browser");
+
 describe.runIf(process.env.CHROME)("test_app", () => {
     let hub;
     const closed = vi.fn();

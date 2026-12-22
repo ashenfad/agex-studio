@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ScriptedProvider } from "agex-ts";
+import { noWorker, step } from "./check/scripted.mjs";
 import { dbOf, shareDb } from "../src/lib/app-db.js";
 import { RemoteHub } from "../src/lib/hub/remote.js";
 import { createRegistry } from "./providers/registry.mjs";
@@ -16,8 +17,7 @@ import { openRuntime } from "./runtime.mjs";
 
 const due = Date.parse("2026-04-01T12:00:00Z");
 const minute = 60000;
-const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
-const reply = text => ({ kind: "model", text, thinking: "", tool_calls: [], fail: "", input_tokens: 0 });
+const reply = text => step({ text });
 
 async function setup(t, model = new ScriptedProvider(() => reply("Done")), options = {}) {
     const root = await mkdtemp(join(tmpdir(), "hub-manage-"));
@@ -28,7 +28,7 @@ async function setup(t, model = new ScriptedProvider(() => reply("Done")), optio
         hub.storage = await openHubStore(directory, { init });
         if (init) for (const name of ["home", "other"]) await (await hub.storage.store.open(name)).close();
         hub.runtime = await openRuntime({
-            ...hub.storage, model, runner, scheduling: { now: () => hub.now, interval: 0 }, ...options,
+            ...hub.storage, model, runner: noWorker, scheduling: { now: () => hub.now, interval: 0 }, ...options,
         });
     }
     async function stop() {

@@ -105,19 +105,20 @@ async function shellSite(entry, appsOrigin) {
 // Optional production shell for the paired Spoke. Serve only build files
 // from a fixed list on the same origin as the installed app's parent.
 async function hubSite() {
+    const dist = config.build.outDir;
     const files = new Map([
-        ["/hub/", ["text/html", await readFile("dist/hub/index.html")]],
-        ["/hub/worker.js", ["text/javascript", await readFile("dist/hub/worker.js")]],
-        ["/favicon.svg", ["image/svg+xml", await readFile("dist/favicon.svg")]],
+        ["/hub/", ["text/html", await readFile(`${dist}/hub/index.html`)]],
+        ["/hub/worker.js", ["text/javascript", await readFile(`${dist}/hub/worker.js`)]],
+        ["/favicon.svg", ["image/svg+xml", await readFile(`${dist}/favicon.svg`)]],
     ]);
-    for (const name of await readdir("dist/hub")) {
-        if (name.startsWith("device-db-worker-")) files.set("/hub/" + name, ["text/javascript", await readFile("dist/hub/" + name)]);
+    for (const name of await readdir(`${dist}/hub`)) {
+        if (name.startsWith("device-db-worker-")) files.set("/hub/" + name, ["text/javascript", await readFile(`${dist}/hub/${name}`)]);
     }
-    for (const name of await readdir("dist/assets")) {
+    for (const name of await readdir(`${dist}/assets`)) {
         if (!/\.(js|css|wasm)$/.test(name)) continue;
         const mime = name.endsWith(".wasm") ? "application/wasm" :
             name.endsWith(".css") ? "text/css" : "text/javascript";
-        files.set("/assets/" + name, [mime, await readFile("dist/assets/" + name)]);
+        files.set("/assets/" + name, [mime, await readFile(`${dist}/assets/${name}`)]);
     }
     return files;
 }

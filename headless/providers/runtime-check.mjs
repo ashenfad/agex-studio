@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ScriptedProvider } from "agex-ts";
+import { noWorker } from "../check/scripted.mjs";
 import { RemoteHub } from "../../src/lib/hub/remote.js";
 import { openRuntime } from "../runtime.mjs";
 import { openHubStore } from "../store.mjs";
@@ -11,7 +12,6 @@ import { createRegistry } from "./registry.mjs";
 
 test("session choices survive concurrent views, restart and provider removal", { timeout: 20000 }, async t => {
     const root = await mkdtemp(join(tmpdir(), "studio-models-"));
-    const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
     const reply = Promise.withResolvers();
     const calls = [];
     const sockets = [];
@@ -39,7 +39,7 @@ test("session choices survive concurrent views, restart and provider removal", {
             await reply.promise;
             return { kind: "model", text: "Answer", thinking: "", tool_calls: [], fail: "", input_tokens: 0 };
         });
-        runtime = await openRuntime({ ...storage, registry, runner });
+        runtime = await openRuntime({ ...storage, registry, runner: noWorker });
     }
     async function connect() {
         const { port1, port2 } = new MessageChannel();

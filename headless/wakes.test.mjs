@@ -5,11 +5,11 @@ import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store } from "@agex-ts/world";
 import { Policy, ScriptedProvider } from "agex-ts";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { noWorker, step as reply } from "./check/scripted.mjs";
 import { DurableRequestLedger } from "./ledger.mjs";
 import { openSessions } from "./sessions.mjs";
 
-const step = (text, fail = "") => ({ kind: "model", text, thinking: "", fail, tool_calls: [], input_tokens: 0 });
-const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
+const step = (text, fail = "") => reply({ text, fail });
 
 async function fixture(steps, modelFor, options = {}) {
     const root = mkdtempSync(join(tmpdir(), "hub-wake-"));
@@ -26,7 +26,7 @@ async function fixture(steps, modelFor, options = {}) {
             heard() { left = 10; },
         }),
     };
-    const studio = await openSessions({ store, model, modelFor, runner, ledger, background, ...options });
+    const studio = await openSessions({ store, model, modelFor, runner: noWorker, ledger, background, ...options });
     onTestFinished(async () => {
         await studio.close();
         ledger.close();

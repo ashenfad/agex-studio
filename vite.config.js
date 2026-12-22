@@ -62,7 +62,7 @@ function entryPoints() {
 
 /** The browser extension's download (`EXTENSION_DOWNLOAD`): its site
  *  build, zipped as one folder to load unpacked. A build writes it into
- *  `dist`; the dev server builds it afresh for each request. */
+ *  its output; the dev server builds it afresh for each request. */
 function extensionDownload() {
   const file = () => zip(buildExtension('site'), 'agex-studio')
   return {
@@ -73,9 +73,11 @@ function extensionDownload() {
         res.end(file())
       })
     },
-    closeBundle() {
-      mkdirSync(resolve('dist', dirname(EXTENSION_DOWNLOAD.slice(1))), { recursive: true })
-      writeFileSync(resolve('dist', EXTENSION_DOWNLOAD.slice(1)), file())
+    // Only with a bundle: Vitest closes one it never writes.
+    writeBundle({ dir }) {
+      if (!dir) return
+      mkdirSync(resolve(dir, dirname(EXTENSION_DOWNLOAD.slice(1))), { recursive: true })
+      writeFileSync(resolve(dir, EXTENSION_DOWNLOAD.slice(1)), file())
     },
   }
 }
@@ -88,6 +90,8 @@ function sqliteDir() {
 }
 
 export default defineConfig({
+  // The Hub's checks build their own copy (`headless/check/run.mjs`).
+  build: { outDir: process.env.STUDIO_DIST || 'dist', emptyOutDir: true },
   plugins: [svelte(), entryPoints(), extensionDownload(), dataModule('virtual:package-readmes', packageReadmes), dataModule('virtual:ecosystem-packages', ecosystemPackages)],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),

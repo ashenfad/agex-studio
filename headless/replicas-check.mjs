@@ -1,4 +1,4 @@
-// Run after vite build. Use the shipped Studio route, the authenticated
+// Use the shipped Studio route, the authenticated
 // loopback transport and a persistent browser profile with a cold restart.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 import { preview } from "vite";
 import { ScriptedProvider } from "agex-ts";
+import { noWorker, step } from "./check/scripted.mjs";
 import { listenHub } from "./transport/server.mjs";
 import { openHubStore } from "./store.mjs";
 import { openRuntime } from "./runtime.mjs";
@@ -15,12 +16,10 @@ import { openRuntime } from "./runtime.mjs";
 const root = await mkdtemp(join(tmpdir(), "studio-replicas-"));
 const vite = await preview({ preview: { port: 0, host: "127.0.0.1" }, logLevel: "error" });
 const origin = "http://127.0.0.1:" + vite.httpServer.address().port;
-const step = fields => ({ kind: "model", text: "", thinking: "", tool_calls: [], fail: "", input_tokens: 0, ...fields });
 const write = word => step({ tool_calls: [{ name: "terminal", args: { command: "echo " + word + " > greeting.txt" } }] });
 const model = new ScriptedProvider([
     write("first"), step({ text: "First reply" }), write("second"), step({ text: "Second reply" }),
 ]);
-const runner = { worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } } };
 let runtime, storage, server, token, context, page;
 let interrupt = false, interrupted = false;
 const transfers = [];
@@ -28,7 +27,7 @@ const transfers = [];
 async function start(directory, init = false) {
     storage = await openHubStore(join(root, directory), { init, name: "My desktop" });
     if (init) for (const name of ["home", "other"]) await (await storage.store.open(name)).close();
-    runtime = await openRuntime({ ...storage, model, runner });
+    runtime = await openRuntime({ ...storage, model, runner: noWorker });
     token = crypto.randomUUID();
     server = await listenHub({ origin, token, serve(port) {
         let pages = 0;
