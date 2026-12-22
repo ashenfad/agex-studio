@@ -121,7 +121,8 @@ pnpm hub:check          # the Hub, and the Studio connected to it, in Chromium
 
 `pnpm hub:check` builds a copy of its own, leaving `dist` alone, and runs
 several checks at once. Name some to run only those (`pnpm hub:check app
-sessions`), and `--list` says which there are. It needs Node 24 and the
+sessions`), and `--list` says which there are. CI shares them among three
+machines with `--part`. It needs Node 24 and the
 browser `pnpm exec playwright install chromium` installs, or the one
 `CHROME` names. With `SHOT` set to a folder, the checks keep pictures.
 

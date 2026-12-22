@@ -1,9 +1,9 @@
 // Loopback-only deployment fixture for a Spoke and its separate apps
 // origin. Both are static sites. No routes or workers in Studio's build.
-import { readdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { build } from "vite";
 import config from "../vite.config.js";
@@ -48,22 +48,46 @@ function appsSite(origin) {
     ]);
 }
 
-async function shellSite(entry, appsOrigin) {
+// Each fixture's apps site has a port of its own, put in as it's served.
+const APPS_ORIGIN = "http://apps-origin.invalid";
+
+/** The pages the checks open, built as Studio is: every file, and which
+ *  script starts each entry. @param {string[]} entries */
+async function buildShells(entries) {
     // Use the same worker and asset pipeline as Studio, minus the hooks
     // that write docs and extension downloads into dist.
     const { output } = await build({
         ...config, configFile: false, publicDir: false, logLevel: "error",
         plugins: config.plugins.filter((p) => !["entry-points", "extension-download"].includes(p.name)),
-        define: { ...config.define, "import.meta.env.VITE_APPS_ORIGIN": JSON.stringify(appsOrigin) },
-        build: { write: false, minify: false, rollupOptions: { input: resolve(entry) } },
+        define: { ...config.define, "import.meta.env.VITE_APPS_ORIGIN": JSON.stringify(APPS_ORIGIN) },
+        build: { write: false, minify: false, rollupOptions: { input: entries.map((entry) => resolve(entry)) } },
     });
+    return {
+        files: output.map((item) => [item.fileName, item.type === "chunk" ? item.code : item.source]),
+        mains: Object.fromEntries(entries.map((entry) =>
+            [entry, output.find((item) => item.facadeModuleId === resolve(entry)).fileName])),
+    };
+}
+
+/** From `STUDIO_SHELLS`, where `pnpm hub:check` has them built once for
+ *  every check that opens one. @param {string} entry */
+async function shells(entry) {
+    const dir = process.env.STUDIO_SHELLS;
+    if (!dir) return buildShells([entry]);
+    const { names, mains } = JSON.parse(await readFile(join(dir, "shells.json"), "utf8"));
+    const files = await Promise.all(names.map(async (name) => [name, await readFile(join(dir, name))]));
+    return { files, mains };
+}
+
+async function shellSite(entry, appsOrigin) {
+    const { files: built, mains } = await shells(entry);
     const files = new Map();
-    for (const item of output) {
-        const mime = item.fileName.endsWith(".wasm") ? "application/wasm" :
-            item.fileName.endsWith(".css") ? "text/css" : "text/javascript";
-        files.set("/" + item.fileName, [mime, item.type === "chunk" ? item.code : item.source]);
+    for (const [name, contents] of built) {
+        const mime = name.endsWith(".wasm") ? "application/wasm" :
+            name.endsWith(".css") ? "text/css" : "text/javascript";
+        files.set("/" + name, [mime, name.endsWith(".js") ? String(contents).replaceAll(APPS_ORIGIN, appsOrigin) : contents]);
     }
-    const main = output.find((item) => item.isEntry).fileName;
+    const main = mains[entry];
     const styles = [...files.keys()].filter(path => path.endsWith(".css"))
         .map(path => `<link rel="stylesheet" href="${path}">`).join("");
     files.set("/", ["text/html", `<!doctype html><meta charset="utf-8">${styles}
@@ -172,4 +196,15 @@ export async function offlineFixture({ entry, hub = false }) {
         await close();
         throw error;
     }
+}
+
+// node scripts/offline.mjs DIR: build every shell there.
+if (import.meta.main) {
+    const [dir] = process.argv.slice(2);
+    const { files, mains } = await buildShells(["scripts/offline-probe.js", "scripts/calendar-entry.svelte.js"]);
+    for (const [name, contents] of files) {
+        await mkdir(dirname(join(dir, name)), { recursive: true });
+        await writeFile(join(dir, name), contents);
+    }
+    await writeFile(join(dir, "shells.json"), JSON.stringify({ names: files.map(([name]) => name), mains }));
 }
