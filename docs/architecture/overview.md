@@ -130,13 +130,22 @@ same page in a hidden iframe, loaded from another site
   or the same button back). Files: the session's files as a tree, each opening in a modal
   to read, download or delete; upload from the device or Google Drive
   into `uploads/`.
+- **The composer's row**: attach, the context meter, the model in use
+  (`ModelButton`: a search over every provider's models, from the
+  providers' own lists, `model-catalog.js`), the call button
+  (`CallButton`) and Send. Both menus open over the row (`Flyout`) and
+  take a source: this device (`local-model.svelte.js`,
+  `local-calls.svelte.js`) or a Hub's session
+  (`hub/session-model.svelte.js`, `hub/hub-calls.svelte.js`). A Hub
+  lists its providers' models with its own keys and keeps each list a
+  day (`headless/providers/catalog.mjs`).
 - **SettingsDialog**: three tabs, anchored near the top of the window
   so it grows and shrinks downward, its header and buttons fixed while
   a tab's content scrolls; Escape closes it from anywhere (an open
   list's Escape closes the list first). **Model**: the service (a
   toggle: OpenRouter or an endpoint of the person's own, each keeping
-  its own model), its key and model (OpenRouter's picked from its
-  catalog with `ModelPicker`), and thinking up front; under the
+  its own model), its key and model (picked from the
+  service's list with `ModelPicker`), and thinking up front; under the
   OpenRouter key, whether OpenRouter accepts it and what it has spent
   today and this month, with a "more" toggle for a limit, the free
   tier and spending through the person's own provider keys

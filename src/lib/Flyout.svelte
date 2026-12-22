@@ -5,11 +5,12 @@
      *
      * @type {{
      *   label: string,
+     *   wide?: boolean,
      *   open?: boolean,
      *   button: import('svelte').Snippet<[{ 'aria-haspopup': 'dialog', 'aria-expanded': boolean, onclick: () => void }]>,
      *   children: import('svelte').Snippet,
      * }} */
-    let { label, open = $bindable(false), button, children } = $props()
+    let { label, wide = false, open = $bindable(false), button, children } = $props()
     /** @type {HTMLElement | undefined} */
     let root = $state()
 
@@ -32,7 +33,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="flyout" bind:this={root} onkeydown={onKey}>
     {@render button({ 'aria-haspopup': 'dialog', 'aria-expanded': open, onclick: () => (open = !open) })}
-    {#if open}<div class="panel" role="dialog" aria-label={label}>{@render children()}</div>{/if}
+    {#if open}<div class="panel" class:wide role="dialog" aria-label={label}>{@render children()}</div>{/if}
 </div>
 
 <style>
@@ -49,7 +50,7 @@
         display: flex;
         flex-direction: column;
         gap: 0.5rem;
-        width: var(--flyout-width, 17rem);
+        width: 17rem;
         max-width: 100%;
         max-height: min(26rem, 60vh);
         overflow-y: auto;
@@ -59,5 +60,8 @@
         padding: 0.6rem;
         box-shadow: 0 6px 20px rgb(0 0 0 / 40%);
         font-size: 0.85rem;
+    }
+    .panel.wide {
+        width: 26rem;
     }
 </style>

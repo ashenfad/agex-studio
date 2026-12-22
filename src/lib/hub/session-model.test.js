@@ -1,106 +1,89 @@
-import { expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, expect, it, vi } from "vitest";
 import { SessionModel } from "./session-model.svelte.js";
 
 const original = {
-    providers: [
-        { id: "openrouter", label: "OpenRouter", models: ["one/base:free"] },
-        { id: "compatible", label: "Local", models: [] },
-    ],
-    defaultModel: "openrouter:one/base:free",
-    current: "openrouter:one/base:free",
-    available: true,
-    revision: "one",
+    providers: [{ id: "openrouter", label: "OpenRouter", models: ["one/base:free"] }],
+    defaultModel: "openrouter:one/base:free", current: "openrouter:one/base:free", available: true, revision: "one",
 };
 const updated = { ...original, current: "compatible:mine:large", revision: "two" };
+beforeEach(() => localStorage.clear());
 
-async function setup(options = original) {
-    const hub = {
-        modelOptions: vi.fn().mockResolvedValue(options),
-        chooseModel: vi.fn().mockResolvedValue(updated),
+function setup(fields = {}) {
+    const remote = {
+        capabilities: ["models", "catalog"],
+        modelOptions: vi.fn(async () => original),
+        chooseModel: vi.fn(async () => updated),
+        modelList: vi.fn(async () => [{ id: "a" }]),
+        ...fields,
     };
-    const view = new SessionModel(hub, "chat");
-    await view.refresh();
-    expect(hub.modelOptions).toHaveBeenCalledWith("chat");
-    view.edit();
-    return { view, hub };
+    const session = { name: "chat", remote, offline: "", busy: false };
+    const hub = { id: "desk", sessions: [{ name: "chat" }, { name: "other" }] };
+    return { remote, session, hub, model: new SessionModel(session, hub) };
 }
 
-it("splits only the provider prefix and only saves a valid explicit change", async () => {
-    const { view, hub } = await setup();
-    expect(view.draft.model).toBe("one/base:free");
-    await view.save();
-    view.draft.provider = "unknown";
-    await view.save();
-    view.draft.provider = "compatible";
-    view.draft.model = "https://example.com";
-    expect(view.invalid).toBe(true);
-    await view.save();
-    expect(hub.chooseModel).not.toHaveBeenCalled();
-    view.draft.model = " mine:large ";
-    await Promise.all([view.save(), view.save()]);
-    expect(hub.chooseModel).toHaveBeenCalledTimes(1);
-    expect(hub.chooseModel).toHaveBeenCalledWith("chat", updated.current, original.revision, expect.any(String));
-    expect(view.options).toEqual(updated);
-    expect(view.draft).toBeNull();
+it("changes the model from the choice it last saw, and has it before the next connection", async () => {
+    const { remote, session, hub, model } = setup();
+    expect(model.current).toBe("");
+    await model.refresh();
+    expect([model.current, model.available, model.why]).toEqual([original.current, true, ""]);
+    await model.choose(updated.current);
+    expect(remote.chooseModel).toHaveBeenCalledWith("chat", updated.current, "one", expect.any(String));
+    expect(model.current).toBe(updated.current);
+
+    const later = new SessionModel({ ...session, remote: null, offline: "Offline" }, hub);
+    expect(later.current).toBe(updated.current);
+    expect(later.why).toMatch(/^Reconnect/);
+    expect(new SessionModel(session, { ...hub, id: "elsewhere" }).current).toBe("");
+    // A session gone from the Hub is forgotten.
+    const other = new SessionModel({ ...session, name: "other" }, { ...hub, sessions: [{ name: "other" }] });
+    await other.refresh();
+    expect(JSON.parse(localStorage.getItem("agex-hub-models"))).toEqual({ hub: "desk", models: { other: original.current } });
 });
 
-it("does not select a replacement when a provider disappears", async () => {
-    const { view, hub } = await setup({ ...original, current: "lost:old", available: false });
-    expect(view.draft.provider).toBe("");
-    expect(view.draft.model).toBe("");
-    await view.save();
-    expect(hub.chooseModel).not.toHaveBeenCalled();
-    view.draft.provider = "compatible";
-    view.draft.model = "new";
-    expect(view.canSave).toBe(true);
+it("reads back a change that failed, which may have been made", async () => {
+    const { remote, model } = setup();
+    await model.refresh();
+    remote.chooseModel.mockRejectedValue(new Error("The model choice changed. Refresh and try again."));
+    remote.modelOptions.mockResolvedValue({ ...original, current: "openrouter:theirs", revision: "three" });
+    await expect(model.choose(updated.current)).rejects.toThrow("changed somewhere else");
+    expect(model.current).toBe("openrouter:theirs");
+    remote.chooseModel.mockRejectedValue(new Error("Hub disconnected"));
+    remote.modelOptions.mockResolvedValue(updated);
+    await model.choose(updated.current);
+    expect(model.current).toBe(updated.current);
 });
 
-it("shows other devices’ changes without rebasing an open edit onto a new revision", async () => {
-    const { view, hub } = await setup();
-    view.draft.model = "two/custom";
-    hub.modelOptions.mockResolvedValue(updated);
-    await view.refresh();
-    expect(view.options).toEqual(updated);
-    expect(view.draft.model).toBe("two/custom");
-    expect(view.stale).toBe(true);
-    await view.save();
-    expect(hub.chooseModel).not.toHaveBeenCalled();
-    view.draft.revision = view.options.revision;
-    expect(view.canSave).toBe(true);
+it("drops a check that a change overtook", async () => {
+    const { remote, model } = setup();
+    await model.refresh();
+    const slow = Promise.withResolvers();
+    remote.modelOptions.mockReturnValueOnce(slow.promise);
+    const checking = model.refresh();
+    await model.choose(updated.current);
+    slow.resolve(original);
+    await checking;
+    expect(model.current).toBe(updated.current);
 });
 
-it("discards a poll started before a write and stops working on disconnect", async () => {
-    const { view, hub } = await setup();
-    const poll = Promise.withResolvers();
-    hub.modelOptions.mockReturnValueOnce(poll.promise);
-    const pending = view.refresh();
-    view.draft.provider = "compatible";
-    view.draft.model = "mine:large";
-    await view.save();
-    poll.resolve(original);
-    await pending;
-    expect(view.options).toEqual(updated);
-    view.edit();
-    view.draft.model = "small";
-    view.close();
-    await view.save();
-    await view.refresh();
-    expect(hub.chooseModel).toHaveBeenCalledTimes(1);
-    expect(hub.modelOptions).toHaveBeenCalledTimes(2);
+it("waits for a turn, and says when the Hub can't run it", async () => {
+    const { session, model } = setup({ modelOptions: async () => ({ ...original, available: false }) });
+    await model.refresh();
+    expect(model.available).toBe(false);
+    session.busy = true;
+    expect(model.why).toMatch(/once this turn ends/);
+    session.busy = false;
+    session.remote.capabilities = ["turns"];
+    expect(model.why).toMatch(/doesn’t let/);
 });
 
-it("keeps a refused edit and verifies the choice before allowing an explicit retry", async () => {
-    const { view, hub } = await setup();
-    view.draft.model = "other";
-    hub.chooseModel.mockRejectedValueOnce(new Error("Session busy"));
-    hub.modelOptions.mockRejectedValueOnce(new Error("Offline"));
-    await view.save();
-    expect(view.problem).toBe("Session busy");
-    expect(view.readError).toBe("Offline");
-    expect(view.draft.model).toBe("other");
-    await view.save();
-    await view.refresh();
-    expect(hub.chooseModel).toHaveBeenCalledTimes(1);
-    expect(view.readError).toBe("");
-    expect(view.canSave).toBe(true);
+it("asks for a provider's list once a connection, and again after a failure", async () => {
+    const { remote, session, model } = setup();
+    remote.modelList.mockRejectedValueOnce(new Error("HTTP 500"));
+    await expect(model.list("openrouter")).rejects.toThrow("HTTP 500");
+    expect(await model.list("openrouter")).toEqual([{ id: "a" }]);
+    await model.list("openrouter");
+    expect(remote.modelList).toHaveBeenCalledTimes(2);
+    session.remote.capabilities = ["models"];
+    expect(await model.list("openrouter")).toEqual([]);
 });

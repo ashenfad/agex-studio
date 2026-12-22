@@ -1,0 +1,238 @@
+<script>
+    /**
+     * The composer's model button: the model in use, and over it a search
+     * of every provider's models. Any id can be typed.
+     */
+    import { untrack } from 'svelte'
+    import { errorText } from './errors.js'
+    import Flyout from './Flyout.svelte'
+    import { isModelSpec } from './hub/protocol.js'
+    import { matching } from './model-catalog.js'
+    import ModelOption from './ModelOption.svelte'
+
+    /** @type {{ source: import('./model-catalog.js').ModelSource, open?: boolean }} */
+    let { source, open = $bindable(false) } = $props()
+    const uid = $props.id()
+
+    let query = $state('')
+    let active = $state(0)
+    let choosing = $state(false)
+    let problem = $state('')
+    /** What each provider lists, or why it couldn't. Missing while asked.
+     *  @type {Record<string, { models: import('./model-catalog.js').CatalogModel[], problem: string }>} */
+    let lists = $state.raw({})
+    /** @type {HTMLElement | undefined} */
+    let panel = $state()
+
+    const at = $derived(source.current.indexOf(':'))
+    const using = $derived({ provider: source.current.slice(0, at), id: source.current.slice(at + 1) })
+    const name = $derived(using.id.split('/').at(-1))
+    const typed = $derived(query.trim())
+    /** With nothing typed, a few of each provider's. */
+    const limit = $derived(typed ? 40 : source.providers.length > 1 ? 6 : 40)
+
+    const groups = $derived(source.providers.map((provider) => {
+        const list = lists[provider.id]
+        const found = matching(provider, list?.models ?? [], typed, provider.id === using.provider ? using.id : '')
+        return { provider, problem: list?.problem ?? '', loading: !list, shown: found.slice(0, limit), more: Math.max(0, found.length - limit) }
+    }))
+    /** An id that isn't listed, on each provider it could be. */
+    const asTyped = $derived.by(() => {
+        const named = source.providers.find(({ id }) => typed.startsWith(id + ':'))
+        const id = named ? typed.slice(named.id.length + 1) : typed
+        if (id === '' || groups.some(({ shown }) => shown.some((model) => model.id === id))) return []
+        return (named ? [named] : source.providers).map((provider) => ({ provider, id })).filter(({ provider, id }) => isModelSpec(provider.id + ':' + id))
+    })
+    const rows = $derived([
+        ...groups.flatMap(({ provider, shown }) => shown.map(({ id }) => provider.id + ':' + id)),
+        ...asTyped.map(({ provider, id }) => provider.id + ':' + id),
+    ])
+
+    $effect(() => {
+        if (!open) return
+        untrack(() => {
+            query = ''
+            active = 0
+            problem = ''
+            panel?.querySelector('input')?.focus()
+            source.refresh().catch((e) => (problem = `Couldn’t check the model. ${errorText(e)}`))
+        })
+    })
+    $effect(() => {
+        if (!open) return
+        for (const { id, label } of source.providers) {
+            if (untrack(() => lists[id] && !lists[id].problem)) continue
+            source.list(id).then(
+                (models) => (lists = { ...lists, [id]: { models, problem: '' } }),
+                (e) => (lists = { ...lists, [id]: { models: [], problem: `${label}’s list couldn’t be loaded (${errorText(e)}).` } }),
+            )
+        }
+    })
+
+    /** @param {string} spec */
+    async function pick(spec) {
+        if (choosing) return
+        problem = ''
+        if (spec !== source.current) {
+            choosing = true
+            try {
+                await source.choose(spec)
+            } catch (e) {
+                problem = errorText(e)
+                return
+            } finally {
+                choosing = false
+            }
+        }
+        open = false
+    }
+
+    /** @param {number} to */
+    function move(to) {
+        active = Math.max(0, Math.min(to, rows.length - 1))
+        document.getElementById(`${uid}-${active}`)?.scrollIntoView({ block: 'nearest' })
+    }
+
+    /** @param {KeyboardEvent} e */
+    function onkeydown(e) {
+        if (e.key === 'ArrowDown') move(active + 1)
+        else if (e.key === 'ArrowUp') move(active - 1)
+        else if (e.key === 'Enter' && !e.isComposing) { if (rows[active]) void pick(rows[active]) }
+        else return
+        e.preventDefault()
+    }
+</script>
+
+{#if source.current || source.providers.length > 0}
+    <Flyout label="Choose a model" wide bind:open>
+        {#snippet button(props)}
+            <button class="model" class:missing={!source.available} {...props} disabled={source.why !== ''} aria-label="Model: {name || 'none'}" title={source.why || (source.available ? source.current : 'This model is unavailable. Choose another.')}>
+                <span>{name || 'Choose a model'}</span>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+        {/snippet}
+        <div class="panel" bind:this={panel}>
+            <input
+                class="input"
+                bind:value={query}
+                oninput={() => (active = 0)}
+                {onkeydown}
+                placeholder="Search models or enter an ID"
+                aria-label="Search models"
+                role="combobox"
+                aria-expanded="true"
+                aria-controls="{uid}-list"
+                aria-activedescendant="{uid}-{active}"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+            />
+            {#if !source.available}<p class="warn" role="alert">{source.current} is unavailable on this Hub. Choose another to continue.</p>{/if}
+            {#if problem}<p class="warn" role="alert">{problem}</p>{/if}
+            <div class="list" id="{uid}-list" role="listbox" tabindex="-1" aria-label="Models" aria-busy={choosing}>
+                {#each groups as { provider, shown, more, loading, problem: missing }, g (provider.id)}
+                    {@const before = groups.slice(0, g).reduce((n, group) => n + group.shown.length, 0)}
+                    {#if shown.length > 0 || !typed}
+                        <div role="group" aria-labelledby="{uid}-{provider.id}">
+                            <h3 id="{uid}-{provider.id}">{provider.label}</h3>
+                            {#each shown as model, i (model.id)}
+                                {@const spec = provider.id + ':' + model.id}
+                                <ModelOption {model} id="{uid}-{before + i}" active={active === before + i} selected={spec === source.current} onActive={() => (active = before + i)} onPick={() => void pick(spec)} />
+                            {/each}
+                            {#if missing}<p>{missing}</p>{:else if loading}<p>Loading its models…</p>{:else if more}<p>{more} more. Type to search.</p>{/if}
+                        </div>
+                    {/if}
+                {/each}
+                {#each asTyped as { provider, id }, i (provider.id)}
+                    {@const row = rows.length - asTyped.length + i}
+                    <button type="button" class="typed" class:active={active === row} id="{uid}-{row}" role="option" aria-selected="false" tabindex="-1"
+                        onmousedown={(e) => e.preventDefault()} onmousemove={() => (active = row)} onclick={() => void pick(provider.id + ':' + id)}>
+                        Use “{id}” on {provider.label}
+                    </button>
+                {/each}
+                {#if typed && rows.length === 0}<p>No model matches.</p>{/if}
+            </div>
+            <p>{source.note}</p>
+        </div>
+    </Flyout>
+{/if}
+
+<style>
+    .model {
+        display: flex;
+        align-items: center;
+        gap: 0.3rem;
+        min-width: 0;
+        height: 2rem;
+        padding: 0 0.5rem;
+        background: none;
+        border: none;
+        border-radius: 1rem;
+        color: var(--text-muted);
+        font: inherit;
+        font-size: 0.8rem;
+        cursor: pointer;
+    }
+    .model span {
+        max-width: 11rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .model svg {
+        flex-shrink: 0;
+    }
+    .model:hover:enabled {
+        color: var(--text);
+        background: var(--surface-hover);
+    }
+    .model:disabled {
+        opacity: 0.6;
+        cursor: default;
+    }
+    .model.missing {
+        color: var(--caution);
+    }
+    .panel {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        min-height: 0;
+    }
+    .list {
+        overflow-y: auto;
+        min-height: 0;
+    }
+    h3 {
+        font: inherit;
+        font-size: 0.75rem;
+        color: var(--text-muted);
+        padding: 0.4rem 0.5rem 0.15rem;
+    }
+    p {
+        color: var(--text-muted);
+        font-size: 0.75rem;
+        padding: 0 0.5rem;
+        overflow-wrap: anywhere;
+    }
+    .warn {
+        color: var(--caution);
+        font-size: 0.8rem;
+    }
+    .typed {
+        display: block;
+        width: 100%;
+        background: none;
+        border: none;
+        border-radius: 6px;
+        color: var(--text);
+        font: inherit;
+        text-align: left;
+        overflow-wrap: anywhere;
+        padding: 0.4rem 0.5rem;
+        cursor: pointer;
+    }
+    .typed.active {
+        background: var(--surface-hover);
+    }
+</style>

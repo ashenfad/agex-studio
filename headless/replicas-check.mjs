@@ -219,6 +219,7 @@ try {
     assert.equal((await runtime.studio.hub.getRuns("home")).length, 2);
     await page.keyboard.press("Escape");
     await button("Settings").click();
+    await page.getByRole("tab", { name: "Hub" }).click();
     await page.getByRole("link", { name: "Use this browser on its own" }).click();
     await page.waitForURL(origin + "/");
     await button("Show the sessions").click();

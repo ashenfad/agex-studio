@@ -135,11 +135,12 @@ export function modelInfo(id) {
 }
 
 /**
- * The models matching `query` (every word in the id or name), the ones
- * that call tools unless `all`, best first: an id that starts with the
+ * The models matching `query` (every word in the id or name), without
+ * those known to call no tools unless `all`, best first: an id that starts with the
  * query, then a name that does, then the rest, in the catalog's order.
  *
- * @param {readonly RouterModel[]} models
+ * @template {import("./model-catalog.js").CatalogModel} M
+ * @param {readonly M[]} models
  * @param {string} query
  * @param {{ all?: boolean, limit?: number }} [opts]
  */
@@ -147,11 +148,11 @@ export function searchModels(models, query, { all = false, limit = 60 } = {}) {
     const words = query.toLowerCase().split(/\s+/).filter((w) => w !== "");
     const q = query.trim().toLowerCase();
     const hits = models.filter((m) => {
-        if (!all && !m.tools) return false;
+        if (!all && m.tools === false) return false;
         const hay = `${m.id} ${m.name}`.toLowerCase();
         return words.every((w) => hay.includes(w));
     });
-    const rank = (/** @type {RouterModel} */ m) => (q === "" ? 2 : m.id.toLowerCase().startsWith(q) ? 0 : m.name.toLowerCase().startsWith(q) ? 1 : 2);
+    const rank = (/** @type {M} */ m) => (q === "" ? 2 : m.id.toLowerCase().startsWith(q) ? 0 : m.name.toLowerCase().startsWith(q) ? 1 : 2);
     return hits
         .map((m, i) => ({ m, i, r: rank(m) }))
         .sort((a, b) => a.r - b.r || a.i - b.i)

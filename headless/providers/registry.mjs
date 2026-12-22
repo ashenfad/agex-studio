@@ -5,6 +5,8 @@ import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { aiSdk, Policy, streamError, StreamError } from "agex-ts";
 import { isModelSpec } from "../../src/lib/hub/protocol.js";
 import { anthropicBaseUrl, conversationKey } from "../../src/lib/affinity.js";
+import { ROUTER_LIST, anthropicList } from "../../src/lib/model-catalog.js";
+import { createCatalog } from "./catalog.mjs";
 
 const OPENAI = "https://api.openai.com/v1";
 export const CHATGPT_SIGN_IN = "ChatGPT is enabled but unavailable. Stop the Hub, run chatgpt login and approve plan access";
@@ -112,9 +114,11 @@ export function openaiKey(env) {
 }
 
 /** The Hub's private .env and optional signed-in ChatGPT adapter. Only
- * defaultModel and providers are public. compaction applies to every model. Suggestions are not an allowlist. */
+ * defaultModel, providers and what catalog lists are public. compaction applies to every model. Suggestions are not an allowlist. */
 export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
     const factories = new Map();
+    /** Where each provider lists its models. */
+    const lists = new Map();
     // A redirect must never forward a bearer, x-api-key or conversation.
     const send = (url, init) => fetch(url, { ...init, redirect: "error" });
     const key = name => env[name]?.trim() || undefined;
@@ -131,28 +135,32 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
             headers: { "HTTP-Referer": "https://agex.studio", "X-Title": "agex studio" },
         });
         factories.set("openrouter", id => router(id));
+        lists.set("openrouter", ROUTER_LIST);
     }
     // Even when another provider is the default. No inferred OpenAI credential.
     const openaiOwn = openaiKey(env);
     if (openaiOwn) {
         const direct = createOpenAI({ baseURL: OPENAI, apiKey: openaiOwn, fetch: send });
         factories.set("openai", id => direct.chat(id));
+        lists.set("openai", { shape: "openai", url: OPENAI + "/models", headers: { authorization: "Bearer " + openaiOwn } });
     }
     if (legacy || compatible) {
-        const custom = createOpenAICompatible({
-            name: "compatible", baseURL: legacy ? openai : compatible, fetch: send,
-            apiKey: key(legacy ? "OPENAI_API_KEY" : "COMPATIBLE_API_KEY"),
-        });
+        const baseURL = legacy ? openai : compatible;
+        const apiKey = key(legacy ? "OPENAI_API_KEY" : "COMPATIBLE_API_KEY");
+        const custom = createOpenAICompatible({ name: "compatible", baseURL, apiKey, fetch: send });
         factories.set("compatible", id => custom(id));
+        lists.set("compatible", { shape: "compatible", url: baseURL + "/models", headers: apiKey && { authorization: "Bearer " + apiKey } });
     }
     if (key("ANTHROPIC_API_KEY")) {
         const anthropic = createAnthropic({
             baseURL: "https://api.anthropic.com/v1", apiKey: key("ANTHROPIC_API_KEY"), fetch: send,
         });
         factories.set("anthropic", id => anthropic(id));
+        lists.set("anthropic", anthropicList("https://api.anthropic.com/v1", { "x-api-key": key("ANTHROPIC_API_KEY") }));
     }
     if (meridian) {
         const apiKey = key("MERIDIAN_API_KEY");
+        lists.set("meridian", anthropicList(anthropicBaseUrl(meridian), apiKey && { "x-api-key": apiKey }));
         factories.set("meridian", (id, session) => createAnthropic({
             name: "meridian.messages", baseURL: anthropicBaseUrl(meridian),
             apiKey: apiKey ?? "none", // never read ambient ANTHROPIC_API_KEY
@@ -222,5 +230,6 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
             throw safeProviderError(error);
         }
     }
-    return { defaultModel, providers, compaction, supports, model, router: routerFor(key("OPENROUTER_API_KEY"), send) };
+    const catalog = createCatalog(lists, { fetch: send });
+    return { defaultModel, providers, catalog, compaction, supports, model, router: routerFor(key("OPENROUTER_API_KEY"), send) };
 }

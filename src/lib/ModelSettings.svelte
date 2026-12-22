@@ -11,7 +11,8 @@
     import ModelPicker from './ModelPicker.svelte'
     import RouterKeyCheck from './RouterKeyCheck.svelte'
     import { WINDOW_SHARE, contextOf, foldBudgetOf } from './model.js'
-    import { catalogStore, contextLabel, modelInfo, priceLabel } from './openrouter-models.js'
+    import { endpointModels } from './local-model.svelte.js'
+    import { catalogStore, contextLabel, loadModels, modelInfo, priceLabel } from './openrouter-models.js'
     import { endpointLabel, loadEndpoints, routeOf, withRoute } from './openrouter-routing.js'
 
     /** `settings`: the settings being edited, a draft the host saves;
@@ -21,8 +22,11 @@
 
     /** What OpenRouter's catalog says of the model chosen there; null for
      *  another service, or a model it doesn't list. Read again when a
-     *  catalog arrives (the picker loads it). */
+     *  catalog arrives. */
     const info = $derived((void $catalogStore, s.accessMode === 'openrouter' ? modelInfo(s.routerModel) : null))
+    $effect(() => {
+        if (s.accessMode === 'openrouter') loadModels().catch(() => {}) // the picker says why
+    })
     /** The chosen model's facts, in a short line (its name is in the
      *  field's tooltip and the picker's list). */
     const facts = $derived(
@@ -224,7 +228,7 @@
         </div>
         <div class="row">
             <span class="name">Model</span>
-            <div title={info?.name ?? ''}><ModelPicker bind:value={s.routerModel} /></div>
+            <div title={info?.name ?? ''}><ModelPicker bind:value={s.routerModel} service="OpenRouter" load={loadModels} placeholder="google/gemini-3.8-flash" /></div>
         </div>
         <div class="under">
             {#if info !== null}
@@ -249,10 +253,12 @@
             <span class="name">Key</span>
             <input class="input" type="password" bind:value={s.endpointKey} placeholder="if the endpoint needs one" autocomplete="off" />
         </label>
-        <label class="row">
+        <div class="row">
             <span class="name">Model</span>
-            <input class="input" bind:value={s.endpointModel} placeholder="the endpoint's name for it" />
-        </label>
+            {#key [s.baseUrl, s.wire, s.endpointKey].join(' ')}
+                <ModelPicker bind:value={s.endpointModel} service="the endpoint" load={() => endpointModels(s)} placeholder="the endpoint's name for it" />
+            {/key}
+        </div>
     {:else if s.accessMode === 'chatgpt'}
         <HelperPairing url={s.helperUrl} bind:paired />
         {#if paired === true && plan !== undefined && plan !== null}

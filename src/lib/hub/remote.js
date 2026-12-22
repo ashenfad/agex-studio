@@ -300,6 +300,9 @@ export class RemoteHub {
 
     /** @param {string} name @returns {Promise<ModelOptions>} */
     modelOptions(name) { return this.#call("modelOptions", name); }
+    /** What `provider` lists, as the Hub last asked. @param {string} provider
+     *  @returns {Promise<import("../model-catalog.js").CatalogModel[]>} */
+    modelList(provider) { return this.#call("modelList", "", [provider]); }
     /** @param {string} name @param {string} spec @param {string} revision
      * @param {string} [requestId] @returns {Promise<ModelOptions>} */
     chooseModel(name, spec, revision, requestId = crypto.randomUUID()) {

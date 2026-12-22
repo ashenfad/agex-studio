@@ -119,6 +119,22 @@ it("returns public fields for opened sessions and deduplicates model changes acr
     expect(models.chooseModel).toHaveBeenCalledExactlyOnceWith("chat", options.defaultModel, "r1");
 });
 
+it("lists a provider's models without what else came with them", async () => {
+    const models = { modelOptions: vi.fn(), chooseModel: vi.fn() };
+    expect((await open({}, { models })).capabilities).not.toContain("catalog");
+    const row = { id: "org/a:free", name: "A", context: 1000, input: 0, output: null, images: true, tools: true };
+    const modelList = vi.fn(async () => [{ ...row, apiKey: "secret" }, { ...row, id: "https://bad" }, { id: "b", name: "b", context: "x" }])
+        .mockRejectedValueOnce(new Error("HTTP 401")).mockRejectedValueOnce(new Error("token=secret"));
+    const remote = await open({}, { models: { ...models, modelList } });
+    await expect(remote.modelList("openrouter")).rejects.toThrow(/^HTTP 401$/);
+    await expect(remote.modelList("openrouter")).rejects.toThrow(/^Model list unavailable$/);
+    await expect(remote.modelList("openrouter")).resolves.toStrictEqual([
+        row, { id: "b", name: "b", context: null, input: null, output: null, images: null, tools: null },
+    ]);
+    expect(modelList).toHaveBeenLastCalledWith("openrouter");
+    await expect(remote.modelList("")).rejects.toThrow("invalid provider");
+});
+
 it("exposes safe refusals while hiding provider errors and malformed choices", async () => {
     const models = {
         modelOptions: () => ({ ...options, providers: [{ ...options.providers[0], models: [{ apiKey: "secret" }] }] }),

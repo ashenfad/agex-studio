@@ -38,7 +38,9 @@ it.
 
 ## Settings
 
-Click the **⚙** at the top right to open Settings.
+The model in use shows beside **Send**. Click it to search the models of
+every service you've set up and switch. The rest is in Settings: click
+the **⚙** at the top right.
 
 **Model** holds what you need to start, with the rest under
 **Advanced**, whose header sums up what's set ("Auto provider · folds
@@ -56,9 +58,9 @@ at 150k").
   its context size, its price per million tokens and whether it takes
   images; models that can't call tools are hidden, since the agent
   needs them), or type any model's id; `google/gemini-3.8-flash` is
-  the default. With an endpoint of your own, the endpoint's name for
-  its model. Each service keeps its own, so switching back and forth
-  doesn't lose either.
+  the default. With an endpoint of your own, pick from what it lists,
+  if it does, or type its name for the model. Each service keeps its
+  own, so switching back and forth doesn't lose either.
 - **Thinking**: how hard the model thinks each turn: off, low,
   medium or high. It doesn't apply to an OpenRouter model that doesn't
   reason.
@@ -104,8 +106,7 @@ your own, to use them on another device (see [Sessions](#sessions));
 browser access. Keys are stored in this browser and used only with
 their allowed origins.
 
-**Calls** enables voice calls and configures the call service. See [Voice
-calls](#calls).
+**Calls** holds the keys voice calls need. See [Voice calls](#calls).
 
 Use **Save changes** to apply preferences. Key and access changes,
 helper pairing, and GitHub sync connections apply immediately.
