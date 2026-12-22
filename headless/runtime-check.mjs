@@ -87,6 +87,9 @@ test("replicas keep the installation identity and the committed head across Hub 
             assert.equal(row.name, "home");
             const commits = await Array.fromAsync(spoke.replicaCommits("home", row.head));
             assert.equal(commits.at(-1).hash, row.head);
+            const [header] = await Array.fromAsync(spoke.replicaChanges("home", row.head));
+            assert.equal(header.base, null);
+            assert.match(header.state, /^[0-9a-f]{64}$/);
             return { roster, connection: spoke.hubId };
         } finally {
             spoke.disconnect();

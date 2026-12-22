@@ -33,7 +33,7 @@ async function start(directory, init = false) {
     server = await listenHub({ origin, token, serve(port) {
         let pages = 0;
         port.addEventListener("message", ({ data }) => {
-            if (data.method === "replicaStart") {
+            if (data.method === "replicaChanges") {
                 transfers.push(data.name);
                 if (interrupt) pages = 2;
             }
@@ -70,6 +70,11 @@ async function launch(offline) {
 
 const button = name => page.getByRole("button", { name, exact: true });
 const text = value => page.getByText(value, { exact: true });
+// Closed to start with, once this device has a session.
+async function onHub() {
+    const list = page.locator("details", { has: page.getByText(/^On Hub \(\d+\)$/) });
+    if (!await list.evaluate(element => element.open)) await list.locator("summary").click();
+}
 const message = () => page.getByLabel("Message", { exact: true });
 async function connect() {
     await page.getByLabel("Hub URL").fill(server.url);
@@ -125,6 +130,8 @@ try {
     await message().fill("Offline idea");
     assert.ok(await button("Send").isDisabled());
     await button("Toggle sessions").click();
+    assert.equal(await button("Download other").isVisible(), false);
+    await onHub();
     assert.ok(await button("Download other").isDisabled());
     for (let i = 0; i < 100 && (await runtime.studio.hub.getRuns("home")).length < 2; i++) await delay(50);
     assert.equal((await runtime.studio.hub.getRuns("home")).length, 2);
@@ -160,6 +167,7 @@ try {
     await button("Send").click();
     await message().fill("Next thought");
     await button("Toggle sessions").click();
+    await onHub();
     await button("Download other").click();
     await page.waitForFunction(() => document.querySelector("textarea")?.value === "");
     await message().fill("Other draft");
@@ -175,6 +183,7 @@ try {
     await button("Toggle sessions").click();
     await button("Remove download for other").click();
     await button("Remove copy").click();
+    await onHub();
     await button("Download other").waitFor();
     await button("Remove download for Write a greeting").click();
     await button("Remove copy").click();
@@ -185,6 +194,8 @@ try {
     await button("Show the sessions").click();
     await page.getByLabel("Studio host").selectOption("/hub/");
     await page.waitForURL(origin + "/hub/");
+    await page.getByText(/^On Hub \(\d+\)$/).waitFor();
+    await onHub();
     await button("Download Write a greeting").waitFor();
     assert.ok(await button("Download Write a greeting").isDisabled());
     console.log("Selective downloads, cold offline chat and files, draft, wrong Hub, interruption, retry and removal passed.");

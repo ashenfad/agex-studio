@@ -1,9 +1,12 @@
-import { cborCodec, isAncestor, walkDelta } from "@agex-ts/kvgit";
+import { ROOT_COMMIT, UnknownCommitError, cborCodec, isAncestor, walkDelta } from "@agex-ts/kvgit";
 import { encodePack } from "@agex-ts/kvgit/github";
+import { kept } from "../snapshot.js";
 import { metaOf } from "../store.js";
 import { sessionSummary } from "./contract.js";
+import { replicaState } from "./replica-state.js";
 
 /** @typedef {import("@agex-ts/world").Store} Store */
+/** @typedef {import("./replica-state.js").ReplicaHeader} ReplicaHeader */
 /** @typedef {import("./identity.js").HubIdentity & {
  *   sessions: (import("./contract.js").SessionSummary & {head: string})[]
  * }} ReplicaRoster */
@@ -34,11 +37,17 @@ export function replicaSource(store, identity) {
         yield cborCodec.encode({ id: identity.id, name: identity.name, sessions });
     }
 
-    /** @param {string} name @param {string} head @param {string} have */
-    async function* packs(name, head, have) {
+    /** @param {string} name @param {string} head */
+    async function checkTip(name, head) {
         if (name.includes(".") || !await store.exists(name) || await store.repo.branches.get(name) !== head) {
             throw new Error("Session changed. Refresh the roster.");
         }
+    }
+
+    // The full history, for Spokes from before `changes`.
+    /** @param {string} name @param {string} head @param {string} have */
+    async function* packs(name, head, have) {
+        await checkTip(name, head);
         const kv = store.repo.store;
         if (have && !await isAncestor(kv, have, head)) throw new Error("Invalid replica base");
         // Use kvgit's local pack codec so Python floats in commit metadata
@@ -57,7 +66,50 @@ export function replicaSource(store, identity) {
         if (batch.length) yield await encodePack(batch, { kernel: "ts", base: have || null });
     }
 
-    return { roster, packs };
+    // Only what the session holds now. A device reads the current chat
+    // and files, never their history, and kvgit can't extend a partial
+    // history. So send the keys that differ from the revision it has.
+    /** @param {string} name @param {string} head @param {string} have */
+    async function* changes(name, head, have) {
+        await checkTip(name, head);
+        const { repo } = store;
+        // An unknown or unrelated revision gets everything. Never compare
+        // with another branch's commit on behalf of a device.
+        const base = have && await holds(have, head) ? have : null;
+        const diff = await repo.diff(base ?? ROOT_COMMIT, head);
+        const keys = [...diff.added, ...diff.modified].filter(kept).sort();
+        const { raw } = await repo.snapshot({ commit: head });
+        yield cborCodec.encode(/** @satisfies {ReplicaHeader} */ ({
+            base, count: keys.length,
+            bytes: keys.reduce((sum, key) => sum + (diff.sizes.get(key)?.[1] ?? 0), 0),
+            removed: [...diff.removed].filter(kept),
+            state: await replicaState(repo, head),
+        }));
+        let batch = [];
+        let size = 0;
+        for (const key of keys) {
+            batch.push(key);
+            size += diff.sizes.get(key)?.[1] ?? PAGE_BYTES;
+            if (size < PAGE_BYTES && batch.length < 256) continue;
+            yield cborCodec.encode([...await raw.getMany(batch)]);
+            batch = [];
+            size = 0;
+        }
+        if (batch.length) yield cborCodec.encode([...await raw.getMany(batch)]);
+    }
+
+    /** @param {string} have @param {string} head */
+    async function holds(have, head) {
+        try {
+            await store.repo.getCommit(have);
+        } catch (error) {
+            if (error instanceof UnknownCommitError) return false;
+            throw error;
+        }
+        return isAncestor(store.repo.store, have, head);
+    }
+
+    return { roster, packs, changes };
 }
 
 /** @param {AsyncIterable<Uint8Array>} stream */
@@ -87,10 +139,13 @@ export function replicaTransfers(source) {
     return {
         /** @param {string} method @param {string} name @param {string[]} args */
         async dispatch(method, name, [a, b]) {
-            if (method === "replicaRoster" || method === "replicaStart") {
+            if (method === "replicaRoster" || method === "replicaStart" || method === "replicaChanges") {
                 if (pulls.size >= 16) throw new Error("Too many concurrent replica pulls");
                 const key = crypto.randomUUID();
-                pulls.set(key, pages(method === "replicaRoster" ? source.roster() : source.packs(name, a, b)));
+                pulls.set(key, pages(
+                    method === "replicaRoster" ? source.roster()
+                        : method === "replicaStart" ? source.packs(name, a, b) : source.changes(name, a, b),
+                ));
                 return key;
             }
             if (method === "replicaCancel") return cancel(a);

@@ -18,6 +18,7 @@ function cache() {
         roster: async () => roster,
         saveRoster: async value => { roster = value; },
         pull: vi.fn(async (_, row) => rows.set(row.name, row)),
+        keep: row => rows.set(row.name, row),
         remove: async name => rows.delete(name),
         close: vi.fn(),
     };
@@ -149,4 +150,60 @@ it("rejects a roster outside the paired Hub before opening storage", async () =>
     await expect(sync.attach(hub("substitute"), "expected")).rejects.toThrow(/Different Hub/);
     expect(open).not.toHaveBeenCalled();
     expect(rememberedHub()).toBeNull();
+});
+
+/** @returns pulls that finish only when told to, by session */
+function held(library) {
+    const pulls = new Map();
+    library.pull.mockImplementation((_, row, options) => {
+        const end = Promise.withResolvers();
+        pulls.set(row.name, { ...end, options });
+        return end.promise.then(() => library.keep(row));
+    });
+    return pulls;
+}
+
+it("downloads several sessions at once, each with its own progress, while refreshes go on", async () => {
+    const library = cache();
+    const device = new ReplicaSync(async () => library);
+    const remote = hub();
+    const names = ["a", "b", "c", "d"];
+    remote.replicaRoster.mockResolvedValue({ id: "desktop", name: "Home", sessions: names.map(name => row(name)) });
+    await device.attach(remote);
+    const pulls = held(library);
+    const all = names.map(name => device.download(name));
+    expect(device.download("a")).toBe(all[0]);
+    await vi.waitFor(() => expect([...pulls.keys()]).toEqual(["a", "b", "c"]));
+    expect(device.downloading).toEqual({ a: null, b: null, c: null, d: null });
+    pulls.get("b").options.progress(0.5);
+    expect(device.downloading.b).toBe(0.5);
+    await device.refresh();
+    expect(device.syncing).toBe(false);
+
+    pulls.get("b").resolve();
+    await all[1];
+    expect(device.copies.map(copy => copy.name)).toEqual(["b"]);
+    expect("b" in device.downloading).toBe(false);
+    await vi.waitFor(() => expect(pulls.has("d")).toBe(true));
+    // One that fails takes only itself down.
+    pulls.get("a").reject(new Error("no space"));
+    await expect(all[0]).rejects.toThrow("no space");
+    pulls.get("c").resolve();
+    pulls.get("d").resolve();
+    await Promise.all([all[2], all[3]]);
+    expect(device.downloading).toEqual({});
+    expect(library.pull).toHaveBeenCalledTimes(4);
+    await device.close();
+});
+
+it("fetches a new roster when a turn ended just before a download", async () => {
+    const library = cache();
+    const device = new ReplicaSync(async () => library);
+    const remote = hub();
+    await device.attach(remote);
+    library.pull.mockRejectedValueOnce(new Error("Session changed. Refresh the roster."));
+    remote.replicaRoster.mockResolvedValue({ id: "desktop", name: "Home", sessions: [row("a", "two")] });
+    await device.download("a");
+    expect(device.copies).toEqual([row("a", "two")]);
+    await device.close();
 });

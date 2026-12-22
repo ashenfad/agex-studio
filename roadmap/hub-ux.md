@@ -1,0 +1,187 @@
+# One Studio UI for this device and the Hub
+
+Spike, December 2026. Step 1 is built. The rest is a design. The connected
+view at `/hub/` works but is a second, smaller app. It lacks things
+people use every day in Studio, and each one would have to be built and
+polished twice.
+
+**Recommendation.** Use one shell for both. Local Studio and a Hub become
+two backends behind the same session interface. The UI differs only
+where the Hub does: a session that isn't on this device yet, or a Hub
+that can't be reached.
+
+## What is different today
+
+| | This device | Hub |
+| --- | --- | --- |
+| New, rename, delete | Session list and ⋯ menu | Not in the UI or the protocol |
+| Fork, undo | Buttons | In the protocol. The Node Hub doesn't offer them (`headless/runtime.mjs`) and its chat has no undo or hold |
+| Sessions not on this device | **Cloud (n)**, collapsed, Download on hover, progress per row | **On Hub**, always open, whole row downloads |
+| Files, Schedules | Tabs beside the chat | A toggle that replaces the chat, and a card above it |
+| App | Preview tab, fullscreen | None |
+| Model | Settings | A button in a bar above the chat |
+| Composer | Attachments, drop, queued notes, context meter | Plain text |
+| Connection | A mark only when something needs attention | Host menu, Sync now, Disconnect, status, last sync time |
+
+## The seam
+
+Chat already goes through the `Hub` contract. `LocalHub` and `RemoteHub`
+both implement it, and `Spoke`, `RunView` and `LiveTurn` are shared.
+
+The rest is closer than it looks. The ten components around the chat
+(Workbench, Chat, Composer, FilesPanel, FileModal, SchedulesPanel,
+ContextMeter, AppPreview, DelegateStrip, UserBubble) use about 40
+members of a session between them. Only three reach into its workspace
+(`session.ws`), in ten places: file read, write and delete, the schedule
+files, the app's files, and the app's cache.
+
+1. Replace those ten uses with session methods such as `readFile`,
+   `writeFile`, `removeFile`, `readApp` and `cacheValue`.
+2. Add a `HubSession` with the same members, backed by the downloaded
+   copy for reading and `RemoteHub` for actions. Each session says what
+   it `can` do. A control that can't work is hidden, or disabled with a
+   reason when it is only a matter of being offline.
+3. Pass the backend to the shell instead of importing the `studio` and
+   `sync` singletons. Thirteen modules import `studio` today.
+
+Keep the two entry points. `/hub/` must not start Local Studio's store
+writers, clocks or GitHub sync, and its offline worker stays scoped to
+that path. They mount the same `App.svelte` with a different backend.
+
+## How it should behave
+
+**Session list.** *+ New session* on top. Then the sessions on this
+device, with the usual dot, date, fork and ⋯. Then **On Hub (n)**,
+collapsed, with Download on hover, or always shown on touch. Clicking a
+row downloads and opens it. Each row has its own progress, and several
+can run at once.
+
+**⋯ menu.** Rename, fork, *Remove from this device* and *Delete from
+Hub*. The last two must not look alike. Deleting affects every device
+and the app's data, so the Hub keeps deleted sessions in a trash first.
+
+**Workbench.** The same App, Files and Schedules tabs. Pausing all
+background work moves to Settings, since it covers every session.
+
+**Settings.** *Model* shows the Hub's choices for this session. A new
+**Hub** tab holds its name, last sync, *Reconnect*, *Update token*,
+*Pause background work* and *Forget Hub*.
+
+**Connection.** Nothing while it works. Offline shows a small mark by
+the title, and the composer says the draft is kept. *Sync now* and
+*Disconnect* go: refresh is automatic, and closing the tab disconnects.
+Removing a device's access stays with *Forget Hub* and the Hub terminal.
+
+**Host menu.** Goes from the session list. A paired browser opens on its
+Hub. *Use this browser on its own* stays in Settings, because sessions
+made before pairing still live there.
+
+**Pairing.** While waiting, say *Codes match. Now approve this device in
+the Hub's terminal.* with the time left. Today it says "Waiting for
+approval…" and nothing about where.
+
+## Why the second download seemed stuck
+
+What step 1 fixed, as it was before.
+
+- One `busy` flag covers the whole list. While a session downloads,
+  every other row is disabled and nothing shows progress. Confirmed in
+  the browser with a copy of a real Hub.
+- `ReplicaSync` runs everything through one queue. A download also waits
+  behind the ten-second refresh and any updates it is pulling.
+- A download carries the session's full history. Preparing it on the
+  Hub took from under 0.1 s to 11 s. Usually history adds little, but
+  not always:
+
+| Session | Full history | Current state only |
+| --- | --- | --- |
+| Weather | 212.9 MB, 11.0 s | 3.5 MB, 0.9 s |
+| Math | 48.2 MB, 1.6 s | 40.1 MB, 1.3 s |
+| People | 30.6 MB, 4.1 s | 20.3 MB, 2.1 s |
+| Calendar | 0.5 MB, 0.1 s | 0.5 MB, 0.1 s |
+
+Reading the roster is not the problem, at about 30 ms once warm. These
+are Hub-side times on one Mac. Over the test loopback connection
+Calendar took 0.4 s and Math 3.1 s in all. Speed over a paired WebRTC
+connection was not measured.
+
+### Collapsed downloads
+
+Make every download the current state, with no option to choose. A
+device's copy is read-only, and it only ever reads the chat and the
+files. Undo, fork and full export run on the Hub, which has the history.
+
+kvgit has no partial history. `applyWire` refuses a commit whose parent
+is missing, so a device can't pull real commits on top of a collapsed
+copy. Send changes by key instead:
+
+1. The device names the Hub revision it has, if any.
+2. The Hub streams the keys that differ at its current revision, or all
+   of them for a first download. It reads them from the commit and
+   writes nothing to its own store. Leave out what `snapshot.js` does.
+3. The device commits them to its own copy and records the Hub revision
+   beside it. Publish only a complete update, as now.
+
+If the Hub no longer has the device's revision, it sends everything.
+The commit hashes no longer prove that a copy matches the Hub, so send a
+digest of every key and its stored size, and check it before publishing.
+It doesn't cover the values themselves, which would mean reading the
+whole session after each turn. A copy that fails is replaced in full.
+Local commits pile up slowly, so the device collapses its own copy every
+50 updates. Earlier Spokes keep using `replicaStart` with full history.
+
+With a copy of the test Hub, over loopback, five sessions started
+together (Weather, Math, People, Calendar, Ring) were ready in 4.9 s.
+Weather took 1.1 s.
+
+An app preview that calls `getCacheValue` needs the cache, which a
+snapshot leaves out. Ask the Hub for those values when that lands.
+
+## App preview
+
+The page itself is easy. The downloaded copy already has the app's
+files, and `buildAppPage` and the separate apps origin work as they are.
+What the app calls is the work:
+
+- **Database.** Ten of the fifteen sessions in the test Hub have one,
+  so a preview without it would look broken. Reuse the device replica
+  and exchange built for installed apps (`installation.js`, `follow.js`),
+  which also works offline. Today the Hub shares only the databases
+  named with `--share-db` when it starts, up to 32. A paired device needs
+  to ask for the database of a session it has open.
+- **Model and tasks.** Route to the Hub with its approvals and budget.
+  `serveAppCalls` does this in the browser but isn't wired into Node.
+  Offline, return the explicit unavailable result.
+- **Preferences.** Stay on the device, as for installed apps.
+- **Secrets, fetch and notifications.** Say they're unavailable at first.
+
+Refresh the preview when a new revision arrives, not during a turn.
+
+## Steps
+
+Each is useful alone and can land separately.
+
+1. **Downloads (built).** Per-row state, parallel downloads outside the refresh
+   queue, collapsed downloads, On Hub collapsed with Download on hover,
+   pairing wording. The sync changes carry over to the shared shell.
+2. **Shared shell.** The session interface, `HubSession`, and `/hub/`
+   mounting `App.svelte`. Files, Schedules, Settings and the connection
+   mark move to their usual places. `HubStudio`, `HubSession.svelte`,
+   `HubChat`, `HubFiles`, `HubModel` and `HubSchedules` go away. Local
+   Studio must not change, so its existing tests are the check.
+3. **Managing sessions.** Create, rename, fork, undo, delete and trash
+   on the Node Hub, behind a new capability. Negotiate it as `models` is,
+   since earlier Spokes reject capabilities they don't know.
+4. **App preview.** Pages with their database, then model and tasks.
+5. **Composer parity.** Attachments, queued notes, context meter,
+   editing files.
+
+Steps 3 and 4 don't depend on each other. Step 2 is the largest and the
+riskiest, because it touches Local Studio.
+
+## Open question
+
+Whether a paired browser should open on its Hub by default, as above, or
+show both sets of sessions in one list. One list looks simpler but mixes
+sessions with different owners, models and offline behaviour, and needs
+Local Studio's writers running beside the Hub.
