@@ -50,7 +50,9 @@ extension's code for reading a page and taking a step in it (`outline.js`,
   itself is checked before it's sent, redirects included, and one to
   anywhere else is stopped, whether the agent or the page sent it there.
   What a page loads for itself, from any public site, isn't held to the
-  grants. Popups are blocked.
+  grants. Popups are blocked, and what one asks for is never sent:
+  full Chrome opens a link's new tab even when told not to, where the
+  headless shell doesn't.
 - **Nothing reaches this machine or its network** (`proxy.js`). Pages run
   their own code here, so all of the browser's traffic goes through a
   proxy in the Hub. It tunnels to port 443 only. It looks up each host

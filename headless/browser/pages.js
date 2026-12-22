@@ -37,6 +37,16 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const bad = (message) => new ProtocolError("bad-request", message);
 const isWait = (value) => Number.isInteger(value) && value >= 0 && value <= 60_000;
 
+/** Whether `page` made `request`. A new tab's first has no frame yet, and
+ *  asking for it throws. */
+function ownRequest(request, page) {
+    try {
+        return request.frame().page() === page;
+    } catch {
+        return false;
+    }
+}
+
 export class Pages {
     #tabs = new Map();
     #serial = 0;
@@ -227,7 +237,13 @@ export class Pages {
      *  included. Playwright's own routes don't see redirects. One that's
      *  stopped leaves the page as it was. */
     async #hold(tab) {
-        const { cdp, page } = tab;
+        const { cdp, page, context } = tab;
+        // Whatever the page opens is closed (`index.js`), but by then it may
+        // have asked for its page: full Chrome opens a link's new tab even
+        // when told to block popups. Only this tab's requests are sent.
+        await context.route("**", (route) => {
+            (ownRequest(route.request(), page) ? route.continue() : route.abort()).catch(() => {});
+        });
         const { frameTree } = await cdp.send("Page.getFrameTree");
         const main = frameTree.frame.id;
         cdp.on("Fetch.requestPaused", ({ requestId, frameId, request }) => {
