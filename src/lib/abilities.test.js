@@ -53,6 +53,6 @@ it("the Hub's agent is told of what it has, and of nothing it lacks but as lacki
     expect(skills["interactive-app"]).not.toContain("WEATHER_KEY");
     expect(skills["app-agents"]).not.toContain("WEATHER_KEY");
     expect(skills["interactive-app"]).toContain("esbuild app/index.jsx --outfile=app/bundle.js");
-    expect(skills.browsing).not.toMatch(/<!--\/?(tab|hub)-->|handoff|extension|shared|signed in/);
+    expect(skills.browsing).not.toMatch(/<!--\/?(tab|hub)-->|handoff|extension|shared/);
     expect(skills.scheduling).not.toMatch(/<!--\/?(tab|hub)-->|Studio tab|browser-accessible/);
 });

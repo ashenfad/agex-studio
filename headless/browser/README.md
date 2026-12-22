@@ -1,18 +1,22 @@
 # Hub Chromium tools
 
-This browser is for sites and app tests. The agent's code runs in
+Two browsers, for sites and for app tests. The agent's code runs in
 [another](../chromium/README.md), for the reason in
 [hub.md](../../docs/architecture/hub.md#what-the-agent-can-do).
 
-A Hub owns one managed browser and opens it on first use. Install
-the pinned Playwright Chromium with `pnpm exec playwright install chromium`,
-or point `executablePath` at a compatible local executable. Chromium's process
-sandbox must work. No extension, personal profile or display is needed.
+- **The Hub's own browser** (`own-browser.js`), where agents visit sites.
+- **`test_app`'s** (`index.js`), which keeps nothing from one call to the
+  next.
+
+Each opens on first use. Install the pinned Playwright Chromium with
+`pnpm exec playwright install chromium`, or point `executablePath` at
+another Chromium. Google's own Chrome won't load the extension the first
+one needs. Chromium's process sandbox must work.
 
 ```js
 import { createManagedBrowser } from "./browser/index.js"
 
-const managed = createManagedBrowser()
+const managed = createManagedBrowser({ directory, window: true })
 const tools = managed.tools({ ws, allowedSites: () => ["example.org"] })
 try {
     // Include these tools in the session's Agent.session options.
@@ -28,17 +32,38 @@ owner approval before adding sites. `asks.confirm(name, { step, title, url },
 signal)` resolves to the owner's yes or no to a step that commits. Without
 `asks`, such steps are refused.
 
-`browser` is local Studio's own tool (`src/lib/browser-steps.js`). It reads,
-clicks, types, chooses, scrolls and takes screenshots on public HTTPS sites,
-which show as in any browser. `pages.js` answers the calls the
-[extension](../../extension/README.md) answers for local Studio, with the
-extension's code for reading a page and taking a step in it (`outline.js`,
-`steps.js`). A change to either reaches both. On the Hub:
+`directory` is the Hub's folder. Without one, the profile is temporary.
 
-- **Each tab is signed out.** A session has up to eight, each with an empty
-  context of its own. The person can't reach them, so there's no `handoff`.
-  A CAPTCHA or a login ends the way there. Some sites turn away a headless
-  browser, which doesn't hide that it is one.
+## The Hub's own browser
+
+`browser` is local Studio's own tool (`src/lib/browser-steps.js`). It reads,
+clicks, types, chooses, scrolls and takes screenshots on public HTTPS sites.
+`tabs.js` answers the calls the [extension](../../extension/README.md)
+answers for local Studio, by passing them to that extension, loaded in the
+Hub's browser.
+
+- **It starts as a person's browser does,** not in Playwright's automated
+  mode, which marks the browser as a test tool the whole time, also while
+  a person is using it. Our extension's debugger is on a tab only while an
+  agent works in it, and 20 s after. Nothing about the browser is
+  disguised: a site can still judge by how the agent behaves, and turn it
+  away or show a CAPTCHA.
+- **Its profile lasts** (`browser/profile` in the Hub's folder), so a
+  sign-in made in its window is there after a restart. One profile serves
+  every session. The keychain isn't used, so the sign-ins are as private
+  as the folder is.
+- **Its window starts minimized,** and agents' tabs open in it behind
+  whatever is in front, in a group named for the session. Tabs a person
+  opens there are never listed or touched. Without a screen, or with
+  `--no-window`, the same browser runs headless. More sites turn that
+  away.
+- **The extension connects out to the Hub** (`extension/hub`). It asks the
+  proxy, the browser's only way out, for a name only that proxy knows, and
+  sends a token made for this start, from a file of its own that no page
+  can read. No port is opened for it, and no page can reach it.
+- **A Hub that's killed leaves its browser running,** and the next one ends
+  it before it starts its own on the same profile. A Hub that stops in the
+  usual way closes it.
 - **The agent's code reaches the same tabs** (`browser` in `run_ts`), as
   local Studio's does (`src/lib/browser-host.js`), on the same grants. It
   never asks the owner: a step that commits is refused, and so is a site
@@ -47,30 +72,26 @@ extension's code for reading a page and taking a step in it (`outline.js`,
   `tabs` map, and `browserHost(browserOf(tabs))` finds them.
 - **A step that commits** (book, pay, send, …) waits for the owner's yes on
   a card in its chat (`../approvals.mjs`). It's the extension's guard rail, by
-  the control's name, with the same gaps. The tab stays open and asleep
-  until they answer.
-- **What a step opens in a new tab** opens as a tab of the session's, if its
-  site is allowed. A form sent to a new tab isn't, since what it sent would
-  be lost.
+  the control's name, with the same gaps. The tab stays open until they
+  answer.
 - **A page's own dialogs are answered at once:** an alert is accepted, and a
-  question gets a no. The agent is told what each said.
+  question gets a no. The agent is told what each said. Downloads are
+  refused, and so are the camera, notifications and the like.
+- **A grant covers where a tab goes,** as in the extension: each load of
+  the tab itself, redirects included. What a page loads for itself, from
+  any public site, isn't held to it. A tab a page opens is the session's
+  too, or is closed at once when its site isn't allowed, though its first
+  request may have been sent.
+- **Nothing reaches this machine or its network** (`proxy.js`). All of the
+  browser's traffic goes through a proxy in the Hub. It tunnels to port 443
+  only. It looks up each host itself, refuses one with a private, loopback
+  or link-local address, and connects to the address it checked. Sites with
+  only IPv6 don't open.
+- **Eight tabs a session.** One unused for 15 minutes closes, as does one
+  still hanging when a call on it runs out of time (a minute) or is
+  stopped.
 
-- **A grant covers where a tab goes** (`pages.js`), as the
-  [extension's](../../extension/README.md) does. Each load of the tab
-  itself is checked before it's sent, redirects included, and one to
-  anywhere else is stopped, whether the agent or the page sent it there.
-  What a page loads for itself, from any public site, isn't held to the
-  grants. Popups are blocked, and what one asks for is never sent:
-  full Chrome opens a link's new tab even when told not to, where the
-  headless shell doesn't.
-- **Nothing reaches this machine or its network** (`proxy.js`). Pages run
-  their own code here, so all of the browser's traffic goes through a
-  proxy in the Hub. It tunnels to port 443 only. It looks up each host
-  itself, refuses one with a private, loopback or link-local address, and
-  connects to the address it checked. Sites with only IPv6 don't open.
-- **A page runs only while it's used.** Its scripts are off between
-  calls. A tab unused for 15 minutes closes, as does one still hanging
-  when a call on it runs out of time (a minute) or is stopped.
+## Testing an app
 
 `test_app` (`test-app.mjs`) is local Studio's own (`src/lib/test-app-run.js`),
 bundled with Vite on first use and run on a page here. The app loads in a
@@ -101,5 +122,5 @@ TypeScript worker's browser.
 
 Run `pnpm exec vitest run headless/browser` to check policy and validation.
 Set `CHROME` to a Chromium executable for the rendering tests. They run
-real Chromium with in-memory test apps on a stand-in apps origin, HTTPS sites served on loopback
+real Chromium, without a window, with in-memory test apps on a stand-in apps origin, HTTPS sites served on loopback
 (`openssl` makes their certificate), and a server no page may reach.

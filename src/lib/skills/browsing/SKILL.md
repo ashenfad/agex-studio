@@ -11,10 +11,11 @@ background, signed in wherever they are. You reach them two ways, and
 both work in the same tabs:
 <!--/tab-->
 <!--hub-->
-Your tabs are in the Hub's own browser, on the person's computer, with
-nobody at it. They're signed out everywhere and open only https pages,
-and a page runs only while a call works in it. The person can't see or
-reach them. You reach them two ways, and both work in the same tabs:
+Your tabs are in the Hub's own browser, on the computer the Hub runs on,
+and nobody may be at it. They open only https pages, and are signed in
+only where the person has signed in there, in that browser's own window.
+The person can't see or reach them from the chat. You reach them two
+ways, and both work in the same tabs:
 <!--/hub-->
 
 - **the `browser` tool**, for steps you take one at a time and look at:
@@ -243,8 +244,8 @@ did, the browser tool asks them first ("Click button "Reserve"", on its
 page) and takes the step only on their yes; a no means don't, by any
 route. Code and delegates never take such a step.
 <!--hub-->
-Your tabs are signed out, so what needs an account is the person's to
-finish, from the link.
+What needs an account they haven't signed in to in the Hub's browser is
+the person's to finish, from the link.
 <!--/hub-->
 
 ## 7. Report

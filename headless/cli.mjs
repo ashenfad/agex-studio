@@ -9,6 +9,7 @@ import { isDomain } from "../src/lib/site-grants.js";
 import { HUB_NAME_LIMIT } from "../src/lib/hub/identity.js";
 import { createChromiumRunner } from "./chromium/index.js";
 import { createManagedBrowser } from "./browser/index.js";
+import { hasScreen } from "./browser/own-browser.js";
 import { startPairing } from "./pairing/listener.mjs";
 import { listenHub } from "./transport/server.mjs";
 import { openRuntime } from "./runtime.mjs";
@@ -16,12 +17,12 @@ import { openHubStore, readConfig } from "./store.mjs";
 
 const usage = `init NAME [--dir PATH]
 chatgpt login|status|logout [--dir PATH]
-serve --origin ORIGIN [--dir PATH] [--port PORT] [--site DOMAIN ...] [--share-db SESSION ...] [--scripted]`;
+serve --origin ORIGIN [--dir PATH] [--port PORT] [--site DOMAIN ...] [--share-db SESSION ...] [--no-window] [--scripted]`;
 
 /**
  * @typedef {{ command: "init", directory: string, name: string }
  *   | { command: "chatgpt", directory: string, action: string, name?: undefined }
- *   | { command: "serve", directory: string, origin: string, port: number, allowedSites: string[], shared: string[], scripted: boolean, name?: undefined }
+ *   | { command: "serve", directory: string, origin: string, port: number, allowedSites: string[], shared: string[], window: boolean, scripted: boolean, name?: undefined }
  * } Options
  */
 
@@ -47,6 +48,7 @@ export function options([command, ...args]) {
         port: { type: "string", default: "0" },
         site: { type: "string", multiple: true, default: [] },
         "share-db": { type: "string", multiple: true, default: [] },
+        "no-window": { type: "boolean", default: false },
         scripted: { type: "boolean", default: false },
     }});
     const { origin, port, site, scripted } = values;
@@ -55,7 +57,7 @@ export function options([command, ...args]) {
     if (!parsed || !["http:", "https:"].includes(parsed.protocol) || parsed.origin !== origin) {
         throw new Error("Expected an exact HTTP(S) Studio origin");
     }
-    return { command, directory: values.dir, origin, port: Number(port), allowedSites: site, shared: values["share-db"], scripted };
+    return { command, directory: values.dir, origin, port: Number(port), allowedSites: site, shared: values["share-db"], window: !values["no-window"] && hasScreen(), scripted };
 }
 
 /** @param {readonly import("@agex-ts/world/conformance").Sent[]} sent @returns {import("@agex-ts/world/conformance").ModelStep} */
@@ -120,7 +122,7 @@ export async function main(argv) {
             }
             const runner = createChromiumRunner({ executablePath });
             resources.defer(() => runner.close());
-            const browser = createManagedBrowser({ executablePath });
+            const browser = createManagedBrowser({ executablePath, directory: hub.directory, window: opts.window });
             resources.defer(() => browser.close());
             // A port or origin error must not launch unattended work.
             const runtime = await openRuntime({

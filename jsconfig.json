@@ -20,7 +20,7 @@
   // Getting src/ to zero is what makes the JSDoc load-bearing; typing
   // the suite is worthwhile follow-up work, not a blocker for gating
   // CI on the production surface.
-  "include": ["src/**/*.js", "src/**/*.svelte", "src/**/*.d.ts", "extension/src/**/*.js", "extensions/filters/src/**/*.js", "extensions/filters/src/**/*.d.ts", "minter/**/*.js", "headless/**/*.mjs", "headless/**/*.js", "headless/**/*.d.ts"],
+  "include": ["src/**/*.js", "src/**/*.svelte", "src/**/*.d.ts", "extension/src/**/*.js", "extension/hub/**/*.js", "extensions/filters/src/**/*.js", "extensions/filters/src/**/*.d.ts", "minter/**/*.js", "headless/**/*.mjs", "headless/**/*.js", "headless/**/*.d.ts"],
   "exclude": ["node_modules", "dist", "src/**/*.test.js", "src/lib/skills/*/references/**", "extension/src/**/*.test.js", "extensions/filters/src/**/*.test.js", "minter/**/*.test.js",
     // The Hub's tests, checks and their fixtures.
     "headless/**/*.test.*", "headless/**/*check.mjs", "headless/recovery-test", "headless/schedule-recovery",

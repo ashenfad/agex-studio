@@ -94,6 +94,11 @@ its private key, and neither's is kept. The dev build also answers
 agex.studio, and has the dev-only ops. The crx build has a public key of
 its own too (below), whose private half is kept, as a secret.
 
+A Hub loads the same sources into [its own browser](../headless/browser/README.md),
+with `hub/background.js` in place of `src/background.js` and
+`hub/key.pub` for its id. No build has that folder, and no page can reach
+that copy: it answers only the Hub that started it.
+
 The studio's build zips the site build into its download,
 `dist/extension/agex-studio-extension.zip` (`EXTENSION_DOWNLOAD`), one
 `agex-studio` folder to load unpacked, as its help page says
