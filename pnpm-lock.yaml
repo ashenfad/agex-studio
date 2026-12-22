@@ -50,6 +50,9 @@ importers:
       tldts:
         specifier: 7.4.18
         version: 7.4.18
+      undici:
+        specifier: 7.30.0
+        version: 7.30.0
       ws:
         specifier: 8.22.0
         version: 8.22.0

@@ -127,6 +127,7 @@ jobs:
         test -x "$CHROME"
         pnpm vitest run headless/browser
         node headless/runtime-check.mjs
+        node --test headless/world-check.mjs
         node headless/recovery-test/check.mjs
         node headless/schedule-check.mjs
         node --test headless/manage-check.mjs

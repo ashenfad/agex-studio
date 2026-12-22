@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { z } from "zod";
 import { ESM, createPackages } from "./packages.js";
+import { openPdf } from "./pdf.js";
 
 const entry = import.meta.resolve("@agex-ts/world/worker");
 const origin = "https://run-ts.invalid";
@@ -174,8 +175,7 @@ export function createChromiumRunner({ executablePath, packages = createPackages
     let opening;
     let closed = false;
 
-    async function factory(url, target) {
-        if (target !== "browser" || String(url) !== entry) throw new Error("expected the world browser worker");
+    async function launched() {
         if (closed) throw new Error("Chromium runner closed");
         opening ??= chromium.launch({ executablePath, chromiumSandbox: true, headless: true, env: {} }).then((browser) => {
             browser.once("disconnected", () => { opening = undefined; });
@@ -186,11 +186,18 @@ export function createChromiumRunner({ executablePath, packages = createPackages
         });
         const browser = await opening;
         if (closed) throw new Error("Chromium runner closed");
-        return handle(browser, packages);
+        return browser;
+    }
+
+    async function factory(url, target) {
+        if (target !== "browser" || String(url) !== entry) throw new Error("expected the world browser worker");
+        return handle(await launched(), packages);
     }
 
     return {
         worker: { target: "browser", url: entry, factory },
+        /** For `pdfHost`. @param {Uint8Array} data */
+        openPdf: async (data) => openPdf(await launched(), packages, data),
         async close() {
             closed = true;
             const browser = await opening;

@@ -39,11 +39,14 @@ const FETCH_PROMPT =
     "Quote exact names, figures, code and wording where they matter. If the page could not be fetched, " +
     "or does not answer the question, say so plainly instead of answering from memory.";
 
+/** @typedef {{ fetchImpl?: typeof fetch, account?: () => import("./openrouter-api.js").RouterAccount }} WebOptions
+ *  `account`: whose OpenRouter account it runs on, the settings' unless said. */
+
 /** Search the web and read pages. Every method returns plain text. */
 export class Web {
-    /** @param {{ fetchImpl?: typeof fetch }} [opts] */
-    constructor({ fetchImpl } = {}) {
-        this._fetch = fetchImpl;
+    /** @param {WebOptions} [opts] */
+    constructor({ fetchImpl, account } = {}) {
+        this._router = { fetchImpl, account };
     }
 
     /**
@@ -68,7 +71,7 @@ export class Web {
                 ],
             },
             timeout: deep ? DEEP_SEARCH_TIMEOUT : SEARCH_TIMEOUT,
-            fetchImpl: this._fetch,
+            ...this._router,
         });
         const answer = content("web.search", data);
         const sources = sourcesOf(data);
@@ -105,7 +108,7 @@ export class Web {
                 tool_choice: "required",
             },
             timeout: FETCH_TIMEOUT,
-            fetchImpl: this._fetch,
+            ...this._router,
         });
         // the answer is credited to the page, so the page must have been
         // read: OpenRouter counts the server tool calls it ran
@@ -140,7 +143,7 @@ function sourcesOf(data) {
 }
 
 /** `web` as the profile grants it, its arguments checked.
- *  @param {{ fetchImpl?: typeof fetch }} [opts] */
+ *  @param {WebOptions} [opts] */
 export function webHost(opts) {
     return typedHost(new Web(opts), {
         search: {

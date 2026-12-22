@@ -69,9 +69,13 @@ One-shots (even `+20m`) and recurring jobs at least an hour apart
 can write files and cache by default. A recurring job with a shortest
 interval under an hour is read-only unless you pass `--writes`.
 
-<!--tab-->
 For a stock alert, save this as `/workspace/stock.ts`. Replace the
+<!--tab-->
 example URL with a browser-accessible API and verify its response.
+<!--/tab-->
+<!--hub-->
+example URL with a public API and verify its response.
+<!--/hub-->
 
 ```ts
 const res = await http.fetch("https://shop.example/stock", { as: "json" })
@@ -84,34 +88,13 @@ if (previous !== available) await cache.set("stock.available", available)
 if (available && !previous) console.log(`In stock now (${count} available)`)
 ```
 
-<!--/tab-->
-<!--hub-->
-Code on the Hub has no network, so a check works on what the session
-has: its files, its cache and its database (`db`). To watch orders, save
-this as `/workspace/stock.ts`:
-
-```ts
-const { rows } = await db.query('SELECT name FROM items WHERE quantity = 0')
-const out = rows.map((row) => row.name).sort().join(', ')
-if (out !== (await cache.get('stock.out') ?? '')) {
-    await cache.set('stock.out', out)
-    if (out) console.log(`Out of stock: ${out}`)
-}
-```
-
-<!--/hub-->
 ```sh
 ws-cron add --name stock --writes --every 5m 'run-ts stock.ts | ws-wake -'
 ```
 
 Print just the finding to stdout. Empty input to `ws-wake -` leaves no
-<!--tab-->
 note. Here the cache prevents repeated alerts until stock runs out
 and returns.
-<!--/tab-->
-<!--hub-->
-note. Here the cache prevents repeated alerts for the same items.
-<!--/hub-->
 
 ## Test and troubleshoot
 

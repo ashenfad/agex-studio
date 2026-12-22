@@ -4,7 +4,8 @@
  *
  * pdf.js needs a canvas, so it runs here on the page, not in the code's
  * worker; it loads from the jsDelivr CDN on first use, its own worker
- * with it. Pages are numbered from 1, as a reader shows them.
+ * with it. A Hub, with no page of its own, says how it opens one. Pages
+ * are numbered from 1, as a reader shows them.
  */
 
 import { hostFactory, typedHost, withCall } from "@agex-ts/world";
@@ -12,7 +13,7 @@ import { z } from "zod";
 import { inWorkspace, parentOf, writeFile } from "./ws-paths.js";
 import { errorText } from "./errors.js";
 import { loadModule, PDFJS_URL, PDFJS_WORKER_URL } from "./cdn.js";
-
+import { openDocument } from "./pdf-document.js";
 
 /** The pages rendered when none are named: bounds "render this PDF"
  *  against an 800-page document. */
@@ -38,57 +39,26 @@ export function _setPdfjsForTesting(fake) {
     pdfjs = fake;
 }
 
-/** A canvas's PNG bytes. @param {HTMLCanvasElement} canvas */
-async function pngOf(canvas) {
-    const blob = await new Promise((resolve, reject) =>
-        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("the page could not be encoded"))), "image/png"),
-    );
-    return new Uint8Array(await /** @type {Blob} */ (blob).arrayBuffer());
-}
+/** @typedef {import("./pdf-document.js").PdfDocument} PdfDocument */
 
-/**
- * A page's text from pdf.js's text items, with the separators their
- * positions imply: pdf.js marks some line ends (`hasEOL`) but not the
- * space between two runs of text (a change of font, a table's cells),
- * so a gap along the line is a space and a move to another line is a
- * line break.
- *
- * @param {any[]} items
- */
-export function pageText(items) {
-    let text = "";
-    /** @type {{ y: number, end: number } | null} */
-    let last = null;
-    for (const item of items) {
-        if (typeof item?.str !== "string") continue; // marked content, no text
-        const [, , c = 0, d = 0, x = 0, y = 0] = Array.isArray(item.transform) ? item.transform : [];
-        // the font's size, from its matrix
-        const size = Math.hypot(c, d) || item.height || 1;
-        if (last !== null && item.str !== "" && !text.endsWith("\n")) {
-            if (Math.abs(y - last.y) > size / 2) text += "\n";
-            else if (x - last.end > size * 0.1 && !/\s$/.test(text) && !/^\s/.test(item.str)) text += " ";
-        }
-        text += item.str;
-        if (item.hasEOL) text += "\n";
-        if (item.str !== "" || item.hasEOL) last = { y, end: x + (item.width ?? 0) };
-    }
-    return text.trim();
-}
+/** Open a PDF on this page. @param {Uint8Array} data @returns {Promise<PdfDocument>} */
+const openHere = async (data) => openDocument(await loadPdfjs(), data);
 
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
 /** @typedef {import("@agex-ts/world").HostCall} HostCall */
 
 /** Read the PDFs in one session's workspace. */
 export class Pdf {
-    /** @param {Workspace} ws */
-    constructor(ws) {
+    /** @param {Workspace} ws @param {(data: Uint8Array) => Promise<PdfDocument>} [open] */
+    constructor(ws, open = openHere) {
         this._ws = ws;
+        this._document = open;
     }
 
     /** How many pages the PDF at `path` has. */
     pages = withCall(
         /** @param {HostCall | undefined} call @param {string} path */
-        async (call, path) => (await this._open(call, "pdf.pages", path)).doc.numPages,
+        (call, path) => this._with(call, "pdf.pages", path, async ({ doc }) => doc.count),
     );
 
     /**
@@ -103,30 +73,20 @@ export class Pdf {
          * @param {string} path
          * @param {{ pages?: number[], scale?: number, dir?: string }} [options]
          */
-        async (call, path, options = {}) => {
-            const { doc, src, fs } = await this._open(call, "pdf.render", path);
-            const pages = this._pages("pdf.render", doc.numPages, options.pages, DEFAULT_PAGES);
+        (call, path, options = {}) => this._with(call, "pdf.render", path, async ({ doc, src, fs }) => {
+            const pages = this._pages("pdf.render", doc.count, options.pages, DEFAULT_PAGES);
             const stem = src.slice(src.lastIndexOf("/") + 1).replace(/\.pdf$/i, "");
             const dir = inWorkspace("pdf.render", this._ws.root, options.dir ?? `${parentOf(src)}/${stem}-pages`);
             const scale = options.scale ?? 2;
-            const canvas = document.createElement("canvas");
             const out = [];
-            try {
-                for (const n of pages) {
-                    const page = await doc.getPage(n);
-                    const viewport = page.getViewport({ scale });
-                    canvas.width = Math.ceil(viewport.width);
-                    canvas.height = Math.ceil(viewport.height);
-                    await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
-                    const target = `${dir}/page-${n}.png`;
-                    await writeFile(fs, target, await pngOf(canvas));
-                    out.push({ page: n, path: target, width: canvas.width, height: canvas.height });
-                }
-            } finally {
-                canvas.remove();
+            for (const n of pages) {
+                const { png, width, height } = await doc.render(n, scale);
+                const target = `${dir}/page-${n}.png`;
+                await writeFile(fs, target, png);
+                out.push({ page: n, path: target, width, height });
             }
             return out;
-        },
+        }),
     );
 
     /**
@@ -140,19 +100,21 @@ export class Pdf {
          * @param {string} path
          * @param {{ pages?: number[] }} [options]
          */
-        async (call, path, options = {}) => {
-            const { doc } = await this._open(call, "pdf.text", path);
+        (call, path, options = {}) => this._with(call, "pdf.text", path, async ({ doc }) => {
             const out = [];
-            for (const n of this._pages("pdf.text", doc.numPages, options.pages, doc.numPages)) {
-                const content = await (await doc.getPage(n)).getTextContent();
-                out.push({ page: n, text: pageText(content.items) });
-            }
+            for (const n of this._pages("pdf.text", doc.count, options.pages, doc.count)) out.push({ page: n, text: await doc.text(n) });
             return out;
-        },
+        }),
     );
 
-    /** @param {HostCall | undefined} call @param {string} label @param {string} path */
-    async _open(call, label, path) {
+    /**
+     * What `use` makes of the PDF at `path`, let go of after.
+     *
+     * @template T
+     * @param {HostCall | undefined} call @param {string} label @param {string} path
+     * @param {(opened: { doc: PdfDocument, src: string, fs: Workspace["files"]["fs"] }) => Promise<T>} use
+     */
+    async _with(call, label, path, use) {
         const fs = (call?.ws ?? this._ws).files.fs;
         const src = inWorkspace(label, this._ws.root, path);
         /** @type {Uint8Array} */
@@ -162,15 +124,19 @@ export class Pdf {
         } catch {
             throw new Error(`${label}: no file at ${src}`);
         }
-        const lib = await loadPdfjs();
+        /** @type {PdfDocument} */
         let doc;
         try {
             // pdf.js takes over the buffer it is given: hand it a copy
-            doc = await lib.getDocument({ data: bytes.slice() }).promise;
+            doc = await this._document(bytes.slice());
         } catch (e) {
             throw new Error(`${label}: ${src} could not be read as a PDF: ${errorText(e)}`);
         }
-        return { doc, src, fs };
+        try {
+            return await use({ doc, src, fs });
+        } finally {
+            await doc.close().catch(() => {});
+        }
     }
 
     /** The pages asked for, checked, or the first `fallback`.
@@ -187,10 +153,11 @@ export class Pdf {
 const pageList = z.array(z.number().int()).optional();
 
 /** `pdf` as the profile grants it: one per session, its arguments
- *  checked. */
-export function pdfHost() {
+ *  checked. `open`: how to open a PDF, when not on this page.
+ *  @param {(data: Uint8Array) => Promise<PdfDocument>} [open] */
+export function pdfHost(open) {
     return typedHost(
-        hostFactory((ws) => new Pdf(ws)),
+        hostFactory((ws) => new Pdf(ws, open)),
         {
             pages: { args: { path: z.string() }, returns: z.number() },
             render: {

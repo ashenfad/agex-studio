@@ -180,9 +180,10 @@ too, and the Hub's agent is told what it lacks from that same list.
 | | Local Studio | Hub |
 | --- | --- | --- |
 | Charts, `test_app`, npm packages, instructions | Yes | Yes, since December 2026 |
-| `web`, `media` (search, images, speech, music) | With an OpenRouter key | No |
-| `http`, `curl` | Yes | No |
-| `pdf` | Yes | No |
+| `web` (search, reading pages) | With an OpenRouter key | With the Hub's own |
+| `media` (images, speech, music) | With an OpenRouter key | No |
+| `http`, `curl` | Yes, where a site allows it (CORS) | Yes, any public HTTPS site |
+| `pdf` | Yes | Yes |
 | `esbuild` (JSX apps) | Yes | No |
 | `agex.task` in its code | Yes | Yes, but not in a schedule's own command |
 | Secrets and variables | `request_secret`, `set_variables` | No. An app still gets variables already set |

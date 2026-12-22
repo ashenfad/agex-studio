@@ -49,7 +49,7 @@ export async function openRuntime(options) {
             store: options.store, worker: options.runner.worker, now,
             modelFor: modelFor ?? (() => model), modelOf: name => choices?.modelOptions(name).current ?? "",
         });
-        const studio = await openSessions({ ...options, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash });
+        const studio = await openSessions({ ...options, router: options.registry?.router, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash });
         resources.defer(() => studio.close());
         resources.defer(() => approvals.close());
         const previews = new HubPreviews({ apps, agent, studio, store: options.store, identity: options.identity });

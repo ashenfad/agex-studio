@@ -10,6 +10,7 @@ import { snapshotBranch } from "../src/lib/snapshot.js";
 import { VARIABLES_KEY, variablesOf } from "../src/lib/variables.js";
 import { DEFAULTS } from "../src/lib/settings.js";
 import { hubPrimer, hubProfile } from "./agent.mjs";
+import { createPublicFetch } from "./browser/public-fetch.js";
 import { Delegates, codeTasks } from "./delegation.mjs";
 
 const prefix = "studio/checkpoints/";
@@ -439,7 +440,7 @@ class Chat {
     }
 }
 
-export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, browser, allowedSites = [], apps, appAgent, approvals, background, trash }) {
+export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, approvals, background, trash }) {
     if (typeof Session.prototype.recover !== "function") throw new Error("Session recovery requires agex-ts 0.15.2 or newer");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
@@ -451,7 +452,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
         if (name.includes(".") || !await store.exists(name)) throw new Error("No such session");
         // The model as it's chosen when each call goes.
         const agex = codeTasks(() => modelFor ? modelFor(name, `${name}:tasks`) : model);
-        const profile = hubProfile({ worker, db: apps?.dbHost(name), agex, hold: background?.hold });
+        const profile = hubProfile({ worker, db: apps?.dbHost(name), agex, hold: background?.hold, network, openPdf: runner.openPdf, router });
         const ws = await store.open(name, { profile });
         const calls = store.calls(name);
         try {
@@ -478,7 +479,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
                 ...delegationOptions(name, () => hub.listSessions(), DEFAULTS.retentionHours),
             };
             const answers = new DelegateAnswers(name, () => ({ ws, inbox, calls }));
-            const delegatePrimer = hubPrimer(profile, tools, { delegate: true });
+            const delegatePrimer = hubPrimer(profile, tools, { delegate: true, router: router?.ready });
             const delegates = new Delegates({
                 ws, inbox, calls, toolOptions, tools: child => toolsFor(child),
                 agent: child => new Agent({
@@ -497,7 +498,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
                 toolOptions: { ...toolOptions, detach: true, wakes: true },
                 checkpoint: snapshot => chat.checkpoint(snapshot),
             };
-            const primer = hubPrimer(profile, tools);
+            const primer = hubPrimer(profile, tools, { router: router?.ready });
             const agentFor = model => new Agent({ model, settings: { maxTokens: 16000 }, primer, compaction });
             // Keep an idle session for history, recovery and abandon even when
             // the selected provider is gone. Only bindModel supplies live turns.

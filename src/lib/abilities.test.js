@@ -38,10 +38,14 @@ it("the Hub's agent is told of what it has, and of nothing it lacks but as lacki
     expect(text).toContain("await db.query(sql, params?)");
     expect(text).toContain("They run on this Hub");
     expect(text).toContain("ws-sessions ask --name scout");
+    expect(text).toContain("await http.fetch(url");
+    expect(text).toContain("pdf.pages(path)");
+    expect(text).toContain("OPENROUTER_API_KEY");
+    expect(hubPrimer(profile, tools, { router: true })).toContain("await web.search(query)");
     const [has, lacks] = text.split("Here you don't have:");
-    expect(has).not.toMatch(/web\.search|media\.image|pdf\.|request_secret|set_variables|Studio tab|db\.restore/);
+    expect(has).not.toMatch(/media\.image|request_secret|set_variables|Studio tab|db\.restore/);
     for (const { say } of HUB_LACKS) if (say) expect(lacks).toContain(say);
     const skills = Object.fromEntries(profile.skills.map((skill) => [skill.name, skill.files["SKILL.md"]]));
     expect(skills["interactive-app"]).not.toMatch(/<!--\/?(tab|hub)-->|live: true|esbuild app\/index\.jsx/);
-    expect(skills.scheduling).not.toMatch(/<!--\/?(tab|hub)-->|Studio tab|http\.fetch/);
+    expect(skills.scheduling).not.toMatch(/<!--\/?(tab|hub)-->|Studio tab|browser-accessible/);
 });
