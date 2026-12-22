@@ -127,7 +127,13 @@ export function deferredChannel(load, { name, hasFace }) {
             };
         },
         async connect() {
-            const loaded = await load();
+            const loaded = await load().catch((error) => {
+                // how every browser says a module didn't come
+                if (!(error instanceof TypeError)) throw error;
+                console.warn("the call's code didn't load:", error);
+                // its file goes when a newer studio replaces it under an open page
+                throw new Error("The call couldn't load. The studio may have been updated since this page opened, or you're offline. Reload the page and call again.");
+            });
             if (hungUp) throw new Error("The call was hung up before it connected.");
             inner = loaded;
             for (const handler of listeners.keys()) listeners.set(handler, loaded.listen(handler));
