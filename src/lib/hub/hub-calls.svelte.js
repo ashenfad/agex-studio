@@ -382,8 +382,12 @@ class CalledSession {
             try {
                 await remote.openSession(this.name);
                 if (this.#remote !== remote) return;
+                /** Turns that began on this connection, some perhaps still
+                 *  to be told. @type {Set<string>} */
+                const seen = new Set();
                 this.#leave = remote.watch(this.name, (update) => {
-                    this.#work = this.#work.then(() => (this.#remote === remote ? this.#take(remote, update) : undefined))
+                    if (update.type === "event" && update.event.kind === "RunStarted") seen.add(update.event.runId);
+                    this.#work = this.#work.then(() => (this.#remote === remote ? this.#take(remote, update, seen) : undefined))
                         .catch((error) => console.warn(`${this.name}: telling the call failed:`, error));
                 });
             } catch (error) {
@@ -406,10 +410,10 @@ class CalledSession {
         if (notes.length > 0) this.#tell({ type: "event", event: { kind: "Delivered", notes } });
     }
 
-    /** @param {RemoteHub} remote @param {Observation} update */
-    async #take(remote, update) {
+    /** @param {RemoteHub} remote @param {Observation} update @param {ReadonlySet<string>} seen */
+    async #take(remote, update, seen) {
         if (update.type === "snapshot") {
-            if (this.#last !== undefined) return this.#catchUp(remote, update.live);
+            if (this.#last !== undefined) return this.#catchUp(remote, update.live, seen);
             // A turn running already is told when it ends.
             const runs = await this.#deps.runs(false);
             this.#last = runIdOf(update.live) ?? runs.at(-1)?.runId ?? null;
@@ -435,24 +439,26 @@ class CalledSession {
     }
 
     /** What happened while the connection was away, then the turn running
-     *  now. @param {RemoteHub} remote @param {LiveTurn | null} live */
-    async #catchUp(remote, live) {
+     *  now. The record may hold turns `seen` meanwhile, which what came of
+     *  them tells. @param {RemoteHub} remote @param {LiveTurn | null} live
+     *  @param {ReadonlySet<string>} seen */
+    async #catchUp(remote, live, seen) {
         const runs = await this.#deps.runs(true);
         // Gone again: the next connection looks from where this one did.
         if (this.#remote !== remote) return;
         const liveId = runIdOf(live);
         const before = this.#turn;
         const same = before?.runId != null && before.runId === liveId;
-        if (before?.runId != null && !same) this.#finish(runs.find((run) => run.runId === before.runId));
+        if (before?.runId != null && !same && !seen.has(before.runId)) this.#finish(runs.find((run) => run.runId === before.runId));
         const at = runs.findIndex((run) => run.runId === this.#last);
         // One that an undo took away says nothing of what followed.
         const since = at >= 0 || this.#last === null ? runs.slice(at + 1) : [];
         for (const run of since) {
-            if (run.runId === liveId) continue;
+            if (run.runId === liveId || seen.has(run.runId)) continue;
             this.#tell({ type: "started", prompt: textsOf(run, "user").join("\n") });
             this.#finish(run);
         }
-        this.#last = liveId ?? runs.at(-1)?.runId ?? this.#last;
+        this.#last = liveId ?? runs.findLast((run) => !seen.has(run.runId))?.runId ?? this.#last;
         const delivered = live ? deliveries(live) : [];
         this.#turn = live && { runId: liveId, delivered: delivered.length };
         if (!live) return;
