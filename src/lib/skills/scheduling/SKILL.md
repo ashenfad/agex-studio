@@ -141,16 +141,9 @@ decide whether there is something to report.
 ws-cron add --name review @daily 'ws-sessions ask --allow-nothing "Read report.md and flag new anomalies."'
 ```
 
-Ask the person to open **Schedules**, expand **review** and turn on
-<!--tab-->
-**Allow scheduled delegation**. This applies on this device to this
-<!--/tab-->
-<!--hub-->
-**Allow scheduled delegation**. This applies on this Hub to this
-<!--/hub-->
-definition, including **Run now**. A changed definition needs approval
-again. Each invocation can spend model credits. A terminal preview with
-`ws-cron run` cannot start a delegate.
+This needs no approval, and works with **Run now** in Schedules too.
+Each run can spend model credits, so keep it as infrequent as the job
+allows. A terminal preview with `ws-cron run` cannot start a delegate.
 <!--hub-->
 A scheduled command's own code cannot call `agex.task`.
 <!--/hub-->

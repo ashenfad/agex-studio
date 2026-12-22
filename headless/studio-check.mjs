@@ -106,7 +106,6 @@ try {
     await page.getByRole("tab", { name: "Schedules" }).click();
     await page.getByRole("button", { name: /yearly/ }).first().click();
     await page.getByText(/echo ran/).first().waitFor();
-    assert.equal(await page.getByLabel("Allow scheduled delegation").count(), 0);
 
     // Every session's background work, from Settings.
     await button("Settings").click();

@@ -4,8 +4,7 @@ This proposal covers browser-local Studio. On a [resident
 Hub](../docs/architecture/agent-loop.md#resident-hub), scheduled delegates
 already share the session's replenishing allowance with automatic turns.
 
-In Local Studio, a person can authorize a schedule to use `ws-sessions` on one
-device. The schedule has a timeout and each delegate has the ordinary
+In Local Studio, any schedule can use `ws-sessions`. The schedule has a timeout and each delegate has the ordinary
 tool-call limit. A command can still fan out, run frequently and generate
 model requests even if every delegate answers quietly. The chat's wake
 limit only counts follow-up turns.
@@ -14,15 +13,15 @@ limit only counts follow-up turns.
 
 Start with a maximum number of delegate starts per occurrence and a
 daily allowance across occurrences of that schedule. Show both beside
-the grant in Schedules, along with usage and the next reset. Include
+the schedule in Schedules, along with usage and the next reset. Include
 **Run now**, resumed delegates and quiet replies. Decide whether to
 offer a device-wide ceiling as well.
 
 Reserve a start before opening a model request, including when two tabs
 compete. Use the occurrence and child run IDs to avoid charging a retry
 of the same admission twice. Store usage outside the workspace so edits,
-undo and reload cannot reset it. Revoking and regranting permission or
-editing the schedule should keep the day's usage. Document the reset
+undo and reload cannot reset it. Pausing or editing the schedule should
+keep the day's usage. Document the reset
 zone and how renamed or recreated schedules count.
 
 When a limit is exhausted, refuse the ask with a clear exit status and

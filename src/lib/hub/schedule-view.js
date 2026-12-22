@@ -1,8 +1,7 @@
 /** Only send status. Command text, output and timing functions stay on the host.
  * @param {import("@agex-ts/world").ScheduleStatusSnapshot} snapshot
- * @param {string | null} issue
- * @param {(spec: import("@agex-ts/world").ScheduleSpec) => boolean} canDelegate */
-export function scheduleView(snapshot, issue, canDelegate) {
+ * @param {string | null} issue */
+export function scheduleView(snapshot, issue) {
     return {
         commit: snapshot.commit,
         issue,
@@ -16,7 +15,6 @@ export function scheduleView(snapshot, issue, canDelegate) {
             until: spec.until,
             paused: spec.paused,
             canWrite: spec.canWrite,
-            canDelegate: canDelegate(spec),
             state,
             nextDue,
             hold,

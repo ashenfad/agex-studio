@@ -14,11 +14,10 @@
  * @property {boolean} attach      add files to it
  * @property {boolean} queue       send a note to the turn running
  * @property {boolean} deleteFiles
- * @property {boolean} grant       let a schedule use the model
  */
 
 /** A session this page runs. @type {Readonly<Abilities>} */
-export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true, deleteFiles: true, grant: true });
+export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true, deleteFiles: true });
 
 /** @typedef {import("@agex-ts/world").ScheduleStatusSnapshot} Snapshot */
 /** @typedef {Snapshot["schedules"] extends ReadonlyMap<string, infer Row> ? Row : never} LocalRow */
@@ -34,7 +33,6 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  * @property {number | null} [nextDue]
  * @property {string | null} [hold]    why it can't run now
  * @property {boolean} [held]          whether the person paused it, when that isn't all `hold` can mean
- * @property {boolean} [delegates]     whether it may use the model, when this device doesn't keep that
  * @property {{ started?: number } | null} [running]
  * @property {{ state: string, due: number, started?: number, finished?: number, error?: string, outputTail?: string, manual?: boolean } | null} [last]
  *
@@ -82,6 +80,6 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  *   interruption?: string,
  *   offline?: string,
  *   app?(): import("./app-host.js").AppHost,
- *   controlSchedule(spec: ScheduleSpec, action: "pause" | "resume" | "run" | "grant" | "revoke"): Promise<{ error?: string } | null | undefined>,
+ *   controlSchedule(spec: ScheduleSpec, action: "pause" | "resume" | "run"): Promise<{ error?: string } | null | undefined>,
  * }} SessionView
  */

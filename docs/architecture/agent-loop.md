@@ -469,15 +469,9 @@ stop state are local to each open chat in each tab.
 
 ### Local scheduled delegation
 
-**Allow scheduled delegation** records a device-local grant keyed by
-session and schedule name. It matches the exact definition digest. A
-different definition defaults to off. Restoring the approved bytes can
-restore access. Files and scripts the command reads can change independently.
-Revocation removes the grant and requests cancellation through the shared
-call table. A terminal preview never receives the grant.
-
-For automatic runs and **Run now**, the clock checks that grant against
-the specification the SDK is executing. The SDK installs `ws-sessions`
+A schedule can use `ws-sessions` with no approval, in automatic runs and
+**Run now**, but not in a terminal preview. Pausing it cancels a running
+one through the shared call table. The SDK installs `ws-sessions`
 only for this occurrence. Its delegates fork from the command's current
 snapshot. Studio uses the configured model and delegate tool-call limit
 with a short unattended primer, no nested delegation, no browser control,

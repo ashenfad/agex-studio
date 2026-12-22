@@ -441,13 +441,12 @@ export class ChatSession {
     }
 
     /** @param {import("@agex-ts/world").ScheduleSpec} spec
-     *  @param {"pause" | "resume" | "run" | "grant" | "revoke"} action */
+     *  @param {"pause" | "resume" | "run"} action */
     async controlSchedule(spec, action) {
         const issue = this.scheduleIssue;
         if (issue || !this.#clock) throw new Error(issue ?? "Scheduling is unavailable.");
         if (action === "run") return this.#clock.runNow(spec);
-        if (action === "grant" || action === "revoke") await this.#clock.setDelegation(spec, action === "grant");
-        else await this.#clock.setPaused(spec, action === "pause");
+        await this.#clock.setPaused(spec, action === "pause");
     }
 
     /** The schedules as they stand, or null before the session is open.

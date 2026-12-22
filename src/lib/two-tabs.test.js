@@ -346,44 +346,35 @@ describe("a session's schedule clock", () => {
         return (await schedule(chat)).spec;
     }
 
-    it("requires a device grant for the current revision and never grants a preview", async () => {
+    it("lets a schedule delegate without asking, but not a preview or its delegate", async () => {
         const chat = await (await tab(new Memory())).open("s1", profile);
         const spec = await futureSchedule(chat, "ws-sessions ask --name review --wait check");
-        const { canDelegate } = await import("./schedules.js");
         let calls = 0;
         respond = (sent) => {
             calls++;
             if (!isDelegate(sent)) throw new Error("unexpected parent turn");
             if (calls === 1) return step({ tool_calls: [{ name: "terminal", args: { command: "ws-sessions ask no" } }] });
-            return step({ text: sent.at(-1)?.[1].includes("command not found") ? "No nested asks" : "Unexpected grant" });
+            return step({ text: sent.at(-1)?.[1].includes("command not found") ? "No nested asks" : "Unexpected nested ask" });
         };
-        expect(canDelegate("s1", spec)).toBe(false);
-        expect((await chat.controlSchedule(spec, "run")).exit).toBe(127);
-        await chat.controlSchedule(spec, "grant");
-        expect(canDelegate("s1", spec)).toBe(true);
         expect((await chat.ws.terminal("ws-cron run check")).exitCode).toBe(127);
         expect(calls).toBe(0);
         const result = await chat.controlSchedule(spec, "run");
         expect(result.outputTail).toContain("No nested asks");
         expect(result.wake).toBe(false);
         expect(calls).toBe(2);
-        await chat.ws.terminal("ws-cron pause check");
-        expect(canDelegate("s1", (await schedule(chat)).spec)).toBe(false);
-        await expect(chat.controlSchedule(spec, "grant")).rejects.toThrow("schedule changed");
     });
 
     it("keeps a scheduled quiet reason in a JSON file without a second wake", async () => {
         const chat = await (await tab(new Memory())).open("s1", profile);
         const spec = await futureSchedule(chat, "ws-sessions ask --wait --json --allow-nothing inspect | cat > report");
         respond = () => step({ text: "NOTHING\nNo anomalies." });
-        await chat.controlSchedule(spec, "grant");
         const result = await chat.controlSchedule(spec, "run");
         expect(result.state).toBe("ok");
         expect(JSON.parse(await chat.ws.files.readText("report"))).toMatchObject({ status: "nothing", text: "No anomalies." });
         expect(await chat.inbox.pending()).toEqual([]);
     });
 
-    it("revokes a running delegate from another tab without landing staged changes", async () => {
+    it("stops a running delegate from another tab with a pause, without landing staged changes", async () => {
         const kv = new Memory();
         const a = await (await tab(kv)).open("s1", profile);
         const spec = await futureSchedule(a, "echo bad > staged && ws-sessions ask inspect");
@@ -396,28 +387,25 @@ describe("a session's schedule clock", () => {
             await go.promise;
             return step({ text: "discard" });
         };
-        await b.controlSchedule(spec, "grant");
         const run = a.controlSchedule(spec, "run");
         await started.promise;
-        await b.controlSchedule(spec, "revoke");
+        await b.controlSchedule(spec, "pause");
         await vi.advanceTimersByTimeAsync(1000);
         go.settle();
         expect((await run).state).toBe("killed");
         expect(await a.ws.files.exists("staged")).toBe(false);
         expect(await a.inbox.pending()).toEqual([]);
-        expect((await a.controlSchedule(spec, "run")).exit).toBe(127);
+        await expect(a.controlSchedule(spec, "run")).rejects.toThrow("Paused");
     });
 
-    it("runs one opted-in automatic check and keeps a quiet reply out of the inbox", async () => {
+    it("runs one automatic check and keeps a quiet reply out of the inbox", async () => {
         const chat = await (await tab(new Memory())).open("s1", profile);
         await due(chat.ws, "ws-sessions ask --allow-nothing --name scout check");
-        const spec = (await schedule(chat)).spec;
         let calls = 0;
         respond = () => {
             calls++;
             return step({ text: "NOTHING\nNo anomalies" });
         };
-        await chat.controlSchedule(spec, "grant");
         await vi.advanceTimersByTimeAsync(3000);
         await until(async () => (await schedule(chat)).last?.state === "ok");
         expect(calls).toBe(1);

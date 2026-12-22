@@ -2,7 +2,6 @@
     import { onMount } from 'svelte'
     import { SvelteSet } from 'svelte/reactivity'
     import { errorText } from './errors.js'
-    import { canDelegate } from './schedules.js'
 
     /** @type {{ session: import('./session-view.js').SessionView }} */
     let { session } = $props()
@@ -45,7 +44,7 @@
 
     /** Keep Pause available during a manual run, even a slow one.
      * @param {import('./session-view.js').ScheduleSpec} spec
-     * @param {'pause' | 'resume' | 'run' | 'grant' | 'revoke'} action */
+     * @param {'pause' | 'resume' | 'run'} action */
     async function act(spec, action) {
         const pending = action === 'run' ? running : changing
         pending.add(spec.name)
@@ -99,7 +98,6 @@
         {@const invalid = snapshot?.errors.get(name)}
         {@const spec = status?.spec}
         {@const last = status?.last}
-        {@const delegates = spec && (status.delegates ?? canDelegate(session.name, spec))}
         {@const held = status?.held ?? !!status?.hold}
         {@const until = spec && 'until' in spec && typeof spec.until === 'number' ? spec.until : null}
         {@const ended = until != null && status?.state === 'done'}
@@ -110,7 +108,6 @@
                     <span aria-hidden="true">{open ? '▾' : '▸'}</span>
                     <span class="overview">
                         <strong>{name || invalid?.path}</strong>
-                        {#if delegates}<span>Delegation on</span>{/if}
                         {#if spec && status?.nextDue != null}
                             <span>Next run {time(status.nextDue, spec.tz)}</span>
                         {/if}
@@ -173,17 +170,6 @@
                             </dd>
                         </dl>
                     {/if}
-                    {#if session.can.grant && !issue && spec?.home === session.name && spec}
-                        <label class="grant">
-                            <input type="checkbox" checked={!!delegates} disabled={changing.has(name) || !!loadError}
-                                onchange={(event) => {
-                                    event.currentTarget.checked = !!delegates
-                                    void act(spec, delegates ? 'revoke' : 'grant')
-                                }} />
-                            Allow scheduled delegation
-                        </label>
-                        <p>Lets <code>ws-sessions</code> use your model on this device, including Run now. Each run can make multiple paid calls and use this session’s network and secret access. Approval covers this exact definition, even if files it reads change. Turning this off stops the current run.</p>
-                    {/if}
                     {#if commit}
                         {@const path = spec?.path ?? invalid?.path ?? ''}
                         <div>Definition · <code>{path}</code></div>
@@ -212,7 +198,6 @@
     }
     article, .device { border-bottom: 1px solid var(--border); padding: 0.4rem 0; }
     p, dl, pre { margin: 0.35rem 0; }
-    .grant { display: flex; align-items: center; gap: 0.4rem; color: var(--text); cursor: pointer; }
     .row, .actions, .overview, .toggle { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
     .overview { flex: 1; gap: 0.15rem 0.6rem; min-width: 0; }
     button {
