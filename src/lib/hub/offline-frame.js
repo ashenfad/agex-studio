@@ -1,11 +1,10 @@
-import { APPS_ORIGIN, isFromAppFrame, replyToApp } from "../apps-origin.js";
+import { APPS_ORIGIN, BOOT_PATH, isFromAppFrame, replyToApp } from "../apps-origin.js";
 import { hostInit } from "../app-assets.js";
 
-// Installed revisions load a pinned document. Never fall back to srcdoc
-// on the Studio origin when its separate origin is unavailable.
-export const BOOT_PATH = "/installed/v1/";
-
 /**
+ * Installed revisions load a pinned document. Never fall back to srcdoc
+ * on the Studio origin when its separate origin is unavailable.
+ *
  * The caller binds its app-specific bridge to the same frame before
  * mounting. Dispose this listener before changing installations.
  * @param {HTMLIFrameElement} frame

@@ -87,6 +87,8 @@ The loopback token stays in memory. Enter it again on a fresh connection.
 For paired access, see [Hub pairing](pairing/README.md). This reader
 supports hosted chat, schedule controls, read-only files and the session's
 app. The app has a copy of its database here, which syncs with the Hub.
+Once one app has opened online, they open with no network too. Libraries
+they load come from the browser's cache, which can drop them.
 A download can't be removed while the Hub lacks the app's changes here.
 Forgetting the Hub drops them, and says so first.
 It does not run hosted workspaces in the local agent or install apps

@@ -48,7 +48,7 @@ try {
         return { paths, misses: misses.map(result => result.status) };
     });
     assert.ok(paths.includes("/hub/") && paths.some(path => path.endsWith(".js")));
-    assert.ok(paths.every(path => /^\/(hub\/|favicon\.svg|assets\/[^/?]+\.(js|css|wasm))$/.test(path)));
+    assert.ok(paths.every(path => /^\/(hub\/(device-db-worker-[^/?]+\.js)?|favicon\.svg|assets\/[^/?]+\.(js|css|wasm))$/.test(path)));
     assert.deepEqual(misses, ["rejected", "rejected", "rejected", "rejected"]);
     console.log("The production Hub shell reopened offline and served only its static assets.");
 } finally {

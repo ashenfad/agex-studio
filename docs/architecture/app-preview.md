@@ -23,6 +23,13 @@ overlap share it. The handshake is two messages: the bootloader posts
 `agex-host-init` carrying the built page (`hostInit`), which the
 bootloader writes in as its document.
 
+The preview asks for `{APPS_ORIGIN}/installed/v1/` first (`BOOT_PATH`),
+as an installed app does. It's the same handshake, on a page whose service
+worker serves it with no network after its first load. If that page
+doesn't answer, the preview uses the root page, and if that doesn't
+either, says the app needs a connection. The page is kept in the worker's
+own scripts, not in CacheStorage, which apps on that origin can write.
+
 So an app's code runs on another origin: it can't reach the studio's
 `localStorage`, IndexedDB, settings, keys or DOM, and the studio can't
 reach into it. Everything between them is `postMessage`, checked both

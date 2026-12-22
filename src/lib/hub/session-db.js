@@ -202,16 +202,18 @@ export class SessionDb {
     /** Answer an app's `agex-db` message.
      *  @param {{ id?: unknown, op?: unknown, args?: unknown }} data */
     async answer(data) {
-        let replica;
+        let reply;
         try {
-            replica = await this.#replica();
+            const replica = await this.#replica();
+            const first = await this.#run(replica, data, false);
+            ({ reply } = first);
+            if (first.waits) {
+                await this.#meet().catch(() => {});
+                ({ reply } = await this.#run(replica, data, true));
+            }
         } catch (error) {
+            // Not here yet, or the preview closed as the app asked.
             return { type: "agex-db-result", id: data.id, value: null, error: dbError(error) };
-        }
-        let { reply, waits } = await this.#run(replica, data, false);
-        if (waits) {
-            await this.#meet().catch(() => {});
-            ({ reply } = await this.#run(replica, data, true));
         }
         if (mayHaveWritten(data, reply)) this.#send();
         return reply;

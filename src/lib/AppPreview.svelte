@@ -1,3 +1,11 @@
+<script module>
+    /** The apps host has no page that works offline, only its root one:
+     *  found out by the first preview. */
+    let onlyRoot = false
+    /** How long after the frame loads its page may take to be heard. */
+    const HEARD_MS = 1000
+</script>
+
 <script>
     /**
      * The live preview: the session's app, built from its files under
@@ -39,7 +47,7 @@
     import { cancelModel, cancelModels, relayModel } from './app-model.js'
     import { cancelFetch, cancelFetches, relayFetch } from './app-fetch.js'
     import { RATE } from './app-meter.js'
-    import { APPS_ORIGIN, isFromAppFrame, replyToApp } from './apps-origin.js'
+    import { APPS_ORIGIN, BOOT_PATH, isFromAppFrame, replyToApp } from './apps-origin.js'
     import { LocalApp } from './local-app.svelte.js'
     import { ChatSession } from './session.svelte.js'
 
@@ -120,6 +128,36 @@
         cancelFetches(iframe)
     }
 
+    /** Whether the page in the frame has asked for the app. Until then
+     *  it may be an error page, and stays out of sight. */
+    let heard = $state(false)
+    /** The apps host can't be reached, and its page isn't on this device. */
+    let unreachable = $state(false)
+    /** The host's page in the frame. */
+    let hostPath = BOOT_PATH
+
+    /** @param {string} path */
+    function openHost(path) {
+        heard = false
+        unreachable = false
+        hostPath = path
+        appsUrl = `${APPS_ORIGIN}${path}?t=${Date.now()}`
+    }
+
+    /** A page that loads and says nothing isn't the host's: missing
+     *  there, or the browser's own for no connection. */
+    function frameLoaded() {
+        const url = appsUrl
+        setTimeout(() => {
+            if (heard || appsUrl !== url || url === null) return
+            if (hostPath !== '/') return openHost('/')
+            dropPage()
+            appsUrl = null
+            unreachable = true
+            loading = false
+        }, HEARD_MS)
+    }
+
     async function loadNow(force = false) {
         const ticket = ++loads
         const from = untrack(() => host)
@@ -140,6 +178,7 @@
         const digest = `${appDigest(app)}\n${JSON.stringify(variables)}`
         if (!force && digest === builtDigest && appsUrl !== null) return
         latest = ticket
+        unreachable = false
         builtDigest = digest
         resourceErrors = []
         failed = null
@@ -163,7 +202,7 @@
             // the studio replaces the page: an action waiting on it fails
             // saying so, not as though the app had navigated
             if (iframe !== null) pageGone(iframe, 'studio')
-            appsUrl = `${APPS_ORIGIN}/?t=${Date.now()}`
+            openHost(onlyRoot ? '/' : BOOT_PATH)
         } catch (e) {
             if (ticket !== latest) return
             // the preview shows the error in the page's place
@@ -324,6 +363,8 @@
         const data = event.data
         if (!data) return
         if (data.type === 'agex-host-ready') {
+            heard = true
+            onlyRoot = hostPath === '/'
             // the bootloader is back in the app's place: the app reloaded
             // itself, unless the studio's rebuild already said it replaced
             // the page; actions wait for the page's bridge
@@ -473,7 +514,7 @@
     })
 </script>
 
-<svelte:window onmessage={onMessage} />
+<svelte:window onmessage={onMessage} ononline={() => { if (unreachable) rebuild() }} />
 
 <div class="preview">
     {#if host.dataStamp > seenAppData && !empty}
@@ -531,10 +572,17 @@
         <p class="note error">The app couldn't be built: {failed}</p>
     {:else if empty}
         <p class="note">No app yet. Ask for one: it lives under <code>app/</code>, starting from <code>app/index.html</code>.</p>
+    {:else if unreachable}
+        <p class="note">
+            This app can’t open without a connection yet. Once an app has opened here online, they open offline too.
+            <button class="retry" onclick={rebuild}>Try again</button>
+        </p>
     {:else if appsUrl}
         <iframe
             bind:this={iframe}
+            class:unheard={!heard}
             src={appsUrl}
+            onload={frameLoaded}
             title="App preview"
             allow="autoplay; microphone; camera; geolocation; gyroscope; accelerometer; magnetometer; midi; fullscreen; screen-wake-lock; web-share; clipboard-write"
         ></iframe>
@@ -556,7 +604,8 @@
         background: var(--surface);
         font-size: 0.8rem;
     }
-    .data-note button {
+    .data-note button,
+    .retry {
         background: var(--accent);
         color: white;
         border: none;
@@ -610,6 +659,9 @@
         width: 100%;
         border: none;
         background: #1a1a2e;
+    }
+    iframe.unheard {
+        visibility: hidden;
     }
     .note {
         padding: 1rem;
