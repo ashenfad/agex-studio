@@ -119,11 +119,6 @@
     </div>
 </div>
 
-{#if fullscreen && !narrow}
-    <!-- a narrow screen's app bar has the way back to the chat -->
-    <button class="pill" onclick={() => (layout.fullscreen = false)} title="Back to the chat (Esc)">agex studio · back to the chat</button>
-{/if}
-
 <svelte:window onkeydown={onKey} />
 
 <style>
@@ -238,18 +233,5 @@
         padding: 0.4rem 1rem;
         border-bottom: 1px solid var(--border);
         font-size: 0.85rem;
-    }
-    .pill {
-        position: fixed;
-        right: 0.8rem;
-        bottom: 0.8rem;
-        background: var(--surface);
-        color: var(--text);
-        border: 1px solid var(--border);
-        border-radius: 999px;
-        padding: 0.3rem 0.8rem;
-        font-size: 0.8rem;
-        cursor: pointer;
-        z-index: 40;
     }
 </style>

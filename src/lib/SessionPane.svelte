@@ -3,6 +3,7 @@
      * One session: its chat, and the workbench beside it, split where the
      * person drags it, as the page's layout has them.
      */
+    import { onDestroy } from 'svelte'
     import Chat from './Chat.svelte'
     import { layout } from './layout.svelte.js'
     import SplitPane from './SplitPane.svelte'
@@ -13,6 +14,9 @@
 
     const narrow = $derived(layout.narrow)
     const fullscreen = $derived(layout.fullscreen)
+    // The way out is on its bar, so full screen ends when it goes, as when
+    // the session is deleted from another device.
+    onDestroy(() => (layout.fullscreen = false))
 </script>
 
 {#key session.name}

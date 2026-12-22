@@ -127,7 +127,7 @@ same page in a hidden iframe, loaded from another site
   for full screen, its bar starting with the way back to the chat.
 - **Workbench**: beside the chat, two tabs under one bar. App: the
   preview, rebuilt on request, its agent meter, and full screen (Esc
-  back). Files: the session's files as a tree, each opening in a modal
+  or the same button back). Files: the session's files as a tree, each opening in a modal
   to read, download or delete; upload from the device or Google Drive
   into `uploads/`.
 - **SettingsDialog**: three tabs, anchored near the top of the window
