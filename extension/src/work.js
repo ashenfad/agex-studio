@@ -136,6 +136,22 @@ async function attach(tab) {
     for (const fn of attaching) await fn(tab);
 }
 
+/** How long a picture of a tab may take before the tab is woken. */
+export const DRAWN_MS = 500;
+
+/**
+ * `tab` made to draw. On Linux, a background tab the debugger has attached
+ * to again can count as visible, to itself too, and yet never be drawn:
+ * no picture of it comes, and one asked for hangs. Being hidden and shown
+ * anew ends that. The page sees its focus go and come back, so this is
+ * only for a tab whose picture is late.
+ *
+ * @param {number} tab
+ */
+export async function wake(tab) {
+    for (const enabled of [false, true]) await send(tab, "Emulation.setFocusEmulationEnabled", { enabled });
+}
+
 /** Called with each tab as the debugger attaches to it, before any work.
  *  @type {Set<(tab: number) => Promise<unknown>>} */
 const attaching = new Set();

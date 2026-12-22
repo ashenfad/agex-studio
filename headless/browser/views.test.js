@@ -25,7 +25,7 @@ function viewer(open, device = "phone") {
         /** The latest told of `type` that fits, once there is one. */
         when: (type, fits = () => true) => vi.waitFor(() => {
             const found = told.findLast((message) => message.type === type && fits(message));
-            if (!found) throw new Error(`never told ${type}: ${JSON.stringify(told.filter((m) => m.type !== "frame").slice(-6))}`);
+            if (!found) throw new Error(`never told ${type}: ${JSON.stringify(told.map((m) => m.type === "frame" ? `frame of ${m.tab}, ${m.width} x ${m.height}` : m).slice(-8))}`);
             return found;
         }, { timeout: 8000, interval: 20 }),
         forget: () => { told.length = 0; },
@@ -367,8 +367,9 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         const browser = hub.tools({ ws: { session: "reader" }, allowedSites: () => [], asks: new SiteApprovals() })[1];
         view.say("share", { tab, session: "reader", acts: false });
         await view.when("shared");
-        const { text } = await browser.call({ tab, actions: [{ read: { settle: true } }] });
+        const { text, isError } = await browser.call({ tab, actions: [{ read: { settle: true } }, { screenshot: true }] });
         expect(text).toMatch(/\|S\|(?!390)\d+/);
+        expect(isError, text).toBe(false);
         view.forget();
         view.say("show", { tab, size });
         await view.when("frame", (frame) => frame.tab === tab && frame.width === size.width);

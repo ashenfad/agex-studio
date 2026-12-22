@@ -11,7 +11,7 @@ import { hostOf } from "../src/grants.js";
 import { ProtocolError } from "../src/protocol.js";
 import { change, read } from "../src/registry.js";
 import { drive, unmarked } from "../src/tabs.js";
-import { inWorld, isWorking, keep, onRested, send, unkeep } from "../src/work.js";
+import { DRAWN_MS, inWorld, isWorking, keep, onRested, send, unkeep, wake } from "../src/work.js";
 import { choose, focused, reveal, selectAt, selected } from "./look.js";
 
 /** Pictures on their way to a view before it says it has the first. */
@@ -32,8 +32,9 @@ const HUNG_MS = 5_000;
 /** @type {Map<string, View>} */
 const views = new Map();
 /** Each tab looked at: when the debugger is on it, the size it's drawn at,
- *  its last picture, and whether the browser waits to hear it was taken.
- *  @typedef {{ ready: Promise<unknown>, shape: string, picture?: { data: string, width: number, height: number }, ack?: number }} Cast
+ *  its last picture, whether the browser waits to hear it was taken, and
+ *  what wakes the tab if no picture comes.
+ *  @typedef {{ ready: Promise<unknown>, shape: string, picture?: { data: string, width: number, height: number }, ack?: number, late?: ReturnType<typeof setTimeout> }} Cast
  *  @type {Map<number, Cast>} */
 const casts = new Map();
 /** A dialog a page has open, for whoever is using it.
@@ -115,6 +116,10 @@ async function draw(tab) {
     const shrunk = size && cast.shape && size.height < (JSON.parse(cast.shape)?.height ?? 0);
     cast.shape = shape;
     delete cast.ack;
+    clearTimeout(cast.late);
+    cast.late = setTimeout(() => {
+        if (casts.get(tab) === cast) void wake(tab).catch(() => {});
+    }, DRAWN_MS);
     try {
         // All asked at once, so another drawing of the tab comes after the whole of this one.
         await Promise.all([
@@ -421,6 +426,7 @@ export function watchViews(openIn) {
         if (tab === undefined || !cast) return;
         const event = /** @type {any} */ (params);
         if (method === "Page.screencastFrame") {
+            clearTimeout(cast.late);
             const { deviceWidth: width, deviceHeight: height } = event.metadata;
             cast.picture = { data: event.data, width, height };
             cast.ack = event.sessionId;

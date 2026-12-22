@@ -10,7 +10,7 @@ import { ProtocolError } from "./protocol.js";
 import { change } from "./registry.js";
 import { scrollPage, stillness } from "./steps.js";
 import { mayGo, ownTab, stillOn, unmarked } from "./tabs.js";
-import { inWorld, notBarred, pageOf, send, work } from "./work.js";
+import { DRAWN_MS, inWorld, notBarred, pageOf, send, wake, work } from "./work.js";
 
 /** How long `read` waits for a page still loading before it reads it anyway. */
 const READ_LOAD_MS = 10_000;
@@ -127,9 +127,16 @@ export const pageOps = {
     async screenshot(req) {
         const { session, tab, shared } = await ownTab(req, { reading: true });
         await work(tab);
-        const shot = send(tab, "Page.captureScreenshot", { format: "jpeg", quality: 70 });
-        const late = new Promise((_, no) => setTimeout(() => no(new ProtocolError("timeout", "the screenshot took more than 10s")), 10_000));
-        const { data } = await Promise.race([shot, late]);
+        const shoot = () => send(tab, "Page.captureScreenshot", { format: "jpeg", quality: 70 });
+        /** @type {ReturnType<typeof setTimeout>[]} */
+        const timers = [];
+        const after = (/** @type {number} */ ms) => new Promise((resolve) => { timers.push(setTimeout(resolve, ms)); });
+        const { data } = await Promise.race([
+            shoot(),
+            // Waking the tab doesn't end the wait of one asked for before.
+            after(DRAWN_MS).then(() => wake(tab)).then(shoot),
+            after(10_000).then(() => { throw new ProtocolError("timeout", "the screenshot took more than 10s"); }),
+        ]).finally(() => timers.forEach(clearTimeout));
         await stillOn(session, tab, shared);
         return { mime: "image/jpeg", data };
     },
