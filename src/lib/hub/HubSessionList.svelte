@@ -128,6 +128,8 @@
         flex-direction: column;
         gap: 0.5rem;
         padding: 0.6rem;
+        height: 100%;
+        overflow-y: auto;
     }
     .new {
         background: var(--accent);
