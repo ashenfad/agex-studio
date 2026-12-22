@@ -5,6 +5,7 @@ import { ReplicaSync, rememberedHub } from "./replica-sync.svelte.js";
 const row = (name, head = "one") => ({ name, title: name, head, createdAt: 1, updatedAt: 1 });
 function hub(id = "desktop") {
     return {
+        capabilities: ["replicas"],
         replicaRoster: vi.fn().mockResolvedValue({ id, name: "Home", sessions: [row("a"), row("b")] }),
         disconnect: vi.fn(),
     };
@@ -205,5 +206,40 @@ it("fetches a new roster when a turn ended just before a download", async () => 
     remote.replicaRoster.mockResolvedValue({ id: "desktop", name: "Home", sessions: [row("a", "two")] });
     await device.download("a");
     expect(device.copies).toEqual([row("a", "two")]);
+    await device.close();
+});
+
+it("drops copies of sessions the Hub says were deleted, and only those", async () => {
+    const library = cache();
+    const device = new ReplicaSync(async () => library);
+    const dropped = vi.fn();
+    device.onDrop = dropped;
+    const remote = { ...hub(), capabilities: ["replicas", "manage"], trash: vi.fn().mockResolvedValue({ sessions: [], gone: [] }) };
+    const sessions = ["a", "b", "c", "d"].map(name => row(name));
+    remote.replicaRoster.mockResolvedValue({ id: "desktop", name: "Home", sessions });
+    await device.attach(remote);
+    for (const { name } of sessions) await device.download(name);
+
+    // "a" is in the trash, "b" was deleted for good, "c" is missing with no
+    // word on why, and "d" came back while this was being read.
+    remote.replicaRoster.mockResolvedValue({ id: "desktop", name: "Home", sessions: [row("d")] });
+    remote.trash.mockResolvedValue({ sessions: [{ ...row("a"), title: "Alpha", trashedAt: 2 }], gone: ["b", "d", "never-here"] });
+    await device.refresh();
+    expect(device.copies.map(c => c.name)).toEqual(["c", "d"]);
+    expect(dropped.mock.calls).toEqual([[[{ name: "a", title: "Alpha" }, { name: "b", title: "b" }]]]);
+    expect(device.trash.map(s => s.name)).toEqual(["a"]);
+    await device.refresh();
+    expect(dropped).toHaveBeenCalledTimes(1);
+
+    // A Hub that can't read its trash still syncs.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    remote.trash.mockRejectedValue(new Error("damaged"));
+    remote.replicaRoster.mockResolvedValue({ id: "desktop", name: "Home", sessions: [row("d", "two")] });
+    await device.refresh();
+    expect(device.copies.find(c => c.name === "d").head).toBe("two");
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+    device.disconnect();
+    expect(device.trash).toEqual([]);
     await device.close();
 });

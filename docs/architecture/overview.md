@@ -91,7 +91,9 @@ same page in a hidden iframe, loaded from another site
   one, and its hover tray forks it (⑂) or opens its **SessionDialog**
   (⋯: name, fork full / files only / as it is now, export, publish,
   delete); import a bundle; with sync on, each session's sync state, the
-  repo's other sessions, and its trash. A dot before a title is the
+  repo's other sessions, and its trash. The connected page's
+  `HubSessionList` and `HubSessionDialog` are built from the same rows,
+  dialog frame (`SessionSheet`) and `TrashSection`. A dot before a title is the
   session's status (`status.js`): the accent, pulsing, while a turn or
   a fold runs; amber when a turn ended failed or interrupted while the
   person wasn't looking; green when one finished then. The tab's icon

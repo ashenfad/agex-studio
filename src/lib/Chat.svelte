@@ -67,15 +67,15 @@
         const first = run.messages[0]
         const text = first?.role === 'user' ? first.parts.map((p) => (p.kind === 'text' ? p.text : '')).join('') : ''
         await act(async () => {
-            if (local === null) return
-            await local.undo(run.runId)
+            await session.undo(run.runId)
             const { paths, text: rest } = attachmentsOf(text)
             const { shares, text: words } = sharesOf(rest)
             session.draft = words
             session.attached = paths
-            session.sharedTabs = shares
+            // A Hub has no browser tabs to work in.
+            session.sharedTabs = local ? shares : []
             // as they stand now: one ended or changed since isn't named as it was
-            await studio.shares.remind(session)
+            if (local) await studio.shares.remind(local)
         })
     }
 
@@ -291,7 +291,7 @@
                 {run}
                 at={local?.endOf(i) ?? null}
                 folds={local?.folds}
-                onUndo={editable ? () => act(async () => local?.undo(run.runId)) : undefined}
+                onUndo={editable ? () => act(() => session.undo(run.runId)) : undefined}
                 onEdit={editable ? () => edit(run) : undefined}
             />
         {/each}
@@ -352,13 +352,13 @@
             <div class="error">{#each linkedParts(session.error) as part, i (i)}{#if part.url}<a href={part.url} target="_blank" rel="noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}</div>
         {/if}
     </div>
-    {#if (local !== null && local.redoHead !== null) || session.notice || (!configured && turn.runs.length > 0)}
+    {#if session.redoHead !== null || session.notice || (!configured && turn.runs.length > 0)}
         <div class="pills">
             {#if !configured && turn.runs.length > 0}
                 <div class="pill">To carry on the conversation, choose a model. <button onclick={onSettings}>Settings</button></div>
             {/if}
-            {#if local !== null && local.redoHead !== null}
-                <div class="pill">Undone: back where that turn began. <button onclick={() => act(async () => local?.redo())}>Redo</button></div>
+            {#if session.redoHead !== null}
+                <div class="pill">Undone: back where that turn began. <button onclick={() => act(() => session.redo())}>Redo</button></div>
             {/if}
             {#if session.notice}
                 <div class="pill">{session.notice} <button class="quiet" onclick={() => (session.notice = null)} aria-label="Dismiss">✕</button></div>

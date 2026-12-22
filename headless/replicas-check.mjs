@@ -105,6 +105,8 @@ async function download(title) {
 async function remove(title) {
     await page.locator("li", { hasText: title }).hover();
     await button("More for " + title).click();
+    await button("Delete…").click();
+    await page.getByRole("dialog").getByText("This device only").click();
     await button("Remove from this device").click();
 }
 async function file(word) {

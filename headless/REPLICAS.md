@@ -45,6 +45,27 @@ node headless/cli.mjs serve --scripted --dir "$HOME/.studio-replica-demo" --orig
    token and may change ports. The saved installation ID survives.
    The Hub can run schedules throughout a Spoke disconnection.
 
+## Managing sessions
+
+Sessions are made and changed on the Hub, so these need a connection and
+a Hub that offers them (restart one started from an older checkout).
+
+- **+ New session** makes one on the Hub and opens it here.
+- Rename, fork, undo and redo work as in local Studio. An undo is refused
+  if the session has moved on since what this page shows. A turn from
+  before the Hub kept undo points can't be undone.
+- **⋯ → Delete… → This device only** drops the copy. The Hub keeps its
+  original, and other devices keep theirs.
+- **⋯ → Delete… → All devices** moves the session to the Hub's trash. A
+  running turn is stopped first, and its schedules stop. Other devices
+  drop their copies the next time they connect, and say so.
+- **Trash** restores a session with its app's database, until someone
+  empties it. Emptying is for good, on every device. The Hub's record of
+  admitted requests still keeps the text of past messages.
+
+A session that is only missing from the Hub, with no record of being
+deleted, keeps its copy here. Removing that copy deletes it for good.
+
 ## What stays here
 
 The browser retains the roster, including titles, and each downloaded
@@ -57,8 +78,7 @@ An update that fails leaves the prior revision readable. Scheduled work
 and active turns stay on the Hub. The last sync time refers to the saved
 revision. Live progress may be newer.
 
-Use **⋯ → Remove from this device** to drop a session. The Hub retains
-its original. To switch installations, choose **Settings → Hub → Forget
+To switch installations, choose **Settings → Hub → Forget
 Hub**, which removes every download too. These controls do not revoke
 credentials, remove installed apps or erase their pending database edits.
 Browser storage can be cleared or evicted. Keep the Hub's own backups.
@@ -73,10 +93,12 @@ package and database paths.
 ## Verification
 
 After building, run `node scripts/check-hub-shell.mjs`,
-`node headless/studio-check.mjs` and `node headless/replicas-check.mjs`
+`node headless/studio-check.mjs`, `node headless/sessions-check.mjs` and
+`node headless/replicas-check.mjs`
 with a sandbox-capable Chromium (`CHROME` can point to an installed
 binary). The second drives a session's chat, schedules and settings
-against a scripted Hub. The last uses two real Hub
+against a scripted Hub. The third has two devices make, undo, fork,
+delete and restore sessions on one Hub. The last uses two real Hub
 directories, a scripted model and a persistent browser profile. It
 checks cold offline reads, a colliding session name on a different Hub,
 a connection cut during a pull, draft retention and removal.

@@ -1,6 +1,6 @@
 # One Studio UI for this device and the Hub
 
-Spike, December 2026. Steps 1 and 2 are built, and the rest is a design.
+Spike, December 2026. Steps 1 to 3 are built, and the rest is a design.
 Before them, the connected view at `/hub/` was a second, smaller app. It
 lacked things people use every day in Studio, and each one would have
 had to be built and polished twice.
@@ -56,9 +56,10 @@ collapsed, with Download on hover, or always shown on touch. Clicking a
 row downloads and opens it. Each row has its own progress, and several
 can run at once.
 
-**⋯ menu.** Rename, fork, *Remove from this device* and *Delete from
-Hub*. The last two must not look alike. Deleting affects every device
-and the app's data, so the Hub keeps deleted sessions in a trash first.
+**⋯ menu.** Rename, fork and delete. Delete asks where, as local Studio
+does: *This device only*, or *All devices*. The second affects every
+device and the app's data, so the Hub keeps deleted sessions in a trash
+first. Neither is chosen to start with.
 
 **Workbench.** The same App, Files and Schedules tabs. Pausing all
 background work moves to Settings, since it covers every session.
@@ -171,9 +172,11 @@ Each is useful alone and can land separately.
    `HubStudio.svelte` each compose them, so `/hub/` never starts Local
    Studio's writers. `session.can` hides what the Hub doesn't offer yet.
    The host menu still shows in Local Studio.
-3. **Managing sessions.** Create, rename, fork, undo, delete and trash
-   on the Node Hub, behind a new capability. Negotiate it as `models` is,
-   since earlier Spokes reject capabilities they don't know.
+3. **Managing sessions (built).** Create, rename, fork, undo, redo, delete
+   and trash on the Node Hub (`headless/manage.mjs`), behind the `manage`
+   capability. It is negotiated as `models` is, since earlier Spokes
+   reject capabilities they don't know. Both lists share `SessionSheet`
+   and `TrashSection`. Export and publish stay in local Studio.
 4. **App preview.** Pages with their database, then model and tasks.
 5. **Composer parity.** Attachments, queued notes, context meter,
    editing files.

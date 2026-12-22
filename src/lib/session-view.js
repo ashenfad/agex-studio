@@ -65,9 +65,10 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  *   "name" | "title" | "readonly" | "busy" | "folding" | "historyStamp" | "error" | "notice" |
  *   "draft" | "attached" | "sharedTabs" | "composerProblem" | "unsend" | "resume" | "abandon" |
  *   "files" | "appStamp" | "refreshFiles" | "importFiles" | "readFile" | "removeFile" |
- *   "readSchedules" | "readDefinition"
+ *   "readSchedules" | "readDefinition" | "redoHead" | "redo"
  * > & {
  *   can: Readonly<Abilities>,
+ *   undo(runId: string): Promise<unknown>,
  *   view?(): ChatView,
  *   replica?: boolean,
  *   configured?: boolean,

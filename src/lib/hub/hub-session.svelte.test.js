@@ -229,3 +229,93 @@ it("keeps a session's composer while another shows, and drops it with the copy",
     expect(hub.opened("one")).toBeUndefined();
     stop();
 });
+
+const MANAGE = ["sessions", "turns", "undo", "manage"];
+
+/** A page whose Hub makes and deletes sessions, each downloaded at once. */
+function managed(fields = {}) {
+    const sync = new Sync();
+    sync.trash = [];
+    const list = (sessions) => { sync.roster = { ...sync.roster, sessions }; };
+    const add = (name, title) => list([...sync.roster.sessions, { name, title, updatedAt: 9 }]);
+    sync.remote = remoteHub({
+        capabilities: MANAGE,
+        createSession: vi.fn(async () => { add("s-1a-2b", ""); return "s-1a-2b"; }),
+        forkSession: vi.fn(async () => { add("fork", "First (fork)"); return "fork"; }),
+        renameSession: vi.fn(async (name, title) => list(sync.roster.sessions.map((s) => s.name === name ? { ...s, title } : s))),
+        trashSession: vi.fn(async (name) => {
+            list(sync.roster.sessions.filter((s) => s.name !== name));
+            sync.copies = sync.copies.filter((c) => c.name !== name);
+            sync.onDrop([{ name, title: "First" }]);
+        }),
+        restoreSession: vi.fn(async (name) => add(name, "First")),
+        ...fields,
+    });
+    sync.download = vi.fn(async (name) => { sync.copies = [...sync.copies, { name, head: name, syncedAt: 2 }]; });
+    const hub = new HubSessions(sync);
+    hub.switchTo("one");
+    return { sync, hub, remote: sync.remote };
+}
+
+it("opens a session it makes, forks or restores, and moves on from one it trashes", async () => {
+    const { hub, remote } = managed();
+    await hub.create();
+    expect(hub.current).toMatchObject({ name: "s-1a-2b", title: "New session" });
+    await hub.rename("s-1a-2b", "Trip");
+    expect(hub.current.title).toBe("Trip");
+    await hub.fork("one", "fresh");
+    expect(remote.forkSession).toHaveBeenCalledWith("one", "fresh");
+    expect(hub.current.name).toBe("fork");
+    await hub.trash("fork");
+    expect(hub.current).not.toBeNull();
+    expect(hub.opened("fork")).toBeUndefined();
+    // It went from here, so there's nothing to tell.
+    expect(hub.notices).toEqual([]);
+    await hub.untrash("fork");
+    expect(hub.current.name).toBe("fork");
+    expect([...hub.doing]).toEqual([]);
+});
+
+it("tells of a session deleted from another device, and of a delete that failed", async () => {
+    const { sync, hub } = managed({ trashSession: async () => { throw new Error("Hub disconnected"); } });
+    await hub.trash("one");
+    expect(hub.notices).toMatchObject([{ failed: true, text: "Couldn’t delete “First”. Hub disconnected" }]);
+    expect(hub.current.name).toBe("one");
+    hub.dismiss(hub.notices[0].id);
+    sync.copies = [];
+    sync.onDrop([{ name: "one", title: "First" }]);
+    expect(hub.notices).toMatchObject([{ failed: false, text: "“First” was deleted from another device." }]);
+    expect(hub.current).toBeNull();
+});
+
+it("offers none of it offline or on an older Hub, and says why", async () => {
+    const { sync, hub } = managed({ capabilities: ["sessions", "turns"] });
+    expect(hub.manage).toBeNull();
+    await expect(hub.create()).rejects.toThrow(/Restart Desk/);
+    sync.remote = null;
+    await expect(hub.create()).rejects.toThrow(/Reconnect/);
+});
+
+it("undoes only what shows here, and offers redo until the session moves on", async () => {
+    const move = vi.fn();
+    const remote = remoteHub({
+        capabilities: MANAGE,
+        undo: vi.fn(async () => { move("b"); return "b"; }),
+        redo: vi.fn(async () => { move("c"); return "c"; }),
+    });
+    const { sync, session, stop } = await online(remote);
+    move.mockImplementation((head) => { sync.copies = [{ name: "one", head, syncedAt: 2 }]; });
+    expect(session.can.undo).toBe(true);
+    expect(session.redoHead).toBeNull();
+    await session.undo("r1");
+    expect(remote.undo).toHaveBeenCalledWith("one", "r1", "a");
+    expect(session.redoHead).toBe("b");
+    await session.redo();
+    expect(remote.redo).toHaveBeenCalledWith("one", "b");
+    expect(session.redoHead).toBeNull();
+    remote.undo.mockRejectedValue(new Error("Stale workspace head"));
+    await expect(session.undo("r1")).rejects.toThrow(/has changed on the Hub/);
+    sync.remote = null;
+    expect(session.can.undo).toBe(false);
+    stop();
+});

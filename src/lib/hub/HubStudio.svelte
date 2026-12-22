@@ -101,7 +101,7 @@
         {:else}
             <div class="welcome">
                 <h1>{hub.name}</h1>
-                <p>{problem || (hub.cloud.length ? 'Choose a session to download to this device.' : 'This Hub has no sessions yet.')}</p>
+                <p>{problem || (hub.cloud.length ? 'Choose a session to download to this device, or start a new one.' : 'Start a new session to begin.')}</p>
             </div>
         {/if}
     </Shell>
