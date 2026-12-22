@@ -1,0 +1,190 @@
+import { createAnthropic } from "@ai-sdk/anthropic";
+import { createOpenAI } from "@ai-sdk/openai";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { createOpenRouter } from "@openrouter/ai-sdk-provider";
+import { aiSdk, streamError, StreamError } from "agex-ts";
+import { anthropicBaseUrl, conversationKey } from "../../src/lib/affinity.js";
+
+const OPENAI = "https://api.openai.com/v1";
+const labels = {
+    openrouter: "OpenRouter",
+    openai: "OpenAI",
+    compatible: "OpenAI-compatible",
+    anthropic: "Anthropic",
+    meridian: "Meridian",
+    chatgpt: "ChatGPT",
+};
+
+function endpoint(env, name) {
+    const value = env[name]?.trim();
+    if (!value) return;
+    const url = URL.parse(value);
+    const local = url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (!url || url.username || url.password || /[?#]/.test(value) ||
+        !(url.protocol === "https:" || (local && url.protocol === "http:"))) {
+        throw new Error(`Expected an HTTPS or loopback HTTP ${name} without credentials, query or fragment`);
+    }
+    return url.href.replace(/\/+$/, "");
+}
+
+function isModelSpec(spec) {
+    return typeof spec === "string" && spec.length <= 256 &&
+        /^[a-z][a-z0-9-]*:[A-Za-z0-9_][A-Za-z0-9_./:+@-]*$/.test(spec) &&
+        !spec.includes("//") && !spec.includes("..") && !spec.endsWith("/");
+}
+
+// agex-ts records errors in session history. Preserve its retry decision,
+// never provider messages, response bodies, request details or causes.
+export function safeProviderError(raw, model) {
+    if (raw?.name === "AbortError") return new DOMException("Cancelled", "AbortError");
+    const error = streamError(raw);
+    const status = error.statusCode;
+    const statusCode = Number.isInteger(status) && status >= 100 && status <= 599 ? status : null;
+    return new StreamError(statusCode ? `Provider request failed (HTTP ${statusCode})` : "Provider request failed", {
+        statusCode, isRetryable: model ? aiSdk(model).transient(error) : null,
+    });
+}
+
+function protectedModel(model) {
+    const failure = raw => safeProviderError(raw, model);
+    const wrapped = Object.create(model);
+    wrapped.doGenerate = async options => {
+        try {
+            return await model.doGenerate(options);
+        } catch (error) {
+            throw failure(error);
+        }
+    };
+    wrapped.doStream = async options => {
+        try {
+            const result = await model.doStream(options);
+            const reader = result.stream.getReader();
+            const stream = new ReadableStream({
+                async pull(controller) {
+                    try {
+                        const { value, done } = await reader.read();
+                        if (done) controller.close();
+                        else if (value.type === "error") controller.enqueue({ type: "error", error: failure(value.error) });
+                        else controller.enqueue(value);
+                    } catch (error) {
+                        controller.error(failure(error));
+                    }
+                },
+                cancel: reason => reader.cancel(reason).catch(() => {}),
+            });
+            return { ...result, stream };
+        } catch (error) {
+            throw failure(error);
+        }
+    };
+    return wrapped;
+}
+
+/** The Hub's private .env and optional signed-in ChatGPT adapter. Only
+ * defaultModel and providers are public. Suggestions are not an allowlist. */
+export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
+    const factories = new Map();
+    // A redirect must never forward a bearer, x-api-key or conversation.
+    const send = (url, init) => fetch(url, { ...init, redirect: "error" });
+    const key = name => env[name]?.trim() || undefined;
+    const openai = endpoint(env, "OPENAI_BASE_URL") ?? OPENAI;
+    const compatible = endpoint(env, "COMPATIBLE_BASE_URL");
+    const meridian = endpoint(env, "MERIDIAN_BASE_URL");
+    const legacy = openai !== OPENAI;
+    if (legacy && (compatible || key("COMPATIBLE_API_KEY"))) {
+        throw new Error("Choose one custom endpoint with OPENAI_BASE_URL or COMPATIBLE_BASE_URL");
+    }
+    if (key("OPENROUTER_API_KEY")) {
+        const router = createOpenRouter({
+            apiKey: key("OPENROUTER_API_KEY"), fetch: send,
+            headers: { "HTTP-Referer": "https://agex.studio", "X-Title": "agex studio" },
+        });
+        factories.set("openrouter", id => router(id));
+    }
+    // A custom OPENAI_BASE_URL owns OPENAI_API_KEY exclusively, including
+    // when another provider is the default. No inferred OpenAI credential.
+    if (!legacy && key("OPENAI_API_KEY")) {
+        const direct = createOpenAI({ baseURL: OPENAI, apiKey: key("OPENAI_API_KEY"), fetch: send });
+        factories.set("openai", id => direct.chat(id));
+    }
+    if (legacy || compatible) {
+        const custom = createOpenAICompatible({
+            name: "compatible", baseURL: legacy ? openai : compatible, fetch: send,
+            apiKey: key(legacy ? "OPENAI_API_KEY" : "COMPATIBLE_API_KEY"),
+        });
+        factories.set("compatible", id => custom(id));
+    }
+    if (key("ANTHROPIC_API_KEY")) {
+        const anthropic = createAnthropic({
+            baseURL: "https://api.anthropic.com/v1", apiKey: key("ANTHROPIC_API_KEY"), fetch: send,
+        });
+        factories.set("anthropic", id => anthropic(id));
+    }
+    if (meridian) {
+        const apiKey = key("MERIDIAN_API_KEY");
+        factories.set("meridian", (id, session) => createAnthropic({
+            name: "meridian.messages", baseURL: anthropicBaseUrl(meridian),
+            apiKey: apiKey ?? "none", // never read ambient ANTHROPIC_API_KEY
+            fetch(url, init) {
+                const affinity = conversationKey(session, init.body);
+                const headers = new Headers(init.headers);
+                if (!apiKey) headers.delete("x-api-key");
+                if (affinity) headers.set("x-session-affinity", affinity);
+                return send(url, { ...init, headers });
+            },
+        })(id));
+    }
+    if (env.CHATGPT_ENABLED === "true" && plan) {
+        factories.set("chatgpt", (id, session) => plan.model(id, session));
+    }
+
+    const supports = spec => isModelSpec(spec) && factories.has(spec.split(":", 1)[0]);
+    const configured = env.HUB_MODEL?.trim();
+    if (!configured) throw new Error("Set HUB_MODEL in the Hub's .env or use --scripted");
+    // Reserve known prefixes even when disabled. Other colons may be
+    // part of the legacy model ID, e.g. llama3.2:3b.
+    const qualified = configured.includes(":") && Object.hasOwn(labels, configured.split(":", 1)[0]);
+    if (!qualified && !legacy && !factories.has("openai")) {
+        throw new Error("Set OPENAI_API_KEY or a custom OPENAI_BASE_URL, or qualify HUB_MODEL with a provider");
+    }
+    const defaultModel = qualified ? configured : `${legacy ? "compatible" : "openai"}:${configured}`;
+    if (!supports(defaultModel)) throw new Error("Invalid HUB_MODEL or unavailable provider");
+
+    const providers = Array.from(factories.keys(), id => ({ id, label: labels[id], models: [] }));
+    const secrets = Object.entries(env).filter(([name, value]) => name.endsWith("_API_KEY") && value)
+        .map(([, value]) => value.trim()).filter(Boolean);
+    function suggest(spec) {
+        const [id, ...rest] = spec.split(":");
+        const slug = rest.join(":");
+        if (!isModelSpec(spec) || !Object.hasOwn(labels, id) ||
+            secrets.some(secret => slug === secret || (secret.length >= 8 && slug.includes(secret)))) {
+            throw new Error("Invalid model suggestion in Hub configuration");
+        }
+        const provider = providers.find(p => p.id === id);
+        if (!provider || provider.models.includes(slug)) return;
+        if (provider.models.length >= 64) throw new Error("Too many model suggestions");
+        provider.models.push(slug);
+    }
+    suggest(defaultModel);
+    for (const entry of env.HUB_MODELS?.split(",") ?? []) {
+        if (entry.trim()) suggest(entry.trim());
+    }
+    if (factories.has("chatgpt")) {
+        const chatgpt = providers.find(p => p.id === "chatgpt");
+        for (const id of plan.models) {
+            if (chatgpt.models.length >= 64) break;
+            suggest(`chatgpt:${id}`);
+        }
+    }
+
+    function model(spec, session) {
+        if (!supports(spec)) throw new Error("Invalid model or unavailable provider");
+        const [provider, ...rest] = spec.split(":");
+        try {
+            return protectedModel(factories.get(provider)(rest.join(":"), session));
+        } catch (error) {
+            throw safeProviderError(error);
+        }
+    }
+    return { defaultModel, providers, supports, model };
+}
