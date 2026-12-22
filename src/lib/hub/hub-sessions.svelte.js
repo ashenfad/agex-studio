@@ -147,7 +147,7 @@ export class HubSessions {
             });
         });
         $effect(() => {
-            void this.current;
+            void this.#showing;
             untrack(() => this.seen());
         });
     }
@@ -159,15 +159,18 @@ export class HubSessions {
         const looked = this.#looked.get(name);
         if (!run?.endedAt || !looked || run.endedAt <= looked.ended) return;
         looked.ended = run.endedAt;
-        if (first || looking(this.current?.name === name)) return;
+        if (first || looking(this.#showing === name)) return;
         this.#unseen.set(name, run.status === "failed");
         const title = titleOf(this.sync.roster?.sessions.find((s) => s.name === name) ?? { name });
         notifyTurnEnded({ session: name, title, status: run.status ?? "", reply: lastReply(run), error: null });
     }
 
+    /** The session whose chat is shown: none while a delegate's is. */
+    get #showing() { return this.current?.delegate ? undefined : this.current?.name; }
+
     /** The person is looking at the session shown, if the page is. */
     seen() {
-        const name = this.current?.name;
+        const name = this.#showing;
         if (name !== undefined && looking(true)) this.#unseen.delete(name);
     }
 
