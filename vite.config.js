@@ -24,9 +24,18 @@ function hubShell(dir, files) {
   for (const file of [...assets, 'favicon.svg']) {
     manifest['/' + file] = digest(readFileSync(resolve(dir, file)))
   }
+  mkdirSync(resolve(dir, 'hub'), { recursive: true })
+  // The service worker covers a worker only by its own address, so the
+  // device database's starts from one under /hub/ (`hub/device-db.js`).
+  const starters = assets.filter(file => /\/device-db-worker-/.test(file))
+  if (!starters.length) throw new Error('The device database has no worker to start under /hub/')
+  for (const file of starters) {
+    const starter = file.replace(/^assets\//, 'hub/')
+    writeFileSync(resolve(dir, starter), `import "/${file}";\n`)
+    manifest['/' + starter] = digest(readFileSync(resolve(dir, starter)))
+  }
   const worker = readFileSync('scripts/hub-worker.js', 'utf8')
   const version = digest(JSON.stringify(manifest) + worker)
-  mkdirSync(resolve(dir, 'hub'), { recursive: true })
   writeFileSync(resolve(dir, 'hub/index.html'), html)
   writeFileSync(resolve(dir, 'hub/worker.js'),
     `const version = ${JSON.stringify(version)}, manifest = ${JSON.stringify(manifest)};\n${worker}`)

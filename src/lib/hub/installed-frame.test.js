@@ -2,10 +2,9 @@ import { setImmediate } from "node:timers/promises";
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { installedApps } from "../app-catalog.js";
 import { buildAppPage } from "../app-html.js";
-import { APPS_ORIGIN } from "../apps-origin.js";
+import { APPS_ORIGIN, BOOT_PATH } from "../apps-origin.js";
 import { installedAppKey } from "./app-calls.js";
 import { playInstalled } from "./installed-frame.js";
-import { BOOT_PATH } from "./offline-frame.js";
 
 const app = { hubId: "hub", appId: "app", revision: "r1", databaseId: "db" };
 const ready = { type: "agex-host-ready", assets: 1 };
