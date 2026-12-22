@@ -4,19 +4,27 @@
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { z } from "zod";
+import { ESM, createPackages } from "./packages.js";
 
 const entry = import.meta.resolve("@agex-ts/world/worker");
 const origin = "https://run-ts.invalid";
 const policy = {
     page: "default-src 'none'; worker-src 'self'",
     // The world constructs an AsyncFunction from the prepared TS body.
-    worker: "default-src 'none'; script-src 'self' 'unsafe-eval'; worker-src 'none'; connect-src 'none'",
+    worker: "default-src 'none'; script-src 'self' 'unsafe-eval' https://esm.sh; worker-src 'none'; connect-src 'none'",
 };
 
-// No real listener. Only the bootstrap document and the installed worker
-// package's JS chunks can be loaded, including from dynamic imports.
-async function routeWorker(route) {
+// No real listener. Only the bootstrap document, the installed worker
+// package's JS chunks and npm packages can be loaded, including from
+// dynamic imports.
+async function routeWorker(route, packages) {
     const url = route.request().url();
+    if (url.startsWith(ESM + "/") && route.request().method() === "GET") {
+        const file = await packages(url).catch(() => null);
+        if (!file) return route.abort();
+        const { status, contentType, body } = file;
+        return route.fulfill({ status, contentType, body, headers: { "Access-Control-Allow-Origin": "*" } });
+    }
     if (url === origin + "/") {
         return route.fulfill({ contentType: "text/html", body: "<!doctype html>", headers: { "Content-Security-Policy": policy.page } });
     }
@@ -69,7 +77,7 @@ function boot(run) {
     };
 }
 
-function handle(browser) {
+function handle(browser, packages) {
     const messages = new Set();
     const errors = new Set();
     let stopped = false;
@@ -101,7 +109,7 @@ function handle(browser) {
             if (current === call) fail("Chromium worker stopped");
         };
         context.on("close", lost);
-        await context.route("**/*", routeWorker);
+        await context.route("**/*", (route) => routeWorker(route, packages).catch(() => {}));
         const page = await context.newPage();
         page.on("crash", lost);
         page.on("close", lost);
@@ -161,7 +169,8 @@ function handle(browser) {
     };
 }
 
-export function createChromiumRunner({ executablePath } = {}) {
+/** `packages` is for tests. */
+export function createChromiumRunner({ executablePath, packages = createPackages() } = {}) {
     let opening;
     let closed = false;
 
@@ -177,7 +186,7 @@ export function createChromiumRunner({ executablePath } = {}) {
         });
         const browser = await opening;
         if (closed) throw new Error("Chromium runner closed");
-        return handle(browser);
+        return handle(browser, packages);
     }
 
     return {

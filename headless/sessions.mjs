@@ -1,10 +1,12 @@
 // The same world, conversation format and turn events as Local Studio.
 // No DOM, Spoke lifetime or ambient Node execution.
-import { Wake, scheduleCommands } from "@agex-ts/world";
+import { Wake } from "@agex-ts/world";
 import { Agent, RunStream, ScriptedProvider, Session, readRuns } from "agex-ts";
 import { sessionSummary } from "../src/lib/hub/contract.js";
 import { metaOf, newName, PLANE, settleFork } from "../src/lib/store.js";
 import { snapshotBranch } from "../src/lib/snapshot.js";
+import { VARIABLES_KEY, variablesOf } from "../src/lib/variables.js";
+import { hubPrimer, hubProfile } from "./agent.mjs";
 
 const prefix = "studio/checkpoints/";
 const TITLE_LIMIT = 200;
@@ -302,44 +304,42 @@ class Chat {
     }
 }
 
-export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, browser, allowedSites = [], apps, approvals, background, trash }) {
+export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, browser, allowedSites = [], apps, appAgent, approvals, background, trash }) {
     if (typeof Session.prototype.recover !== "function") throw new Error("Session recovery requires agex-ts 0.15.2 or newer");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
-    const primer = background
-        ? "This Hub runs committed ws-at and ws-cron schedules even with no client connected. Use --help for syntax. A scheduled command may use ws-wake to leave a note or ws-sessions to delegate. Automatic turns and scheduled delegates share a limited allowance. Identify scheduled alerts as background reports."
-        : "";
-    const agentFor = model => new Agent({ model, settings: { maxTokens: 16000 }, primer, compaction });
-    // Keep an idle session for history, recovery and abandon even when
-    // the selected provider is gone. Only bindModel supplies live turns.
-    const agent = agentFor(modelFor ? new ScriptedProvider([]) : model);
     const chats = new Map();
     const opening = new Map();
     let closed = false;
 
     async function create(name) {
         if (name.includes(".") || !await store.exists(name)) throw new Error("No such session");
-        const ws = await store.open(name, { profile: {
-            // `ui.chart = spec`: shown in the reply
-            code: { worker, ui: true },
-            commands: background ? scheduleCommands({
-                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-                hold: background.hold,
-            }) : {},
-            hostObjects: apps ? { db: apps.dbHost(name) } : {},
-        } });
+        const profile = hubProfile({ worker, db: apps?.dbHost(name), hold: background?.hold });
+        const ws = await store.open(name, { profile });
         const calls = store.calls(name);
         try {
             ws.attachCalls(calls);
             await calls.reconcile();
             const sites = () => [...allowedSites, ...approvals.sites(name)];
-            const tools = browser ? [...browser.tools({ ws, allowedSites: sites }), approvals.tool(name)] : [];
+            // What an app under test reaches, as in its preview.
+            const reach = {
+                database: options => apps.testCopy(name, options),
+                task: (call, options) => appAgent.task(name, call, { ...options, prompt: false }),
+                model: (call, options) => appAgent.model(name, call, { ...options, prompt: false }),
+                variables: async () => variablesOf(await ws.plane(PLANE).get(VARIABLES_KEY)),
+            };
+            const tools = browser ? [...browser.tools({ ws, allowedSites: sites, reach }), approvals.tool(name)] : [];
             // agex sessions share the workspace, inbox and call table
             // between agents. Close only when the workspace is done.
             const options = {
                 inbox: ws.inbox(), tools, toolOptions: { vision: true, detach: false },
                 checkpoint: snapshot => chat.checkpoint(snapshot),
             };
+            const primer = hubPrimer(profile, tools);
+            const agentFor = model => new Agent({ model, settings: { maxTokens: 16000 }, primer, compaction });
+            // Keep an idle session for history, recovery and abandon even when
+            // the selected provider is gone. Only bindModel supplies live turns.
+            const agent = agentFor(modelFor ? new ScriptedProvider([]) : model);
             const bindModel = modelFor ? () => agentFor(modelFor(name, name)).session(ws, options) : null;
             const chat = new Chat(ws, agent.session(ws, options), calls, ledger, background, {
                 bindModel, modelReady: modelReady && (() => modelReady(name)),

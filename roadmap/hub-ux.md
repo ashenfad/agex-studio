@@ -171,17 +171,14 @@ previews use the origin's root page, which needs the network.
 
 ## What the agent can't do on the Hub yet
 
-The Hub's agent was set up on its own (`headless/sessions.mjs`), starting
-from little, and not from local Studio's (`profile.js`, `primer.js`,
-`session.svelte.js`). So it lacks whatever nobody has carried over. Local
-Studio still has all of it.
+Both agents are put together from one list, `src/lib/abilities.js`. Its
+test fails when an ability added to local Studio is neither given to the
+Hub nor listed in `HUB_LACKS`. The instructions and skills are shared
+too, and the Hub's agent is told what it lacks from that same list.
 
 | | Local Studio | Hub |
 | --- | --- | --- |
-| Charts, tables and cards from code (`ui`) | Yes | Yes, since December 2026 |
-| Told about Studio, apps and its tools | Primer and nine skills | A paragraph on schedules |
-| `test_app` | The app as the preview builds it, with `agex.db`, storage and the network | Local files only. No `agex`, no network, so an app that loads a library can't be checked |
-| npm packages in `run_ts` | From esm.sh | No |
+| Charts, `test_app`, npm packages, instructions | Yes | Yes, since December 2026 |
 | `web`, `media` (search, images, speech, music) | With an OpenRouter key | No |
 | `http`, `curl` | Yes | No |
 | `pdf` | Yes | No |
@@ -189,10 +186,12 @@ Studio still has all of it.
 | `agex.task` in its code | Yes | No. An app's own calls work |
 | Secrets and variables | `request_secret`, `set_variables` | No. An app still gets variables already set |
 | Delegates (`ws-sessions`, `ws-git`) | Yes | From schedules only |
-| Long calls go to the background | Yes | No |
-| Restore a database checkpoint | Asks the person | No |
 | Browser | Click, type, select, from code too | Open, read, scroll, screenshot |
-| Thinking level, models that take no images | From settings | Not set. Every model is taken to see images |
+
+These aren't on the list, since they aren't tools: long calls going to
+the background, restoring a database checkpoint, `test_app` with `live`,
+a thinking level, and models that take no images (every model is taken
+to see them).
 
 In the chat, a Hub session also lacks attachments, notes during a turn,
 deleting files, the context meter, voice calls, workspace file links and

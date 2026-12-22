@@ -27,7 +27,13 @@ self.onfetch = event => {
         event.respondWith(new Response(${JSON.stringify(appsPage)}, { headers: { "Content-Type": "text/html" } }));
 };`;
 
-const standIn = new Map([["/", appsPage], ["/installed/v1/", saving], ["/installed/v1/worker.js", worker]]);
+/** What it draws a page's screenshot with: here, a blank one. */
+const drawing = `export async function toCanvas(target) {
+    const { width, height } = target.getBoundingClientRect();
+    return Object.assign(document.createElement("canvas"), { width: Math.max(1, width), height: Math.max(1, height) });
+}`;
+
+const standIn = new Map([["/vendor/html-to-image.js", drawing], ["/", appsPage], ["/installed/v1/", saving], ["/installed/v1/worker.js", worker]]);
 
 /** Its file at `path`, for a Studio at `parent`, or null.
  *  @param {string} path @param {string} parent */
@@ -39,3 +45,10 @@ export async function appsFile(path, parent) {
     // The site takes apps from the Studios it knows.
     return body === null ? null : { contentType, body: body.replaceAll("http://localhost:5173", parent) };
 }
+
+/** Serve it to the Hub's own browser (`createManagedBrowser`'s
+ *  `serveApps`), whose test page is at Studio's address. */
+export const serveApps = (context) => context.route("https://apps.agex.studio/**", async (route) => {
+    const file = await appsFile(new URL(route.request().url()).pathname, "https://agex.studio");
+    return file ? route.fulfill(file) : route.fulfill({ status: 404, body: "" });
+});

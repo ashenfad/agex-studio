@@ -20,10 +20,6 @@ import { viewTool } from "./view-tool.js";
 import { primer } from "./primer.js";
 import { profileFor, toolOptionsNow } from "./profile.js";
 import { browserExtension } from "./browser-extension.svelte.js";
-import { requestSecretTool } from "./request-secret.js";
-import { requestSitesTool } from "./request-sites.js";
-import { browserTool } from "./browser-tool.js";
-import { setVariablesTool } from "./set-variables.js";
 import { appendPart } from "./live-parts.js";
 import { keepUnchanged } from "./runs.js";
 import { SessionClock, scheduleHold } from "./schedules.js";
@@ -33,7 +29,7 @@ import { getSettings, isConfigured } from "./settings.js";
 import { looking } from "./status.js";
 import { Gate, SessionBusy, turnLock, withoutTurns } from "./gate.js";
 import { PLANE, metaOf, openStore } from "./store.js";
-import { testAppTool } from "./test-app.js";
+import { agentTools, delegateTools } from "./agent-tools.js";
 import { generateTitle, personTurns, titleDue, transcriptText } from "./titles.js";
 import { errorText } from "./errors.js";
 import { NEEDS_PATH, parseNeeds } from "./app-needs.js";
@@ -143,16 +139,7 @@ function interactiveOptions(owner) {
 function runnerHost(owner) {
     return {
         agent: (opts) => owner.delegateAgent(opts),
-        // a delegate tests its own app, seeded with its top session's storage
-        tools: (ws) => [
-            testAppTool({ ws, name: ws.session.split(".")[0] ?? ws.session, delegate: true }),
-            // refused: a delegate says in its answer which key or sites it needs
-            requestSecretTool({ name: ws.session, delegate: true }),
-            // refused too: the variables are its top session's
-            setVariablesTool({ name: ws.session, delegate: true }),
-            // a delegate drives a site step by step in its top session's tabs
-            ...(browserExtension.status === "found" ? [requestSitesTool({ name: ws.session, delegate: true }), browserTool({ name: ws.session, delegate: true })] : []),
-        ],
+        tools: delegateTools,
         observe: (name) => owner.studio.opened(name),
         toolOptions: () => interactiveOptions(owner),
         // a delegate's run keeps the browser extension's port up, as a turn does
@@ -852,11 +839,7 @@ export class ChatSession {
             ...(this.inbox !== null && { inbox: this.inbox }),
             ...(helper !== null && { sessions: helper }),
             tools: [
-                testAppTool(this),
-                requestSecretTool(this),
-                setVariablesTool(this),
-                // the browser's tools only with the extension here to reach tabs through
-                ...(browserExtension.status === "found" ? [requestSitesTool(this), browserTool(this)] : []),
+                ...agentTools(this),
                 // what the person should hear and see, while they're on a call about this session
                 ...(this.#onCall() ? [sayTool(this, liveCall.name || "the voice"), viewTool(this)] : []),
             ],

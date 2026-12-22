@@ -6,6 +6,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { defineConfig, searchForWorkspaceRoot } from 'vite'
 import { build as buildExtension, zip } from './extension/build.mjs'
 import { EXTENSION_DOWNLOAD } from './extension/src/protocol.js'
+import { dataModule, ecosystemPackages, packageReadmes } from './scripts/ecosystem.mjs'
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'))
 const extension = JSON.parse(readFileSync('./extension/manifest.json', 'utf-8'))
@@ -79,54 +80,6 @@ function extensionDownload() {
   }
 }
 
-/** The packages the studio is built from, whose READMEs the
- *  agex-ecosystem skill carries. */
-const ECOSYSTEM = ['agex-ts', '@agex-ts/world', '@agex-ts/kvgit', '@agex-ts/termish', '@agex-ts/kvsql']
-
-/** `virtual:package-readmes`: the studio's README and each ecosystem
- *  package's, with its version, read from disk when the studio is
- *  built (a package's `exports` don't offer its README to an import). */
-function packageReadmes() {
-  const id = 'virtual:package-readmes'
-  return {
-    name: 'package-readmes',
-    resolveId: (source) => (source === id ? `\0${id}` : null),
-    load(loaded) {
-      if (loaded !== `\0${id}`) return null
-      const read = (dir) => ({
-        version: JSON.parse(readFileSync(resolve(dir, 'package.json'), 'utf-8')).version,
-        readme: readFileSync(resolve(dir, 'README.md'), 'utf-8'),
-      })
-      const out = { 'agex-studio': read('.') }
-      for (const name of ECOSYSTEM) out[name] = read(resolve('node_modules', name))
-      return `export default ${JSON.stringify(out)}`
-    },
-  }
-}
-
-/** `virtual:ecosystem-packages`: each ecosystem package's version and
- *  the subpaths its `exports` offer, read from disk when the studio is
- *  built, for the import map that gives an app these same versions. */
-function ecosystemPackages() {
-  const id = 'virtual:ecosystem-packages'
-  return {
-    name: 'ecosystem-packages',
-    resolveId: (source) => (source === id ? `\0${id}` : null),
-    load(loaded) {
-      if (loaded !== `\0${id}`) return null
-      const out = {}
-      for (const name of ECOSYSTEM) {
-        const { version, exports = {} } = JSON.parse(readFileSync(resolve('node_modules', name, 'package.json'), 'utf-8'))
-        const subpaths = Object.keys(exports)
-          .filter((key) => key !== '.' && key !== './package.json' && !key.includes('*'))
-          .map((key) => key.slice(2))
-        out[name] = { version, subpaths }
-      }
-      return `export default ${JSON.stringify(out)}`
-    },
-  }
-}
-
 /** The directory of the SQLite build kvsql runs, wherever kvsql's own
  *  dependencies are installed (outside this checkout, for a linked one). */
 function sqliteDir() {
@@ -135,7 +88,7 @@ function sqliteDir() {
 }
 
 export default defineConfig({
-  plugins: [svelte(), entryPoints(), extensionDownload(), packageReadmes(), ecosystemPackages()],
+  plugins: [svelte(), entryPoints(), extensionDownload(), dataModule('virtual:package-readmes', packageReadmes), dataModule('virtual:ecosystem-packages', ecosystemPackages)],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __EXTENSION_VERSION__: JSON.stringify(extension.version),

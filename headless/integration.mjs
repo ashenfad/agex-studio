@@ -1,13 +1,14 @@
 // Exercise the actual browser UI and worker against a displayless host.
 // No network service or paid provider is involved.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import { ScriptedProvider } from "agex-ts";
+import { serveApps } from "./apps/apps-page.mjs";
 import { createManagedBrowser } from "./browser/index.js";
 import { createChromiumRunner } from "./chromium/index.js";
 import { openHubStore } from "./store.mjs";
@@ -17,7 +18,14 @@ import { listenHub } from "./transport/server.mjs";
 const code = `
     await db.query("CREATE TABLE checks (id INTEGER PRIMARY KEY, name TEXT)")
     await db.query("INSERT INTO checks VALUES (1, 'Calendar')")
-    await fs.write("app/index.html", "<h1>Calendar</h1>")
+    await fs.write("app/index.html", \`<h1></h1><script type="module">
+        const kv = agex.kvStore();
+        await kv.set("seen", new Uint8Array([7]));
+        await agex.db.query("INSERT INTO checks VALUES (2, 'A test')");
+        const { rows } = await agex.db.query("SELECT count(*) AS n FROM checks");
+        document.querySelector("h1").textContent = "Calendar " + rows[0].n + " " + (await kv.get("seen"))[0] + " " + await getCacheValue("mood");
+    </script>\`)
+    await cache.set("mood", "sunny")
     return 42
 `;
 const tool = (name, args) => ({ tool_calls: [{ name, args }] });
@@ -25,7 +33,7 @@ const final = "Saved the calendar.";
 const steps = [
     tool("request_sites", { domains: ["example.org"], why: "Check the documentation" }),
     tool("run_ts", { code }),
-    tool("test_app", { actions: [{ read: "h1" }, { screenshot: true }] }),
+    tool("test_app", { actions: [{ waitUntil: "document.querySelector('h1').textContent" }, { read: "h1" }, { screenshot: true }] }),
     { text: final },
 ];
 const release = Promise.withResolvers();
@@ -40,7 +48,7 @@ const model = new ScriptedProvider(async () => {
 const root = await mkdtemp(join(tmpdir(), "studio-integration-"));
 const launch = { executablePath: process.env.CHROME };
 const runner = createChromiumRunner(launch);
-const browser = createManagedBrowser(launch);
+const browser = createManagedBrowser({ ...launch, serveApps });
 const vite = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
 let client, server, storage, runtime;
 try {
@@ -86,10 +94,13 @@ try {
     assert.deepEqual(results.map(p => p.name), ["request_sites", "run_ts", "test_app"]);
     for (const result of results) assert.ok(!result.isError, result.content);
     assert.match(results[1].content, /42/);
-    assert.match(results[2].content, /Calendar/);
-    assert.ok(results[2].images.length);
+    assert.match(results[2].content, /Calendar 2 7 sunny/);
+    assert.ok(results[2].images.length, results[2].content);
     const db = await runtime.apps.database("home");
     assert.equal((await db.query("SELECT name FROM checks")).rows[0].name, "Calendar");
+    // The test wrote to a copy, gone with it.
+    assert.equal((await db.query("SELECT count(*) AS n FROM checks")).rows[0].n, 1);
+    assert.deepEqual(await readdir(join(root, "hub", "databases", ".tests")), []);
     const reopened = await connect();
     await reopened.getByText(final, { exact: true }).waitFor();
     assert.equal(await reopened.locator("article").count(), 1);

@@ -17,6 +17,7 @@ import { cancelModel, cancelModels, relayModel } from "./app-model.js";
 import { answerFetch, cancelFetch, cancelFetches, relayFetch } from "./app-fetch.js";
 import { answerFromStandIns } from "./stand-ins.js";
 import { checkBag } from "./app-storage.js";
+import { LOAD_TIMEOUT_MS } from "./test-app-spec.js";
 
 // ---------------------------------------------------------------------------
 // Live preview iframe — module-level ref shared by callers
@@ -705,12 +706,6 @@ export function bootFailure(hostReady, ms, origin = TEST_APPS_ORIGIN) {
  *  page, not the app's dependencies: 10s tells "the iframe never came
  *  up" from "the app crashed during render" without waiting long. */
 const BRIDGE_READY_TIMEOUT_MS = 10000;
-
-/** How long the first action waits for the app's page to finish
- *  loading (its document's `load`: module scripts with their static
- *  imports, images, styles). A cold esm.sh import takes seconds, so
- *  this is generous; past it the actions run anyway, with a note. */
-export const LOAD_TIMEOUT_MS = 30_000;
 
 /** The idle gap after the page loaded, before the first action. Apps
  *  that defer state init through a `useEffect` (vs synchronous

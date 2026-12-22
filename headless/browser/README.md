@@ -43,16 +43,28 @@ hide that it is one. A read says when it met a CAPTCHA or bot check.
   calls. A tab unused for 15 minutes closes, as does one still hanging
   when its call runs out of time (a minute) or is stopped.
 
-`test_app` starts with a fresh context every call. It serves files from
-`app/` locally in memory. Use relative references to local assets, CSS
-and JS. Each reload keeps this call's local storage. The next call starts
-empty. There is no live preview, Studio bootloader, service access,
-`agex.db` or network access provided by this tool. Use trusted fixtures
-during M4. Browser request controls by themselves do not replace host
-network isolation for untrusted content. Neither tool exposes a Node
-binding to a page or shares the TypeScript worker's browser.
+`test_app` (`test-app.mjs`) is local Studio's own (`src/lib/test-app-run.js`),
+bundled with Vite on first use and run on a page here. The app loads in a
+frame at the apps origin, as in a preview, with the same import map,
+actions and stand-ins. Each call has a fresh context.
+
+- **The app is on the public internet**, through the same proxy, which
+  keeps it off this machine and its network.
+- **What it asks of Studio comes to `reach`:** its session's variables, a
+  copy of its database that's deleted after the call, and its agent calls
+  on the session's model, metered as in a preview. A test asks nobody, so
+  a call that would need the person's yes fails.
+- **Only the test's own page is answered.** Playwright's bindings are
+  visible to every frame, the app's too, so each call is checked against
+  the page's main frame and address.
+- **Not here:** `live`, the person's app storage, and keys.
+
+The page is served at `https://agex.studio/hub-test/`, since the apps
+origin takes apps only from a Studio it knows. Nothing reaches the real
+site. Neither tool exposes a Node binding to a site's page, or shares the
+TypeScript worker's browser.
 
 Run `pnpm exec vitest run headless/browser` to check policy and validation.
 Set `CHROME` to a Chromium executable for the rendering tests. They run
-real Chromium with an in-memory test app, HTTPS sites served on loopback
+real Chromium with in-memory test apps on a stand-in apps origin, HTTPS sites served on loopback
 (`openssl` makes their certificate), and a server no page may reach.
