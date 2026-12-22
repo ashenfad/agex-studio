@@ -54,6 +54,37 @@ describe("negotiating a Hub connection", () => {
         }
     });
 
+    it("takes files only in bounded parts, with plain names and sizes, from a device that can send them", () => {
+        const modern = negotiate("home", CAPABILITIES, { ...hello, supports: ["edits", "context"] });
+        expect(peer.capabilities).not.toContain("edits");
+        expect(peer.capabilities).not.toContain("context");
+        const part = { ...send, method: "uploadPart", args: ["u1", new Uint8Array(1024 * 1024)], requestId: undefined };
+        const add = { ...send, method: "importFiles", args: ["u1", [{ name: "a.csv", size: 0 }, { name: "../b", size: 9 }]] };
+        const remove = { ...send, method: "removeFile", args: ["uploads/a.csv"] };
+        const context = { ...send, method: "context", args: [], requestId: undefined };
+        for (const call of [part, add, remove, context]) expect(() => checkCall(peer, call)).toThrow("capability");
+        expect(checkCall(modern, part)).toEqual({ mutation: false });
+        expect(checkCall(modern, context)).toEqual({ mutation: false });
+        expect(checkCall(modern, add)).toEqual({ mutation: true });
+        expect(checkCall(modern, remove)).toEqual({ mutation: true });
+
+        for (const bytes of [new Uint8Array(0), new Uint8Array(1024 * 1024 + 1), "text", [1], null, { length: 1 }]) {
+            expect(() => checkCall(modern, { ...part, args: ["u1", bytes] })).toThrow("upload part");
+        }
+        const file = { name: "a", size: 1 };
+        for (const files of [null, [], {}, [null], ["a"], [{ name: "a" }], [{ ...file, path: "/etc" }], [{ ...file, name: 1 }],
+            [{ ...file, name: "a\0b" }], [{ ...file, name: "x".repeat(256) }], [{ ...file, size: -1 }], [{ ...file, size: 1.5 }], [{ ...file, size: "1" }],
+            [{ ...file, size: 50 * 1024 * 1024 }, file], Array(501).fill(file)]) {
+            expect(() => checkCall(modern, { ...add, args: ["u1", files] })).toThrow("Invalid upload");
+        }
+        for (const id of ["", " ", 1, null]) {
+            expect(() => checkCall(modern, { ...part, args: [id, new Uint8Array(1)] })).toThrow("upload ID");
+            expect(() => checkCall(modern, { ...add, args: [id, [file]] })).toThrow("upload ID");
+        }
+        for (const args of [[], [{}], ["a", "b"]]) expect(() => checkCall(modern, { ...remove, args })).toThrow("arguments");
+        for (const call of [add, remove]) expect(() => checkCall(modern, { ...call, requestId: undefined })).toThrow("mutation ID");
+    });
+
     it("keeps host lifecycle private and requires a stable mutation ID and plain inputs", () => {
         for (const method of ["constructor", "__proto__", "shutdown", "closeSession"]) {
             expect(() => checkCall(peer, { ...send, method })).toThrow("operation");

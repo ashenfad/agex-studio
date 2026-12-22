@@ -40,7 +40,7 @@
     {:else if g.kind === 'text'}
         <ReplyText session={view} {at} text={g.text} live={streaming && i === groups.length - 1} />
     {:else if g.kind === 'note' && g.from === 'principal'}
-        <div class="mine"><UserBubble {session} text={g.text} label="Sent mid-turn" /></div>
+        <div class="mine"><UserBubble session={view} text={g.text} label="Sent mid-turn" /></div>
     {:else if g.kind === 'note' && g.label === CALLS_LABEL && callEnd(g.text) !== null}
         <CallEndCard end={/** @type {import('./notes.js').CallEnd} */ (callEnd(g.text))} />
     {:else if g.kind === 'note'}

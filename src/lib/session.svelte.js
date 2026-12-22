@@ -15,7 +15,7 @@ import { DelegateAnswers } from "./delegate-answers.js";
 import { CollectingSessions, DELEGATE_TOOL_CALLS, WAKES, cancelRunning, delegationOptions, keepEvent, unreadOf } from "./delegates.js";
 import { StudioRunner, openings, turnSoFar } from "./delegation.svelte.js";
 import { buildModel, foldBudgetOf, thinkingOf } from "./model.js";
-import { attachmentsOf, sharesOf, wordsOf } from "./notes.js";
+import { gathered, wordsOf } from "./notes.js";
 import { lastReply, lastWords, notifyTurnEnded } from "./notify.js";
 import { heardByVoice, liveCall } from "./persona-bridge.js";
 import { sayTool } from "./persona-say.js";
@@ -23,7 +23,7 @@ import { viewTool } from "./view-tool.js";
 import { primer } from "./primer.js";
 import { profileFor, toolOptionsNow } from "./profile.js";
 import { browserExtension } from "./browser-extension.svelte.js";
-import { appendPart } from "./live-parts.js";
+import { appendPart, contextFrom } from "./live-parts.js";
 import { keepUnchanged } from "./runs.js";
 import { SessionClock, scheduleHold } from "./schedules.js";
 import { EVERYTHING } from "./session-view.js";
@@ -38,7 +38,7 @@ import { errorText } from "./errors.js";
 import { NEEDS_PATH, parseNeeds } from "./app-needs.js";
 import { VARIABLES_KEY, applyVariables, namesTaken, putLiveVariables, variablesOf } from "./variables.js";
 import { vault } from "./vault.svelte.js";
-import { writeFile } from "./ws-paths.js";
+import { importFiles } from "./ws-paths.js";
 import { sessionMedia } from "./image-compact.js";
 import { fullImages } from "./media-read.js";
 
@@ -196,6 +196,9 @@ export class ChatSession {
     /** Files attached to the next message: added under uploads/ already,
      *  named to the agent with it. @type {string[]} */
     attached = $state([]);
+    /** Attachments under way (read, fetched, or being added): the next
+     *  message waits for them, so it goes with every file it was given. */
+    attaching = $state(0);
     /** Tabs the person shared since their last message, named to the
      *  agent with the next one. @type {import("./notes.js").SharedTab[]} */
     sharedTabs = $state([]);
@@ -1179,15 +1182,9 @@ export class ChatSession {
      *  before what's written there: their words, the files they attached
      *  and the tabs they shared. @param {readonly string[]} texts */
     #backToComposer(texts) {
-        /** @type {string[]} */
-        const words = [];
-        for (const text of texts) {
-            const { paths, text: rest } = attachmentsOf(text);
-            const { shares, text: said } = sharesOf(rest);
-            if (said.trim() !== "") words.push(said);
-            this.attached = [...new Set([...this.attached, ...paths])];
-            this.sharedTabs = [...this.sharedTabs, ...shares.filter((s) => !this.sharedTabs.some((t) => t.tab === s.tab))];
-        }
+        const { words, paths, shares } = gathered(texts);
+        this.attached = [...new Set([...this.attached, ...paths])];
+        this.sharedTabs = [...this.sharedTabs, ...shares.filter((s) => !this.sharedTabs.some((t) => t.tab === s.tab))];
         if (this.draft.trim() !== "") words.push(this.draft);
         this.draft = words.join("\n\n");
     }
@@ -1224,12 +1221,7 @@ export class ChatSession {
         try {
             const ws = this.ws;
             if (ws === null) return [];
-            // a name is one path segment: no separators, and not . or ..
-            const paths = files.map((f) => `${ws.root}/uploads/${f.name.replace(/[/\\]/g, "_").replace(/^\.*$/, (dots) => `${dots}file`)}`);
-            await ws.exclusive(async () => {
-                for (const [i, f] of files.entries()) await writeFile(ws.files.fs, /** @type {string} */ (paths[i]), f.bytes);
-                await ws.autoCommit({ tool: "import", paths });
-            });
+            const paths = await importFiles(ws, files);
             this.redoHead = null;
             await this.refreshFiles();
             this.onMeta();
@@ -1695,6 +1687,7 @@ export class ChatSession {
     /** @param {TurnEvent} event */
     #apply(event) {
         const tool = appendPart(this.live, event);
+        this.context = contextFrom(event) ?? this.context;
         switch (event.kind) {
             case "ToolEnded":
                 // a call may have written the app; the preview looks again
@@ -1707,12 +1700,6 @@ export class ChatSession {
                 this.queued = this.queued.filter((q) => !gone.has(q.id));
                 break;
             }
-            case "Usage":
-                this.context = event.inputTokens;
-                break;
-            case "Compacted":
-                if (typeof event.tokensAfter === "number") this.context = event.tokensAfter;
-                break;
             case "RunEnded":
                 this.#lastStatus = event.status;
                 // a turn the person stopped isn't an error: its record says so

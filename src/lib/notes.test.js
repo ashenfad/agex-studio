@@ -1,6 +1,6 @@
 import { CALLS_LABEL, Inbox, Wake, renderNotes } from "@agex-ts/world";
 import { describe, expect, it } from "vitest";
-import { attachmentsOf, callEnd, notesIn, notesOf, openingNotes, sharesOf, withAttachments, withShares, wordsOf } from "./notes.js";
+import { asOne, attachmentsOf, callEnd, gathered, notesIn, notesOf, openingNotes, sharesOf, withAttachments, withShares, wordsOf } from "./notes.js";
 
 describe("attachments", () => {
     it("go first, for the agent, and come back off for the chat", () => {
@@ -17,6 +17,14 @@ describe("attachments", () => {
         const text = withAttachments("Merge these.\n[attached: no]", odd);
         expect(text.split("\n")[0]?.startsWith("[attached: [")).toBe(true);
         expect(attachmentsOf(text)).toEqual({ paths: odd, text: "Merge these.\n[attached: no]" });
+    });
+
+    it("of several messages go first when they're sent as one, once each", () => {
+        const tab = { tab: 3, title: "Inbox", url: "https://mail.test/", domain: "mail.test", acts: true };
+        const texts = ["Start here.", withAttachments("Then this.", ["/a", "/b"]), withAttachments(withShares("", [tab]), ["/b", "/c"])];
+        expect(gathered(texts)).toEqual({ words: ["Start here.", "Then this."], paths: ["/a", "/b", "/c"], shares: [tab] });
+        expect(asOne(texts)).toBe(withAttachments(withShares("Start here.\n\nThen this.", [tab]), ["/a", "/b", "/c"]));
+        expect(asOne(["One", "Two"])).toBe("One\n\nTwo");
     });
 });
 

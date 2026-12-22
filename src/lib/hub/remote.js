@@ -4,6 +4,7 @@ import { errorText } from "../errors.js";
 import { sendFailure } from "./contract.js";
 import { portChannels } from "./port-channels.js";
 import { LATER, VERSION, checkCall, negotiate } from "./protocol.js";
+import { uploadParts } from "./uploads.js";
 
 /** @typedef {import("./journal.js").Frame} Frame */
 /** @typedef {import("./contract.js").Observation} Observation */
@@ -332,6 +333,23 @@ export class RemoteHub {
     files(name) { return this.#call("files", name); }
     /** @param {string} name @param {string} path @returns {ReturnType<Workspace["readFile"]>} */
     readFile(name, path) { return this.#call("readFile", name, [path]); }
+    /** Add files under the session's uploads/, all at once when the last
+     * part is there. Their paths.
+     * @param {string} name @param {readonly { name: string, bytes: Uint8Array }[]} files @param {string} [id]
+     * @returns {ReturnType<Workspace["importFiles"]>} */
+    async importFiles(name, files, id = crypto.randomUUID()) {
+        const port = this.#port;
+        for (const part of uploadParts(files)) {
+            await this.#call("uploadPart", name, [id, part]);
+            // What was sent went with that connection.
+            if (port !== this.#port) throw new Error("Hub disconnected");
+        }
+        return this.#call("importFiles", name, [id, files.map((file) => ({ name: file.name, size: file.bytes.length }))], id);
+    }
+    /** @param {string} name @param {string} path @param {string} [id] @returns {ReturnType<Workspace["removeFile"]>} */
+    removeFile(name, path, id = crypto.randomUUID()) { return this.#call("removeFile", name, [path], id); }
+    /** @param {string} name @returns {Promise<import("./port-host.js").ContextReport>} */
+    context(name) { return this.#call("context", name); }
     /** @param {string} name @param {string} title @param {string} head @param {string} [id] @returns {ReturnType<Workspace["fork"]>} */
     fork(name, title, head, id = crypto.randomUUID()) { return this.#call("fork", name, [title, head], id); }
     /** @param {string} name @param {string} runId @param {string} head @param {string} [id] @returns {ReturnType<Workspace["undo"]>} */

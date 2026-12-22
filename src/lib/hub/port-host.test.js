@@ -8,8 +8,7 @@ it("loads the port host in plain Node without a browser or Svelte compiler", () 
     execFileSync(process.execPath, ["--input-type=module", "-e", "import './src/lib/hub/port-host.js'"]);
 });
 
-async function open(hub, options, capabilities) {
-    const chat = { ws: {} };
+async function open(hub, options, capabilities, chat = { ws: {} }) {
     const host = new PortHost({
         hub: {
             openSession: async (name) => ({ name }),
@@ -173,4 +172,71 @@ it("serves what goes on beside a turn, and only a session's own delegates", asyn
     await vi.waitFor(() => expect(seen.at(-1)).toMatchObject({ type: "ended", reply: "Three" }));
     leave();
     await vi.waitFor(() => expect(left).toHaveBeenCalledOnce());
+});
+
+it("adds files sent in parts only once all of them are there", async () => {
+    const chat = { ws: {}, importFiles: vi.fn(async (files) => files.map(({ name }) => "/workspace/uploads/" + name)) };
+    const ledger = new RequestLedger();
+    const remote = await open({}, { ledger }, undefined, chat);
+    const big = Uint8Array.from({ length: 2.5 * 1024 * 1024 }, (_, i) => i % 251);
+    const files = [{ name: "big.bin", bytes: big }, { name: "empty", bytes: new Uint8Array(0) }, { name: "a.txt", bytes: new Uint8Array([1, 2]) }];
+    await expect(remote.importFiles("chat", files, "u1")).resolves.toEqual(["/workspace/uploads/big.bin", "/workspace/uploads/empty", "/workspace/uploads/a.txt"]);
+    const [got] = chat.importFiles.mock.calls[0];
+    expect(got.map(({ name, bytes }) => [name, bytes.length])).toEqual([["big.bin", big.length], ["empty", 0], ["a.txt", 2]]);
+    expect(Buffer.compare(got[0].bytes, big)).toBe(0);
+    expect([...got[2].bytes]).toEqual([1, 2]);
+    // Asked again after a lost reply, it isn't added again.
+    await remote.importFiles("chat", files, "u1");
+    expect(chat.importFiles).toHaveBeenCalledOnce();
+    await expect(remote.importFiles("other", files)).rejects.toThrow("open the session");
+});
+
+it("drops an upload cut off with its connection", async () => {
+    const chat = { ws: {}, importFiles: vi.fn(async () => []) };
+    const host = new PortHost({ hub: { openSession: async (name) => ({ name }), watch: () => () => {} }, opened: () => chat, beingDeleted: () => false });
+    onTestFinished(() => host.close());
+    /** A peer that says what it likes. */
+    const connect = async () => {
+        const { port1, port2 } = new MessageChannel();
+        host.serve(port1);
+        const ask = (message) => new Promise((resolve) => {
+            port2.onmessage = ({ data }) => resolve(data);
+            port2.postMessage(message);
+        });
+        await ask({ type: "hello", version: 1, requires: ["sessions", "turns"], supports: ["edits"] });
+        const call = (method, args, requestId) => ask({ type: "call", id: crypto.randomUUID(), hubId: host.hubId, method, name: "chat", args, requestId });
+        await call("openSession", []);
+        return { call, port: port2 };
+    };
+    const first = await connect();
+    expect(await first.call("uploadPart", ["u1", new Uint8Array(4)])).toMatchObject({ type: "reply" });
+    first.port.postMessage({ type: "disconnect" });
+    const second = await connect();
+    expect(await second.call("importFiles", ["u1", [{ name: "a", size: 4 }]], "r1")).toMatchObject({ type: "failure", message: expect.stringContaining("incomplete") });
+    // Or one that says less than it sent.
+    await second.call("uploadPart", ["u2", new Uint8Array(4)]);
+    expect(await second.call("importFiles", ["u2", [{ name: "a", size: 3 }]], "r2")).toMatchObject({ type: "failure" });
+    expect(chat.importFiles).not.toHaveBeenCalled();
+});
+
+it("deletes only a file of the workspace's own", async () => {
+    const chat = { ws: {}, removeFile: vi.fn(async () => {}) };
+    const remote = await open({}, {}, undefined, chat);
+    for (const path of ["", "/etc/passwd", "../x", "uploads/../../x", "a//b", "a\\b", "a\0b", "./a"]) {
+        await expect(remote.removeFile("chat", path)).rejects.toThrow("workspace-relative");
+    }
+    for (const path of ["skills", "skills/scheduling/SKILL.md"]) await expect(remote.removeFile("chat", path)).rejects.toThrow("Skills");
+    expect(chat.removeFile).not.toHaveBeenCalled();
+    await remote.removeFile("chat", "uploads/a.txt", "r1");
+    await remote.removeFile("chat", "uploads/a.txt", "r1");
+    expect(chat.removeFile).toHaveBeenCalledExactlyOnceWith("uploads/a.txt");
+});
+
+it("says how full the context is only on a Hub that measures it", async () => {
+    const report = { tokens: 1200, budget: 150000, folds: 0 };
+    const old = await open({});
+    expect(old.capabilities).not.toContain("context");
+    await expect(old.context("chat")).rejects.toThrow("capability");
+    const remote = await open({ context: vi.fn(async () => report) });
+    await expect(remote.context("chat")).resolves.toEqual(report);
 });

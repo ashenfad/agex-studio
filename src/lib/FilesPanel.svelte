@@ -8,6 +8,7 @@
     import { errorText } from './errors.js'
     import { pickFromDrive } from './drive-import.js'
     import FileTree from './FileTree.svelte'
+    import { readFiles } from './read-files.js'
     import FileModal from './FileModal.svelte'
 
     /** @type {{ session: import('./session-view.js').SessionView }} */
@@ -51,7 +52,11 @@
     async function uploadChosen() {
         const chosen = [...(picker?.files ?? [])]
         if (picker) picker.value = ''
-        await add(await Promise.all(chosen.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))))
+        try {
+            await add(await readFiles(session, chosen))
+        } catch (e) {
+            added = errorText(e)
+        }
     }
 
     /** Ask for files from Google Drive. */

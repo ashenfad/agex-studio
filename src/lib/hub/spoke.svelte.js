@@ -1,5 +1,5 @@
 import { errorText } from "../errors.js";
-import { appendPart } from "../live-parts.js";
+import { appendPart, contextFrom } from "../live-parts.js";
 import { keepUnchanged } from "../runs.js";
 
 /**
@@ -26,6 +26,9 @@ export class Spoke {
     /** The notes this turn has given the agent, by id.
      *  @type {readonly string[]} */
     delivered = $state.raw([]);
+    /** How much the turn's latest request carried, in tokens, once it says.
+     *  @type {number | null} */
+    context = $state(null);
     /** Why a message can't go now: here, one always can. */
     hold = "";
 
@@ -87,12 +90,14 @@ export class Spoke {
         this.prompt = prompt;
         this.live = [];
         this.delivered = [];
+        this.context = null;
     }
 
     /** @param {import("./contract.js").TurnEvent} event */
     #apply(event) {
         if (event.kind === "RunStarted") this.#runId = event.runId;
         if (event.kind === "Delivered") this.delivered = [...this.delivered, ...event.notes.map((note) => note.id)];
+        this.context = contextFrom(event) ?? this.context;
         appendPart(this.live, event);
     }
 

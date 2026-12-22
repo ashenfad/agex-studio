@@ -3,11 +3,17 @@
 class Draft {
     #key;
     #text = $state("");
+    /** Files the next message names, already on the Hub.
+     *  @type {string[]} */
+    #attached = $state.raw([]);
 
     /** @param {string} key */
     constructor(key) {
         this.#key = key;
-        try { this.#text = sessionStorage.getItem(key) ?? ""; }
+        try {
+            this.#text = sessionStorage.getItem(key) ?? "";
+            this.#attached = JSON.parse(sessionStorage.getItem(key + "-files") ?? "[]");
+        }
         catch { /* In-memory drafts still work with storage disabled. */ }
     }
 
@@ -15,9 +21,21 @@ class Draft {
 
     set text(value) {
         this.#text = value;
+        this.#keep(this.#key, value);
+    }
+
+    get attached() { return this.#attached; }
+
+    set attached(paths) {
+        this.#attached = paths;
+        this.#keep(this.#key + "-files", paths.length ? JSON.stringify(paths) : "");
+    }
+
+    /** @param {string} key @param {string} value */
+    #keep(key, value) {
         try {
-            if (value) sessionStorage.setItem(this.#key, value);
-            else sessionStorage.removeItem(this.#key);
+            if (value) sessionStorage.setItem(key, value);
+            else sessionStorage.removeItem(key);
         } catch { /* Keep this tab's copy. */ }
     }
 }

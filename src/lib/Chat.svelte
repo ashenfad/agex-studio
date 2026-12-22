@@ -340,12 +340,12 @@
         {/if}
         {#each session.queued as q (q.id)}
             <div class="mine">
-                <UserBubble session={local} text={q.text} label={turn.busy ? 'Queued · reaches the agent with its next step' : 'Waiting · goes with your next message'} faded onWithdraw={session.offline ? undefined : () => void act(() => withdraw(q))} />
+                <UserBubble {session} text={q.text} label={turn.busy ? 'Queued · reaches the agent with its next step' : 'Waiting · goes with your next message'} faded onWithdraw={session.offline ? undefined : () => void act(() => withdraw(q))} />
             </div>
         {/each}
         {#each local?.pending ?? [] as p (p.id)}
             <div class="mine">
-                <UserBubble session={local} text={p.text} label={waitingFor(local?.holding ?? null)} faded />
+                <UserBubble {session} text={p.text} label={waitingFor(local?.holding ?? null)} faded />
             </div>
         {/each}
         {#if spoke?.problem}

@@ -1,4 +1,5 @@
 import { isKeyPick } from "../key-fields.js";
+import { isUpload, isUploadPart } from "./uploads.js";
 
 /**
  * A trusted test connection to one live Hub. Capabilities narrow the
@@ -6,11 +7,11 @@ import { isKeyPick } from "../key-fields.js";
  * peer. Never accept a port from an arbitrary page or app preview.
  */
 export const VERSION = 1;
-export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage", "apps", "activity", "config"]);
+export const CAPABILITIES = Object.freeze(["sessions", "turns", "files", "fork", "undo", "approvals", "schedules", "recovery", "background", "replicas", "models", "manage", "apps", "activity", "config", "edits", "context"]);
 
 /** Added since the first v1 Spokes, which reject a welcome naming any
  *  capability they don't know. Offered only to one that says it does. */
-export const LATER = Object.freeze(["models", "manage", "apps", "activity", "config"]);
+export const LATER = Object.freeze(["models", "manage", "apps", "activity", "config", "edits", "context"]);
 
 /** @param {unknown} value @returns {value is string} */
 export function identifier(value) {
@@ -106,6 +107,10 @@ const operations = {
     giveKey: ["config", 2, false],
     variables: ["config", 0, false],
     setVariables: ["config", 1, true],
+    uploadPart: ["edits", 2, false],
+    importFiles: ["edits", 2, true],
+    removeFile: ["edits", 1, true],
+    context: ["context", 0, false],
 };
 
 /** About the Hub rather than one session. */
@@ -139,11 +144,16 @@ export function checkCall(peer, call) {
     if ((method === "replicaRead" || method === "replicaCancel") && !identifier(args[0])) throw new Error("Invalid replica cursor");
     if (method === "appPort" && args[0] !== "" && !/^db-[a-f0-9]{16}$/.test(args[0])) throw new Error("Invalid database");
     if (["delegateRuns", "delegateFile", "watchDelegate"].includes(method) && !delegateOf(name, args[0])) throw new Error("Invalid delegate");
+    if ((method === "uploadPart" || method === "importFiles") && !identifier(args[0])) throw new Error("Invalid upload ID");
     if (method === "giveKey") {
         if (!identifier(args[0]) || !isKeyPick(args[1])) throw new Error("invalid choice of key");
     } else if (method === "setVariables") {
         if (args[0] === null || typeof args[0] !== "object" || Array.isArray(args[0])
             || !Object.values(args[0]).every((value) => value === null || typeof value === "string")) throw new Error("invalid variables");
+    } else if (method === "uploadPart") {
+        if (!isUploadPart(args[1])) throw new Error("Invalid upload part");
+    } else if (method === "importFiles") {
+        if (!isUpload(args[1])) throw new Error("Invalid upload");
     } else if (method === "emptyTrash") {
         if (!Array.isArray(args[0]) || !args[0].every(sessionName)) throw new Error("invalid session name");
     } else if (method === "watch") {

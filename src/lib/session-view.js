@@ -57,13 +57,14 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  * What only a Hub's session has: `view` follows its turns, `replica` says
  * its record is a copy to render passively, `configured` whether its
  * model can be used, `interruption` what a turn cut short means there,
+ * `refuses` why files can't be added to it, or empty, `foldBudget` and `folded` what its context meter reads against,
  * `app` what its app's preview runs on, `offline` why the Hub can't be asked for anything, or empty,
  * `doing` what each delegate at work is doing, `openDelegate` shows one, and `back` leaves a delegate's.
  * The rest of what goes on beside a turn (delegates, background calls, messages waiting) both have.
  *
  * @typedef {Pick<import("./session.svelte.js").ChatSession,
  *   "name" | "title" | "readonly" | "busy" | "folding" | "historyStamp" | "error" | "notice" |
- *   "draft" | "attached" | "sharedTabs" | "composerProblem" | "unsend" | "resume" | "abandon" |
+ *   "draft" | "attached" | "attaching" | "sharedTabs" | "composerProblem" | "unsend" | "resume" | "abandon" |
  *   "files" | "appStamp" | "refreshFiles" | "importFiles" | "readFile" | "readPart" | "removeFile" |
  *   "readSchedules" | "readDefinition" | "redoHead" | "redo" |
  *   "unread" | "background" | "queued" | "withdraw" | "stopCall"
@@ -79,6 +80,10 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  *   configured?: boolean,
  *   interruption?: string,
  *   offline?: string,
+ *   context?: number | null,
+ *   foldBudget?: number,
+ *   folded?: number,
+ *   refuses?(files: readonly { name: string, size: number }[]): string,
  *   app?(): import("./app-host.js").AppHost,
  *   controlSchedule(spec: ScheduleSpec, action: "pause" | "resume" | "run"): Promise<{ error?: string } | null | undefined>,
  * }} SessionView

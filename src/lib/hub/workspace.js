@@ -82,5 +82,14 @@ export function workspaceActions(studio) {
             if (typeof runId !== "string" || !runId) throw new Error("Missing run ID");
             return opened(name).undo(runId, (ws) => check(ws, expectedHead));
         },
+        /** Under uploads/, as local Studio adds them. Their paths.
+         * @param {string} name @param {{ name: string, bytes: Uint8Array }[]} files */
+        importFiles: async (name, files) => opened(name).importFiles(files),
+        /** One the files list shows. @param {string} name @param {string} path */
+        async removeFile(name, path) {
+            workspacePath(path);
+            if (path === "skills" || path.startsWith("skills/")) throw new Error("Skills are the Hub’s own and can’t be deleted.");
+            await opened(name).removeFile(path);
+        },
     };
 }

@@ -47,3 +47,10 @@ export function appendPart(parts, event) {
             break;
     }
 }
+
+/** How much the model's context holds, in tokens, when the event says.
+ *  @param {import("@agex-ts/world").TurnEvent} event */
+export function contextFrom(event) {
+    if (event.kind === "Usage") return event.inputTokens;
+    return event.kind === "Compacted" ? event.tokensAfter ?? null : null;
+}

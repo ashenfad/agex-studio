@@ -91,6 +91,36 @@ export function sharesOf(text) {
     return { shares, text: rest };
 }
 
+/**
+ * What several messages carry between them: each one's words, and the
+ * files and tabs they name, once each.
+ *
+ * @param {readonly string[]} texts
+ */
+export function gathered(texts) {
+    /** @type {string[]} */
+    const words = [];
+    /** @type {Set<string>} */
+    const paths = new Set();
+    /** @type {SharedTab[]} */
+    const shares = [];
+    for (const text of texts) {
+        const attached = attachmentsOf(text);
+        const shared = sharesOf(attached.text);
+        if (shared.text.trim() !== "") words.push(shared.text);
+        for (const path of attached.paths) paths.add(path);
+        shares.push(...shared.shares.filter((s) => !shares.some((t) => t.tab === s.tab)));
+    }
+    return { words, paths: [...paths], shares };
+}
+
+/** Several messages as one, which names its files and tabs first.
+ *  @param {readonly string[]} texts */
+export function asOne(texts) {
+    const { words, paths, shares } = gathered(texts);
+    return withAttachments(withShares(words.join("\n\n"), shares), paths);
+}
+
 /** What a message says, without the files or tabs it names; of one
  *  that came by voice, what the person said. @param {string} text */
 export function wordsOf(text) {

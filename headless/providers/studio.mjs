@@ -106,7 +106,14 @@ test("a second Studio sees a model switch and continues the same conversation", 
         };
 
         const [desktop, phone] = await Promise.all([open(1150), open(390)]);
+        const meter = page => page.getByRole("button", { name: /^Context: about [\d.]+k? tokens of 150k$/ });
+        assert.equal(await meter(desktop).count(), 0);
         await turn(desktop, "Remember this", "First answer");
+        await meter(desktop).click();
+        await desktop.getByText("Past 150k, earlier turns fold into a summary on their own.").waitFor();
+        assert.equal(await desktop.getByRole("button", { name: "Fold now" }).count(), 0);
+        if (process.env.SHOT) await desktop.screenshot({ path: join(process.env.SHOT, "meter.png") });
+        await meter(desktop).click();
         await usesModel(desktop, "compatible:local");
         const dialog = settings(desktop);
         await dialog.getByLabel("Provider").selectOption("meridian");
@@ -136,6 +143,7 @@ test("a second Studio sees a model switch and continues the same conversation", 
         assert.equal((await exit)[0], 0);
         await desktop.getByRole("button", { name: "Settings", exact: true }).click();
         await dialog.getByText("Reconnect to change it", { exact: false }).waitFor();
+        assert.equal(await meter(desktop).count(), 0);
         await desktop.getByText("Second answer", { exact: true }).waitFor();
         await writeFile(join(directory, ".env"),
             "HUB_MODEL=compatible:local\nCOMPATIBLE_BASE_URL=" + first.url + "/v1");

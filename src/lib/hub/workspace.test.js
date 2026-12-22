@@ -118,3 +118,25 @@ it("refuses mutations while another tab holds the turn lock", async () => {
         await expect(actions.fork("one", "Child", head)).rejects.toBeInstanceOf(SessionBusy);
     });
 });
+
+it("adds files under uploads by local Studio's rules, all of them or none, and deletes one", async () => {
+    const file = (name, text = name) => ({ name, bytes: new TextEncoder().encode(text) });
+    expect(await actions.importFiles("one", [file("a.txt"), file("../b/c.txt"), file("..")])).toEqual([
+        "/workspace/uploads/a.txt", "/workspace/uploads/.._b_c.txt", "/workspace/uploads/..file",
+    ]);
+    // One of the same name is replaced.
+    await actions.importFiles("one", [file("a.txt", "newer")]);
+    expect(new TextDecoder().decode(await actions.readFile("one", "uploads/a.txt"))).toBe("newer");
+    // A folder in the way of the second: the first isn't left behind.
+    await chat.ws.files.write("uploads/taken/x", "1");
+    const head = await actions.head("one");
+    await expect(actions.importFiles("one", [file("first"), file("taken")])).rejects.toThrow();
+    expect(chat.ws.uncommitted).toBe(false);
+    expect(await actions.head("one")).toBe(head);
+    expect(await actions.files("one")).not.toContain("uploads/first");
+
+    await actions.removeFile("one", "uploads/a.txt");
+    expect(await actions.files("one")).not.toContain("uploads/a.txt");
+    await expect(actions.removeFile("one", "uploads")).rejects.toThrow();
+    await expect(actions.removeFile("one", "../etc")).rejects.toThrow(/workspace-relative/);
+});

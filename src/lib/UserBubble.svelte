@@ -11,7 +11,7 @@
     import { attachmentsOf, sharesOf } from './notes.js'
     import { voiceLines } from './persona-bridge.js'
 
-    /** @type {{ session: import('./session.svelte.js').ChatSession | null, text: string, label?: string, faded?: boolean, onWithdraw?: () => void }} */
+    /** @type {{ session: import('./session-view.js').SessionView, text: string, label?: string, faded?: boolean, onWithdraw?: () => void }} */
     let { session, text, label = '', faded = false, onWithdraw } = $props()
 
     const attachedTo = $derived(attachmentsOf(text))
@@ -55,11 +55,7 @@
                 <span class="chip tab" title="{s.url} · {s.acts ? 'its agent can use this page' : 'read only'} while it stays on {s.domain}">tab: {s.title || s.domain}{s.acts ? '' : ' · read only'}</span>
             {/each}
             {#each parts.paths as p (p)}
-                {#if session}
-                    <button class="chip" title={p} onclick={() => (opened = inWorkspace(p))}>{p.split('/').at(-1)}</button>
-                {:else}
-                    <span class="chip" title={p}>{p.split('/').at(-1)}</span>
-                {/if}
+                <button class="chip" title={p} onclick={() => (opened = inWorkspace(p))}>{p.split('/').at(-1)}</button>
             {/each}
         </div>
     {/if}
@@ -72,7 +68,7 @@
     {:else if parts.text.trim() !== ''}<div class="text">{parts.text}</div>{/if}
 </div>
 
-{#if session && opened !== null}
+{#if opened !== null}
     <FileModal {session} path={opened} onClose={() => (opened = null)} />
 {/if}
 
