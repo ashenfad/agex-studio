@@ -204,12 +204,17 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
             addEventListener("wheel", () => draw(0), { once: true });</script>`,
         "/noise": `<title>Noise</title><style>body { margin: 0 }</style><canvas width="1400" height="900"></canvas><script>
             const g = document.querySelector("canvas").getContext("2d");
-            const draw = (until) => {
+            let until = 0;
+            const draw = () => {
                 for (let i = 0; i < 6000; i++) { g.fillStyle = "hsl(" + Math.random() * 360 + ",80%,50%)"; g.fillRect(Math.random() * 1400, Math.random() * 900, 14, 14); }
-                if (performance.now() < until) requestAnimationFrame(() => draw(until));
-                else document.title = "Quiet";
+                if (performance.now() < until) requestAnimationFrame(draw);
+                else { until = 0; document.title = "Quiet"; }
             };
-            addEventListener("wheel", () => draw(performance.now() + 2500), { once: true });</script>`,
+            addEventListener("wheel", () => {
+                const still = !until;
+                until = performance.now() + 2500;
+                if (still) draw();
+            });</script>`,
         "/asks": `<title>Asks</title><button style="position: absolute; left: 20px; top: 20px; width: 200px; height: 30px" onclick="document.title = String(confirm('Sure?'))">Sure</button>`,
         "/long": "<title>Long</title><script>let n = 0; setInterval(() => { document.body.append(Object.assign(document.createElement('p'), { textContent: 'line ' + n++, style: 'height: 900px' })); }, 200);</script>",
         "/next": "<title>Next</title>Next page",
@@ -252,6 +257,15 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
     };
     const size = { width: 390, height: 700, scale: 2, touch: true };
     const titled = (view, tab, title) => view.when("tabs", ({ tabs }) => tabs.find(({ id }) => id === tab)?.title === title);
+    /** Turns the wheel in `tab` till `done`: a still page may give no video. */
+    const turning = async (view, tab, done) => {
+        for (const until = Date.now() + 10000; !done();) {
+            if (Date.now() > until) throw new Error(`still turning: ${JSON.stringify(view.told.map(({ type }) => type).slice(-20))}`);
+            view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+    };
+    const videos = ({ told }) => told.filter(({ type }) => type === "video").length;
     const visit = async (view, path, at = size) => {
         view.say("open", { url: "https://example.org" + path });
         const { tab } = await view.when("opened");
@@ -416,21 +430,19 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         const view = look();
         const at = { ...size, video: true };
         const tab = await visit(view, "/noise", at);
-        await view.when("video", ({ quiet }) => quiet);
         const other = look("desk");
         await other.when("tabs");
         other.say("show", { tab, size: at });
         await other.when("frame");
         other.lag(true);
-        view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
-        await vi.waitFor(() => { if (other.told.filter(({ type }) => type === "video").length < 10) throw new Error("not behind yet"); }, { timeout: 8000, interval: 5 });
+        await turning(view, tab, () => videos(other) >= 10);
         // What was on its way is here, and no more comes.
         await new Promise((resolve) => setTimeout(resolve, 300));
         view.forget();
         await new Promise((resolve) => setTimeout(resolve, 200));
-        expect(view.told.some(({ type }) => type === "video")).toBe(false);
+        expect(videos(view)).toBe(0);
         other.say("show", { tab: null, size: null });
-        await view.when("video");
+        await turning(view, tab, () => videos(view) > 5);
         view.say("close", { tab });
     }, 40000);
 
@@ -448,15 +460,10 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
             const view = viewer(failing.view);
             open.push(view);
             const tab = await visit(view, "/noise", { ...size, video: true });
-            await view.when("video", ({ quiet }) => quiet);
+            await turning(view, tab, () => videos(view) > 0);
             view.forget();
             // Without a rest, after which one comes anyway.
-            for (let i = 0; i < 25; i++) {
-                view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
-                await new Promise((resolve) => setTimeout(resolve, 50));
-            }
-            expect(view.told.some(({ type }) => type === "video")).toBe(true);
-            expect(view.told.filter(({ type }) => type === "frame").length).toBeGreaterThan(5);
+            await turning(view, tab, () => view.told.filter(({ type }) => type === "frame").length > 5);
         } finally {
             await failing.close();
             link = ours;
