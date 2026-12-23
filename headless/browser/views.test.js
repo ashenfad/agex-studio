@@ -178,7 +178,7 @@ describe("an agent's tab in the owner's hands", () => {
 
 /** Now and then a page changes a little, as with a caret's blink, till its
  *  wheel is turned: one that's still may give nothing to film. */
-const BLINKS = `<i style="position: fixed; width: 4px; height: 4px; background: red"></i><script>
+const BLINKS = `<i style="position: fixed; left: 0; top: 0; width: 4px; height: 4px; background: red"></i><script>
     const dot = document.querySelector("i"), blink = setInterval(() => { dot.style.opacity = 1 - (dot.style.opacity || 1); }, 700);
     addEventListener("wheel", () => clearInterval(blink), { once: true });</script>`;
 
@@ -221,6 +221,7 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
                 until = performance.now() + 2500;
                 if (still) draw();
             });</script>`,
+        "/blinks": `<title>Blinks</title>${BLINKS}`,
         "/asks": `<title>Asks</title><button style="position: absolute; left: 20px; top: 20px; width: 200px; height: 30px" onclick="document.title = String(confirm('Sure?'))">Sure</button>`,
         "/long": "<title>Long</title><script>let n = 0; setInterval(() => { document.body.append(Object.assign(document.createElement('p'), { textContent: 'line ' + n++, style: 'height: 900px' })); }, 200);</script>",
         "/next": "<title>Next</title>Next page",
@@ -420,8 +421,7 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
     it("keeps video to its bitrate, whatever is drawn", async () => {
         const view = look();
         const tab = await visit(view, "/noise", { width: 1400, height: 900, scale: 1, touch: false, video: true });
-        // On Linux a tab nobody has touched can go undrawn, so not from rest.
-        await turning(view, tab, () => videos(view) > 0);
+        await view.when("video", ({ quiet }) => quiet);
         view.forget();
         const began = performance.now();
         view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
@@ -505,6 +505,33 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         // it was the owner's all along
         view.say("show", { tab, size });
         await titled(view, tab, "Welcome you");
+    }, 40000);
+
+    it("goes on showing a page nobody touches as it changes, turned back to while an agent works in it too", async () => {
+        const browser = hub.tools({ ws: { session: "home" }, allowedSites: () => [], asks: new SiteApprovals() })[1];
+        const view = look();
+        const at = { ...size, video: true };
+        const pictures = (tab) => view.told.filter((message) => message.type === "frame" && message.tab === tab).length;
+        const blinking = async (tab) => {
+            await view.when("frame", (frame) => frame.tab === tab);
+            // Past those it begins with.
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            view.forget();
+            await vi.waitFor(() => expect(pictures(tab)).toBeGreaterThan(1), { timeout: 5000 });
+        };
+        const tab = await visit(view, "/blinks", at);
+        await blinking(tab);
+        view.forget();
+        const other = await visit(view, "/blinks", at);
+        expect(other).not.toBe(tab);
+        // On Linux, one hidden when the debugger comes back to it isn't drawn till it's woken.
+        view.say("share", { tab, session: "home", acts: false });
+        await view.when("shared");
+        expect((await browser.call({ tab, actions: [{ read: true }] })).isError).toBe(false);
+        view.forget();
+        view.say("show", { tab, size: at });
+        await blinking(tab);
+        for (const each of [tab, other]) view.say("close", { tab: each });
     }, 40000);
 
     /** An agent's tab on `path`, and its tool. */
