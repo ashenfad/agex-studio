@@ -5,6 +5,8 @@ import { chromium } from "playwright";
 // data-channel implementation is served, from disk. No Node bindings,
 // user pages, profile, Hub environment, trust store or GitHub credentials.
 const origin = "https://rtc.invalid";
+/** Packets in one crossing to the page at most. */
+const BATCH = 32;
 const modulePath = fileURLToPath(new URL("../../src/lib/hub/pairing/rtc.js", import.meta.url));
 
 /** @typedef {Awaited<ReturnType<typeof createResponder>>} Responder */
@@ -24,6 +26,69 @@ async function routePeer(route) {
         default:
             return route.abort();
     }
+}
+
+/**
+ * The link's packets, to and from the page that has the channel. Each
+ * crossing takes about as long whatever it carries, so all that wait go in
+ * one, and all that have come are fetched in one.
+ *
+ * @param {import("playwright").Page} page @param {() => boolean} over @param {() => void} close
+ * @returns {Pick<Link, "send" | "receive">}
+ */
+function batches(page, over, close) {
+    /** @type {string[]} */
+    let going = [];
+    /** The latest batch's crossing, and the one before's, which it waits for. */
+    let crossing = Promise.resolve();
+    let before = crossing;
+    let waiting = false;
+    /** @type {Uint8Array[]} */
+    let come = [];
+
+    const cross = async () => {
+        const packets = going;
+        going = [];
+        waiting = false;
+        await page.evaluate(async (packets) => {
+            for (const packet of packets) await window.link.send(Uint8Array.fromBase64(packet));
+        }, packets);
+    };
+    return {
+        async send(data) {
+            try {
+                if (over() || !(data instanceof Uint8Array) || data.byteLength > 16384) throw new Error();
+                going.push(Buffer.from(data).toString("base64"));
+                if (!waiting) {
+                    waiting = true;
+                    before = crossing;
+                    crossing = before.then(cross);
+                    crossing.catch(close);
+                }
+                // One batch fills while another crosses.
+                if (going.length >= BATCH) await before;
+            } catch {
+                close();
+                throw new Error("WebRTC send failed");
+            }
+        },
+        async receive() {
+            try {
+                if (over()) throw new Error();
+                if (!come.length) {
+                    const packets = await page.evaluate(async () => {
+                        const all = [await window.link.receive(), ...window.link.received()];
+                        return all.map((packet) => packet.toBase64());
+                    });
+                    come = packets.map((packet) => new Uint8Array(Buffer.from(packet, "base64")));
+                }
+                return /** @type {Uint8Array} */ (come.shift());
+            } catch {
+                close();
+                throw new Error("WebRTC receive failed");
+            }
+        },
+    };
 }
 
 /** @param {import("playwright").BrowserContext} context @param {string} offer @param {PeerOptions} options */
@@ -58,32 +123,7 @@ async function answerInContext(context, offer, { stun, signal }) {
             try {
                 await page.evaluate(async () => { window.link = await window.peer.connect(); });
                 void page.evaluate(() => window.link.closed).then(close, close);
-                return {
-                    close, closed: ended.promise,
-                    async send(data) {
-                        try {
-                            if (done || !(data instanceof Uint8Array) || data.byteLength > 16384) throw new Error();
-                            const payload = Buffer.from(data).toString("base64");
-                            await page.evaluate(encoded => window.link.send(
-                                Uint8Array.from(atob(encoded), c => c.charCodeAt(0)),
-                            ), payload);
-                        } catch {
-                            close();
-                            throw new Error("WebRTC send failed");
-                        }
-                    },
-                    async receive() {
-                        try {
-                            if (done) throw new Error();
-                            const encoded = await page.evaluate(async () =>
-                                btoa(String.fromCharCode(...await window.link.receive())));
-                            return new Uint8Array(Buffer.from(encoded, "base64"));
-                        } catch {
-                            close();
-                            throw new Error("WebRTC receive failed");
-                        }
-                    },
-                };
+                return { close, closed: ended.promise, ...batches(page, () => done, close) };
             } catch {
                 close();
                 throw new Error("No direct WebRTC connection");

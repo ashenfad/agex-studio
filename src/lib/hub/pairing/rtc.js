@@ -7,7 +7,7 @@ const WINDOW = 32;
 /**
  * @typedef {{ stun: string[], signal: AbortSignal }} PeerOptions
  * @typedef {{ send(data: Uint8Array): Promise<void>, receive(): Promise<Uint8Array>,
- *   close(): void, closed: Promise<void> }} Link
+ *   received(): Uint8Array[], close(): void, closed: Promise<void> }} Link
  */
 
 /** @param {string} sdp */
@@ -88,6 +88,12 @@ function packets(channel, close, closed) {
                 close();
                 throw error;
             }
+        },
+        /** Those that have come already. */
+        received() {
+            const all = incoming.splice(0);
+            if (channel.readyState === "open") for (const _ of all) channel.send("ack");
+            return all;
         },
         async receive() {
             try {
