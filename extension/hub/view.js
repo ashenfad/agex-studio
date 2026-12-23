@@ -53,7 +53,7 @@ const views = new Map();
  *  come close together began, the latest at `last`. `turning`: turns of the wheel and
  *  moves of fingers it hasn't said it has had.
  *  @typedef {{ ready: Promise<unknown>, shape: string, picture?: { data: string, width: number, height: number }, ack?: number, late?: ReturnType<typeof setTimeout>,
- *    light?: boolean, held?: boolean, still?: ReturnType<typeof setTimeout>, since?: number, last?: number, turning: Set<Promise<unknown>>, film?: { run: number, started: boolean } }} Cast
+ *    light?: boolean, held?: boolean, still?: ReturnType<typeof setTimeout>, since?: number, last?: number, turning: Set<Promise<unknown>>, film?: { run: number, started: boolean, late?: ReturnType<typeof setTimeout> } }} Cast
  *  @type {Map<number, Cast>} */
 const casts = new Map();
 /** A dialog a page has open, for whoever is using it.
@@ -212,9 +212,15 @@ function filmed({ type, tab, run, error, ...piece }) {
         delete cast.film;
         if (cast.light) refilm(tab, cast, true);
     } else if (type === "started") {
-        cast.film.started = true;
+        const { film } = cast;
+        film.started = true;
+        // A page that's still may give nothing to film until it moves.
+        film.late = setTimeout(() => {
+            if (casts.get(tab)?.film === film) void wake(tab).catch(() => {});
+        }, DRAWN_MS);
         if (cast.light) refilm(tab, cast, true);
     } else {
+        clearTimeout(cast.film.late);
         const size = /** @type {Size} */ (JSON.parse(cast.shape));
         for (const [id, view] of lookers(tab)) {
             view.going++;
@@ -240,7 +246,11 @@ function refilm(tab, cast, light) {
     const size = JSON.parse(cast.shape || "null");
     const by = size ? Math.sqrt(LIGHT / (size.width * size.height)) / size.scale : 1;
     const film = cast.film?.started === true;
-    if (light && by >= 1 && !film) return;
+    if (light && by >= 1 && !film) {
+        if (!cast.light) return;
+        // Its video failed while the page moved: no pictures were coming.
+        light = false;
+    }
     if (film) direct(tab, { type: "on", on: light });
     cast.light = light;
     cast.held = false;
@@ -305,7 +315,11 @@ function look(tab) {
  *  none waited for: a page that hangs can't hold it up, nor can another
  *  look at the tab come between. @param {number} tab */
 function leave(tab) {
-    if (lookers(tab).length) return void draw(tab).catch(() => {});
+    if (lookers(tab).length) {
+        // It may be the one the others' video waited for.
+        makeRoom(tab);
+        return void draw(tab).catch(() => {});
+    }
     if (!casts.delete(tab)) return;
     direct(tab, { type: "stop" });
     dragged.delete(tab);
