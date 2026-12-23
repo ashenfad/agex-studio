@@ -420,7 +420,8 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
     it("keeps video to its bitrate, whatever is drawn", async () => {
         const view = look();
         const tab = await visit(view, "/noise", { width: 1400, height: 900, scale: 1, touch: false, video: true });
-        await view.when("video", ({ quiet }) => quiet);
+        // On Linux a tab nobody has touched can go undrawn, so not from rest.
+        await turning(view, tab, () => videos(view) > 0);
         view.forget();
         const began = performance.now();
         view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
