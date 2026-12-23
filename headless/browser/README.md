@@ -101,11 +101,14 @@ tab (`src/lib/hub/HubBrowser.svelte`), over a port of the device's own
 the owner does.
 
 - **A tab comes as pictures** (`Page.startScreencast`), sent only when the
-  page changes. A view has three at most on their way, so a slow
+  page changes. A view has two at most on their way, so a slow
   connection skips some instead of falling behind.
+- **A large page is drawn small while it moves,** and sharp once it has
+  held still for a quarter of a second. A phone's is always sharp.
 - **Moves that wait are merged** into the latest, and turns of the wheel
   added up, so a page slower than the pointer doesn't go on after it has
-  stopped. Clicks and keys keep their place.
+  stopped. Clicks and keys keep their place, after the scrolling before
+  them.
 - **A tab in use has the device's size,** with touch on a phone. One only
   watched keeps its window's, and is drawn smaller.
 - **The owner's own tabs are theirs.** They open only https pages, through

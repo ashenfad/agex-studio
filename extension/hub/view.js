@@ -15,8 +15,21 @@ import { DRAWN_MS, inWorld, isWorking, keep, onRested, send, unkeep, wake } from
 import { choose, focused, reveal, selectAt, selected } from "./look.js";
 
 /** Pictures on their way to a view before it says it has the first. */
-const WINDOW = 3;
+const WINDOW = 2;
 const QUALITY = 70;
+const LIGHT_QUALITY = 50;
+/** The most pixels in a picture of a page that's moving: one of a large
+ *  window at a sharp screen's scale takes so long to make, send and draw
+ *  that what's seen trails the pointer. A phone's is smaller than this. */
+const LIGHT = 1_600_000;
+/** How long a page holds still before it's shown sharp again. */
+const STILL_MS = 250;
+/** Pictures that come this close together, and this many, are a page moving. */
+const MOVING_MS = 150;
+const MOVING = 4;
+/** Turns of the wheel in a page at once. It says it has had one only two
+ *  frames later, and each would otherwise wait for that. */
+const TURNS = 3;
 /** What a page may be given to be focused before it's asked what is. */
 const FOCUS_MS = 120;
 /** How long a page may take over something before what's next goes ahead:
@@ -33,8 +46,12 @@ const HUNG_MS = 5_000;
 const views = new Map();
 /** Each tab looked at: when the debugger is on it, the size it's drawn at,
  *  its last picture, whether the browser waits to hear it was taken, and
- *  what wakes the tab if no picture comes.
- *  @typedef {{ ready: Promise<unknown>, shape: string, picture?: { data: string, width: number, height: number }, ack?: number, late?: ReturnType<typeof setTimeout> }} Cast
+ *  what wakes the tab if no picture comes. `light`: its pictures are
+ *  small ones now, till it has been `still`. `run`: how many have come
+ *  close together, the latest at `last`. `turning`: turns of the wheel it
+ *  hasn't said it has had.
+ *  @typedef {{ ready: Promise<unknown>, shape: string, picture?: { data: string, width: number, height: number }, ack?: number, late?: ReturnType<typeof setTimeout>,
+ *    light?: boolean, still?: ReturnType<typeof setTimeout>, run?: number, last?: number, turning: Set<Promise<unknown>> }} Cast
  *  @type {Map<number, Cast>} */
 const casts = new Map();
 /** A dialog a page has open, for whoever is using it.
@@ -116,6 +133,7 @@ async function draw(tab) {
     const shrunk = size && cast.shape && size.height < (JSON.parse(cast.shape)?.height ?? 0);
     cast.shape = shape;
     delete cast.ack;
+    settle(cast);
     clearTimeout(cast.late);
     cast.late = setTimeout(() => {
         if (casts.get(tab) === cast) void wake(tab).catch(() => {});
@@ -127,10 +145,7 @@ async function draw(tab) {
             size ? send(tab, "Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: size.touch })
                 : send(tab, "Emulation.clearDeviceMetricsOverride"),
             send(tab, "Emulation.setTouchEmulationEnabled", { enabled: !!size?.touch, maxTouchPoints: size?.touch ? 5 : 1 }),
-            send(tab, "Page.startScreencast", {
-                format: "jpeg", quality: QUALITY, everyNthFrame: 1,
-                maxWidth: size ? Math.round(size.width * size.scale) : 1600, maxHeight: size ? Math.round(size.height * size.scale) : 1600,
-            }),
+            film(tab, size),
         ]);
     } catch (error) {
         if (cast.shape === shape) cast.shape = "";
@@ -139,13 +154,51 @@ async function draw(tab) {
     if (shrunk) void inWorld(tab, reveal, []).catch(() => {});
 }
 
+/** @param {number} tab @param {Size | null} size @param {number} [by] how much smaller than sharp */
+const film = (tab, size, by = 1) => send(tab, "Page.startScreencast", {
+    format: "jpeg", quality: by < 1 ? LIGHT_QUALITY : QUALITY, everyNthFrame: 1,
+    maxWidth: size ? Math.round(size.width * size.scale * by) : 1600, maxHeight: size ? Math.round(size.height * size.scale * by) : 1600,
+});
+
+/** Pictures of `tab` small, or sharp again. @param {number} tab @param {Cast} cast @param {boolean} light */
+function refilm(tab, cast, light) {
+    /** @type {Size | null} */
+    const size = JSON.parse(cast.shape || "null");
+    const by = size ? Math.sqrt(LIGHT / (size.width * size.height)) / size.scale : 1;
+    if (by >= 1) return;
+    cast.light = light;
+    cast.run = 0;
+    delete cast.ack;
+    void send(tab, "Page.stopScreencast").catch(() => {});
+    void film(tab, size, light ? by : 1).catch(() => {});
+}
+
+/** `tab` moves, or is about to: small pictures until it has held still. @param {number} tab */
+function stir(tab) {
+    const cast = casts.get(tab);
+    if (!cast) return;
+    if (!cast.light) refilm(tab, cast, true);
+    if (!cast.light) return;
+    clearTimeout(cast.still);
+    cast.still = setTimeout(() => {
+        if (casts.get(tab) === cast && cast.light) refilm(tab, cast, false);
+    }, STILL_MS);
+}
+
+/** @param {Cast} cast */
+function settle(cast) {
+    clearTimeout(cast.still);
+    cast.light = false;
+    cast.run = 0;
+}
+
 /** The debugger on `tab`, for whoever looks at it. @param {number} tab */
 function look(tab) {
     const before = casts.get(tab);
     if (before) return before.ready;
     /** @type {Cast} */
     const cast = {
-        shape: "",
+        shape: "", turning: new Set(),
         ready: keep(tab).then(() => Promise.all([
             // A file or a drag would otherwise open a window of the system's.
             send(tab, "Page.setInterceptFileChooserDialog", { enabled: true }).catch(() => {}),
@@ -249,6 +302,9 @@ async function put(id, tab, input) {
     // Nothing else reaches a page with a dialog open.
     if (dialogs.has(tab)) return;
     const { kind } = input;
+    const turning = casts.get(tab)?.turning ?? new Set();
+    // What's pointed at is where the page has scrolled to.
+    if (input.type !== "wheel") await Promise.all(turning);
     if (kind === "mouse") {
         const { type, x, y, buttons, clicks, dx, dy, modifiers } = input;
         const drag = dragged.get(tab);
@@ -259,11 +315,17 @@ async function put(id, tab, input) {
         }
         if (type === "down" && await offerSelect(id, tab, { x, y })) return;
         const types = { move: "mouseMoved", down: "mousePressed", up: "mouseReleased", wheel: "mouseWheel" };
-        await send(tab, "Input.dispatchMouseEvent", {
+        const had = send(tab, "Input.dispatchMouseEvent", {
             type: types[/** @type {keyof typeof types} */ (type)], x, y, modifiers, buttons,
             button: type === "down" || type === "up" || buttons ? "left" : "none", clickCount: clicks,
             ...(type === "wheel" && { deltaX: dx, deltaY: dy }),
         });
+        if (type !== "wheel") await had;
+        else {
+            const turn = had.catch(() => {}).then(() => turning.delete(turn));
+            turning.add(turn);
+            if (turning.size >= TURNS) await Promise.race(turning);
+        }
         if (type === "up") sayFocused(id, tab);
     } else if (kind === "touch") {
         const { type, points, modifiers } = input;
@@ -348,6 +410,7 @@ export const viewOps = {
             if (found.moving === each) delete found.moving;
             // It may have turned to another meanwhile, which this wasn't meant for.
             if (found.tab === null || found.tab !== tab || !await usable(found.tab)) return;
+            stir(found.tab);
             await put(id, found.tab, each.input);
         });
         viewOf(id).moving = each;
@@ -432,6 +495,11 @@ export function watchViews(openIn) {
             cast.ack = event.sessionId;
             for (const [id, view] of lookers(tab)) show(id, view, cast.picture);
             goOn(tab);
+            // One that comes now and then, as a caret blinks, is shown sharp.
+            const now = Date.now();
+            cast.run = now - (cast.last ?? 0) < MOVING_MS ? (cast.run ?? 0) + 1 : 1;
+            cast.last = now;
+            if (cast.light || cast.run >= MOVING) stir(tab);
         } else if (method === "Page.javascriptDialogClosed") {
             if (dialogs.delete(tab)) for (const [id] of lookers(tab)) tell({ event: "dialog", view: id, tab, type: null });
         } else if (method === "Page.fileChooserOpened") {

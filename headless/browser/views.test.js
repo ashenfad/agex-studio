@@ -288,6 +288,29 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         view.say("close", { tab });
     }, 40000);
 
+    it("shows a large page small while it moves, and sharp once it's still", async () => {
+        const view = look();
+        const large = { width: 2800, height: 1400, scale: 1, touch: false };
+        const tab = await visit(view, "/slow", large);
+        /** How wide the picture itself is, by its JPEG's frame header. */
+        const wide = ({ data }) => {
+            let at = 2;
+            while (data[at + 1] < 0xc0 || data[at + 1] > 0xc2) at += 2 + data[at + 2] * 256 + data[at + 3];
+            return data[at + 7] * 256 + data[at + 8];
+        };
+        const pictures = (fits) => view.when("frame", (frame) => frame.tab === tab && frame.width === 2800 && fits(wide(frame)));
+        await pictures((width) => width === 2800);
+        view.forget();
+        view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 100 } });
+        await pictures((width) => width < 2000);
+        view.forget();
+        await pictures((width) => width === 2800);
+        // and stays so: a sharp picture isn't taken for a page that moves
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        expect(view.told.filter(({ type }) => type === "frame").map(wide).at(-1)).toBe(2800);
+        view.say("close", { tab });
+    }, 40000);
+
     it("shares a tab of the owner's with a session, to read and then to act in", async () => {
         const browser = hub.tools({ ws: { session: "home" }, allowedSites: () => [], asks: new SiteApprovals() })[1];
         const view = look();

@@ -19,6 +19,9 @@ declare module "*/document.js" {
 /** pdf.js, from its CDN: untyped, as `Window.pdfjsLib` is. */
 declare module "*/pdf.mjs";
 
+interface Uint8ArrayConstructor { fromBase64(text: string): Uint8Array<ArrayBuffer> }
+interface Uint8Array { toBase64(): string }
+
 interface Window {
     /** Code's own page (`chromium/index.js`). */
     reply: (message: unknown) => void;
