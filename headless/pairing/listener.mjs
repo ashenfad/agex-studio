@@ -1,6 +1,4 @@
-import { execFile } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
-import { promisify } from "node:util";
 import { dbOf } from "../../src/lib/app-db.js";
 import { identifier } from "../../src/lib/hub/protocol.js";
 import { authenticateHub } from "../../src/lib/hub/pairing/auth.js";
@@ -8,6 +6,7 @@ import { bridgePeer } from "../../src/lib/hub/pairing/bridge.js";
 import { githubMailbox } from "../../src/lib/hub/pairing/github.js";
 import { STUN } from "../../src/lib/hub/pairing/network.js";
 import { hostPorts } from "../../src/lib/hub/pairing/ports.js";
+import { ghToken } from "../github.mjs";
 import { openPairing } from "./owner.mjs";
 import { createResponder } from "./rtc.mjs";
 
@@ -25,13 +24,9 @@ import { createResponder } from "./rtc.mjs";
 /** @typedef {{ mailbox: Mailbox, responder: Responder, owner: Owner, runtime: Pick<Runtime, "serve" | "apps">, grants: Grants }} Listening */
 
 async function githubToken() {
-    try {
-        const { stdout } = await promisify(execFile)("gh", ["auth", "token", "--hostname", "github.com"], {
-            timeout: 10000, maxBuffer: 8192,
-        });
-        if (stdout.trim()) return stdout.trim();
-    } catch { /* Don't surface child output. */ }
-    throw new Error("Sign in with gh auth login or set HUB_SIGNAL_TOKEN in the Hub .env");
+    const token = await ghToken();
+    if (!token) throw new Error("Sign in with gh auth login or set HUB_SIGNAL_TOKEN in the Hub .env");
+    return token;
 }
 
 // Resolve local grants once, under the Hub's store lock, and revalidate

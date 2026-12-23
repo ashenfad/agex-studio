@@ -85,19 +85,24 @@ async function api(path, opts = {}) {
     if (r.ok) return r.json();
     const detail = await r.json().catch(() => ({}));
     const message = typeof detail?.message === "string" ? detail.message : "";
-    const error = new Error(gistError(r.status, message));
+    const error = new Error(gistError(r.status, message, opts.method === "POST"));
     /** @type {any} */ (error).status = r.status;
     throw error;
 }
 
-/** @param {number} status @param {string} message */
-function gistError(status, message) {
+const TOO_LARGE = "The bundle is too large for a gist: publish it as it is now, rather than with its history.";
+/** GitHub keeps no file over 100 MB, and base64 makes four bytes of three. */
+const BUNDLE_LIMIT = 75_000_000;
+
+/** @param {number} status @param {string} message @param {boolean} making a new gist, which GitHub
+ *  says isn't found when the token may not make one */
+function gistError(status, message, making) {
     if (status === 401) return "GitHub refused the token: check it, or make a new one with gist access.";
     if (status === 403 || status === 404) {
         if (/rate limit/i.test(message)) return "GitHub is rate-limiting requests; try again in a while.";
-        if (status === 403) return "The token can't write gists: it needs the gist scope (or Gists: read and write).";
+        if (status === 403 || making) return "The token can't write gists: it needs the gist scope (or Gists: read and write).";
     }
-    if (status === 422 && /too large|size/i.test(message)) return "The bundle is too large for a gist: publish it as it is now, rather than with its history.";
+    if (status === 413 || (status === 422 && /too large|size/i.test(message))) return TOO_LARGE;
     return `GitHub answered ${status}${message ? `: ${message}` : ""}`;
 }
 
@@ -110,6 +115,7 @@ function gistError(status, message) {
  * @returns {Promise<GistRef & { url: string, replaced: boolean }>}
  */
 export async function publishGist({ token, title, bytes, existing = null, fetchImpl }) {
+    if (bytes.length > BUNDLE_LIMIT) throw new Error(TOO_LARGE);
     const content = bytesToBase64(bytes);
     const description = title.replace(/\s+/g, " ").trim() || "agex studio session";
     /** @type {any} */

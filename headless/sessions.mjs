@@ -11,6 +11,7 @@ import { heardByVoice } from "../src/lib/persona-bridge.js";
 import { recapFor } from "../src/lib/call-recap.js";
 import { importFiles } from "../src/lib/ws-paths.js";
 import { metaOf, newName, PLANE, settleFork } from "../src/lib/store.js";
+import { publishedTo, recordPublished } from "../src/lib/publishing.js";
 import { snapshotBranch } from "../src/lib/snapshot.js";
 import { VARIABLES_KEY, applyVariables, namesTaken, variablesOf } from "../src/lib/variables.js";
 import { DEFAULTS } from "../src/lib/settings.js";
@@ -378,6 +379,14 @@ class Chat {
         plane.set("calls/" + record.id, record);
         plane.set("calls/last", record.id);
         if (!this.#active) await this.ws.autoCommit({ tool: "studio.call" });
+    }
+
+    /** Beside a turn too, as a rename is.
+     *  @param {import("../src/lib/gist.js").GistRef} gist @param {import("../src/lib/publishing.js").Shape} shape */
+    async recordPublished(gist, shape) {
+        while (this.#active?.held) await this.#active.done?.catch(() => {});
+        if (this.#closing || this.#blocked) throw new Error("Session unavailable");
+        await recordPublished(this.ws, gist, shape);
     }
 
     /** What a call's voice is told of it (`src/lib/call-recap.js`).
@@ -861,6 +870,24 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
         await (await open(name)).rename(next);
     }
 
+    /** Its head once all of it is committed, with no turn running, and its
+     *  title. @param {string} name */
+    async function settled(name) {
+        await known(name);
+        const chat = await open(name);
+        return chat.hold(async () => {
+            const { ws } = chat;
+            if (ws.uncommitted) await ws.commit({ tool: "studio.publish" });
+            return { head: ws.head, title: (await metaOf(ws)).title || "Untitled" };
+        });
+    }
+
+    /** The gist it was published to. @param {string} name */
+    async function published(name) {
+        await known(name);
+        return read(store, name, ws => publishedTo(ws, name));
+    }
+
     // `copyState` gives the fork what's kept outside the workspace, before
     // it exists, so nothing can open it without its own app data. It
     // returns what discards that again.
@@ -963,6 +990,10 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             if ([...chats.values()].some(chat => chat.busy)) return false;
             return !(await Promise.all([...chats.values()].map(chat => chat.working()))).some(Boolean);
         },
-        summary, start, rename, variables, setVariables, recap, recordCall, fork, retire, erase, known,
+        summary, start, rename, variables, setVariables, recap, recordCall, fork, retire, erase, known, settled, published,
+        recordPublished: async (/** @type {string} */ name, /** @type {Parameters<Chat["recordPublished"]>} */ ...made) => {
+            await known(name);
+            await (await open(name)).recordPublished(...made);
+        },
     };
 }

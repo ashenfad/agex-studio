@@ -15,6 +15,7 @@ import { scheduledRunner } from "./delegates.mjs";
 import { ScheduleHolds, scheduleControls } from "./schedule-controls.mjs";
 import { manageSessions } from "./manage.mjs";
 import { openChoices } from "./providers/choices.mjs";
+import { publishSessions } from "./publish.mjs";
 import { openSessions } from "./sessions.mjs";
 import { Trash } from "./trash.mjs";
 
@@ -23,7 +24,8 @@ import { Trash } from "./trash.mjs";
 /** @typedef {Awaited<ReturnType<typeof openRuntime>>} Runtime */
 /**
  * An open Hub store, and what runs on it: `registry`'s models, or `model`
- * alone. `deferStart` leaves starting the clock to the caller. `network`,
+ * alone. `gistToken` is what sessions are published with, null when there is
+ * none. `deferStart` leaves starting the clock to the caller. `network`,
  * `router`, `fetch` and the rest of `scheduling` are for tests.
  *
  * @typedef {Pick<import("./store.mjs").HubStore, "directory" | "store" | "identity"> & {
@@ -33,6 +35,7 @@ import { Trash } from "./trash.mjs";
  *   phonicKey?: string,
  *   openaiKey?: string,
  *   nuanceKey?: string,
+ *   gistToken?: () => Promise<string | null>,
  *   fetch?: typeof fetch,
  * } & Pick<import("./sessions.mjs").SessionsOptions, "runner" | "browser" | "allowedSites" | "network" | "router">} RuntimeOptions
  */
@@ -108,6 +111,10 @@ export async function openRuntime(options) {
             store: options.store, studio, trash, apps, previews, holds, approvals, clock, choices, budgets,
         });
         resources.defer(close);
+        const publishing = options.gistToken && publishSessions({
+            store: options.store, studio, token: options.gistToken, shrinking: options.runner.shrinking, fetch: options.fetch,
+        });
+        if (publishing) resources.defer(publishing.close);
         /** @type {import("../src/lib/hub/port-host.js").Controls} */
         const controls = {
             ...scheduleControls({ holds, allowance, chat: studio.opened, clock }),
@@ -131,7 +138,7 @@ export async function openRuntime(options) {
         };
         /** @type {import("../src/lib/hub/port-host.js").Calls} */
         const voice = { ...calls.starts, join: (...line) => calls.join(...line), recap: studio.recap, recordCall: studio.recordCall };
-        const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, activity: studio.activity, config, calls: voice, browser: options.browser?.view && options.browser });
+        const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, activity: studio.activity, config, calls: voice, browser: options.browser?.view && options.browser, publish: publishing?.service });
         resources.defer(() => host.close());
         const { hub } = studio;
         /** @template T @param {string} method @param {(name: string, arg: string, requestId: string) => T | Promise<T>} execute */

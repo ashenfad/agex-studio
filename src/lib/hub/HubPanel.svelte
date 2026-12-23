@@ -51,6 +51,18 @@
         return () => { active = false }
     })
 
+    /** Whose gists sessions are published to, and what's in the way.
+     *  @type {{ account: string, problem: string } | null} */
+    let publisher = $state.raw(null)
+    $effect(() => {
+        const from = hub.publishing
+        publisher = null
+        if (!from) return
+        let active = true
+        from.publisher().then((read) => { if (active) publisher = read }).catch(() => {})
+        return () => { active = false }
+    })
+
     /** @param {boolean} next */
     const setPaused = (next) => act(async () => {
         if (!remote || !session) return
@@ -112,6 +124,14 @@
         <h3>Background work</h3>
         <p>{paused ? 'Schedules and other automatic turns are paused in every session on the Hub.' : 'Schedules and other automatic turns run on the Hub, in every session.'}</p>
         <button class="btn secondary" disabled={working} onclick={() => setPaused(!paused)}>{paused ? 'Resume all background work' : 'Pause all background work'}</button>
+    </section>
+{/if}
+
+{#if publisher}
+    <section>
+        <h3>Publishing</h3>
+        {#if publisher.problem}<p role="alert">{publisher.problem}</p>
+        {:else}<p>Sessions you publish become secret gists of {publisher.account} on GitHub.</p>{/if}
     </section>
 {/if}
 

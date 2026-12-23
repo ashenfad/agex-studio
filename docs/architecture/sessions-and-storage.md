@@ -328,7 +328,7 @@ an old session's weight only once that session is deleted for good.
 
 ## Gists and links
 
-Publishing (`SessionDialog.svelte`, `Distribution.publish`, `gist.js`) puts
+Publishing (`PublishPage.svelte`, `Distribution.publish`, `gist.js`) puts
 a session's bundle (as it is now, or with its history) in a **secret
 gist** as one file, `<slug>.agex.b64`. Publishing again updates the
 same gist (`PATCH`, keeping the file), so its links stay; a gist gone
@@ -338,7 +338,8 @@ publishing token, else the sync token; it needs gist access.
 Each publish also tags the commit published in the store,
 `published/<slug>/<n>`, with the gist and its revision in the tag's
 info; `ws-studio published` lists these. Store tags don't sync, so the
-list is the publishing device's.
+list is the publishing device's. A Hub publishes its own sessions, with
+its own token (`headless/publish.mjs`, [hub.md](hub.md#a-turn-on-the-hub)).
 
 **Opening.** `/run/?gist=<owner>/<id>/<slug>` follows the gist's
 latest revision; `…/<owner>/<id>/<revision>/<slug>` stays on one. The

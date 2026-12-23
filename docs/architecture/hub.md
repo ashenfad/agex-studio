@@ -222,7 +222,14 @@ allowance (`allowance.js`), the primer's text (`primer-text.js`) and
   person signed in there. The person sees and uses them in Studio's
   Browser tab ([how](../../headless/browser/README.md#seen-from-a-device)).
 - **Database checkpoints** can be taken by the agent, not restored.
-- **Export and publishing** are local Studio's only.
+- **Export** is local Studio's only.
+- **Publishing** is done by the Hub (`headless/publish.mjs`), on its own
+  GitHub sign-in: `HUB_GIST_TOKEN`, else what `gh` is signed in with. No
+  device holds a token for it. The page and the record kept are local
+  Studio's ([sessions-and-storage.md](sessions-and-storage.md#gists-and-links)),
+  except that a version's tag keeps a snapshot, not the session's history,
+  so compacting the store still lets that go. A published link always
+  opens in the visitor's own browser, not on the Hub.
 
 ### Queue and wakes
 

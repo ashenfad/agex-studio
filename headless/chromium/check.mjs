@@ -168,6 +168,13 @@ test("PDFs, speech and images, each in an offline browser of its own", { timeout
     const kept = await runner.compactImage(photo);
     assert(kept.data.length < photo.data.length * 0.75);
     assert.deepEqual(sizeOf(kept.data), { width: 1600, height: 1000 });
+    // A chat's, all in one page.
+    await runner.shrinking(async ({ compact, thumbnail }) => {
+        const small = await compact(photo);
+        assert.deepEqual(small, kept);
+        assert.equal(await compact(small), small);
+        assert.deepEqual(sizeOf((await thumbnail(small)).data), { width: 480, height: 300 });
+    });
     const wide = await draw(9000, 20, false);
     assert.equal(sizeOf((await runner.fitImage(wide)).data).width, 7680);
     const flat = await draw(200, 100, false);

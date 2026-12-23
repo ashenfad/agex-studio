@@ -117,7 +117,7 @@ and disk, and a review of the boundary.
 - An earlier reply's chart once a later one reuses its name.
 - Allowing a site by voice
   ([why](calls-design.md#calls-about-a-hubs-sessions)).
-- Export and publishing.
+- Exporting a session as a file.
 
 ## To check by hand
 

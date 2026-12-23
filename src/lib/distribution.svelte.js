@@ -10,6 +10,7 @@ import { IMAGES_BY_REFERENCE } from "./image-compact.js";
 import { readLocal, writeLocal } from "./local.js";
 import { fullImages } from "./media-read.js";
 import { horizonOf } from "./media-sweep.js";
+import { publishedTo, recordPublished, tagPublished } from "./publishing.js";
 import { getSettings } from "./settings.js";
 import { snapshotBranch } from "./snapshot.js";
 import { PLANE, metaOf, newName, openStore } from "./store.js";
@@ -133,33 +134,18 @@ class Distribution {
         const gist = await publishGist({ token, title, bytes, existing: prior });
         const store = await openStore();
         await this.studio.withWorkspace(name, async (ws) => {
-            // the commit published, tagged as this slug's next version
-            const prefix = `published/${gist.slug}/`;
-            const versions = [...(await store.tags.list()).keys()].filter((t) => t.startsWith(prefix)).length;
-            await store.tags.add(ws, `${prefix}${versions + 1}`, {
-                info: { gist: { owner: gist.owner, id: gist.id, revision: gist.revision }, shape, session: name, title },
-            });
-            ws.plane(PLANE).set("published", { owner: gist.owner, id: gist.id, slug: gist.slug, revision: gist.revision, shape, session: name, at: Date.now() });
-            await ws.autoCommit({ tool: "studio.publish", gist: gist.id });
+            await tagPublished(store, ws, gist, { shape, session: name, title });
+            await recordPublished(ws, gist, shape);
         });
         this.studio.opened(name)?.onMeta();
         return { ...gist, size: bytes.length };
     }
 
-    /**
-     * The gist session `name` was published to, if it was, from here
-     * or a device it synced from (a fork's record is its parent's, and
-     * doesn't count).
-     *
-     * @param {string} name
-     * @returns {Promise<import("./gist.js").GistRef | null>}
-     */
+    /** The gist session `name` was published to, if it was. @param {string} name */
     async published(name) {
-        const store = await openStore();
-        const view = await store.resolve(name);
+        const view = await (await openStore()).resolve(name);
         try {
-            const record = /** @type {any} */ (await view.plane(PLANE).get("published"));
-            return record?.session === name ? { owner: record.owner, id: record.id, slug: record.slug, revision: record.revision } : null;
+            return await publishedTo(view, name);
         } finally {
             await view.close();
         }

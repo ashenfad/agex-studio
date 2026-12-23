@@ -12,6 +12,7 @@ import { compactHub } from "./compact.mjs";
 import { createManagedBrowser } from "./browser/index.js";
 import { adRules } from "./browser/ad-rules.js";
 import { hasScreen } from "./browser/own-browser.js";
+import { ghToken } from "./github.mjs";
 import { startPairing } from "./pairing/listener.mjs";
 import { listenHub } from "./transport/server.mjs";
 import { openRuntime } from "./runtime.mjs";
@@ -122,7 +123,7 @@ export async function main(argv) {
             return;
         }
         if (typeof AsyncDisposableStack === "undefined") throw new Error("Serve requires Node 24 or newer");
-        const { providers, phonicKey, nuanceKey, ...config } = await readConfig(hub.directory);
+        const { providers, phonicKey, nuanceKey, gistToken, ...config } = await readConfig(hub.directory);
         if (opts.shared.length && !config.signalRepo) throw new Error("--share-db requires HUB_SIGNAL_REPO");
         const executablePath = process.env.CHROME;
         // Serve requires Node 24. Release resources in reverse startup
@@ -152,7 +153,7 @@ export async function main(argv) {
             resources.defer(() => browser.close());
             // A port or origin error must not launch unattended work.
             const runtime = await openRuntime({
-                ...hub, model, registry, runner, browser, phonicKey, nuanceKey,
+                ...hub, model, registry, runner, browser, phonicKey, nuanceKey, gistToken: async () => gistToken?.trim() || ghToken(),
                 openaiKey: opts.scripted ? undefined : openaiKey(providers), allowedSites: opts.allowedSites, scheduling: { deferStart: true },
             });
             resources.defer(() => runtime.close());

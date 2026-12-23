@@ -58,6 +58,12 @@ export class HubSessions {
         return remote?.capabilities.includes("manage") ? remote : null;
     }
 
+    /** The connection, when its Hub publishes sessions. */
+    get publishing() {
+        const { remote } = this.sync;
+        return remote?.capabilities.includes("publish") ? remote : null;
+    }
+
     /** Why they can't. */
     get unmanaged() {
         return this.sync.remote ? `Restart ${this.name} on the latest version to rename, fork or delete sessions from here.`
@@ -289,6 +295,17 @@ export class HubSessions {
     async rename(name, title) {
         await this.#hub.renameSession(name, title);
         await this.sync.refresh();
+    }
+
+    /** Publish a session as a gist (`headless/publish.mjs`).
+     *  @param {string} name @param {import("../publishing.js").Shape} shape @param {boolean} fresh */
+    async publish(name, shape, fresh) {
+        const { publishing } = this;
+        if (!publishing) throw new Error("Reconnect to the Hub first.");
+        const made = await publishing.publishSession(name, shape, fresh);
+        // The links are what the person waits for, not the list.
+        void this.sync.refresh();
+        return made;
     }
 
     /** Fork a session, and open the fork.
