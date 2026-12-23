@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
@@ -10,7 +11,7 @@ const BATCH = 32;
 const modulePath = fileURLToPath(new URL("../../src/lib/hub/pairing/rtc.js", import.meta.url));
 
 /** @typedef {Awaited<ReturnType<typeof createResponder>>} Responder */
-/** @typedef {import("../../src/lib/hub/pairing/auth.js").Link} Link */
+/** @typedef {import("../../src/lib/hub/pairing/auth.js").Link & { quiet(): boolean }} Link */
 /** @typedef {{ stun: string[], signal: AbortSignal }} PeerOptions */
 
 /** @param {import("playwright").Route} route */
@@ -91,8 +92,26 @@ function batches(page, over, close) {
     };
 }
 
-/** @param {import("playwright").BrowserContext} context @param {string} offer @param {PeerOptions} options */
-async function answerInContext(context, offer, { stun, signal }) {
+/**
+ * Tell the device first. It would take a silence for its own sleep, or
+ * the Hub's, and wait it out.
+ * @param {import("playwright").BrowserContext} context
+ */
+async function hangUp(context) {
+    const [page] = context.pages();
+    const told = page?.evaluate(async () => {
+        window.peer?.close();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await Promise.race([told, delay(500)]).catch(() => {});
+    await context.close().catch(() => {});
+}
+
+/**
+ * @param {import("playwright").BrowserContext} context @param {string} offer
+ * @param {PeerOptions & { closing: (done: Promise<void>) => void }} options
+ */
+async function answerInContext(context, offer, { stun, signal, closing }) {
     const ended = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
     let done = false;
     function close() {
@@ -100,7 +119,7 @@ async function answerInContext(context, offer, { stun, signal }) {
         done = true;
         signal.removeEventListener("abort", close);
         ended.resolve();
-        void context.close().catch(() => {});
+        closing(hangUp(context));
     }
     try {
         signal.throwIfAborted();
@@ -123,7 +142,11 @@ async function answerInContext(context, offer, { stun, signal }) {
             try {
                 await page.evaluate(async () => { window.link = await window.peer.connect(); });
                 void page.evaluate(() => window.link.closed).then(close, close);
-                return { close, closed: ended.promise, ...batches(page, () => done, close) };
+                let quiet = false;
+                void (async () => {
+                    while (!done) quiet = await page.evaluate((was) => window.link.turned(was), quiet);
+                })().catch(close);
+                return { close, closed: ended.promise, quiet: () => quiet, ...batches(page, () => done, close) };
             } catch {
                 close();
                 throw new Error("No direct WebRTC connection");
@@ -139,13 +162,23 @@ async function answerInContext(context, offer, { stun, signal }) {
 /** @param {{ executablePath?: string }} [options] */
 export async function createResponder({ executablePath } = {}) {
     const browser = await chromium.launch({ executablePath, headless: true, chromiumSandbox: true, env: {} });
+    /** @type {Set<Promise<void>>} */
+    const ending = new Set();
+    /** @param {Promise<void>} done */
+    const closing = (done) => {
+        ending.add(done);
+        void done.finally(() => ending.delete(done));
+    };
     return {
         /** @param {string} offer @param {PeerOptions} options */
         async answerPeer(offer, options) {
             options.signal.throwIfAborted();
             const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
-            return answerInContext(context, offer, options);
+            return answerInContext(context, offer, { ...options, closing });
         },
-        close: () => browser.close(),
+        async close() {
+            await Promise.all(ending);
+            await browser.close();
+        },
     };
 }

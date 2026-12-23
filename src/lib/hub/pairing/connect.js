@@ -7,6 +7,24 @@ import { offerPeer } from "./rtc.js";
 
 /** @typedef {import("./device.js").Profile} Profile */
 
+/**
+ * How long each step took, in order.
+ * @returns {{ steps: [string, number][], step: (name: string) => void }}
+ */
+function stopwatch() {
+    /** @type {[string, number][]} */
+    const steps = [];
+    let from = performance.now();
+    return {
+        steps,
+        step(name) {
+            const now = performance.now();
+            steps.push([name, now - from]);
+            from = now;
+        },
+    };
+}
+
 /** Start with a blank key only after a deliberate enrollment. Keep the
  * same controller for the lifetime of this connection. Closing a link
  * during setup must also dismiss a pending comparison.
@@ -19,21 +37,28 @@ import { offerPeer } from "./rtc.js";
  * }} options */
 export async function pairHub({ mailbox, device, expected, signal, compare, status }) {
     const saved = "identity" in device ? device : null;
+    const { steps, step } = stopwatch();
     status("Looking for your Hub…");
-    const { id: hubId, name } = await mailbox.discover(signal);
-    if ((saved && hubId !== saved.hubId) || (expected && hubId !== expected)) {
-        throw new Error("Different Hub. Check your signaling repository.");
-    }
-    const identity = saved?.identity ?? await newDevice();
-    status("Finding a direct route…");
-    const peer = await offerPeer({ stun: STUN, signal });
+    // The route depends only on this device, so find it meanwhile.
+    const route = offerPeer({ stun: STUN, signal });
+    route.catch(() => {});
     let timer;
     try {
+        const { id: hubId, name } = await mailbox.discover(signal);
+        if ((saved && hubId !== saved.hubId) || (expected && hubId !== expected)) {
+            throw new Error("Different Hub. Check your signaling repository.");
+        }
+        const identity = saved?.identity ?? await newDevice();
+        step("GitHub");
+        status("Finding a direct route…");
+        const peer = await route;
+        step("route");
         const request = { id: crypto.randomUUID(), hubId, sdp: peer.offer, expires: Date.now() + 90000 };
         await mailbox.offer(request, signal);
         status("Waiting for the Hub to answer…");
         const answer = await mailbox.waitAnswer(request, signal);
         status("Connecting directly…");
+        step("Hub");
         const link = await peer.connect(answer);
         timer = setTimeout(peer.close, saved ? 30000 : 150000);
         const pinned = await authenticateSpoke(link, {
@@ -47,9 +72,10 @@ export async function pairHub({ mailbox, device, expected, signal, compare, stat
         signal.throwIfAborted();
         const profile = saved ?? { ...device, identity, hubId, pinned };
         if (!saved) await saveDevice(profile);
-        return { ports, profile, name, closed: link.closed };
+        step("link");
+        return { ports, profile, name, link, steps };
     } catch (error) {
-        peer.close();
+        route.then(peer => peer.close(), () => {});
         throw error;
     } finally {
         clearTimeout(timer);

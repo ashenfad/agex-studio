@@ -16,6 +16,9 @@
     const orphans = $derived(sync.copies.filter((c) => !sync.roster?.sessions.some((s) => s.name === c.name)).length)
     const synced = $derived(Math.max(0, ...sync.copies.map((c) => c.syncedAt)))
 
+    /** @param {number} ms */
+    const seconds = (ms) => (ms / 1000).toFixed(1)
+
     let editing = $state(false)
     let forgetting = $state(false)
     let working = $state(false)
@@ -78,6 +81,9 @@
         {#if link.online}Connected{:else if link.connecting}Connecting… {link.status}{:else}Offline. {link.status}{/if}
     </p>
     {#if link.profile}<p>This device is paired as {link.profile.name}, through {link.profile.repo}.</p>{/if}
+    {#if link.took.length}
+        <p>Connected in {seconds(link.took.reduce((sum, [, ms]) => sum + ms, 0))} s: {link.took.map(([name, ms]) => `${name} ${seconds(ms)}`).join(', ')}.</p>
+    {/if}
     {#if synced}<p>Last synced {new Date(synced).toLocaleString()}.</p>{/if}
     {#if link.problem}<p role="alert">{link.problem}</p>{/if}
     {#if failed}<p role="alert">{failed}</p>{/if}

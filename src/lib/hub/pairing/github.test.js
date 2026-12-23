@@ -92,12 +92,19 @@ describe("GitHub signaling", () => {
     });
 
     it("requires a private repository, including when its visibility changes before a write", async () => {
+        vi.useFakeTimers();
         const gh = githubFixture();
         const hub = box(gh.fetch);
         await hub.publish(identity);
         gh.private = false;
         await expect(hub.publish(identity)).rejects.toThrow(/private/);
         await expect(hub.discover()).rejects.toThrow(/private/);
+        await expect(hub.offer(offer())).rejects.toThrow(/private/);
+        // One connection's requests share a look. The next one's look again.
+        gh.private = true;
+        await hub.discover();
+        gh.private = false;
+        vi.advanceTimersByTime(10_000);
         await expect(hub.offer(offer())).rejects.toThrow(/private/);
         expect(gh.requests.filter(r => r.method === "PUT")).toHaveLength(1);
         for (const repo of ["", "/./", "user/..", "owner/path?ref=tag", "owner/repo#slug"]) {
@@ -109,20 +116,54 @@ describe("GitHub signaling", () => {
     it("backs off the whole instance and respects primary and secondary limits", async () => {
         vi.useFakeTimers();
         const reset = Math.ceil(Date.now() / 1000) + 30;
-        const fetch = vi.fn()
-            .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "12" } }))
-            .mockResolvedValueOnce(new Response(null, { status: 403, headers: {
-                "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": String(reset),
-            } }))
-            .mockResolvedValueOnce(new Response("secondary rate limit", { status: 403 }));
+        const fetch = vi.fn();
+        const answers = (body, init) => fetch.mockImplementation(async () => new Response(body, init));
+        answers(null, { status: 429, headers: { "Retry-After": "12" } });
         const hub = box(fetch);
         await expect(hub.discover()).rejects.toMatchObject({ retryAt: Date.now() + 12_000 });
         await expect(hub.offers(identity.id)).rejects.toThrow(/rate limit/);
-        expect(fetch).toHaveBeenCalledTimes(1);
+        // The file and the repository, asked for together.
+        expect(fetch).toHaveBeenCalledTimes(2);
         vi.advanceTimersByTime(12_000);
+        answers(null, { status: 403, headers: { "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": String(reset) } });
         await expect(hub.discover()).rejects.toMatchObject({ retryAt: reset * 1000 });
         vi.setSystemTime(reset * 1000);
+        answers("secondary rate limit", { status: 403 });
         await expect(hub.discover()).rejects.toMatchObject({ retryAt: Date.now() + 60_000 });
+    });
+
+    it("answers an offer with one look at the repository, and writes from the copy just read", async () => {
+        vi.useFakeTimers();
+        const gh = githubFixture();
+        const hub = box(gh.fetch), spoke = box(gh.fetch);
+        await hub.publish(identity);
+        vi.advanceTimersByTime(10_000);
+        const since = () => gh.requests.splice(0).map(r => r.method + (r.path ? " file" : " repo")).sort();
+        since();
+        const request = offer();
+        await spoke.discover();
+        await spoke.offer(request);
+        expect(since()).toEqual(["GET file", "GET repo", "PUT file"]);
+        await hub.offers(identity.id);
+        await hub.answer(request, "answer");
+        expect(since()).toEqual(["GET file", "GET repo", "PUT file"]);
+        expect(await spoke.waitAnswer(request)).toBe("answer");
+    });
+
+    it("reads again when the copy it wrote from is out of date", async () => {
+        const gh = githubFixture();
+        const hub = box(gh.fetch), first = box(gh.fetch), second = box(gh.fetch);
+        await hub.publish(identity);
+        await Promise.all([first.discover(), second.discover()]);
+        const left = offer(), right = offer();
+        await first.offer(left);
+        await second.offer(right);
+        expect(await hub.offers(identity.id)).toEqual([left, right]);
+        // A Hub that hasn't seen an offer yet still answers it.
+        const late = offer();
+        await first.offer(late);
+        await hub.answer(late, "answer");
+        expect(await first.waitAnswer(late)).toBe("answer");
     });
 
     it("aborts answer polling immediately", async () => {

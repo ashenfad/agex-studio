@@ -140,7 +140,8 @@ a Chromium of its own, whose page holds no key and no token.
 
 **Signaling** finds the peer. A private GitHub repository holds one file
 with the Hub's name and a few short-lived offers and answers. The Hub
-looks every five seconds. **GitHub access grants nothing on the Hub.**
+looks every second. Finding nothing new doesn't count against GitHub's
+limit. **GitHub access grants nothing on the Hub.**
 What does is a key pair on each side, whose proofs are bound to that one
 offer and answer. The first time, both ends show the same eight digits
 and the owner approves the device in the Hub's terminal. After that the
@@ -152,6 +153,14 @@ its token on GitHub.
 
 `HubLink` (`link.svelte.js`) holds the page's connection and reconnects
 it while the page is visible and online.
+
+**A phone's sleep only silences a connection.** Both ends keep a silent
+one for five minutes. On waking the page asks the Hub something. If
+nothing comes back within a second it dials again beside the old
+connection and keeps whichever answers first. The old one gets two more
+seconds, so the page doesn't wait on it for long. A Hub that closes a
+connection says so. Once a device is back on a new one, the Hub drops
+those it left silent.
 
 ## Replicas
 

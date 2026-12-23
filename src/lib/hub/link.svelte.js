@@ -10,13 +10,25 @@ import { rememberedHub } from "./replica-sync.svelte.js";
 
 /** @typedef {import("./pairing/device.js").Profile} Profile */
 /** @typedef {Awaited<ReturnType<typeof pairHub>>} Pairing */
+/** @typedef {{ link: Pairing["link"], remote: RemoteHub, checking: boolean }} Live */
 
 const LOST = "Connection lost. Check the saved conversation before repeating an action.";
+/** How long the Hub may take to say anything before this looks for a new
+ * way to it, and how much longer the old one still has. */
+const HEAR_MS = 1000;
+const DROP_MS = 2000;
+
+/** @param {number} ms @returns {Promise<false>} */
+const pause = (ms) => new Promise((resolve) => setTimeout(() => resolve(false), ms));
 
 /**
  * This page's connection to its Hub. A paired device connects on its own
  * and keeps trying after a drop, so `problem` holds only what the person
  * has to deal with. `status` says what it's doing meanwhile.
+ *
+ * A phone's sleep silences a connection without ending it. So on waking
+ * the page asks the Hub something. If nothing comes back it dials again
+ * beside the old connection, and keeps whichever answers first.
  */
 export class HubLink {
     /** @type {Profile | null} */
@@ -27,8 +39,16 @@ export class HubLink {
     damaged = $state(false);
     status = $state("");
     problem = $state("");
+    /** How long each step of connecting took, in milliseconds.
+     *  @type {[string, number][]} */
+    took = $state.raw([]);
     /** @type {AbortController | null} */
     #attempt = $state.raw(null);
+    /** Dialling beside a connection that went quiet.
+     *  @type {AbortController | null} */
+    #spare = $state.raw(null);
+    /** @type {Live | null} */
+    #live = null;
 
     #sync;
     #connected;
@@ -50,8 +70,8 @@ export class HubLink {
         this.#gone = gone;
     }
 
-    get online() { return this.#sync.remote !== null; }
-    get connecting() { return this.#attempt !== null && !this.online; }
+    get online() { return this.#sync.remote !== null && this.#spare === null; }
+    get connecting() { return !this.online && (this.#attempt ?? this.#spare) !== null; }
 
     /** Connect a paired device, and keep it connected. Returns what stops it. */
     start() {
@@ -109,19 +129,88 @@ export class HubLink {
     stop() {
         this.#retry = false;
         clearTimeout(this.#timer);
+        const spare = this.#spare;
+        this.#spare = null;
+        spare?.abort();
+        this.#drop();
+    }
+
+    /** End the connection, but not one being dialled beside it. */
+    #drop() {
         const prior = this.#attempt;
-        this.#attempt = null;
+        this.#attempt = this.#live = null;
         prior?.abort();
         this.#sync.disconnect();
-        this.status = "";
+        if (!this.#spare) this.status = "";
     }
 
     #resume() {
-        if (!this.#closed && this.#retry && !this.#attempt && this.profile && !document.hidden && navigator.onLine) void this.reconnect();
+        if (this.#closed || document.hidden) return;
+        if (this.#live) void this.#check(this.#live);
+        else if (this.#retry && !this.#attempt && !this.#spare && this.profile && navigator.onLine) void this.reconnect();
+    }
+
+    /** Whether the Hub still answers, and a new connection if it doesn't.
+     *  @param {Live} live */
+    async #check(live) {
+        if (live.checking || live !== this.#live || document.hidden) return;
+        live.checking = true;
+        const heard = live.link.heard().then(() => true);
+        const over = () => live !== this.#live || document.hidden;
+        live.remote.replicaRoster().catch(() => {});
+        try {
+            if (await Promise.race([heard, pause(HEAR_MS)]) || over()) return;
+            if (navigator.onLine && this.profile && !this.#spare) {
+                const spare = new AbortController();
+                void this.#redial(spare);
+                void heard.then(() => {
+                    if (this.#spare !== spare) return;
+                    this.#spare = null;
+                    this.status = "";
+                    spare.abort();
+                });
+            }
+            if (await Promise.race([heard, pause(DROP_MS)]) || over()) return;
+            this.#lost(LOST);
+        } finally {
+            live.checking = false;
+            // What was heard may have been under way since before the sleep.
+            if (live.link.quiet()) void this.#check(live);
+        }
+    }
+
+    /** @param {AbortController} spare */
+    async #redial(spare) {
+        this.#spare = spare;
+        try {
+            const found = await this.#dial(spare.signal);
+            if (this.#spare !== spare) return;
+            this.#spare = null;
+            this.#drop();
+            await this.#connect(async () => found, spare);
+        } catch (error) {
+            if (this.#spare !== spare) return;
+            this.#spare = null;
+            spare.abort();
+            this.status = "";
+            // Until the old connection is given up, it may still come back.
+            if (!this.#attempt) this.#failed(error);
+        }
+    }
+
+    /** @param {unknown} error */
+    #failed(error) {
+        const message = errorText(error);
+        // Trying again can't fix these.
+        if (/Hub key changed|Different Hub|Contents read\/write/.test(message)) {
+            this.stop();
+            this.problem = message;
+        } else this.#lost(message);
     }
 
     /** @param {string} message */
     #lost(message) {
+        if (this.#spare) return this.#drop();
         this.stop();
         if (this.#closed) return;
         if (!this.profile) {
@@ -137,15 +226,17 @@ export class HubLink {
 
     /** With the saved pairing, now. */
     reconnect() {
-        return this.#connect(async (signal) => {
-            const { profile } = this;
-            if (!profile) return null;
-            this.#mailbox ??= githubMailbox(profile);
-            return pairHub({
-                mailbox: this.#mailbox, device: profile, expected: rememberedHub(), signal,
-                status: (text) => { if (!signal.aborted) this.status = text; },
-                compare: async () => false,
-            });
+        return this.#connect(async (signal) => (this.profile ? this.#dial(signal) : null));
+    }
+
+    /** @param {AbortSignal} signal */
+    #dial(signal) {
+        const profile = /** @type {Profile} */ (this.profile);
+        this.#mailbox ??= githubMailbox(profile);
+        return pairHub({
+            mailbox: this.#mailbox, device: profile, expected: rememberedHub(), signal,
+            status: (text) => { if (!signal.aborted) this.status = text; },
+            compare: async () => false,
         });
     }
 
@@ -164,7 +255,7 @@ export class HubLink {
 
     /** @param {(signal: AbortSignal) => Promise<Pairing | MessagePort | null>} dial */
     async #connect(dial, controller = new AbortController()) {
-        if (this.#attempt || this.#closed) return controller.abort();
+        if (this.#attempt || this.#spare || this.#closed) return controller.abort();
         clearTimeout(this.#timer);
         this.#retry = false;
         this.#attempt = controller;
@@ -173,11 +264,12 @@ export class HubLink {
         const remote = new RemoteHub();
         const dropped = () => { if (this.#attempt === controller) this.#lost(LOST); };
         signal.addEventListener("abort", () => remote.disconnect(), { once: true });
-        /** @param {MessagePort} port @param {string} [expected] */
-        const attach = async (port, expected) => {
+        /** @param {MessagePort} port @param {string} [expected] @param {() => void} [joined] */
+        const attach = async (port, expected, joined) => {
             port.addEventListener("close", dropped, { once: true });
             port.addEventListener("message", ({ data }) => { if (data?.type === "disconnect") dropped(); });
             await remote.connect(port, { requires: ["replicas", "sessions", "turns"] });
+            joined?.();
             if (!signal.aborted) await this.#sync.attach(remote, expected);
         };
         try {
@@ -189,12 +281,25 @@ export class HubLink {
             if (found === null) return;
             if (found instanceof MessagePort) await attach(found);
             else {
-                const { profile, name, ports, closed } = found;
+                const { profile, name, ports, link, steps } = found;
+                // A first pairing waits for the person, so its time says little.
+                const again = this.profile !== null;
+                const from = performance.now();
                 this.profile = profile;
                 showPaired(name);
-                void closed.then(dropped);
+                void link.closed.then(dropped);
                 signal.addEventListener("abort", ports.close, { once: true });
-                await attach(ports.studio, profile.hubId);
+                await attach(ports.studio, profile.hubId, () => {
+                    if (signal.aborted) return;
+                    if (again) this.took = [...steps, ["sessions", performance.now() - from]];
+                    const live = this.#live = { link, remote, checking: false };
+                    void (async () => {
+                        for (let quiet = false; live === this.#live;) {
+                            quiet = await link.turned(quiet);
+                            if (quiet) void this.#check(live);
+                        }
+                    })();
+                });
                 if (!signal.aborted) {
                     /** @param {string} text */
                     const warn = (text) => { this.problem = text; };
@@ -207,13 +312,7 @@ export class HubLink {
             this.status = "";
             this.#connected();
         } catch (error) {
-            if (signal.aborted) return;
-            const message = errorText(error);
-            // Trying again can't fix these.
-            if (/Hub key changed|Different Hub|Contents read\/write/.test(message)) {
-                this.stop();
-                this.problem = message;
-            } else this.#lost(message);
+            if (!signal.aborted) this.#failed(error);
         }
     }
 

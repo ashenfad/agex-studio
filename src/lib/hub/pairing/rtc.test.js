@@ -90,3 +90,67 @@ it("returns credit on consumption and bounds blocked writes", async () => {
     await vi.advanceTimersByTimeAsync(25000);
     await Promise.all([blocked, link.closed]);
 });
+
+it("sends the routes it knows once one is from outside, and never waits long", async () => {
+    const pending = () => {
+        let done = false;
+        const offer = offerPeer(options).then(() => { done = true; });
+        return { offer, done: () => done };
+    };
+    // One of the device's networks never answers.
+    pc.setLocalDescription = () => {};
+    const found = pending();
+    await vi.advanceTimersByTimeAsync(100);
+    pc.onicecandidate({ candidate: { type: "host" } });
+    pc.onicecandidate({ candidate: { type: "srflx" } });
+    await vi.advanceTimersByTimeAsync(499);
+    expect(found.done()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await found.offer;
+
+    const inside = pending();
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(inside.done()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await inside.offer;
+});
+
+it("keeps an open link through a silence, and gives up on a long one", async () => {
+    const link = await (await offerPeer(options)).connect(sdp);
+    const state = to => { pc.connectionState = to; pc.onconnectionstatechange(); };
+    const turned = link.turned(false);
+    state("disconnected");
+    expect(await turned).toBe(true);
+    state("failed");
+    await vi.advanceTimersByTimeAsync(299_000);
+    state("connected");
+    expect(await link.turned(true)).toBe(false);
+    await vi.advanceTimersByTimeAsync(299_000);
+    expect(pc.close).not.toHaveBeenCalled();
+    state("disconnected");
+    await vi.advanceTimersByTimeAsync(300_000);
+    await link.closed;
+});
+
+it("doesn't hold a silence against a peer that owes credit", async () => {
+    const link = await (await offerPeer(options)).connect(sdp);
+    for (let i = 0; i < 32; i++) await link.send(new Uint8Array());
+    const next = link.send(new Uint8Array());
+    pc.connectionState = "disconnected";
+    pc.onconnectionstatechange();
+    await vi.advanceTimersByTimeAsync(120_000);
+    const heard = link.heard();
+    pc.connectionState = "connected";
+    pc.onconnectionstatechange();
+    channel.onmessage({ data: "ack" });
+    await Promise.all([next, heard]);
+    expect(pc.close).not.toHaveBeenCalled();
+});
+
+it("closes at once when it fails before opening", async () => {
+    pc.setRemoteDescription = () => {
+        pc.connectionState = "failed";
+        pc.onconnectionstatechange();
+    };
+    await expect((await offerPeer(options)).connect(sdp)).rejects.toThrow(/disconnected/);
+});

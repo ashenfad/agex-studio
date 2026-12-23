@@ -19,6 +19,9 @@ import { createResponder } from "./rtc.mjs";
 /** @typedef {import("../../src/lib/hub/pairing/github.js").Offer} Offer */
 /** A database a device may copy, by its ID.
  * @typedef {Map<string, Parameters<Runtime["apps"]["serve"]>[1]>} Grants */
+/** One device's connection. `quiet` once it's open and while nothing comes
+ * from the device, which may be asleep.
+ * @typedef {{ controller: AbortController, done: Promise<void>, key?: string, quiet?: () => boolean }} Active */
 /** @typedef {{ mailbox: Mailbox, responder: Responder, owner: Owner, runtime: Pick<Runtime, "serve" | "apps">, grants: Grants }} Listening */
 
 async function githubToken() {
@@ -47,8 +50,13 @@ export async function databaseGrants({ store, identity }, sessions) {
     return grants;
 }
 
-/** @param {Listening & { controller: AbortController, offer: Offer, hubId: string, stun: string[] }} options */
-async function connect({ controller, responder, mailbox, offer, owner, hubId, runtime, grants, stun }) {
+/**
+ * @param {Listening & {
+ *   controller: AbortController, offer: Offer, hubId: string, stun: string[],
+ *   opened: (key: string, quiet: () => boolean) => void,
+ * }} options
+ */
+async function connect({ controller, responder, mailbox, offer, owner, hubId, runtime, grants, stun, opened }) {
     const { signal } = controller;
     const close = () => controller.abort();
     const lifetime = new DisposableStack();
@@ -73,6 +81,7 @@ async function connect({ controller, responder, mailbox, offer, owner, hubId, ru
         // A revocation must synchronously dispose the runtime port,
         // including calls already queued for delivery by the bridge.
         lifetime.defer(owner.track(key, close));
+        opened(key, link.quiet);
         const { port1, port2 } = new MessageChannel();
         lifetime.defer(bridgePeer(link, port1, close));
         const ports = hostPorts(port2, [...grants.keys()]);
@@ -100,11 +109,21 @@ async function connect({ controller, responder, mailbox, offer, owner, hubId, ru
 // connections but must never take down active peers or the Hub clock.
 /** @param {Listening & { identity: HubStore["identity"], stun?: string[], interval?: number, report?: (line: string) => void }} options */
 export function listenOffers({ mailbox, responder, owner, identity, runtime, grants,
-    stun = STUN, interval = 5000, report = console.error }) {
+    stun = STUN, interval = 1000, report = console.error }) {
     const shutdown = new AbortController();
     const { signal } = shutdown;
-    /** @type {Map<string, { controller: AbortController, done: Promise<void> }>} */
+    /** @type {Map<string, Active>} */
     const active = new Map();
+    /** Let go of connections whose device went quiet: all that `key` had,
+     * now that it's back on another, or the oldest to make room.
+     * @param {string} [key] */
+    function release(key) {
+        for (const entry of active.values()) {
+            if (!entry.quiet?.() || (key !== undefined && entry.key !== key)) continue;
+            entry.controller.abort();
+            if (key === undefined) return;
+        }
+    }
     /** When each offer answered expires, by its ID. @type {Map<string, number>} */
     const seen = new Map();
     async function poll() {
@@ -124,18 +143,27 @@ export function listenOffers({ mailbox, responder, owner, identity, runtime, gra
                 failures = 0;
                 for (const [id, expires] of seen) if (expires <= Date.now()) seen.delete(id);
                 for (const offer of offers) {
-                    if (active.size >= 12 || seen.size >= 64) break;
                     if (offer.expires <= Date.now() || active.has(offer.id) || seen.has(offer.id)) continue;
+                    // It leaves `active` a moment later, for the next look.
+                    if (active.size >= 12) release();
+                    if (active.size >= 12 || seen.size >= 64) break;
                     seen.set(offer.id, offer.expires);
                     const controller = new AbortController();
-                    const done = connect({ controller, responder, mailbox, offer, owner, hubId: identity.id, runtime, grants, stun })
+                    /** @type {Active} */
+                    const entry = { controller, done: Promise.resolve() };
+                    /** @param {string} key @param {() => boolean} quiet */
+                    const opened = (key, quiet) => {
+                        release(key);
+                        Object.assign(entry, { key, quiet });
+                    };
+                    active.set(offer.id, entry);
+                    entry.done = connect({ controller, responder, mailbox, offer, owner, hubId: identity.id, runtime, grants, stun, opened })
                         .catch(() => {
                             if (!signal.aborted) report("Direct connection failed, timed out or was declined.");
                         }).finally(() => {
                             active.delete(offer.id);
                             controller.abort();
                         });
-                    active.set(offer.id, { controller, done });
                 }
             } catch (error) {
                 if (signal.aborted) return;

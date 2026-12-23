@@ -1,12 +1,14 @@
 import { cborCodec } from "@agex-ts/kvgit";
 import { MAX_FRAME } from "../../../../headless/transport/bridge.js";
+import { impatient } from "./rtc.js";
 
 /**
  * @typedef {{
  *   send(data: Uint8Array): Promise<void>,
  *   receive(): Promise<Uint8Array>,
  *   closed: Promise<void>,
- *   close(): void
+ *   close(): void,
+ *   quiet?: () => boolean
  * }} Link
  */
 
@@ -16,7 +18,6 @@ import { MAX_FRAME } from "../../../../headless/transport/bridge.js";
 const HEADER = 4;
 const PAYLOAD = 16 * 1024 - HEADER;
 const MAX_MESSAGES = 4096;
-const STALL_MS = 30_000;
 
 /**
  * Bind a single port after peer authentication. Both the Hub protocol
@@ -31,13 +32,13 @@ export function bridgePeer(link, port, dispose) {
     let buffered = 0;
     /** @type {Uint8Array[]} */
     const queue = [];
-    /** @type {ReturnType<typeof setTimeout> | undefined} */
-    let partial;
+    /** Stops waiting for the rest of a message. */
+    let partial = () => {};
 
     function close() {
         if (closed) return;
         closed = true;
-        clearTimeout(partial);
+        partial();
         queue.length = 0;
         port.removeEventListener("close", close);
         port.onmessage = port.onmessageerror = null;
@@ -72,7 +73,7 @@ export function bridgePeer(link, port, dispose) {
         while (!closed) {
             const packet = await link.receive();
             if (closed) return;
-            clearTimeout(partial);
+            partial();
             const remaining = new DataView(packet.buffer, packet.byteOffset, packet.length).getUint32(0);
             if (remaining < 1 || remaining > MAX_FRAME ||
                 packet.length !== HEADER + Math.min(remaining, PAYLOAD)) return close();
@@ -81,7 +82,7 @@ export function bridgePeer(link, port, dispose) {
             frame.set(packet.subarray(HEADER), offset);
             offset += packet.length - HEADER;
             if (offset < frame.length) {
-                partial = setTimeout(close, STALL_MS);
+                partial = impatient(() => link.quiet?.() ?? false, close, 6);
                 continue;
             }
 
