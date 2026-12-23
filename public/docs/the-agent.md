@@ -22,6 +22,7 @@ Everything it changes is versioned, so you can undo any turn (see
 | Browser tabs | Opens the sites you allow it in Chrome tabs, to search, compare and fill in forms, and reads or acts in a tab you share with it. *Needs the studio's extension* (see [Browser tabs](#browser)). | *"Compare three hotels near the Lisbon airport for December 3 to 6."* |
 | PDFs | Reads a PDF's text, and renders pages as images to look at. | *"Summarize the tables in this report."* |
 | Helper agents | Hands a judgment call over many items (classify, extract, summarize each) to helper agents its code calls like a function, many at once. | *"Classify these 200 reviews by sentiment."* |
+| Shared libraries | Copies parts from another of your sessions into an app, or makes this session a library others can copy from. | *"Use characters from my Character library session."* |
 | Delegates | Hands separable pieces of work to delegates that run alongside it (see below). | *"Have one delegate write the story and another the poem."* |
 
 > [!NOTE]

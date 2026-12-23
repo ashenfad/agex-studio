@@ -1,0 +1,70 @@
+import { Memory } from "@agex-ts/kvgit/backends/memory";
+import { Store, wsGit } from "@agex-ts/world";
+import { expect, it } from "vitest";
+import { readApp } from "../app-files.js";
+import { delegationOptions } from "../delegates.js";
+import { SKILLS } from "./index.js";
+
+it("releases, finds, copies and updates a library with the shared-libraries skill's commands", async () => {
+    const store = await Store.open(new Memory());
+    const sessions = async () => [{ name: "game", title: "Fox game" }, { name: "cast", title: "Character library" }];
+    const open = (/** @type {string} */ name) => store.open(name, { profile: {
+        commands: { "ws-git": wsGit, .../** @type {any} */ (delegationOptions(name, /** @type {any} */ (sessions), 24)).terminalCommands },
+        skills: SKILLS,
+    } });
+    const lib = await open("cast");
+    const game = await open("game");
+    try {
+        const guide = await game.files.readText("skills/shared-libraries/SKILL.md");
+        const examples = [...guide.matchAll(/```sh\n([\s\S]+?)```/g)].map((match) => match[1].trim().split("\n").map((line) => line.trim()));
+        expect(examples).toHaveLength(5);
+        const [find, look, log, copy, release] = examples;
+        const run = async (ws, commands, commit = "") => {
+            let stdout = "";
+            for (const command of commands) {
+                const out = await ws.terminal(command.replaceAll("LIB", "cast").replaceAll("NAME", "characters").replaceAll("COMMIT", commit));
+                expect(out.exitCode, out.stderr).toBe(0);
+                stdout += out.stdout;
+            }
+            return stdout;
+        };
+        /** The commit of the newest release, as the log shows it. */
+        const newest = async () => /^([0-9a-f]+) characters 1\.1/m.exec(await run(game, log))[1];
+        const folder = "app/lib/characters";
+
+        await lib.files.write(`${folder}/index.js`, "export { hero } from './hero.js'\n");
+        await lib.files.write(`${folder}/hero.js`, "export const hero = 1\n");
+        await lib.files.write(`${folder}/hero.png`, new Uint8Array([137, 80, 0, 255]));
+        await lib.files.write(`${folder}/ABOUT.md`, "# Characters 1.1\n");
+        await run(lib, release);
+
+        await game.files.write("app/index.js", "import { hero } from './lib/characters/index.js'\n");
+        await game.files.write("app/lib/SOURCES.md", "characters\n");
+        expect(await run(game, find)).toContain('- cast: "Character library"');
+        const seen = await run(game, look);
+        expect(seen).toContain("characters/index.js");
+        expect(seen).toContain("# Characters 1.1");
+        const first = await newest();
+        await run(game, copy, first);
+        const app = await readApp(game);
+        expect(app.files[`${folder}/hero.js`]).toBe("export const hero = 1\n");
+        expect(app.binaries[`${folder}/hero.png`]).toEqual(new Uint8Array([137, 80, 0, 255]));
+
+        // A second release drops a file. The first stays as it was until the game copies again.
+        await lib.files.write(`${folder}/index.js`, "export const hero = 2\n");
+        await lib.files.remove(`${folder}/hero.js`);
+        await run(lib, release);
+        expect(await game.files.readText(`${folder}/index.js`)).toContain("./hero.js");
+        const second = await newest();
+        expect(second).not.toBe(first);
+        await run(game, copy, first);
+        expect(await game.files.readText(`${folder}/index.js`)).toContain("./hero.js");
+        await run(game, copy, second);
+        expect(Object.keys((await readApp(game)).files).sort()).toEqual([
+            "app/index.js", "app/lib/SOURCES.md", `${folder}/ABOUT.md`, `${folder}/index.js`,
+        ]);
+    } finally {
+        await lib.close();
+        await game.close();
+    }
+});

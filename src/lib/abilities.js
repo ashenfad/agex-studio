@@ -23,7 +23,7 @@ export const LOCAL = {
     commands: ["esbuild", "curl", "ws-git", "ws-ps", "ws-at", "ws-cron"],
     /** Tools beyond the workspace's own. */
     tools: ["test_app", "set_variables", "request_sites", "browser"],
-    skills: ["agex-ecosystem", "app-agents", "browsing", "delegation", "interactive-app", "making-videos", "media", "pixel-art", "scheduling"],
+    skills: ["agex-ecosystem", "app-agents", "browsing", "delegation", "interactive-app", "making-videos", "media", "pixel-art", "scheduling", "shared-libraries"],
 };
 
 /**
