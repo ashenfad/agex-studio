@@ -210,6 +210,10 @@ work while all Spokes are closed. New wakes and scheduled delegates use
 the session's selection, including catch-up after a restart. A run in
 progress keeps the model it started with. Use a separate `--dir` for scripted experiments.
 
+A scheduled turn that asks you something waits ten minutes, then goes on
+without it. Sites it asked for stay on a card in the chat, to allow for
+next time. Allowed sites last until the Hub restarts.
+
 Open a session's **Schedules** tab to inspect the next run or pause a
 job. Pause background work across the Hub in **Settings**. Holds survive
 restart. The shared allowance of ten starts per session refills

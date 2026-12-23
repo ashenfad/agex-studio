@@ -129,6 +129,7 @@ class Chat {
     #modelReady;
     #readVariables;
     #setVariables;
+    #approvals;
     #waiting = false;
     /** Turns its delegates' answers may still start by themselves: none
      *  until a turn runs, so a Hub that restarts leaves them for the
@@ -159,9 +160,11 @@ class Chat {
      *   answers: DelegateAnswers,
      *   readVariables: () => Promise<void>,
      *   setVariables: (changes: Record<string, unknown>) => Promise<string[]>,
+     *   approvals?: SessionsOptions["approvals"],
      * }} options
      */
-    constructor(ws, session, calls, ledger, background, { bindModel, modelReady, delegates, answers, readVariables, setVariables }) {
+    constructor(ws, session, calls, ledger, background, { bindModel, modelReady, delegates, answers, readVariables, setVariables, approvals }) {
+        this.#approvals = approvals;
         this.delegates = delegates;
         this.answers = answers;
         this.#bindModel = bindModel;
@@ -214,6 +217,7 @@ class Chat {
         this.#heard = true;
         this.#answerWakes = WAKES;
         this.#unattended = false;
+        this.#approvals?.heard(this.ws.session);
         if (resumed) return;
         this.#wake.heard();
         this.#background?.allowance(this.ws.session).heard();
@@ -578,6 +582,8 @@ class Chat {
                 waited = await this.#takeMessages();
                 if (waited.length) prompt = asOne([...waited, prompt]);
             }
+            // What nobody sent may have nobody to answer it.
+            this.#approvals?.begin(this.ws.session, !!woken);
             turn.live = { prompt, events: [] };
             this.answers.begin();
             this.#emit({ type: "started", prompt });
@@ -739,7 +745,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             };
             /** @type {Chat} */
             const chat = new Chat(ws, agent.session(ws, options), calls, ledger, background, {
-                bindModel, modelReady: modelReady && (() => modelReady(name)), delegates, answers, readVariables, setVariables,
+                bindModel, modelReady: modelReady && (() => modelReady(name)), delegates, answers, readVariables, setVariables, approvals,
             });
             chats.set(name, chat);
             return chat;

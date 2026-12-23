@@ -31,7 +31,7 @@ import { Trash } from "./trash.mjs";
  * @typedef {Pick<import("./store.mjs").HubStore, "directory" | "store" | "identity"> & {
  *   model?: Model,
  *   registry?: import("./providers/registry.mjs").Registry,
- *   scheduling?: { now?: () => number, interval?: number, capacity?: number, deferStart?: boolean },
+ *   scheduling?: { now?: () => number, interval?: number, capacity?: number, patience?: number, deferStart?: boolean },
  *   phonicKey?: string,
  *   openaiKey?: string,
  *   nuanceKey?: string,
@@ -67,7 +67,7 @@ export async function openRuntime(options) {
         // The Hub kept the owner's keys for services here once.
         rmSync(join(directory, "keys.sqlite"), { force: true });
         const network = options.network ?? createPublicFetch();
-        const approvals = new SiteApprovals();
+        const approvals = new SiteApprovals({ patience: scheduling.patience });
         // World checks this again after claiming a run, so one on its way
         // when its session goes to the trash doesn't start.
         const hold = (/** @type {string} */ name, /** @type {import("@agex-ts/world").ScheduleSpec} */ spec) => trash.has(name) ? "This session is in the trash" : holds.hold(name, spec);

@@ -165,7 +165,7 @@
         {:else if session}
             <SessionPane {session} onSettings={() => (choosing = true)} call={call.inBar ? callChip : undefined} {extras} browser={browser.available ? { get asked() { return browser.asked }, view: browserPane } : undefined}>
                 {#snippet asks()}
-                    {#if session.remote?.capabilities.includes('approvals')}<SiteApproval hub={session.remote} name={session.name} {browser} />{/if}
+                    {#if session.remote?.capabilities.includes('approvals')}<SiteApproval hub={session.remote} name={session.name} busy={session.busy} {browser} />{/if}
                 {/snippet}
             </SessionPane>
         {:else}

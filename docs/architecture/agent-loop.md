@@ -420,8 +420,18 @@ all ten. Reconnecting leaves the count unchanged.
 When the allowance is empty, new delegate requests fail and held notes
 wait for a later turn. The clock checks the inbox again after each scan.
 Automatic turns use the usual admission ledger, checkpoints and site
-approvals. A Spoke can reconnect to answer a pending question. An
-interrupted turn needs an explicit resume or abandon.
+approvals. An interrupted turn needs an explicit resume or abandon.
+
+A question to the owner waits as long as it takes in a turn they started,
+and a Spoke can reconnect to answer it. An automatic turn (one a schedule,
+a delegate's answer or a background call's end started) waits ten minutes.
+The agent is then told that nobody answered and to carry on without. The
+rest of that turn's questions don't wait, until the owner writes or
+answers one. Taking over a tab the agent asked for help with starts the
+ten minutes again. **No answer is never a yes.** Sites that went unanswered
+stay on a card in the chat, to allow for later turns. A step that commits
+or a handoff can't be allowed late, since its page has moved on. The
+transcript says what was asked, and the agent can ask again.
 
 A device's **Schedules** panel and settings store holds outside the
 workspace, in `schedules.sqlite`. A job hold follows

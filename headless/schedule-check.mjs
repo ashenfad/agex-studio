@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ScriptedProvider } from "agex-ts";
-import { noWorker, step } from "./check/scripted.mjs";
+import { noWorker, step, use } from "./check/scripted.mjs";
 import { RemoteHub } from "../src/lib/hub/remote.js";
 import { openHubStore } from "./store.mjs";
 import { openRuntime } from "./runtime.mjs";
@@ -16,7 +16,7 @@ const due = Date.parse("2026-04-01T12:00:00Z");
 const hour = 3600000;
 const reply = text => step({ text });
 
-async function setup(t, steps, jobs, capacity = 10) {
+async function setup(t, steps, jobs, capacity = 10, options = {}) {
     const root = await mkdtemp(join(tmpdir(), "hub-schedules-"));
     const directory = join(root, "home");
     const model = new ScriptedProvider(steps);
@@ -44,7 +44,7 @@ async function setup(t, steps, jobs, capacity = 10) {
         await ws.close();
     }
     async function start(interval = 0) {
-        runtime = await openRuntime({ ...storage, model, runner: noWorker, scheduling: { now: () => now, interval, capacity } });
+        runtime = await openRuntime({ ...storage, model, runner: noWorker, ...options, scheduling: { now: () => now, interval, capacity, patience: 100 } });
     }
     await start();
     return {
@@ -163,4 +163,31 @@ test("individual and global holds survive a deadline, with manual retry deduplic
     const retry = await hub.connect();
     assert.equal((await run(retry)).state, "ok");
     assert.equal(new TextDecoder().decode(await retry.readFile("home", "log")), "held\nheld\n");
+});
+
+test("a site nobody is there to allow doesn't hold up the next schedule, and can be allowed later", async t => {
+    const ask = use("request_sites", { domains: ["example.org"], why: "Read the news" });
+    const hub = await setup(t, [ask, reply("Couldn't reach example.org"), ask, reply("Read example.org")], [
+        ["home", "tonight", once, "ws-wake 'Collect the news'"],
+        ["home", "tomorrow", "@at 2026-04-02T12:00:00Z", "ws-wake 'Collect the news'"],
+    ], 10, { browser: { tools: () => [] } });
+    const answered = run => run.messages.flatMap(({ parts }) => parts).find(({ kind }) => kind === "tool_result").content;
+    assert.deepEqual(await hub.tick(due), [["tonight", "ok"]]);
+    const [first] = await hub.runs("home", 1);
+    assert.equal(first.status, "completed");
+    assert.match(answered(first), /Nobody answered/);
+
+    // Back the next morning, before the next one.
+    const client = await hub.connect();
+    const [question, ...rest] = await client.approvals("home");
+    assert.deepEqual(rest, []);
+    assert.deepEqual(question, { id: question.id, kind: "sites", hostOnly: false, domains: ["example.org"], why: "Read the news", missed: true });
+    await client.answer("home", question.id, true, "allow");
+    assert.deepEqual(await client.approvals("home"), []);
+    hub.disconnect();
+
+    assert.deepEqual(await hub.tick(due + 24 * hour), [["tomorrow", "ok"]]);
+    const [, second] = await hub.runs("home", 2);
+    assert.equal(second.status, "completed");
+    assert.match(answered(second), /already allowed/);
 });

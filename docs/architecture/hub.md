@@ -301,7 +301,9 @@ Separate Chromium processes keep kinds of trust apart:
 - **Sites, and app tests** ([browser](../../headless/browser/README.md)),
   each in one of its own, run through a proxy that refuses private addresses. Opening a site needs a
   grant, and a step that commits needs the owner's yes
-  (`headless/approvals.mjs`). Grants last until the Hub restarts.
+  (`headless/approvals.mjs`). Grants last until the Hub restarts, and so
+  do requests nobody answered. A turn nobody started doesn't wait long for
+  an answer ([agent-loop.md](agent-loop.md#resident-hub)).
 - **WebRTC** runs only the pairing page.
 
 ## Apps

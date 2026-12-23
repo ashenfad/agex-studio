@@ -78,8 +78,9 @@ export class BrowserViews {
      *  goes back should that device not show it.
      *  @type {Map<number, { device: string, back: PromiseWithResolvers<void>, leaving?: NodeJS.Timeout }>} */
     #taken = new Map();
-    /** Tabs an agent asked the owner to take over, until they say they're done. @type {Set<number>} */
-    #asked = new Set();
+    /** Tabs an agent asked the owner to take over, until they say they're
+     *  done, and who hears that they have. @type {Map<number, () => void>} */
+    #asked = new Map();
     /** Taking and giving back a tab, one at a time. @type {Map<number, Promise<unknown>>} */
     #turns = new Map();
     /** The tab each popup of the owner's was opened from: a sign-in may go
@@ -157,9 +158,10 @@ export class BrowserViews {
     }
 
     /** `ask`, the owner's hands wanted on `tab` until it's answered. It's
-     *  the agent's again after. @template T @param {number} tab @param {() => Promise<T>} ask */
-    async asking(tab, ask) {
-        this.#asked.add(tab);
+     *  the agent's again after. `taken` hears that they took it over.
+     *  @template T @param {number} tab @param {() => Promise<T>} ask @param {() => void} taken */
+    async asking(tab, ask, taken) {
+        this.#asked.set(tab, taken);
         try {
             return await ask();
         } finally {
@@ -203,6 +205,7 @@ export class BrowserViews {
                     throw error;
                 }
             }
+            this.#asked.get(tab)?.();
             this.#watched();
         });
     }

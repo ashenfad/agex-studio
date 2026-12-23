@@ -5,7 +5,8 @@ import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store } from "@agex-ts/world";
 import { Policy, ScriptedProvider } from "agex-ts";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { noWorker, step as reply } from "./check/scripted.mjs";
+import { SiteApprovals } from "./approvals.mjs";
+import { noWorker, step as reply, use } from "./check/scripted.mjs";
 import { DurableRequestLedger } from "./ledger.mjs";
 import { openSessions } from "./sessions.mjs";
 
@@ -245,4 +246,61 @@ it("folds a long history for the selected model and keeps the stored turns whole
     const runs = await f.studio.hub.getRuns("home");
     expect(runs).toHaveLength(2);
     expect(JSON.stringify(runs[0])).toContain("original answer");
+});
+
+/** A session whose `browser` has a step to confirm and a tab to hand over,
+ *  with an owner who answers within `patience` or not at all. */
+function asking(steps, patience) {
+    const approvals = new SiteApprovals({ patience });
+    const on = { tab: 1, title: "A page", url: "https://example.org/" };
+    const browser = { tools: ({ asks }) => [{
+        name: "browser", description: "", parameters: { type: "object", properties: {} },
+        call: async ({ kind }) => {
+            try {
+                const yes = await (kind === "confirm" ? asks.confirm("home", { step: "Click Pay", ...on }) : asks.handoff("home", { what: "Sign in", ...on }));
+                return { text: `answered ${yes}`, images: [], isError: false };
+            } catch (error) { return { text: error.message, images: [], isError: true }; }
+        },
+    }] };
+    return fixture(steps, undefined, { approvals, browser }).then(f => ({
+        ...f, ...approvals.controls,
+        results: async () => (await f.chat.session.runs()).map(({ messages }) => messages.flatMap(({ parts }) => parts).find(({ kind }) => kind === "tool_result")?.content),
+    }));
+}
+const site = use("request_sites", { domains: ["example.org"], why: "Read the news" });
+
+it.each([
+    ["a site", site, "Nobody answered"],
+    ["a step to confirm", use("browser", { kind: "confirm" }), "nobody answered, so this step wasn't taken: Click Pay"],
+    ["a handoff", use("browser", { kind: "handoff" }), "nobody answered, so this wasn't done: Sign in"],
+])("finishes a scheduled turn that asks for %s with nobody there, and starts the next", async (_, asks, said) => {
+    const f = await asking([asks, step("Reported"), step("Next")], 30);
+    f.credit();
+    await f.note("Collect the news");
+    const first = f.ended();
+    await f.wake();
+    expect(await first).toBe("completed");
+    expect((await f.results())[0]).toContain(said);
+    await f.note("Collect it again");
+    const next = f.ended();
+    await f.wake();
+    expect(await next).toBe("completed");
+    expect(await f.chat.session.runs()).toHaveLength(2);
+});
+
+it("waits for the owner past that in a turn they started", async () => {
+    const f = await asking([site, step("Read it")], 20);
+    const done = f.ended();
+    await f.send("owner");
+    const [ask] = await vi.waitFor(async () => {
+        const asked = await f.approvals("home");
+        expect(asked).toHaveLength(1);
+        return asked;
+    });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(await f.approvals("home")).toEqual([ask]);
+    expect(ask.missed).toBeUndefined();
+    await f.answer("home", ask.id, true);
+    expect(await done).toBe("completed");
+    expect((await f.results())[0]).toContain("Owner allowed");
 });
