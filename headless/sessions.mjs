@@ -526,7 +526,8 @@ class Chat {
         if ((await this.#backgroundCalls()).some(row => row.id === id)) await this.calls.kill(id);
     }
 
-    /** Whether anything but a turn here may still write to the store. */
+    /** Whether anything but a turn here may still write to the store. A
+     *  schedule's work is the clock's. */
     async working() { return this.delegates.busy || (await this.#backgroundCalls()).length > 0; }
 
     /** `woken`: what starts it when nobody sent it, a "schedule" or an

@@ -10,7 +10,7 @@ import { replicaState } from "./replica-state.js";
 /** @typedef {import("./identity.js").HubIdentity & {
  *   sessions: (import("./contract.js").SessionSummary & {head: string})[]
  * }} ReplicaRoster */
-/** `busy`: the sessions with a turn running. A Hub that doesn't say leaves it out.
+/** `busy`: the sessions at work (see `status.js`). A Hub that doesn't say leaves it out.
  *  @typedef {ReplicaRoster & { busy?: string[] }} LiveRoster */
 
 const PAGE_BYTES = 1024 * 1024;
@@ -20,8 +20,8 @@ const PAGE_BYTES = 1024 * 1024;
  * top-level chat. There is no branch write, key lookup or push API.
  * @param {Store} store
  * @param {import("./identity.js").HubIdentity} identity
- * @param {{ hidden?: (name: string) => boolean, busy?: (name: string) => boolean }} [options]
- *   `hidden`: in the trash. `busy`: a turn runs in it.
+ * @param {{ hidden?: (name: string) => boolean, busy?: (name: string) => boolean | Promise<boolean> }} [options]
+ *   `hidden`: in the trash. `busy`: at work.
  */
 export function replicaSource(store, identity, { hidden = () => false, busy = () => false } = {}) {
     // Read the metadata from the exact revision advertised. Never open
@@ -38,7 +38,8 @@ export function replicaSource(store, identity, { hidden = () => false, busy = ()
             }
         }
         sessions.sort((a, b) => b.updatedAt - a.updatedAt);
-        yield cborCodec.encode({ id: identity.id, name: identity.name, sessions, busy: sessions.map(s => s.name).filter(busy) });
+        const working = await Promise.all(sessions.map(s => busy(s.name)));
+        yield cborCodec.encode({ id: identity.id, name: identity.name, sessions, busy: sessions.map(s => s.name).filter((_, i) => working[i]) });
     }
 
     /** @param {string} name @param {string} head */

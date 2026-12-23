@@ -376,6 +376,14 @@ export class DelegateRunner {
     }
 }
 
+/** The delegates `helper` lists, each saying whether it's a schedule's own.
+ *  @param {Sessions} helper */
+export async function listed(helper) {
+    const [jobs, asked] = await Promise.all([helper.list(), helper.list({ scheduled: false })]);
+    const names = new Set(asked.map((job) => job.name));
+    return jobs.map((job) => ({ ...job, scheduled: !names.has(job.name) }));
+}
+
 /**
  * The delegates among `jobs` still running, or whose answers wait in the
  * inbox unread: an answer waits as a note naming its run's row, which

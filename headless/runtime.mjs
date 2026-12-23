@@ -126,7 +126,10 @@ export async function openRuntime(options) {
             setVariables: studio.setVariables,
         };
         const replicas = replicaSource(options.store, options.identity, {
-            hidden: trash.has, busy: name => studio.opened(name)?.busy ?? false,
+            hidden: trash.has, busy: async name => {
+                const chat = studio.opened(name);
+                return !!chat && (chat.busy || await chat.working());
+            },
         });
         /** @type {Models | undefined} */
         const models = choices && {

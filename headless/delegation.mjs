@@ -4,7 +4,7 @@
 // turns, for a device to look in on, and says when an answer has landed.
 import { AGEX_STUB, Agent, AgentTasks, aiSdk, isLanguageModel, readRuns } from "agex-ts";
 import { hostFactory, withCall, withStub } from "@agex-ts/world";
-import { CollectingSessions, DelegateRunner, cancelRunning, doingOf, keepEvent, unreadOf } from "../src/lib/delegates.js";
+import { CollectingSessions, DelegateRunner, cancelRunning, doingOf, keepEvent, listed, unreadOf } from "../src/lib/delegates.js";
 import { workspacePath } from "../src/lib/hub/workspace.js";
 
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
@@ -144,10 +144,10 @@ export class Delegates {
     /** Each delegate as the chat shows it, oldest first.
      *  @returns {Promise<import("../src/lib/hub/port-host.js").DelegateRow[]>} */
     async list() {
-        const [jobs, pending, rows] = await Promise.all([this.helper.list(), this.#inbox.pending(), this.#calls.calls()]);
+        const [jobs, pending, rows] = await Promise.all([listed(this.helper), this.#inbox.pending(), this.#calls.calls()]);
         const unread = new Set(unreadOf(jobs, pending, rows));
-        return jobs.map(({ name, task, status, started }) => ({
-            name, task: task.slice(0, TASK_MAX), status, started,
+        return jobs.map(({ name, task, status, started, scheduled }) => ({
+            name, task: task.slice(0, TASK_MAX), status, started, scheduled,
             unread: unread.has(name), doing: this.#turns.get(name)?.doing ?? null,
         }));
     }

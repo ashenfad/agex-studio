@@ -3,6 +3,7 @@ import { startsLeft } from "../allowance.js";
 import { Replaced, artifactsOf } from "../artifacts.js";
 import { errorText } from "../errors.js";
 import { gathered } from "../notes.js";
+import { leftRunning } from "../status.js";
 import { sendFailure } from "./contract.js";
 import { HubApp } from "./hub-app.svelte.js";
 import { Spoke } from "./spoke.svelte.js";
@@ -73,6 +74,8 @@ export class HubSession {
     /** What goes on beside its turn, as last read.
      *  @type {import("./port-host.js").ActivityReport} */
     #activity = $state.raw(NO_ACTIVITY);
+    /** Whether that was read on this connection, since it was opened. */
+    #current = $state(false);
     #reading = 0;
     /** How big the next request is and when the Hub folds, once it says.
      *  `live`: what the turn followed here had said by then.
@@ -135,6 +138,12 @@ export class HubSession {
     get redoHead() { return this.can.undo && this.#undone && this.#undone === this.#copy?.head ? this.#undone : null; }
 
     get busy() { return this.following?.busy ?? false; }
+    /** Whether it's at work, as its row says (see `status.js`), or null
+     *  while the Hub's list knows better than what is followed here. */
+    get working() {
+        if (!this.following?.heard) return null;
+        return this.busy || (this.#current ? leftRunning(this) : null);
+    }
     get configured() { return this.model.available; }
     get draft() { return this.#draft.text; }
     set draft(text) { this.#draft.text = text; }
@@ -167,12 +176,15 @@ export class HubSession {
         const { remote } = this;
         if (!remote?.capabilities.includes("activity")) {
             this.#activity = NO_ACTIVITY;
+            this.#current = !!remote;
             return;
         }
         const reading = ++this.#reading;
         try {
             const activity = await remote.activity(this.name);
-            if (reading === this.#reading && remote === this.remote) this.#activity = activity;
+            if (reading !== this.#reading || remote !== this.remote) return;
+            this.#activity = activity;
+            this.#current = true;
         } catch {
             // The next read tries again, or the connection says it's gone.
         }
@@ -303,9 +315,11 @@ export class HubSession {
         this.model.refresh().catch((error) => console.warn(`${this.name}: checking its model failed:`, error));
     }
 
-    /** No longer followed: the list goes on showing how it stood.
-     *  @param {boolean} busy */
-    left(busy) { this.#hub.sync.ran(this.name, busy); }
+    /** About to be no longer followed: the list goes on showing how it stood. */
+    left() {
+        const { working } = this;
+        if (working !== null) this.#hub.sync.ran(this.name, working);
+    }
 
     /** A new view of the turn for each connection. @returns {HubView} */
     view() {
@@ -534,8 +548,9 @@ export class HubView {
         this.#session.following = spoke;
         return () => {
             leave();
-            if (spoke.heard) this.#session.left(spoke.busy);
-            if (this.#session.following === spoke) this.#session.following = null;
+            if (this.#session.following !== spoke) return;
+            this.#session.left();
+            this.#session.following = null;
         };
     }
 

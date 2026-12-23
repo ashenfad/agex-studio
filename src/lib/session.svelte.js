@@ -12,7 +12,7 @@ import { Agent, RunStream, ScriptedProvider } from "agex-ts";
 import { localAllowance, startsLeft } from "./allowance.js";
 import { dbRestores } from "./db-restore.svelte.js";
 import { DelegateAnswers } from "./delegate-answers.js";
-import { CollectingSessions, DELEGATE_TOOL_CALLS, WAKES, cancelRunning, delegationOptions, keepEvent, unreadOf } from "./delegates.js";
+import { CollectingSessions, DELEGATE_TOOL_CALLS, WAKES, cancelRunning, delegationOptions, keepEvent, listed, unreadOf } from "./delegates.js";
 import { StudioRunner, openings, turnSoFar } from "./delegation.svelte.js";
 import { buildModel, foldBudgetOf, thinkingOf } from "./model.js";
 import { gathered, wordsOf } from "./notes.js";
@@ -29,7 +29,7 @@ import { SessionClock, scheduleHold } from "./schedules.js";
 import { EVERYTHING } from "./session-view.js";
 import { scriptedNow } from "./scripted.js";
 import { getSettings, isConfigured } from "./settings.js";
-import { looking } from "./status.js";
+import { leftRunning, looking } from "./status.js";
 import { Gate, SessionBusy, turnLock, withoutTurns } from "./gate.js";
 import { PLANE, metaOf, openStore } from "./store.js";
 import { agentTools, delegateTools } from "./agent-tools.js";
@@ -279,7 +279,8 @@ export class ChatSession {
      *  holds it. @type {Sessions | null} */
     helper = null;
     /** Its delegates, as the strip shows them: the helper's jobs, copied
-     *  when they change. @type {import("@agex-ts/world").Job[]} */
+     *  when they change, `scheduled` for a schedule's own.
+     *  @type {(import("@agex-ts/world").Job & { scheduled: boolean })[]} */
     jobs = $state([]);
     /** The delegates still running, or whose answers wait in the inbox
      *  unread. @type {string[]} */
@@ -483,6 +484,9 @@ export class ChatSession {
         return this.readonly ? this.name.slice(0, this.name.lastIndexOf(".")) : null;
     }
 
+    /** Whether it's at work, as its row says (see `status.js`). */
+    get working() { return this.busy || this.folding || leftRunning(this); }
+
     /** Copy the helper's jobs for the strip, and which of them wait to
      *  be read; poll them while a turn or a delegate runs, as they change
      *  away from any turn. A copy asked for while one is read follows it. */
@@ -509,12 +513,12 @@ export class ChatSession {
                 // a run another tab holds is lost once that tab has gone:
                 // reconciled, its row says so (and the agent is told)
                 if ((await calls.calls()).some((row) => row.state === "running" && row.owner !== calls.owner)) await calls.reconcile();
-                const [jobs, pending, rows] = await Promise.all([helper.list(), inbox.pending(), calls.calls()]);
+                const [jobs, pending, rows] = await Promise.all([listed(helper), inbox.pending(), calls.calls()]);
                 // what was queued or taken back here meanwhile is newer: it stands
                 if (changed === this.#queuedChanged) {
                     this.queued = pending.filter((note) => note.kind === "principal").map((note) => ({ id: note.id, text: note.text }));
                 }
-                this.jobs = jobs.map((j) => ({ ...j }));
+                this.jobs = jobs;
                 // idle here, another tab's turn shows as it lands
                 if (!this.busy && !this.folding) {
                     const release = await this.#gate.take("sync", ["turn", "fold", "sync", "edit"]);

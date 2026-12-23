@@ -10,13 +10,21 @@ const TASK = "const say = agex.task({ name: 'say', instructions: 'Say it', param
 const NAP = "await new Promise(r => setTimeout(r, 6000))\nawait fs.writeFile('nap.txt', 'slept well')\nconsole.log('slept')";
 /** Lets the delegate answer. */
 const gate = Promise.withResolvers();
+/** Lets the second delegate answer, and the call in the background end. */
+const later = Promise.withResolvers();
 /** Lets the turn end that the person left. */
 const away = Promise.withResolvers();
 const seen = [];
 const model = new ScriptedProvider(async sent => {
     const told = sent.filter(([r]) => r !== "system"), text = told.map(([, t]) => t).join("\n"), last = told.at(-1)[1];
     seen.push(last);
-    if (sent.some(([r, t]) => r === "user" && t.includes("you are a delegate of"))) { await gate.promise; return step({ text: "Three red ones." }); }
+    if (sent.some(([r, t]) => r === "user" && t.includes("you are a delegate of"))) {
+        if (text.includes("Look again")) { await later.promise; return step({ text: "Four now." }); }
+        await gate.promise;
+        return step({ text: "Three red ones." });
+    }
+    if (last.includes("delegate home.lookout")) return step({ text: "The lookout found four." });
+    if (last.includes("Send a lookout")) return use("terminal", { command: "ws-sessions ask --name lookout 'Look again'" });
     if (text.includes("Say it") && !text.includes("Use a task")) return use("run_ts", { code: "await task.success('hi there')" });
     if (last.includes("delegate home.scout")) return step({ text: "The scout found three." });
     if (last.includes("Ask the scout")) return use("terminal", { command: "ws-sessions ask --name scout 'Count them'" });
@@ -89,6 +97,18 @@ await withStudio({ model, worker: true, seed }, async ({ newPage, open }) => {
     away.resolve();
     await marker(page, "Finished while you were away").waitFor({ timeout: 20000 });
     assert.equal(await marker(page, "Working…").count(), 0);
+
+    // The same while only a delegate works, on screen and off.
+    await page.locator("nav li", { hasText: "Ask the scout" }).getByText("Ask the scout").click();
+    await say("Send a lookout");
+    await page.locator(".strip .card", { hasText: "lookout" }).waitFor();
+    await button("Stop").waitFor({ state: "hidden" });
+    await marker(page, "Working…").waitFor();
+    await page.locator("nav li", { hasText: "New session" }).first().getByText("New session").click();
+    await marker(other, "Working…").waitFor({ timeout: 20000 });
+    assert.equal(await marker(page, "Working…").count(), 1);
+    later.resolve();
+    await marker(page, "Finished while you were away").waitFor({ timeout: 20000 });
     console.log("A delegate, a task, a background call, a withdrawn message and the list's markers passed.");
 }).catch(error => {
     console.log("The model last saw", seen.slice(-4));

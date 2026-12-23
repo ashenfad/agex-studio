@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { looking, onScreen, overall, statusOf } from "./status.js";
+import { leftRunning, looking, onScreen, overall, statusOf } from "./status.js";
 
 /** @param {string} visibilityState @param {boolean} focused */
 const doc = (visibilityState, focused) => /** @type {any} */ ({ visibilityState, hasFocus: () => focused });
 
-const idle = { busy: false, folding: false, attention: false, unseen: false };
+const idle = { working: false, attention: false, unseen: false };
 
 describe("onScreen and looking", () => {
     it("is on screen only when the tab is visible and its window focused", () => {
@@ -28,10 +28,18 @@ describe("statusOf", () => {
     });
 
     it("puts working first, then attention, then unseen", () => {
-        expect(statusOf({ ...idle, busy: true, attention: true, unseen: true })).toBe("working");
-        expect(statusOf({ ...idle, folding: true, unseen: true })).toBe("working");
+        expect(statusOf({ ...idle, working: true, attention: true, unseen: true })).toBe("working");
         expect(statusOf({ ...idle, attention: true, unseen: true })).toBe("attention");
         expect(statusOf({ ...idle, unseen: true })).toBe("unseen");
+    });
+});
+
+describe("leftRunning", () => {
+    it("counts a delegate and a call in the background, but not a schedule's delegate", () => {
+        const job = { status: "running", scheduled: false };
+        expect(leftRunning({ jobs: [job], background: [] })).toBe(true);
+        expect(leftRunning({ jobs: [], background: [{}] })).toBe(true);
+        expect(leftRunning({ jobs: [{ ...job, scheduled: true }, { ...job, status: "answered" }], background: [] })).toBe(false);
     });
 });
 
@@ -42,6 +50,6 @@ describe("overall", () => {
         expect(overall([{ ...idle, unseen: true }, idle])).toBe("unseen");
         expect(overall([{ ...idle, unseen: true }, { ...idle, attention: true, unseen: true }])).toBe("attention");
         expect(overall([{ ...idle, attention: true }, { ...idle, unseen: true }])).toBe("attention");
-        expect(overall([{ ...idle, attention: true }, { ...idle, busy: true }])).toBe("working");
+        expect(overall([{ ...idle, attention: true }, { ...idle, working: true }])).toBe("working");
     });
 });

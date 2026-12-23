@@ -1,9 +1,11 @@
 /**
  * A session's status, as its row in the session list and the tab's icon
- * show it: `working` while a turn or a fold runs; `attention` when a turn
- * ended failed or interrupted while the person wasn't looking; `unseen`
- * when a turn ended, otherwise, while they weren't. Kept in the page
- * only, never stored.
+ * show it: `working` while a turn or a fold runs, or what a turn left
+ * running (a delegate, a call in the background), but not for a
+ * schedule's own work; `attention` when a turn ended failed or
+ * interrupted while the person wasn't looking; `unseen` when a turn
+ * ended, otherwise, while they weren't. Kept in the page only, never
+ * stored.
  */
 
 /** @typedef {"working" | "attention" | "unseen"} Status */
@@ -41,13 +43,20 @@ export function looking(current, doc = globalThis.document) {
 }
 
 /**
- * @typedef {{ busy: boolean, folding: boolean, attention: boolean, unseen: boolean }} StatusSource
+ * @typedef {{ working: boolean, attention: boolean, unseen: boolean }} StatusSource
  */
+
+/** Whether a turn left something running in a session: a delegate, or a
+ *  call in the background. A schedule's own delegate isn't one.
+ *  @param {{ jobs: readonly { status: string, scheduled?: boolean }[], background: readonly unknown[] }} s */
+export function leftRunning({ jobs, background }) {
+    return background.length > 0 || jobs.some((job) => job.status === "running" && !job.scheduled);
+}
 
 /** A session's status, or null when there's nothing to say.
  *  @param {StatusSource} s @returns {Status | null} */
 export function statusOf(s) {
-    if (s.busy || s.folding) return "working";
+    if (s.working) return "working";
     if (s.attention) return "attention";
     if (s.unseen) return "unseen";
     return null;
