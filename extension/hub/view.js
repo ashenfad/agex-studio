@@ -24,11 +24,12 @@ const LIGHT_QUALITY = 50;
 const LIGHT = 1_600_000;
 /** How long a page holds still before it's shown sharp again. */
 const STILL_MS = 250;
-/** Pictures that come this close together, and this many, are a page moving. */
+/** Pictures that come this close together, for this long, are a page moving
+ *  on its own. A scrollbar fades in less. */
 const MOVING_MS = 150;
-const MOVING = 4;
-/** Turns of the wheel in a page at once. It says it has had one only two
- *  frames later, and each would otherwise wait for that. */
+const LASTING_MS = 500;
+/** Turns of the wheel, or moves of fingers, in a page at once. It says it
+ *  has had one only two frames later, and each would otherwise wait for that. */
 const TURNS = 3;
 /** What a page may be given to be focused before it's asked what is. */
 const FOCUS_MS = 120;
@@ -47,11 +48,12 @@ const views = new Map();
 /** Each tab looked at: when the debugger is on it, the size it's drawn at,
  *  its last picture, whether the browser waits to hear it was taken, and
  *  what wakes the tab if no picture comes. `light`: its pictures are
- *  small ones now, till it has been `still`. `run`: how many have come
- *  close together, the latest at `last`. `turning`: turns of the wheel it
- *  hasn't said it has had.
+ *  small ones now, till it has been `still`. `held`: the browser waited
+ *  to hear one was taken, and may have left out the latest. `since`: when those that
+ *  come close together began, the latest at `last`. `turning`: turns of the wheel and
+ *  moves of fingers it hasn't said it has had.
  *  @typedef {{ ready: Promise<unknown>, shape: string, picture?: { data: string, width: number, height: number }, ack?: number, late?: ReturnType<typeof setTimeout>,
- *    light?: boolean, still?: ReturnType<typeof setTimeout>, run?: number, last?: number, turning: Set<Promise<unknown>> }} Cast
+ *    light?: boolean, held?: boolean, still?: ReturnType<typeof setTimeout>, since?: number, last?: number, turning: Set<Promise<unknown>> }} Cast
  *  @type {Map<number, Cast>} */
 const casts = new Map();
 /** A dialog a page has open, for whoever is using it.
@@ -160,36 +162,47 @@ const film = (tab, size, by = 1) => send(tab, "Page.startScreencast", {
     maxWidth: size ? Math.round(size.width * size.scale * by) : 1600, maxHeight: size ? Math.round(size.height * size.scale * by) : 1600,
 });
 
-/** Pictures of `tab` small, or sharp again. @param {number} tab @param {Cast} cast @param {boolean} light */
+/** Pictures of `tab` small, or sharp again and from the latest. @param {number} tab @param {Cast} cast @param {boolean} light */
 function refilm(tab, cast, light) {
     /** @type {Size | null} */
     const size = JSON.parse(cast.shape || "null");
     const by = size ? Math.sqrt(LIGHT / (size.width * size.height)) / size.scale : 1;
-    if (by >= 1) return;
+    if (light && by >= 1) return;
     cast.light = light;
-    cast.run = 0;
+    cast.held = false;
+    delete cast.since;
     delete cast.ack;
     void send(tab, "Page.stopScreencast").catch(() => {});
     void film(tab, size, light ? by : 1).catch(() => {});
 }
 
-/** `tab` moves, or is about to: small pictures until it has held still. @param {number} tab */
+/** `tab` moves, or is about to: small pictures until it has held still, if
+ *  it's large, and then one of how it ended up. @param {number} tab */
 function stir(tab) {
     const cast = casts.get(tab);
     if (!cast) return;
     if (!cast.light) refilm(tab, cast, true);
-    if (!cast.light) return;
     clearTimeout(cast.still);
     cast.still = setTimeout(() => {
-        if (casts.get(tab) === cast && cast.light) refilm(tab, cast, false);
+        delete cast.still;
+        rest(tab);
     }, STILL_MS);
+}
+
+/** `tab` holds still: a sharp picture of how it ended up, once a view has
+ *  all it was sent. One sent any sooner could be too soon again. @param {number} tab */
+function rest(tab) {
+    const cast = casts.get(tab);
+    if (!cast || cast.still !== undefined || !(cast.light || cast.held)) return;
+    if (lookers(tab).some(([, view]) => !view.sent)) refilm(tab, cast, false);
 }
 
 /** @param {Cast} cast */
 function settle(cast) {
     clearTimeout(cast.still);
+    delete cast.still;
     cast.light = false;
-    cast.run = 0;
+    delete cast.since;
 }
 
 /** The debugger on `tab`, for whoever looks at it. @param {number} tab */
@@ -303,8 +316,16 @@ async function put(id, tab, input) {
     if (dialogs.has(tab)) return;
     const { kind } = input;
     const turning = casts.get(tab)?.turning ?? new Set();
+    const scrolls = input.type === "wheel" || (kind === "touch" && input.type === "move");
     // What's pointed at is where the page has scrolled to.
-    if (input.type !== "wheel") await Promise.all(turning);
+    if (!scrolls) await Promise.all(turning);
+    /** @param {Promise<unknown>} had */
+    const taken = async (had) => {
+        if (!scrolls) return void await had;
+        const turn = had.catch(() => {}).then(() => turning.delete(turn));
+        turning.add(turn);
+        if (turning.size >= TURNS) await Promise.race(turning);
+    };
     if (kind === "mouse") {
         const { type, x, y, buttons, clicks, dx, dy, modifiers } = input;
         const drag = dragged.get(tab);
@@ -315,22 +336,16 @@ async function put(id, tab, input) {
         }
         if (type === "down" && await offerSelect(id, tab, { x, y })) return;
         const types = { move: "mouseMoved", down: "mousePressed", up: "mouseReleased", wheel: "mouseWheel" };
-        const had = send(tab, "Input.dispatchMouseEvent", {
+        await taken(send(tab, "Input.dispatchMouseEvent", {
             type: types[/** @type {keyof typeof types} */ (type)], x, y, modifiers, buttons,
             button: type === "down" || type === "up" || buttons ? "left" : "none", clickCount: clicks,
             ...(type === "wheel" && { deltaX: dx, deltaY: dy }),
-        });
-        if (type !== "wheel") await had;
-        else {
-            const turn = had.catch(() => {}).then(() => turning.delete(turn));
-            turning.add(turn);
-            if (turning.size >= TURNS) await Promise.race(turning);
-        }
+        }));
         if (type === "up") sayFocused(id, tab);
     } else if (kind === "touch") {
         const { type, points, modifiers } = input;
         const types = { start: "touchStart", move: "touchMove", end: "touchEnd", cancel: "touchCancel" };
-        await send(tab, "Input.dispatchTouchEvent", { type: types[/** @type {keyof typeof types} */ (type)], touchPoints: points, modifiers });
+        await taken(send(tab, "Input.dispatchTouchEvent", { type: types[/** @type {keyof typeof types} */ (type)], touchPoints: points, modifiers }));
         if (type === "end" && !points.length) sayFocused(id, tab);
     } else if (kind === "tap") {
         const { x, y } = input;
@@ -393,6 +408,7 @@ export const viewOps = {
         const picture = casts.get(found.tab)?.picture;
         if (found.missed && picture) show(String(view), found, picture);
         goOn(found.tab);
+        rest(found.tab);
         return null;
     },
 
@@ -495,11 +511,12 @@ export function watchViews(openIn) {
             cast.ack = event.sessionId;
             for (const [id, view] of lookers(tab)) show(id, view, cast.picture);
             goOn(tab);
+            if (cast.ack !== undefined) cast.held = true;
             // One that comes now and then, as a caret blinks, is shown sharp.
             const now = Date.now();
-            cast.run = now - (cast.last ?? 0) < MOVING_MS ? (cast.run ?? 0) + 1 : 1;
+            if (cast.since === undefined || now - (cast.last ?? 0) >= MOVING_MS) cast.since = now;
             cast.last = now;
-            if (cast.light || cast.run >= MOVING) stir(tab);
+            if (cast.still !== undefined || now - cast.since >= LASTING_MS) stir(tab);
         } else if (method === "Page.javascriptDialogClosed") {
             if (dialogs.delete(tab)) for (const [id] of lookers(tab)) tell({ event: "dialog", view: id, tab, type: null });
         } else if (method === "Page.fileChooserOpened") {

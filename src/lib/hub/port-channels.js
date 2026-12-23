@@ -7,13 +7,17 @@ import { cborCodec } from "@agex-ts/kvgit";
  */
 
 const PART = 256 * 1024;
-/** Parts on their way before the other side says it has the first. */
-const WINDOW = 4;
+/** What may be on its way before the other side says it has the first: this
+ *  much, in this many parts. Small ones, such as a pointer's moves, are
+ *  held back by neither: they'd queue here and be played late. */
+const WINDOW = 4 * PART;
+const PARTS = 64;
 /** The most one message, or one port's backlog, may come to. */
 const LIMIT = 256 * 1024 * 1024;
 
 /** @typedef {{ type: "port", id: string, part?: Uint8Array, last?: boolean, ack?: true, closed?: true }} Envelope */
-/** @typedef {{ inner: MessagePort, queue: { part: Uint8Array, last: boolean }[], queued: number, sent: number, parts: Uint8Array[], received: number }} Channel */
+/** `going`: how long each part on its way is, `sent` in all.
+ *  @typedef {{ inner: MessagePort, queue: { part: Uint8Array, last: boolean }[], queued: number, going: number[], sent: number, parts: Uint8Array[], received: number }} Channel */
 
 /** @param {(message: Envelope) => void} send */
 export function portChannels(send) {
@@ -41,10 +45,11 @@ export function portChannels(send) {
 
     /** @param {string} id @param {Channel} channel */
     function drain(id, channel) {
-        while (channel.sent < WINDOW) {
+        while (channel.sent < WINDOW && channel.going.length < PARTS) {
             const next = channel.queue.shift();
             if (!next) return;
-            channel.sent++;
+            channel.going.push(next.part.length);
+            channel.sent += next.part.length;
             channel.queued -= next.part.length;
             send({ type: "port", id, ...next });
         }
@@ -56,7 +61,7 @@ export function portChannels(send) {
             if (live.has(id)) throw new Error("Port already open");
             const { port1: inner, port2 } = new MessageChannel();
             /** @type {Channel} */
-            const channel = { inner, queue: [], queued: 0, sent: 0, parts: [], received: 0 };
+            const channel = { inner, queue: [], queued: 0, going: [], sent: 0, parts: [], received: 0 };
             live.set(id, channel);
             inner.onmessage = ({ data }) => {
                 if (data?.closed === true || data?.type === "disconnect") return end(id);
@@ -85,7 +90,7 @@ export function portChannels(send) {
             if (!channel) return;
             if (closed) return drop(id);
             if (ack) {
-                channel.sent--;
+                channel.sent -= channel.going.shift() ?? 0;
                 return drain(id, channel);
             }
             if (!(part instanceof Uint8Array) || typeof last !== "boolean") return end(id);

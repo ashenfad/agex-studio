@@ -38,6 +38,21 @@ it("sends a large value in small parts, a few at a time, beside other calls", as
     expect(seen.most).toBeLessThanOrEqual(6);
 });
 
+it("holds no small message back for the ones before it, but keeps to a bound", async () => {
+    const sent = [];
+    const channels = portChannels((message) => sent.push(message));
+    onTestFinished(() => channels.close());
+    const port = channels.open("one");
+    for (let n = 0; n < 40; n++) port.postMessage({ n });
+    await vi.waitFor(() => expect(sent.length).toBe(40));
+    for (let n = 40; n < 100; n++) port.postMessage({ n });
+    await vi.waitFor(() => expect(sent.length).toBe(64));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent.length).toBe(64);
+    for (let n = 0; n < 64; n++) channels.receive({ type: "port", id: "one", ack: true });
+    expect(sent.length).toBe(100);
+});
+
 it("keeps an error's judgment, streams events and stops what's cancelled", async () => {
     const aborted = vi.fn();
     const { client } = pair({
