@@ -42,6 +42,27 @@ Set `CHROME` in the shell to use an installed Chromium
 executable instead of Playwright's. Its sandbox must work. Google's own
 Chrome won't do: it doesn't load the extension agents browse through.
 
+## Make the store smaller
+
+A session's history is every version its files and chat have had, and
+grows with each turn. To keep only what each session holds now, stop the
+Hub and run
+
+```sh
+node headless/cli.mjs compact
+```
+
+Images in the chats are made smaller too. Earlier turns can no longer be
+undone, and an agent's own `ws-git` commits go. App databases stay as they
+are, and so does a session with a helper or an unfinished turn. Devices
+download each compacted session once more, by themselves.
+
+The work happens in a copy, which needs free space of twice the store's
+size. It's compared with the store before it takes its place. The store as
+it was stays beside it as `workspace.before-compact.sqlite`. Delete that
+once you've seen the Hub is fine. To go back, stop the Hub and rename it
+to `workspace.sqlite`. What happened since is then lost.
+
 ## Use real providers
 
 Stop the Hub. Copy the [empty template](providers/.env.example) once,

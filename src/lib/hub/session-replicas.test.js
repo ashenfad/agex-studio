@@ -5,6 +5,7 @@ import { Store } from "@agex-ts/world";
 import { Agent, ScriptedProvider } from "agex-ts";
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { FakeLocks, installLocks } from "../fake-locks.js";
+import { snapshotBranch } from "../snapshot.js";
 import { replicaSource } from "./replica-source.js";
 import { openReplicas } from "./session-replicas.js";
 
@@ -266,6 +267,32 @@ it("collapses a copy downloaded with its full history, on its next update", asyn
     expect(await read(store)).toBe("new");
     expect(await store.files("home")).toEqual(["docs", "docs/keep", "docs/note"]);
     expect(await local.get(`studio/synced/home/${old.head}`)).toBeNull();
+});
+
+it("takes a session in full once the Hub has let its history go, and reads the old copy till then", async () => {
+    const { kv, store, home, source, save } = await setup();
+    await home.files.write("docs/note", "old");
+    const old = await store.pull(source, await save());
+    await home.files.write("docs/note", "new");
+    const hub = await Store.open(kv);
+    const head = await snapshotBranch(hub, home.head, "home.compact");
+    await hub.repo.branches.delete("home");
+    await hub.repo.branches.create("home", head);
+    await hub.repo.branches.delete("home.compact");
+    await hub.repo.gc({ minAge: 0 });
+    const next = { ...row(home), head };
+    await store.saveRoster(roster(next));
+    expect(await read(store)).toBe("old");
+    const sent = [];
+    await store.pull({
+        async *replicaChanges(...args) {
+            for await (const block of source.replicaChanges(...args)) { sent.push(block); yield block; }
+        },
+    }, next);
+    expect(source.replicaChanges.mock.lastCall[2]).toBe(old.head);
+    expect(sent[0].base).toBeNull();
+    expect(await read(store)).toBe("new");
+    expect(await commits(await deviceStore())).toBe(2);
 });
 
 it("replaces a copy that has come apart from the Hub's, and refuses a wrong one", async () => {
