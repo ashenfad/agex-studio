@@ -66,14 +66,13 @@
     $effect(() => { if (!editing) address = tab ? tab.url.replace(/^https:\/\//, "") : ""; });
     $effect(() => { if (view.dialog) reply = view.dialog.value; });
 
-    /** @param {import("./hub-browser.svelte.js").Picture} picture */
-    const draw = async ({ data, width, height }) => {
-        const bitmap = await createImageBitmap(new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (data)], { type: "image/jpeg" })).catch(() => null);
-        if (!bitmap || !canvas) return;
-        if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
-        if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
-        canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
-        bitmap.close();
+    /** @param {ImageBitmap | VideoFrame} picture @param {number} width @param {number} height */
+    const draw = (picture, width, height) => {
+        if (!canvas) return;
+        const [wide, high] = "displayWidth" in picture ? [picture.displayWidth, picture.displayHeight] : [picture.width, picture.height];
+        if (canvas.width !== wide) canvas.width = wide;
+        if (canvas.height !== high) canvas.height = high;
+        canvas.getContext("2d")?.drawImage(picture, 0, 0);
         if (page.width !== width || page.height !== height) page = { width, height };
     };
 

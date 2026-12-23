@@ -114,6 +114,10 @@ the owner does.
 - **A large page is drawn small while it moves,** and sharp once it has
   held still for a quarter of a second. A phone's is always sharp. A view
   that had to skip pictures gets one of how the page ended up.
+- **A page that moves comes as video** (`extension/hub/capture.js`) to a
+  device that can play it: less data, and more pictures a second. Once it
+  holds still, a sharp picture of it follows. Where filming or playing
+  fails, and where two devices look and one can't play it, it stays pictures.
 - **A device sends each move at once.** None waits for the Hub to say it
   has the ones before (`src/lib/hub/port-channels.js`), or a slow
   connection would play them on after the finger has stopped.

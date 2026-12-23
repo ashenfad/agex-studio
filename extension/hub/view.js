@@ -38,8 +38,8 @@ const FOCUS_MS = 120;
 const HUNG_MS = 5_000;
 
 /**
- * @typedef {{ width: number, height: number, scale: number, touch: boolean }} Size
- * @typedef {{ tab: number | null, size: Size | null, sent: number, missed: boolean, queue: Promise<unknown>, moving?: { tab: unknown, input: any, run: Promise<unknown> } }} View
+ * @typedef {{ width: number, height: number, scale: number, touch: boolean, video?: boolean }} Size `video`: whether it can play a page that moves as video
+ * @typedef {{ tab: number | null, size: Size | null, sent: number, going: number, missed: boolean, queue: Promise<unknown>, moving?: { tab: unknown, input: any, run: Promise<unknown> } }} View
  *   `moving`: a move or a turn of the wheel that waits its turn, with nothing after it
  */
 
@@ -53,7 +53,7 @@ const views = new Map();
  *  come close together began, the latest at `last`. `turning`: turns of the wheel and
  *  moves of fingers it hasn't said it has had.
  *  @typedef {{ ready: Promise<unknown>, shape: string, picture?: { data: string, width: number, height: number }, ack?: number, late?: ReturnType<typeof setTimeout>,
- *    light?: boolean, held?: boolean, still?: ReturnType<typeof setTimeout>, since?: number, last?: number, turning: Set<Promise<unknown>> }} Cast
+ *    light?: boolean, held?: boolean, still?: ReturnType<typeof setTimeout>, since?: number, last?: number, turning: Set<Promise<unknown>>, film?: { run: number, started: boolean } }} Cast
  *  @type {Map<number, Cast>} */
 const casts = new Map();
 /** A dialog a page has open, for whoever is using it.
@@ -129,7 +129,8 @@ async function draw(tab) {
     const using = await usable(tab);
     const looking = lookers(tab);
     if (!cast || casts.get(tab) !== cast || !looking.length) return;
-    const size = using ? looking.findLast(([, view]) => view.size)?.[1].size ?? null : null;
+    let size = using ? looking.findLast(([, view]) => view.size)?.[1].size ?? null : null;
+    if (size?.video && looking.some(([, view]) => !view.size?.video)) size = { ...size, video: false };
     const shape = JSON.stringify(size);
     if (cast.shape === shape) return;
     const shrunk = size && cast.shape && size.height < (JSON.parse(cast.shape)?.height ?? 0);
@@ -147,17 +148,88 @@ async function draw(tab) {
             size ? send(tab, "Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: size.touch })
                 : send(tab, "Emulation.clearDeviceMetricsOverride"),
             send(tab, "Emulation.setTouchEmulationEnabled", { enabled: !!size?.touch, maxTouchPoints: size?.touch ? 5 : 1 }),
-            film(tab, size),
+            shoot(tab, size),
         ]);
     } catch (error) {
         if (cast.shape === shape) cast.shape = "";
         throw error;
     }
     if (shrunk) void inWorld(tab, reveal, []).catch(() => {});
+    void record(tab, cast, size).catch((error) => console.warn("no video", error));
 }
 
+/** Pieces of video on their way to a view before it says it has the first. */
+const PIECES = 10;
+/** @type {Promise<chrome.runtime.Port> | null} */
+let recorder = null;
+let runs = 0;
+
+/** The page that films tabs (`capture.js`). */
+function camera() {
+    recorder ??= (async () => {
+        const port = /** @type {Promise<chrome.runtime.Port>} */ (new Promise((resolve) => {
+            const found = (/** @type {chrome.runtime.Port} */ port) => {
+                if (port.name !== "capture") return;
+                chrome.runtime.onConnect.removeListener(found);
+                resolve(port);
+            };
+            chrome.runtime.onConnect.addListener(found);
+        }));
+        await chrome.offscreen.closeDocument().catch(() => {});
+        await chrome.offscreen.createDocument({ url: "hub/capture.html", reasons: [/** @type {any} */ ("USER_MEDIA")], justification: "Shows a tab to the Hub's owner" });
+        const to = await port;
+        to.onMessage.addListener(filmed);
+        to.onDisconnect.addListener(() => { recorder = null; });
+        return to;
+    })();
+    recorder.catch(() => { recorder = null; });
+    return recorder;
+}
+
+/** @param {number} tab @param {object} message */
+const direct = (tab, message) => void recorder?.then((port) => port.postMessage({ tab, ...message })).catch(() => {});
+
+/** `tab` ready to be shown as video, or no longer. @param {number} tab @param {Cast} cast @param {Size | null} size */
+async function record(tab, cast, size) {
+    if (cast.film) direct(tab, { type: "stop" });
+    delete cast.film;
+    if (!size?.video) return;
+    const film = cast.film = { run: ++runs, started: false };
+    const by = Math.min(size.scale, Math.sqrt(LIGHT / (size.width * size.height)));
+    const even = (/** @type {number} */ side) => 2 * Math.round(side * by / 2);
+    const port = await camera();
+    const stream = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab });
+    if (cast.film !== film) return;
+    port.postMessage({ type: "start", tab, run: film.run, stream, width: even(size.width), height: even(size.height), bitrate: size.touch ? 8e6 : 12e6 });
+}
+
+/** @param {any} message */
+function filmed({ type, tab, run, error, ...piece }) {
+    const cast = casts.get(tab);
+    if (!cast?.film || cast.film.run !== run) return;
+    if (type === "failed") {
+        console.warn("no video", error);
+        delete cast.film;
+        if (cast.light) refilm(tab, cast, true);
+    } else if (type === "started") {
+        cast.film.started = true;
+        if (cast.light) refilm(tab, cast, true);
+    } else {
+        const size = /** @type {Size} */ (JSON.parse(cast.shape));
+        for (const [id, view] of lookers(tab)) {
+            view.going++;
+            tell({ event: "video", view: id, tab, width: size.width, height: size.height, ...piece });
+        }
+        makeRoom(tab);
+        if (cast.still !== undefined && !piece.quiet) stir(tab);
+    }
+}
+
+/** @param {number} tab */
+const makeRoom = (tab) => direct(tab, { type: "room", on: lookers(tab).every(([, view]) => view.going < PIECES) });
+
 /** @param {number} tab @param {Size | null} size @param {number} [by] how much smaller than sharp */
-const film = (tab, size, by = 1) => send(tab, "Page.startScreencast", {
+const shoot = (tab, size, by = 1) => send(tab, "Page.startScreencast", {
     format: "jpeg", quality: by < 1 ? LIGHT_QUALITY : QUALITY, everyNthFrame: 1,
     maxWidth: size ? Math.round(size.width * size.scale * by) : 1600, maxHeight: size ? Math.round(size.height * size.scale * by) : 1600,
 });
@@ -167,13 +239,15 @@ function refilm(tab, cast, light) {
     /** @type {Size | null} */
     const size = JSON.parse(cast.shape || "null");
     const by = size ? Math.sqrt(LIGHT / (size.width * size.height)) / size.scale : 1;
-    if (light && by >= 1) return;
+    const film = cast.film?.started === true;
+    if (light && by >= 1 && !film) return;
+    if (film) direct(tab, { type: "on", on: light });
     cast.light = light;
     cast.held = false;
     delete cast.since;
     delete cast.ack;
     void send(tab, "Page.stopScreencast").catch(() => {});
-    void film(tab, size, light ? by : 1).catch(() => {});
+    if (!(film && light)) void shoot(tab, size, light ? Math.min(1, by) : 1).catch(() => {});
 }
 
 /** `tab` moves, or is about to: small pictures until it has held still, if
@@ -194,7 +268,7 @@ function stir(tab) {
 function rest(tab) {
     const cast = casts.get(tab);
     if (!cast || cast.still !== undefined || !(cast.light || cast.held)) return;
-    if (lookers(tab).some(([, view]) => !view.sent)) refilm(tab, cast, false);
+    if (lookers(tab).some(([, view]) => !view.sent && !view.going)) refilm(tab, cast, false);
 }
 
 /** @param {Cast} cast */
@@ -233,6 +307,7 @@ function look(tab) {
 function leave(tab) {
     if (lookers(tab).length) return void draw(tab).catch(() => {});
     if (!casts.delete(tab)) return;
+    direct(tab, { type: "stop" });
     dragged.delete(tab);
     decline(tab);
     for (const [method, params] of /** @type {[string, object?][]} */ ([
@@ -262,7 +337,7 @@ function inTurn(id, work) {
 /** @param {string} id @param {View} view @param {number | null} tab @param {Size | null} size */
 async function turnTo(id, view, tab, size) {
     const before = view.tab;
-    if (tab !== before) Object.assign(view, { tab, sent: 0, missed: false });
+    if (tab !== before) Object.assign(view, { tab, sent: 0, going: 0, missed: false });
     view.size = size;
     if (before !== null && before !== tab) leave(before);
     if (tab === null) return;
@@ -273,6 +348,7 @@ async function turnTo(id, view, tab, size) {
         if (view.tab === tab) view.tab = null;
         throw error;
     }
+    if (tab !== before) direct(tab, { type: "key" });
     const picture = casts.get(tab)?.picture;
     if (tab !== before && picture) show(id, view, picture);
     const dialog = dialogs.get(tab);
@@ -386,7 +462,7 @@ export const viewOps = {
     },
 
     viewStart({ view }) {
-        views.set(String(view), { tab: null, size: null, sent: 0, missed: false, queue: Promise.resolve() });
+        views.set(String(view), { tab: null, size: null, sent: 0, going: 0, missed: false, queue: Promise.resolve() });
         return null;
     },
 
@@ -401,10 +477,16 @@ export const viewOps = {
     viewShow: ({ view, tab, size }) => inTurn(String(view), (found) => turnTo(String(view), found, /** @type {number | null} */ (tab), /** @type {Size | null} */ (size))),
 
     /** The view has a picture it was sent. */
-    viewAck({ view }) {
+    viewAck({ view, video }) {
         const found = viewOf(view);
-        found.sent = Math.max(0, found.sent - 1);
+        if (video) found.going = Math.max(0, found.going - 1);
+        else found.sent = Math.max(0, found.sent - 1);
         if (found.tab === null) return null;
+        if (video) {
+            makeRoom(found.tab);
+            rest(found.tab);
+            return null;
+        }
         const picture = casts.get(found.tab)?.picture;
         if (found.missed && picture) show(String(view), found, picture);
         goOn(found.tab);

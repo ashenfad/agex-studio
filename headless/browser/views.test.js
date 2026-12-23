@@ -15,12 +15,13 @@ function viewer(open, device = "phone") {
     const { port1, port2 } = new MessageChannel();
     const told = [];
     let slow = false;
-    let untaken = 0;
-    const take = () => { for (; untaken; untaken--) port1.postMessage({ type: "taken" }); };
+    /** @type {object[]} */
+    const untaken = [];
+    const take = () => { for (const each of untaken.splice(0)) port1.postMessage({ type: "taken", ...each }); };
     port1.onmessage = ({ data }) => {
         told.push(data);
-        if (data.type !== "frame") return;
-        untaken++;
+        if (data.type !== "frame" && data.type !== "video") return;
+        untaken.push(data.type === "video" ? { video: true } : {});
         if (!slow) take();
     };
     open(port2, device);
@@ -30,7 +31,7 @@ function viewer(open, device = "phone") {
         /** The latest told of `type` that fits, once there is one. */
         when: (type, fits = () => true) => vi.waitFor(() => {
             const found = told.findLast((message) => message.type === type && fits(message));
-            if (!found) throw new Error(`never told ${type}: ${JSON.stringify(told.map((m) => m.type === "frame" ? `frame of ${m.tab}, ${m.width} x ${m.height}, ${m.data.length} bytes` : m).slice(-8))}`);
+            if (!found) throw new Error(`never told ${type}: ${JSON.stringify(told.map((m) => m.data ? `${m.type} of ${m.tab}, ${m.width} x ${m.height}, ${m.data.length} bytes` : m).slice(-8))}`);
             return found;
         }, { timeout: 8000, interval: 20 }),
         forget: () => { told.length = 0; },
@@ -201,6 +202,14 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
                 else document.title = "Ended";
             };
             addEventListener("wheel", () => draw(0), { once: true });</script>`,
+        "/noise": `<title>Noise</title><style>body { margin: 0 }</style><canvas width="1400" height="900"></canvas><script>
+            const g = document.querySelector("canvas").getContext("2d");
+            const draw = (until) => {
+                for (let i = 0; i < 6000; i++) { g.fillStyle = "hsl(" + Math.random() * 360 + ",80%,50%)"; g.fillRect(Math.random() * 1400, Math.random() * 900, 14, 14); }
+                if (performance.now() < until) requestAnimationFrame(() => draw(until));
+                else document.title = "Quiet";
+            };
+            addEventListener("wheel", () => draw(performance.now() + 2500), { once: true });</script>`,
         "/asks": `<title>Asks</title><button style="position: absolute; left: 20px; top: 20px; width: 200px; height: 30px" onclick="document.title = String(confirm('Sure?'))">Sure</button>`,
         "/long": "<title>Long</title><script>let n = 0; setInterval(() => { document.body.append(Object.assign(document.createElement('p'), { textContent: 'line ' + n++, style: 'height: 900px' })); }, 200);</script>",
         "/next": "<title>Next</title>Next page",
@@ -354,6 +363,50 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         view.forget();
         await new Promise((resolve) => setTimeout(resolve, 1500));
         expect(view.told.filter(({ type }) => type === "frame").map(wide).filter((width) => width !== 2800)).toEqual([]);
+        view.say("close", { tab });
+    }, 40000);
+
+    it("shows a page that moves as video, and a picture of it once it's still", async () => {
+        const view = look();
+        const tab = await visit(view, "/slow", { ...size, video: true });
+        // The first is whole, and goes ahead of any that's to be seen.
+        expect(await view.when("video")).toMatchObject({ tab, key: true, quiet: true, width: 390, height: 700 });
+        view.forget();
+        for (let i = 0; i < 20; i++) view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
+        await titled(view, tab, "200|true");
+        await view.when("frame");
+        const seen = view.told.filter(({ data }) => data);
+        expect(seen[0]).toMatchObject({ type: "video", key: false });
+        expect(seen.some(({ quiet }) => quiet)).toBe(false);
+        expect(seen.at(-1).type).toBe("frame");
+
+        // One that can't play it looks too: pictures, for both.
+        const other = look("desk");
+        await other.when("tabs");
+        view.forget();
+        other.say("show", { tab, size });
+        await other.when("frame");
+        view.forget();
+        view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 50 } });
+        await view.when("frame");
+        await other.when("frame");
+        expect(view.told.some(({ type }) => type === "video")).toBe(false);
+        view.say("close", { tab });
+    }, 40000);
+
+    it("keeps video to its bitrate, whatever is drawn", async () => {
+        const view = look();
+        const tab = await visit(view, "/noise", { width: 1400, height: 900, scale: 1, touch: false, video: true });
+        await view.when("video", ({ quiet }) => quiet);
+        view.forget();
+        const began = performance.now();
+        view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
+        await titled(view, tab, "Quiet");
+        const pieces = view.told.filter(({ type }) => type === "video");
+        const rate = pieces.reduce((bits, { data }) => bits + data.length * 8, 0) / (performance.now() - began) / 1000;
+        if (process.env.VERBOSE) console.log(`${rate.toFixed(1)} Mbit/s, ${pieces.length} pieces`);
+        expect(pieces.length).toBeGreaterThan(5);
+        expect(rate).toBeLessThan(14);
         view.say("close", { tab });
     }, 40000);
 

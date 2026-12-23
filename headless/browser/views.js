@@ -34,8 +34,8 @@ const words = (/** @type {unknown} */ value, max = 100) => typeof value === "str
 function sizeOf(size) {
     if (size === null) return null;
     if (!whole(size?.width, 50, SIDE_MAX) || !whole(size.height, 50, SIDE_MAX) || !number(size.scale, 0.5, 4) || typeof size.touch !== "boolean") throw new Error("invalid size");
-    const { width, height, scale, touch } = size;
-    return { width, height, scale, touch };
+    const { width, height, scale, touch, video } = size;
+    return { width, height, scale, touch, video: video === true };
 }
 
 /** Only what a pointer or a keyboard can say. @param {any} input */
@@ -276,7 +276,7 @@ export class BrowserViews {
         /** @param {any} event */
         const onEvent = ({ event, view: _, ...rest }) => {
             if (event === "tabs") void list().catch(() => {});
-            else if (event === "frame") say({ type: "frame", ...rest, data: new Uint8Array(Buffer.from(rest.data, "base64")) });
+            else if (event === "frame" || event === "video") say({ type: event, ...rest, data: new Uint8Array(Buffer.from(rest.data, "base64")) });
             else {
                 if (event === "gone" && rest.tab === view.showing) view.showing = null;
                 say({ ...rest, type: event, ...(event === "dialog" && { dialog: rest.type }) });
@@ -322,7 +322,7 @@ export class BrowserViews {
                     throw error;
                 }
             },
-            taken: () => call("viewAck"),
+            taken: ({ video }) => call("viewAck", video === true ? { video } : {}),
             input({ tab, input }) {
                 if (!whole(tab) || tab !== view.showing) return;
                 const checked = inputOf(input);

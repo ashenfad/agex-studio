@@ -1,4 +1,5 @@
 import { errorText } from "../errors.js";
+import { Film } from "./film.js";
 
 /** @typedef {import("../../../headless/browser/views.js").ViewTab} ViewTab */
 /** @typedef {{ data: Uint8Array, width: number, height: number, tab: number }} Picture */
@@ -33,8 +34,19 @@ export class HubBrowser {
     handoff = $state.raw(null);
     /** Whether the current tab has been drawn. */
     drawn = $state(false);
-    /** Draws a picture. @type {(picture: Picture) => Promise<void> | void} */
+    /** Draws a picture of a page of this size. @type {(picture: ImageBitmap | VideoFrame, width: number, height: number) => void} */
     ondraw = () => {};
+    /** Each picture's number as it came, and that of the one that shows:
+     *  they may be decoded out of turn. */
+    #came = 0;
+    #shown = 0;
+    /** Whether a page that moves may come as video: not once this browser has failed to play it. */
+    #video = true;
+    /** @type {Film<{ at: number, width: number, height: number }>} */
+    #film = new Film((frame, { at, width, height }) => { if (at > this.#shown) this.#show(frame, at, width, height); }, () => {
+        this.#video = false;
+        this.#watch();
+    });
 
     #hub;
     /** Names this page to the Hub, so a tab taken over is still its own
@@ -125,8 +137,9 @@ export class HubBrowser {
         const opening = ++this.#opening;
         this.status = "starting";
         this.problem = "";
-        remote.browserPort(this.#device).then((port) => {
+        Promise.all([remote.browserPort(this.#device), Film.plays()]).then(([port, plays]) => {
             if (opening !== this.#opening) return port.close();
+            this.#video &&= plays;
             this.#port = port;
             port.onmessage = ({ data }) => { if (this.#port === port) this.#heard(data); };
         }, (error) => {
@@ -147,6 +160,7 @@ export class HubBrowser {
         this.tabs = [];
         this.typing = this.dialog = this.select = null;
         this.drawn = false;
+        this.#film.close();
         for (const give of this.#copying.values()) give("");
         this.#copying.clear();
         // Not every browser tells the other end that a port closed.
@@ -184,6 +198,7 @@ export class HubBrowser {
             else this.#last.set(message.session, tab);
         }
         else if (type === "frame") void this.#draw(message);
+        else if (type === "video") void this.#play(message);
         else if (type === "shared") this.#mention(message);
         else if (type === "unshared") this.#unmention(message.session, tab);
         else if (type === "copied") {
@@ -216,12 +231,33 @@ export class HubBrowser {
     async #draw(picture) {
         try {
             if (picture.tab !== this.current) return;
-            await this.ondraw(picture);
-            this.drawn = true;
+            const at = ++this.#came;
+            const { data, width, height } = picture;
+            const bitmap = await createImageBitmap(new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (data)], { type: "image/jpeg" })).catch(() => null);
+            if (bitmap && at > this.#shown && picture.tab === this.current) this.#show(bitmap, at, width, height);
+            bitmap?.close();
         } finally {
             // The next comes once this one shows.
             this.#say("taken");
         }
+    }
+
+    /** @param {Picture & { key: boolean, stamp: number, quiet?: boolean }} piece `quiet`: only for those after it to follow from */
+    async #play(piece) {
+        try {
+            if (piece.tab !== this.current) return;
+            const { width, height, quiet } = piece;
+            await this.#film.push(piece, quiet ? undefined : { at: ++this.#came, width, height });
+        } finally {
+            this.#say("taken", { video: true });
+        }
+    }
+
+    /** @param {ImageBitmap | VideoFrame} picture @param {number} at @param {number} width @param {number} height */
+    #show(picture, at, width, height) {
+        this.#shown = at;
+        this.ondraw(picture, width, height);
+        this.drawn = true;
     }
 
     #takeDue() {
@@ -236,6 +272,7 @@ export class HubBrowser {
         if (tab !== this.current) {
             this.typing = this.dialog = this.select = null;
             this.drawn = false;
+            this.#film.close();
         }
         this.current = tab;
         this.problem = "";
@@ -251,7 +288,7 @@ export class HubBrowser {
     }
 
     #watch() {
-        if (this.#size) this.#say("show", { tab: this.current, size: this.#size });
+        if (this.#size) this.#say("show", { tab: this.current, size: { ...this.#size, video: this.#video } });
         else this.#say("show", { tab: null, size: null });
     }
 
