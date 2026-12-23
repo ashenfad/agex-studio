@@ -112,9 +112,9 @@
             publication = null
             return
         }
-        const page = publication = new Publication((shape, fresh) => hub.publish(name, shape, fresh))
+        const page = publication = new Publication((shape, fresh) => hub.publish(name, shape, fresh), { app: from.capabilities.includes('publishApp') })
         const tell = (/** @type {string} */ text) => { if (page === publication) failed = text }
-        from.published(name).then((gist) => (page.prior = gist)).catch((error) => tell(errorText(error)))
+        Promise.all([from.published(name), page.app ? from.publishedApp(name) : null]).then(([session, app]) => { page.priors = { session, app } }).catch((error) => tell(errorText(error)))
         // What would stop it, before anything is chosen.
         from.publisher().then(({ problem }) => { if (problem) tell(problem) }).catch(() => {})
     }

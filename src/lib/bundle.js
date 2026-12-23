@@ -7,7 +7,7 @@
  * "Pack sync") of the session's commits from its root:
  *
  *     agex-bundle 1\n
- *     {"format": 1, "title": …, "head": …, "shape": "everything" | "current", …}\n
+ *     {"format": 1, "title": …, "head": …, "shape": "everything" | "current" | "app", …}\n
  *     <pack bytes>
  *
  * Format 2 carries, after the pack, the full images its head refers to
@@ -26,7 +26,7 @@
  *
  * `everything` carries the whole history; `current` the session as it
  * is now, one commit without that history (see `snapshot`), a fraction
- * of the size.
+ * of the size; `app` its app alone (`appBranch`).
  * Opening one imports it as a new session (a fork of what it holds, so
  * its conversation is that session's own), or switches to the session
  * an earlier import of it made.
@@ -45,7 +45,7 @@ const SHA256 = /^[0-9a-f]{64}$/;
  * What a bundle says it holds. `pack` and `media` are format 2's.
  *
  * @typedef {{ sha256: string, bytes: number }} MediaEntry
- * @typedef {{ format: 1 | 2, title: string, head: string, shape: "everything" | "current", commits: number, exportedAt: number, pack?: number, media?: MediaEntry[] }} BundleHeader
+ * @typedef {{ format: 1 | 2, title: string, head: string, shape: "everything" | "current" | "app", commits: number, exportedAt: number, pack?: number, media?: MediaEntry[] }} BundleHeader
  * @typedef {{ sha256: string, bytes: Uint8Array }} BundleImage
  */
 

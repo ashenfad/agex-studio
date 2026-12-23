@@ -33,9 +33,6 @@ so prefer them when they fit:
 Globals, no import needed:
 
 - `Plotly`: Plotly.js. `Plotly.newPlot(div, traces, layout)`.
-- `getCacheValue(key)`: read a value your code stashed with
-  `await cache.set(key, value)` in `run_ts` (see "Data from you to the
-  app").
 - `agex.db`: the app's SQLite database, for the data it keeps (see
   "Keeping data: `agex.db`").
 <!--tab-->
@@ -108,31 +105,26 @@ page loads the bundle, not your source. `esbuild --help` lists the flags.
 
 ## Data from you to the app
 
-There's no server, so nothing to fetch the agent's data from. Use the
-cache: in `run_ts`,
+Put it in a file beside the page. In `run_ts`,
 
 ```ts
-await cache.set('chartData', { x: ['Jan', 'Feb', 'Mar'], y: [12, 19, 8] })
+await fs.write('app/sales.json', JSON.stringify({ x: ['Jan', 'Feb', 'Mar'], y: [12, 19, 8] }))
 ```
 
 and in the app,
 
 ```js
-const data = await getCacheValue('chartData')   // null if it isn't set
+const data = await (await fetch('sales.json')).json()
 Plotly.newPlot('chart', [{ ...data, type: 'bar' }], { template: 'plotly_dark' })
 ```
 
-Values must survive structured cloning (strings, numbers, arrays, plain
-objects, typed arrays). It works for config too: a theme object read at
-mount and applied as CSS variables lets you restyle without rewriting
-<!--tab-->
-files. To apply a new one to the open preview at once, re-run the apply
-step with `test_app` and `live: true` (`{eval: ...}`), rather than
-reloading the page.
-<!--/tab-->
-<!--hub-->
-files. The open preview reads a new one when it reloads.
-<!--/hub-->
+The preview rebuilds when the file changes, and the data goes wherever
+the app does: published, forked or installed. It works for config too: a
+`theme.json` applied as CSS variables lets you restyle without rewriting
+code. An older app may read the cache instead
+(`getCacheValue(key)`, set with `cache.set` in `run_ts`): that still
+works, but a published app goes without it, so move it to a file when
+you next change it.
 
 ## Keeping data: `agex.db`
 
@@ -687,8 +679,8 @@ const sim = Comlink.wrap(appWorker('sim.worker.js'))
 const next = await sim.step(state, 1000)
 ```
 
-A worker computes only: `getCacheValue` and the storage shim live on the
-page. Arguments and results must be structured-cloneable.
+A worker computes only: `agex` and the storage shim live on the page.
+Arguments and results must be structured-cloneable.
 
 ## What doesn't work
 
@@ -702,8 +694,8 @@ page. Arguments and results must be structured-cloneable.
   `sessionStorage` lasts while the page is open.
 - **`npm install`**: there's no install step; esm.sh serves browser ESM
   packages, and anything needing Node or a native build won't work.
-- **`fetch('/api/...')`**: there's no server; use the cache for your
-  data, and full URLs (CORS permitting) for public APIs.
+- **`fetch('/api/...')`**: there's no server; use a file under `app/` for
+  your data, and full URLs (CORS permitting) for public APIs.
 - **`SharedArrayBuffer` / threaded WASM**: the page isn't
   cross-origin-isolated.
 - **Defining `window.env`**: the studio defines it (the session's

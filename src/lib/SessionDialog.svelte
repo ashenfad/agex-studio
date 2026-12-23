@@ -80,8 +80,8 @@
         const page = publication
         if (!page) return
         let active = true
-        distribution.published(name).then(
-            (record) => { if (active) page.prior = record },
+        Promise.all([distribution.published(name, 'current'), distribution.published(name, 'app')]).then(
+            ([session, app]) => { if (active) page.priors = { session, app } },
             (e) => { if (active) failed = errorText(e) },
         )
         return () => { active = false }

@@ -7,7 +7,8 @@
  * and comes along on a fork: `meta` (title, when it was made and last
  * used), `turns/<runId>` (the head a turn started from, which is what
  * undoing that turn checks out), `source` (where an imported session
- * came from), `published` (the gist it was published to) and
+ * came from), `published` and `publishedApp` (the gists it and its app
+ * alone were published to) and
  * `delegates/<name>` (each delegate asked, and whether its answer was
  * read).
  */
@@ -74,5 +75,6 @@ export async function settleFork(child, meta, source, tool) {
     if (source !== undefined) plane.set("source", source);
     else await plane.delete("source");
     await plane.delete("published");
+    await plane.delete("publishedApp");
     await child.autoCommit({ tool });
 }

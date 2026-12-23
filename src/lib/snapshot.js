@@ -3,10 +3,11 @@
  * holding what a commit holds, less what only makes sense with the
  * history behind it.
  *
- * Left out: the cache (it rebuilds), the agent's own git (its commits
- * are in the history that goes), and the studio's record of where each
- * turn started (what undo checks out, also in that history). The files,
- * the conversation, its folds, and the rest stay.
+ * Left out: the cache (what an agent keeps for its own later work), the
+ * agent's own git (its commits are in the history that goes), and the
+ * studio's record of where each turn started (what undo checks out, also
+ * in that history). The files, the conversation, its folds, and the rest
+ * stay.
  *
  * The conversation's images are made small on the way
  * (`compactConversation`): in a long session with screenshots nearly
@@ -16,9 +17,12 @@
  * record, its full image in the store, outside the history.
  */
 
-import { CACHE_PREFIX, CONVERSATION_INDEX_KEY, CONVERSATION_RUN_PREFIX, FOLD_PREFIX, GIT_KEY, PLANE_PREFIX, inForce } from "@agex-ts/world";
+import { CACHE_PREFIX, CONVERSATION_INDEX_KEY, CONVERSATION_RUN_PREFIX, FILE_PREFIX, FOLD_PREFIX, GIT_KEY, META_PREFIX, PLANE_PREFIX, inForce } from "@agex-ts/world";
 import { byReference } from "agex-ts";
+import { isBinaryAppFile } from "./app-assets.js";
+import { APP_DIR } from "./app-files.js";
 import { compactImage, referenceThumbnail, thumbnailImage } from "./image-compact.js";
+import { VARIABLES_KEY, variablesOf } from "./variables.js";
 
 /** The studio's per-turn undo points, on its plane. */
 const TURNS_PREFIX = `${PLANE_PREFIX}studio/turns/`;
@@ -58,11 +62,48 @@ export async function snapshotBranch(store, at, branch, info = {}, images = {}) 
     const source = await repo.snapshot({ commit: at });
     const keys = (await source.keys()).filter(kept);
     const values = await compactConversation(await source.getMany(keys), images);
+    return rootBranch(store, branch, values, { from: at, ...info });
+}
+
+/** Branch `branch` (new) at one commit holding `values`; that commit.
+ *  @param {import("@agex-ts/world").Store} store @param {string} branch
+ *  @param {Map<string, unknown>} values @param {Record<string, unknown>} info */
+async function rootBranch({ repo }, branch, values, info) {
     await repo.branches.create(branch);
     const wt = await repo.worktree(branch);
     for (const [key, value] of values) wt.set(key, value);
-    const result = await wt.commit({ info: { tool: "studio.snapshot", from: at, ...info } });
+    const result = await wt.commit({ info: { tool: "studio.snapshot", ...info } });
     return /** @type {string} */ (result.commit);
+}
+
+const VARIABLES = `${PLANE_PREFIX}studio/${VARIABLES_KEY}`;
+
+/**
+ * Branch `branch` (new) at the app alone, as commit `at` has it: the
+ * files in its folder, and the session's variables they name, which its
+ * page reads (`env`). Its head.
+ *
+ * @param {import("@agex-ts/world").Store} store
+ * @param {string} at
+ * @param {string} branch
+ */
+export async function appBranch(store, at, branch) {
+    const source = await store.repo.snapshot({ commit: at });
+    const keys = await source.keys();
+    const files = `${FILE_PREFIX}${APP_DIR}/`;
+    const folder = `${META_PREFIX}${APP_DIR}`;
+    // the folders it's in have records too
+    const values = await source.getMany(keys.filter((key) => key.startsWith(files) || key.startsWith(`${folder}/`) || (key.startsWith(META_PREFIX) && `${folder}/`.startsWith(`${key}/`))));
+    if (!values.has(`${files}index.html`) && !values.has(`${files}main.js`)) throw new Error("This session has no app to publish.");
+
+    const decoder = new TextDecoder();
+    const code = [...values].flatMap(([key, value]) => (key.startsWith(files) && value instanceof Uint8Array && !isBinaryAppFile(key) ? [decoder.decode(value)] : [])).join("\n");
+    const names = (/** @type {string} */ word) => new RegExp(`\\b${word}\\b`).test(code);
+    if (names("env")) {
+        const used = Object.entries(variablesOf(await source.get(VARIABLES))).filter(([name]) => names(name));
+        if (used.length > 0) values.set(VARIABLES, Object.fromEntries(used));
+    }
+    return rootBranch(store, branch, values, {});
 }
 
 /**

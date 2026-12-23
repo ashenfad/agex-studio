@@ -33,16 +33,20 @@ become, or what's missing.
 
 Choose **Publish…** in **Session details** and select what to include.
 
+- **App only** shares just the app: the files in the session's `app`
+  folder, and the session variables they mention by name. No
+  conversation, no other files.
 - **Current state** keeps the files and conversation in a smaller
   copy. Earlier turns can no longer be undone.
 - **With history** includes files, conversation, and the history needed
   to undo earlier turns.
 
 Tick that you understand anyone with the link can see all of it, then
-**Publish**. You get two links, each with **Copy**:
+**Publish**. An app published alone has one link. Otherwise you get
+two, each with **Copy**:
 
-- **The app alone**: the app fills the screen. For people who just
-  want to use it.
+- **The app full screen**: for people who just want to use it. They can
+  still open the conversation and files behind it.
 - **The app and how it was made**: the studio, with the app beside
   the conversation that built it.
 
@@ -55,6 +59,10 @@ to people who opened it. **Create new link** publishes a separate copy.
 If the old gist was deleted, the studio creates a new one and shows the
 new links.
 
+**App only** has a link of its own, beside the session's, and each is
+updated separately. GitHub keeps a gist's earlier versions, so to take
+back something you've shared, delete its gist.
+
 ## Opening a published session
 
 A link opens the studio and brings the session into **your** browser,
@@ -62,8 +70,9 @@ as a session of your own: browse it, fork it, carry on the
 conversation, publish your own version. Opening the same link again
 goes to the copy you already have.
 
-- **The app alone** shows just the app, with a small **agex studio ·
-  how it was made** button to see the rest.
+- **The app full screen** has a small **agex studio · how it was made**
+  button to see the rest. An app published alone has nothing more to
+  show, and opens in the studio with an empty conversation.
 - **Without a model**, a visitor can still use the app and read the
   conversation. To carry the conversation on, they choose a model in
   Settings.
@@ -77,11 +86,14 @@ goes to the copy you already have.
 
 ## What a published session holds
 
-**Included:** the session's files and its conversation (with the
-history, if you chose that). That means anything the agent could see:
-files you uploaded or brought in from Drive, what it fetched, what it
-wrote. Before publishing, look through the **Files** tab and
+**Included:** the session's files, its variables and its conversation
+(with the history, if you chose that). That means anything the agent
+could see: files you uploaded or brought in from Drive, what it fetched,
+what it wrote. Before publishing, look through the **Files** tab and
 remove anything private.
+
+**With App only:** the session's title and the app, as described under
+[Publishing](#publishing).
 
 **Not included:** your settings and keys, your tokens, the data the
 app saved while you used it, and anything else in your browser outside

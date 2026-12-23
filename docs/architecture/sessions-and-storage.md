@@ -34,9 +34,9 @@ with a checkout, come along on a fork and sync:
 | `meta` | `{title, createdAt, updatedAt, named?, titledAt?}`; the title comes from the first prompt, then the model's (`titles.js`: after the first exchange and every 5 of the person's turns, `titledAt` the count it was written at), until a rename sets `named` |
 | `turns/<runId>` | `{before, at}`: the head a turn started from (its undo point, and where the run before it ended) and when |
 | `source` | where an imported session came from: `{head}` of its bundle, and `gist` when opened from a link |
-| `published` | the gist it was last published to: `{owner, id, slug, revision, shape, session, at}` |
+| `published`, `publishedApp` | the gists it, and its app alone, were last published to: `{owner, id, slug, revision, shape, session, at}` |
 
-A fork drops `source` and `published` (`settleFork` in `store.js`: a
+A fork drops `source` and both of those (`settleFork` in `store.js`: a
 fork is neither the import nor what was published).
 
 ## Undo and redo
@@ -329,11 +329,19 @@ an old session's weight only once that session is deleted for good.
 ## Gists and links
 
 Publishing (`PublishPage.svelte`, `Distribution.publish`, `gist.js`) puts
-a session's bundle (as it is now, or with its history) in a **secret
-gist** as one file, `<slug>.agex.b64`. Publishing again updates the
+a session's bundle (as it is now, with its history, or its app alone)
+in a **secret gist** as one file, `<slug>.agex.b64`. Publishing again updates the
 same gist (`PATCH`, keeping the file), so its links stay; a gist gone
 or not the token's gets a new one. The token is the settings'
 publishing token, else the sync token; it needs gist access.
+
+The **app alone** (`appBranch` in `snapshot.js`) is one commit with the
+files in `/workspace/app`, and the session's variables they name, which
+its page reads (`env`). A name the app puts together as it runs isn't
+found, and an older app that reads the cache (`getCacheValue`) goes
+without it.
+It has a gist of its own (`publishing.js`): a gist's earlier versions stay
+readable, so in the session's gist its conversation would be too.
 
 Each publish also tags the commit published in the store,
 `published/<slug>/<n>`, with the gist and its revision in the tag's

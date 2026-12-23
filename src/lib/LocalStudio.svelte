@@ -192,7 +192,7 @@
 {:else if playing && studio.current}
     <div class="play">
         <div class="app-pane"><AppPreview session={studio.current} /></div>
-        <button class="pill" onclick={() => (playing = false)} title="The conversation and files behind this app">agex studio · how it was made</button>
+        <button class="pill" onclick={() => (playing = false)} title={studio.current.runs.length ? 'The conversation and files behind this app' : 'Open this app in agex studio'}>agex studio{studio.current.runs.length ? ' · how it was made' : ''}</button>
     </div>
 {:else}
 <Shell title={studio.current?.title ?? ''} mark={syncMark} calling={call.inHeader} onSettings={openSettings} settingsTitle="Settings: the model, sync, publishing, calls and browser access" bind:drawer={drawerOpen}>

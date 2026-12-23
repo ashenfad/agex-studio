@@ -4,7 +4,7 @@ import { sha256Hex } from "@agex-ts/world";
 import { bundleMedia, encodeBundle } from "../src/lib/bundle.js";
 import { publishGist } from "../src/lib/gist.js";
 import { tagPublished } from "../src/lib/publishing.js";
-import { snapshotBranch } from "../src/lib/snapshot.js";
+import { appBranch, snapshotBranch } from "../src/lib/snapshot.js";
 
 /** @typedef {import("../src/lib/hub/port-host.js").Publish} Publish */
 
@@ -64,18 +64,19 @@ export function publishSessions({ store, studio, token, shrinking, fetch = globa
         const { head, title } = await studio.settled(name);
         const signedIn = await token();
         if (!signedIn) throw new Error(NO_TOKEN);
-        const existing = fresh ? null : await studio.published(name);
+        const existing = fresh ? null : await studio.published(name, shape);
         // The version's tag keeps this commit, not the session's history,
         // which would then outlast the session and any compacting.
         const snapshot = `${name}.snapshot-${crypto.randomUUID().slice(0, 8)}`;
         const media = fullImages(store.media);
         const snap = (/** @type {import("../src/lib/snapshot.js").ImageOptions} */ images) => snapshotBranch(store, head, snapshot, { session: name }, images);
         try {
-            const at = await (shape === "current"
+            const at = await (shape === "app" ? appBranch(store, head, snapshot) : shape === "current"
                 ? shrinking(({ compact, thumbnail }) => snap({ compact, media: { store: media, thumbnail, again: true } }))
                 : snap({ compact: asItIs, thumbnail: asItIs }));
-            const [branch, commit] = shape === "current" ? [snapshot, at] : [name, head];
-            const bytes = await encodeBundle(store.repo.store, commit, { title, shape }, await bundleMedia(store, `${branch}@${commit}`, { media, reaches: shape === "current" }));
+            const [branch, commit] = shape === "everything" ? [name, head] : [snapshot, at];
+            const images = shape === "app" ? [] : await bundleMedia(store, `${branch}@${commit}`, { media, reaches: shape === "current" });
+            const bytes = await encodeBundle(store.repo.store, commit, { title, shape }, images);
             const gist = await publishGist({ token: signedIn, title, bytes, existing, fetchImpl: github(UPLOAD_MS) });
             // It's out there now, so its link has to reach the owner even if
             // the session went to the trash meanwhile.
@@ -111,7 +112,8 @@ export function publishSessions({ store, studio, token, shrinking, fetch = globa
             const able = !scopes || scopes.split(/,\s*/).includes("gist");
             return { account: String(login), problem: able ? "" : "The Hub’s GitHub token can’t make gists. Run gh auth refresh -s gist on its computer." };
         },
-        published: name => studio.published(name),
+        published: name => studio.published(name, "current"),
+        publishedApp: name => studio.published(name, "app"),
         publishSession(name, shape, fresh) {
             if (underWay.has(name)) throw new Error("This session is already being published.");
             const done = publish(name, shape, fresh).finally(() => underWay.delete(name));

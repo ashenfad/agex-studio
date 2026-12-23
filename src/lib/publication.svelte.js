@@ -1,4 +1,7 @@
+/** @typedef {import("./publishing.js").Shape} Shape */
 /** @typedef {import("./gist.js").GistRef} GistRef */
+/** Where a session and its app alone were published before.
+ *  @typedef {{ session: GistRef | null, app: GistRef | null }} Priors */
 /** @typedef {GistRef & { url: string, replaced: boolean, size: number }} Published */
 
 /**
@@ -7,20 +10,40 @@
  */
 export class Publication {
     #send;
-    /** @type {import("./publishing.js").Shape} */
+    /** @type {Shape} */
     shape = $state("current");
-    /** Where it was published before: null for nowhere, undefined until known.
-     *  @type {GistRef | null | undefined} */
-    prior = $state.raw(undefined);
+    /** Undefined until known. @type {Priors | undefined} */
+    priors = $state.raw(undefined);
     /** @type {"existing" | "new"} */
     destination = $state("existing");
-    understood = $state(false);
+    /** Whether what was agreed to is the app alone; null before.
+     *  @type {boolean | null} */
+    #agreed = $state(null);
     /** @type {Published | null} */
     made = $state.raw(null);
 
-    /** @param {(shape: import("./publishing.js").Shape, fresh: boolean) => Promise<Published>} send */
-    constructor(send) {
+    /**
+     * @param {(shape: Shape, fresh: boolean) => Promise<Published>} send
+     * @param {{ app?: boolean }} [offers] `app`: the app alone too, which
+     *   an earlier Hub can't
+     */
+    constructor(send, { app = true } = {}) {
         this.#send = send;
+        this.app = app;
+    }
+
+    /** The person knows who can see what they chose, not something else. */
+    get understood() {
+        return this.#agreed === (this.shape === "app");
+    }
+    set understood(yes) {
+        this.#agreed = yes ? this.shape === "app" : null;
+    }
+
+    /** Where what's chosen was published before: null for nowhere,
+     *  undefined until known. */
+    get prior() {
+        return this.priors?.[this.shape === "app" ? "app" : "session"];
     }
 
     /** The page's own button. */
