@@ -54,6 +54,8 @@ test("the owner must pick a trusted origin, a model or explicit scripted mode", 
     assert.throws(() => createRegistry({ HUB_MODEL: "demo", OPENAI_BASE_URL: "http://example.org" }), /HTTPS/);
     const legacy = createRegistry({ HUB_MODEL: "demo", OPENAI_BASE_URL: "http://127.0.0.1:8000/v1" });
     assert.equal(legacy.model(legacy.defaultModel, "home").modelId, "demo");
+    assert.equal(opts.adBlocker, true);
+    assert.equal(options(["serve", "--origin", "https://localhost", "--no-ad-blocker"]).adBlocker, false);
     assert.throws(() => options(["chatgpt", "login", "extra"]));
     assert.throws(() => options(["chatgpt", "unknown"]));
     assert.deepEqual(options(["chatgpt", "status", "--dir", "here"]), {

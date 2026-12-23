@@ -166,6 +166,9 @@ encrypted further. To sign out everywhere, stop the Hub and delete
 `browser`. With `--no-window`, or on a computer without a screen, the
 browser has no window, and Studio is the only way to sign in.
 
+It blocks ads and trackers, by lists it fetches from GitHub each week. If
+a site won't work with that, start the Hub with `--no-ad-blocker`.
+
 For remote devices, see [pairing a Hub](pairing/README.md).
 
 ## Unattended work
