@@ -80,7 +80,8 @@ import { Delegates, codeTasks } from "./delegation.mjs";
  * }} SessionsOptions
  */
 
-const prefix = "studio/checkpoints/";
+/** What a session's unfinished turn is kept under, by its name. */
+export const checkpoints = "studio/checkpoints/";
 const TITLE_LIMIT = 200;
 const isScheduled = (/** @type {Note} */ note) => !!(note.hold && note.origin);
 const encode = (/** @type {Checkpoint} */ value) => new TextEncoder().encode(JSON.stringify(value));
@@ -174,7 +175,7 @@ class Chat {
         this.session = session;
         this.calls = calls;
         this.ledger = ledger;
-        this.key = prefix + ws.session;
+        this.key = checkpoints + ws.session;
         this.kv = ws.store.repo.store;
     }
 
@@ -923,7 +924,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
     async function erase(name) {
         const doomed = (await store.sessions()).filter(other => other === name || other.startsWith(name + "."));
         if (doomed.length) await store.delete(doomed);
-        await store.repo.store.remove(prefix + name);
+        await store.repo.store.remove(checkpoints + name);
     }
 
     async function close() {
@@ -938,9 +939,9 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
     try {
         /** @type {Checkpoint[]} */
         const records = [];
-        for await (const [key, bytes] of store.repo.store.items(prefix)) {
+        for await (const [key, bytes] of store.repo.store.items(checkpoints)) {
             const record = decode(bytes);
-            if (key !== prefix + record.snapshot.session) throw new Error("Invalid checkpoint key");
+            if (key !== checkpoints + record.snapshot.session) throw new Error("Invalid checkpoint key");
             records.push(record);
         }
         for (const record of records) {

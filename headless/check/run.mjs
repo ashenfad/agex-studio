@@ -48,6 +48,7 @@ const checks = {
     listener: [test("headless/pairing/listener-check.mjs")],
     runtime: [test("headless/runtime-check.mjs")],
     store: [test("headless/store-check.mjs")],
+    compact: [test("headless/compact-check.mjs")],
 };
 /** Those that open the pages `scripts/offline.mjs` builds. */
 const onShells = ["pairing", "calendar", "hub-calendar", "offline"];

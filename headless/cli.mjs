@@ -8,6 +8,7 @@ import { ScriptedProvider } from "agex-ts";
 import { isDomain } from "../src/lib/site-grants.js";
 import { HUB_NAME_LIMIT } from "../src/lib/hub/identity.js";
 import { createChromiumRunner } from "./chromium/index.js";
+import { compactHub } from "./compact.mjs";
 import { createManagedBrowser } from "./browser/index.js";
 import { adRules } from "./browser/ad-rules.js";
 import { hasScreen } from "./browser/own-browser.js";
@@ -18,11 +19,13 @@ import { openHubStore, readConfig } from "./store.mjs";
 
 const usage = `init NAME [--dir PATH]
 chatgpt login|status|logout [--dir PATH]
+compact [--dir PATH]
 serve --origin ORIGIN [--dir PATH] [--port PORT] [--site DOMAIN ...] [--share-db SESSION ...] [--no-window] [--no-ad-blocker] [--scripted]`;
 
 /**
  * @typedef {{ command: "init", directory: string, name: string }
  *   | { command: "chatgpt", directory: string, action: string, name?: undefined }
+ *   | { command: "compact", directory: string, name?: undefined }
  *   | { command: "serve", directory: string, origin: string, port: number, allowedSites: string[], shared: string[], window: boolean, adBlocker: boolean, scripted: boolean, name?: undefined }
  * } Options
  */
@@ -41,6 +44,11 @@ export function options([command, ...args]) {
         const [action] = positionals;
         if (!values.dir || positionals.length !== 1 || !["login", "status", "logout"].includes(action)) throw new Error(usage);
         return { command, directory: values.dir, action };
+    }
+    if (command === "compact") {
+        const { values } = parseArgs({ args, options: { dir } });
+        if (!values.dir) throw new Error(usage);
+        return { command, directory: values.dir };
     }
     if (command !== "serve") throw new Error(usage);
     const { values } = parseArgs({ args, options: {
@@ -81,9 +89,25 @@ function demo(sent) {
     return { ...step, text: role === "tool" ? input : "Hello from the headless Hub." };
 }
 
+/** @param {string} directory */
+async function compact(directory) {
+    const runner = createChromiumRunner({ executablePath: process.env.CHROME });
+    const mb = (/** @type {number} */ bytes) => `${Math.round(bytes / 1e6).toLocaleString("en-US")} MB`;
+    try {
+        console.log("Compacting the Hub’s store. This can take a few minutes.");
+        const { sessions, whole, before, after, backup } = await compactHub(directory, runner);
+        console.log(`${sessions} ${sessions === 1 ? "session" : "sessions"} compacted: ${mb(before)} is now ${mb(after)}.`);
+        if (whole.length) console.log(`Left as they were, with work unfinished: ${whole.join(", ")}`);
+        console.log(`The store as it was is in ${backup}. Delete it once you’ve seen the Hub is fine.`);
+    } finally {
+        await runner.close();
+    }
+}
+
 /** @param {string[]} argv */
 export async function main(argv) {
     const opts = options(argv);
+    if (opts.command === "compact") return compact(opts.directory);
     const hub = await openHubStore(opts.directory, { init: opts.command === "init", name: opts.name });
     try {
         if (opts.command === "init") {

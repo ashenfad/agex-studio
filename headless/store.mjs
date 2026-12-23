@@ -46,26 +46,33 @@ export async function readConfig(directory) {
     };
 }
 
+/** The Hub's directory, held so that no other process opens it.
+ *  @param {string} path */
+export async function holdHub(path) {
+    const directory = resolve(path);
+    const stat = await lstat(directory);
+    if (!stat.isDirectory() || (process.getuid && (stat.uid !== process.getuid() || stat.mode & 0o077))) {
+        throw new Error("Expected a private Hub directory owned by this user (0700)");
+    }
+    const owner = lock(directory);
+    return { directory, release: () => owner.close() };
+}
+
 // Init creates a new, private directory. Serve must never silently start
 // with an empty store on a typo or a missing volume.
 /** @typedef {Awaited<ReturnType<typeof openHubStore>>} HubStore */
 /** @param {string} path @param {{ init?: boolean, name?: string }} [options] */
 export async function openHubStore(path, { init = false, name } = {}) {
-    const directory = resolve(path);
+    if (init) await mkdir(resolve(path), { mode: 0o700 });
+    const { directory, release } = await holdHub(path);
     const file = join(directory, "workspace.sqlite");
-    if (init) await mkdir(directory, { mode: 0o700 });
-    const stat = await lstat(directory);
-    if (!stat.isDirectory() || (process.getuid && (stat.uid !== process.getuid() || stat.mode & 0o077))) {
-        throw new Error("Expected a private Hub directory owned by this user (0700)");
-    }
-    if (!init && !(await lstat(file)).isFile()) throw new Error("Invalid Hub database");
-    const owner = lock(directory);
     /** @type {Sqlite | undefined} */
     let kv;
     function close() {
-        try { kv?.close(); } finally { owner.close(); }
+        try { kv?.close(); } finally { release(); }
     }
     try {
+        if (!init && !(await lstat(file)).isFile()) throw new Error("Invalid Hub database");
         kv = await Sqlite.open({ path: file });
         const store = await Store.open(kv);
         if (!init && !await kv.has("studio/hub-identity")) throw new Error("Missing Hub identity");
