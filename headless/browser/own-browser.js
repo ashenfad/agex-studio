@@ -57,25 +57,30 @@ function merge(into, from) {
 }
 
 /** Write the extension into `out`, with where it connects.
- *  @param {string} out @param {{ url: string, token: string }} link */
-function writeExtension(out, link) {
+ *  @param {string} out @param {{ url: string, token: string }} link @param {string} from */
+function writeExtension(out, link, from) {
     rmSync(out, { recursive: true, force: true });
     mkdirSync(join(out, "src"), { recursive: true, mode: 0o700 });
     const hash = createHash("sha256");
     for (const folder of ["src", "hub"]) {
-        for (const file of readdirSync(join(extension, folder)).sort()) {
+        for (const file of readdirSync(join(from, folder)).sort()) {
             if (!file.endsWith(".js") || file.endsWith(".test.js")) continue;
-            hash.update(readFileSync(join(extension, folder, file)));
-            cpSync(join(extension, folder, file), join(out, folder, file));
+            hash.update(readFileSync(join(from, folder, file)));
+            cpSync(join(from, folder, file), join(out, folder, file));
         }
     }
+    // In a profile that lasts, Chromium goes on running the first worker it was
+    // given by a name, so its code names it. It takes up one with another name
+    // only in a version it hasn't had, so each start is one.
+    const worker = `worker-${hash.digest("hex").slice(0, 16)}.js`;
+    const now = Date.now();
+    writeFileSync(join(out, worker), `import "./hub/background.js";\n`);
     const { permissions } = JSON.parse(readFileSync(join(extension, "manifest.json"), "utf8"));
     writeFileSync(join(out, "manifest.json"), JSON.stringify({
         manifest_version: 3, name: "Studio Hub", key: readFileSync(join(extension, "hub/key.pub"), "utf8").trim(),
-        // Chromium keeps a worker's code by the extension's version, in a profile that lasts.
-        version: ["1", ...[0, 2, 4].map((at) => hash.copy().digest().readUInt16BE(at))].join("."),
+        version: ["1", ...[2 ** 32, 2 ** 16, 1].map((unit) => Math.floor(now / unit) % 2 ** 16)].join("."),
         permissions: [...permissions, "alarms"],
-        background: { service_worker: "hub/background.js", type: "module" },
+        background: { service_worker: worker, type: "module" },
     }));
     writeFileSync(join(out, "link.json"), JSON.stringify(link), { mode: 0o600 });
 }
@@ -117,10 +122,11 @@ export class OwnBrowser {
      * `directory`: the Hub's, which keeps the profile; without one it's
      * temporary. `window`: whether there's a window, for a person to sign
      * in to sites in. `adRules`: what it blocks, asked for as it starts,
-     * with the folder to keep it in. `dial` and `args` are for tests.
+     * with the folder to keep it in. `dial`, `args` and `source`, the
+     * extension's folder, are for tests.
      *
      * @param {{ directory?: string, executablePath?: string, window?: boolean,
-     *   adRules?: (folder: string) => Promise<string | null>, dial?: import("./proxy.js").Dial, args?: string[] }} [options]
+     *   adRules?: (folder: string) => Promise<string | null>, dial?: import("./proxy.js").Dial, args?: string[], source?: string }} [options]
      */
     constructor(options = {}) {
         this.#options = options;
@@ -164,7 +170,7 @@ export class OwnBrowser {
 
     /** @returns {Promise<Running>} */
     async #start() {
-        const { directory, executablePath = chromium.executablePath(), window = false, adRules, dial, args = [] } = this.#options;
+        const { directory, executablePath = chromium.executablePath(), window = false, adRules, dial, args = [], source = extension } = this.#options;
         if (!existsSync(executablePath)) throw new Error(`the Hub has no browser at ${executablePath}: the person can install it there with "pnpm exec playwright install chromium", or name a Chromium in CHROME`);
         const home = directory === undefined ? mkdtempSync(join(tmpdir(), "hub-browser-")) : join(directory, "browser");
         const profile = join(home, "profile");
@@ -177,7 +183,7 @@ export class OwnBrowser {
         writeFileSync(preferences, JSON.stringify(merge(kept, preferencesFor(join(home, "downloads")))), { mode: 0o600 });
         const token = randomBytes(32).toString("base64url");
         const link = openLink(token, (event) => this.onEvent(event));
-        writeExtension(join(home, "extension"), { url: `ws://${LINK}/`, token });
+        writeExtension(join(home, "extension"), { url: `ws://${LINK}/`, token }, source);
         const extensions = [join(home, "extension")];
         const rules = await adRules?.(home);
         if (rules) {

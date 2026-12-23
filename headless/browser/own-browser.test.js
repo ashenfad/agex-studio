@@ -1,10 +1,12 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import WebSocket from "ws";
 import { idOf } from "../../extension/build.mjs";
-import { openLink } from "./own-browser.js";
+import { OwnBrowser, openLink } from "./own-browser.js";
 
 const ours = "chrome-extension://" + idOf(readFileSync("extension/hub/key.pub", "utf8").trim());
 let link, server, url;
@@ -43,4 +45,25 @@ it("fails what was asked when the link drops, and goes on when it's back", async
     const next = link.call("read");
     dial("the token");
     expect(await next).toBe("read");
+});
+
+it.skipIf(!process.env.CHROME)("runs the extension as it is now, in a profile that has run others", { timeout: 60_000 }, async () => {
+    const root = mkdtempSync(join(tmpdir(), "own-browser-"));
+    const source = join(root, "extension");
+    for (const part of ["src", "hub", "manifest.json"]) cpSync(join("extension", part), join(source, part), { recursive: true });
+    const view = join(source, "hub/view.js");
+    const code = readFileSync(view, "utf8");
+    try {
+        for (const says of ["first", "second", "second", "third", "first"]) {
+            writeFileSync(view, code.replace("async viewTabs() {", `async viewTabs() { return "${says}";`));
+            const browser = new OwnBrowser({ directory: root, executablePath: process.env.CHROME, source });
+            try {
+                expect(await browser.call("viewTabs")).toBe(says);
+            } finally {
+                await browser.close();
+            }
+        }
+    } finally {
+        rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
 });
