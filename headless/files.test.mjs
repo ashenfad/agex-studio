@@ -5,7 +5,7 @@ import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store } from "@agex-ts/world";
 import { Policy, ScriptedProvider } from "agex-ts";
 import { expect, it, onTestFinished } from "vitest";
-import { noWorker, step as reply } from "./check/scripted.mjs";
+import { noWorker, step as reply, use } from "./check/scripted.mjs";
 import { DurableRequestLedger } from "./ledger.mjs";
 import { openSessions } from "./sessions.mjs";
 
@@ -72,4 +72,22 @@ it("measures the next request once a turn has run, and says when it folds", asyn
 
     const unknown = await open([step("Done")]);
     expect(await unknown.studio.hub.context("home")).toMatchObject({ budget: 0 });
+});
+
+it("keeps a smaller copy of an image a tool returns, and the agent's file as it was", async () => {
+    const bytes = new Uint8Array(300).fill(7);
+    const seen = [];
+    const f = await open([
+        use("view_image", { path: "a.png" }), step("Done"),
+    ], { runner: { ...noWorker, compactImage: async image => { seen.push(image); return { data: "c21hbGw=", mediaType: "image/webp" }; } } });
+    await f.chat.ws.files.write("a.png", bytes);
+    await f.chat.ws.autoCommit({ tool: "test" });
+    await (await f.send("Look at a.png")).ended;
+    expect(seen).toEqual([{ data: Buffer.from(bytes).toString("base64"), mediaType: "image/png" }]);
+    const [run] = await f.chat.session.runs();
+    expect(run.messages.flatMap(m => m.parts).find(p => p.kind === "tool_result").images).toMatchObject([{ data: "c21hbGw=", mediaType: "image/webp" }]);
+    // The model saw that copy, and no other is kept beside it.
+    expect(JSON.stringify(f.model.seen[1])).toContain("c21hbGw=");
+    expect(await Array.fromAsync(f.chat.ws.store.media.list())).toEqual([]);
+    expect(await f.chat.ws.files.read("a.png")).toEqual(bytes);
 });

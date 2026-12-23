@@ -5,6 +5,7 @@ import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { aiSdk, Policy, streamError, StreamError } from "agex-ts";
 import { isModelSpec } from "../../src/lib/hub/protocol.js";
 import { anthropicBaseUrl, conversationKey } from "../../src/lib/affinity.js";
+import { fittingImages } from "../../src/lib/image-fit.js";
 import { ROUTER_LIST, anthropicList } from "../../src/lib/model-catalog.js";
 import { createCatalog } from "./catalog.mjs";
 
@@ -127,8 +128,9 @@ export function openaiKey(env) {
 
 /** The Hub's private .env and optional signed-in ChatGPT adapter. Only
  * defaultModel, providers and what catalog lists are public. compaction applies to every model. Suggestions are not an allowlist.
- * @param {Env} env @param {{ plan?: Pick<Plan, "models" | "model"> | null, fetch?: typeof fetch }} [options] */
-export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
+ * `fitImage` makes an image one a model takes, before it's sent.
+ * @param {Env} env @param {{ plan?: Pick<Plan, "models" | "model"> | null, fetch?: typeof fetch, fitImage?: import("../chromium/index.js").Runner["fitImage"] }} [options] */
+export function createRegistry(env, { plan, fetch = globalThis.fetch, fitImage } = {}) {
     /** @type {Map<string, (id: string, session?: string) => LanguageModel>} */
     const factories = new Map();
     /** Where each provider lists its models. @type {Map<string, import("../../src/lib/model-catalog.js").ModelList>} */
@@ -242,7 +244,8 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch } = {}) {
         if (!supports(spec)) throw new Error("Invalid model or unavailable provider");
         const [provider, ...rest] = spec.split(":");
         try {
-            return protectedModel(factories.get(provider)(rest.join(":"), session));
+            const model = factories.get(provider)(rest.join(":"), session);
+            return protectedModel(fitImage ? fittingImages(model, { fit: fitImage }) : model);
         } catch (error) {
             throw safeProviderError(error);
         }

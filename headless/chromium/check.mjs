@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
+import { sizeOf } from "../../src/lib/image-fit.js";
 import { createChromiumRunner } from "./index.js";
 import { createPackages } from "./packages.js";
 import { openPdf } from "./pdf.js";
@@ -123,7 +124,7 @@ export const getDocument = ({ data }) => ({ promise: data[0] === 0x25 ? Promise.
     },
 }) : Promise.reject(new Error("Invalid PDF structure")) });`;
 
-test("PDFs and speech, each in an offline browser of its own", { timeout: 30000 }, async (t) => {
+test("PDFs, speech and images, each in an offline browser of its own", { timeout: 60000 }, async (t) => {
     const packages = createPackages({ fetch: async () => new Response(pdfjs, { headers: { "content-type": "text/javascript" } }) });
     const runner = createChromiumRunner({ executablePath: process.env.CHROME, packages });
     t.after(() => runner.close());
@@ -143,6 +144,39 @@ test("PDFs and speech, each in an offline browser of its own", { timeout: 30000 
 
     const browser = await chromium.launch({ executablePath: process.env.CHROME, chromiumSandbox: true });
     t.after(() => browser.close());
+
+    // A photo-like PNG no provider takes, over 5 MB of base64, and one too wide.
+    const draw = async (width, height, noisy) => {
+        const page = await browser.newPage();
+        const data = await page.evaluate(([width, height, noisy]) => {
+            const canvas = Object.assign(document.createElement("canvas"), { width, height });
+            const g = canvas.getContext("2d");
+            const image = g.createImageData(width, height);
+            for (let i = 0; i < image.data.length; i++) image.data[i] = i % 4 === 3 ? 255 : noisy ? Math.random() * 256 : 90;
+            g.putImageData(image, 0, 0);
+            return canvas.toDataURL("image/png").split(",")[1];
+        }, [width, height, noisy]);
+        await page.close();
+        return { data, mediaType: "image/png" };
+    };
+    const photo = await draw(1600, 1000, true);
+    assert(photo.data.length > 5 * 1024 * 1024);
+    const sent = await runner.fitImage(photo);
+    assert.equal(sent.mediaType, "image/webp");
+    assert(sent.data.length <= 4_000_000);
+    assert.equal(await runner.fitImage(photo), sent);
+    const kept = await runner.compactImage(photo);
+    assert(kept.data.length < photo.data.length * 0.75);
+    assert.deepEqual(sizeOf(kept.data), { width: 1600, height: 1000 });
+    const wide = await draw(9000, 20, false);
+    assert.equal(sizeOf((await runner.fitImage(wide)).data).width, 7680);
+    const flat = await draw(200, 100, false);
+    assert.equal(await runner.fitImage(flat), flat);
+    assert.equal(await runner.compactImage(flat), flat);
+    const broken = { data: "A".repeat(4_100_000), mediaType: "image/png" };
+    assert.equal(await runner.fitImage(broken), broken);
+    assert.equal(await runner.compactImage(broken), broken);
+
     const stuck = await openPdf(browser, packages, new Uint8Array([0x25]), 500);
     await assert.rejects(stuck.text(2), { message: "it took too long" });
     while (browser.contexts().length) await new Promise((resolve) => setTimeout(resolve, 20));

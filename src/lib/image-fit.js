@@ -111,17 +111,27 @@ async function fits(image, limit) {
  * `image`, fitted: as it is when its base64 is within `limit` and its
  * longest side within `MAX_SIDE`; else re-encoded as WebP (which keeps
  * transparency), or JPEG on white where the browser can't write WebP,
- * scaled down until it fits.
+ * scaled down until it fits. `shrink` does the encoding: here, or in a
+ * browser elsewhere when this isn't one.
  *
  * @param {Img} image
- * @param {{ limit?: number }} [opts]
+ * @param {{ limit?: number, shrink?: typeof shrinkImage }} [opts]
  * @returns {Promise<Img>}
  */
-async function fitImage(image, { limit = IMAGE_LIMIT } = {}) {
+export async function fitImage(image, { limit = IMAGE_LIMIT, shrink = shrinkImage } = {}) {
     if (await fits(image, limit)) return image;
     const key = await keyOf(image);
     const hit = cache.get(key);
     if (hit !== undefined) return hit;
+    const fitted = await shrink(image, limit);
+    cache.set(key, fitted);
+    if (cache.size > CACHE_MAX) cache.delete(/** @type {string} */ (cache.keys().next().value));
+    return fitted;
+}
+
+/** `image` encoded again, within `limit` and `MAX_SIDE`. Needs a browser,
+ *  as `reencode` does. @param {Img} image @param {number} limit @returns {Promise<Img>} */
+export async function shrinkImage(image, limit) {
     const blob = await (await fetch(`data:${image.mediaType};base64,${image.data}`)).blob();
     const bitmap = await createImageBitmap(blob);
     try {
@@ -134,10 +144,7 @@ async function fitImage(image, { limit = IMAGE_LIMIT } = {}) {
             // the size goes with the area: shrink by its square root, and a bit
             scale *= Math.sqrt(limit / out.data.length) * 0.92;
         }
-        const fitted = /** @type {Img} */ (out);
-        cache.set(key, fitted);
-        if (cache.size > CACHE_MAX) cache.delete(/** @type {string} */ (cache.keys().next().value));
-        return fitted;
+        return /** @type {Img} */ (out);
     } finally {
         bitmap.close();
     }
@@ -224,11 +231,12 @@ export async function fitPrompt(prompt, { fit = fitImage } = {}) {
  *
  * @template {{ doStream: Function, doGenerate: Function }} M
  * @param {M} model
+ * @param {{ fit?: (image: Img) => Promise<Img> }} [opts]
  * @returns {M}
  */
-export function fittingImages(model) {
+export function fittingImages(model, opts) {
     const wrapped = Object.create(model);
-    wrapped.doStream = async (/** @type {any} */ options) => model.doStream({ ...options, prompt: await fitPrompt(options.prompt) });
-    wrapped.doGenerate = async (/** @type {any} */ options) => model.doGenerate({ ...options, prompt: await fitPrompt(options.prompt) });
+    wrapped.doStream = async (/** @type {any} */ options) => model.doStream({ ...options, prompt: await fitPrompt(options.prompt, opts) });
+    wrapped.doGenerate = async (/** @type {any} */ options) => model.doGenerate({ ...options, prompt: await fitPrompt(options.prompt, opts) });
     return wrapped;
 }
