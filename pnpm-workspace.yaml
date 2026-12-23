@@ -5,5 +5,5 @@ allowBuilds:
   esbuild: true
 minimumReleaseAgeExclude:
   - '@agex-ts/kvsql@0.2.1'
-  - '@agex-ts/world@0.10.2'
-  - agex-ts@0.15.2
+  - '@agex-ts/world@0.11.0'
+  - agex-ts@0.16.0

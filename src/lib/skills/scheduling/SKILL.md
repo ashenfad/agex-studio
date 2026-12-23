@@ -92,6 +92,9 @@ if (available && !previous) console.log(`In stock now (${count} available)`)
 ws-cron add --name stock --writes --every 5m 'run-ts stock.ts | ws-wake -'
 ```
 
+`--every 5m` counts from when you add it. To follow the clock, use cron
+fields such as `'*/5 * * * *'`.
+
 Print just the finding to stdout. Empty input to `ws-wake -` leaves no
 note. Here the cache prevents repeated alerts until stock runs out
 and returns.
