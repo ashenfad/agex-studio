@@ -628,8 +628,11 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         // watching isn't using
         view.say("input", { tab: question.tab, input: { kind: "text", text: "early" } });
         expect((await view.when("frame")).width).toBeGreaterThan(size.width);
+        // It waits afresh for an owner who has taken it over.
+        const heard = vi.spyOn(approvals, "heard");
         view.say("take", { tab: question.tab });
         await mine(true);
+        expect(heard.mock.calls).toEqual([["work"]]);
         await view.when("frame", ({ width }) => width === size.width);
         view.say("input", { tab: question.tab, input: { kind: "tap", x: 60, y: 18 } });
         view.say("input", { tab: question.tab, input: { kind: "text", text: "Ann" } });

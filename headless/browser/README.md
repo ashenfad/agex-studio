@@ -144,7 +144,9 @@ the owner does.
   step under way as it's taken stops. Code (`run_ts`) doesn't wait: it's
   told the tab is in use.
 - **A handoff** (a login, a CAPTCHA) is a question in the session's chat,
-  as a step that commits is. Its card opens the tab.
+  as a step that commits is. Its card opens the tab. In a turn nobody
+  started, either one gives up after ten minutes without an answer, and
+  the agent goes on without it.
 - **What the owner types is passed on and kept nowhere:** not in the
   ledger, a log, an error or the chat. What the page then shows, an agent
   working in it can read.

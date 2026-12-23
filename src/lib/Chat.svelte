@@ -306,9 +306,7 @@
         {#if turn.busy}
             <!-- once the turn's run is read back it's drawn above, in this one's place -->
             {#if spoke || !local?.settling}<LiveTurn session={local} view={session} prompt={turn.prompt} parts={turn.live} />{/if}
-            {#if local === null}
-                {#if !session.readonly}{#key spoke}{@render asks?.()}{/key}{/if}
-            {:else}
+            {#if local !== null}
             <!-- the one card the session's agent asks with now, by its kind -->
             {@const askedSites = siteRequests.open(session.name)}
             {@const askedConfirm = browserAsks.openConfirm(session.name)}
@@ -325,6 +323,8 @@
             {/if}
             {/if}
         {/if}
+        <!-- a Hub's too, and sites one of its turns went on without -->
+        {#if local === null && !session.readonly}{#key spoke}{@render asks?.()}{/key}{/if}
         <!-- a tab the person shared from the extension's toolbar, waiting for a session -->
         {#if local !== null && studio.shares.waiting.length > 0 && !session.readonly}
             {@const share = studio.shares.waiting[0]}

@@ -327,7 +327,8 @@ export class HubCalls {
         let timer;
         const poll = async () => {
             try {
-                const [question] = await remote.approvals(name);
+                // The agent went on without the sites of a missed one.
+                const question = (await remote.approvals(name)).find((asked) => !("missed" in asked));
                 if (stopped) return;
                 if (!question) delete this.#asking[name];
                 else {

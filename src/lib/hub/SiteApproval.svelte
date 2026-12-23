@@ -1,20 +1,25 @@
 <script>
-    import { onMount } from "svelte";
+    import { untrack } from "svelte";
     import AskCard from "../AskCard.svelte";
     import ConfirmRequest from "../ConfirmRequest.svelte";
     import { errorText } from "../errors.js";
 
     // A fresh component per live view. The Hub owns the question and
     // checks its ID again when another Spoke might already have answered.
-    /** @type {{ hub: import("./remote.js").RemoteHub, name: string, browser: import("./hub-browser.svelte.js").HubBrowser }} */
-    let { hub, name, browser } = $props();
-    /** @type {{id: string, kind: string, hostOnly: boolean, domains?: string[], why?: string, step?: string, title?: string, url?: string, what?: string, tab?: number} | null} */
+    /** @type {{ hub: import("./remote.js").RemoteHub, name: string, busy: boolean, browser: import("./hub-browser.svelte.js").HubBrowser }} */
+    let { hub, name, busy, browser } = $props();
+    /** @type {{id: string, kind: string, hostOnly: boolean, domains?: string[], why?: string, missed?: true, step?: string, title?: string, url?: string, what?: string, tab?: number} | null} */
     let question = $state.raw(null);
     let pending = $state(false);
     let problem = $state("");
     let decision = 0;
+    /** Looks again after an answer, for the next question. */
+    let answers = $state(0);
 
-    onMount(() => {
+    $effect(() => {
+        // Between turns only another device's answer changes it.
+        const every = busy ? 750 : 10_000;
+        void answers;
         let stopped = false;
         let timer;
         async function poll() {
@@ -34,9 +39,9 @@
                     }
                 }
             }
-            if (!stopped) timer = setTimeout(poll, 750);
+            if (!stopped) timer = setTimeout(poll, every);
         }
-        void poll();
+        untrack(() => void poll());
         return () => {
             stopped = true;
             clearTimeout(timer);
@@ -64,6 +69,7 @@
             problem = errorText(error);
         } finally {
             pending = false;
+            answers++;
         }
     }
 </script>
@@ -71,10 +77,10 @@
 {#if problem}<p class="note" role="alert">{problem}</p>{/if}
 {#if question}
     {#if question.kind === "sites" && question.hostOnly === false && question.domains?.length}
-        {@const { id, domains, why } = question}
+        {@const { id, domains, why, missed } = question}
         {#key id}
             <AskCard why={why ?? ""}>
-                {#snippet title()}Your agent asks to open {domains.length === 1 ? "a site" : `${domains.length} sites`} in the Hub’s browser{/snippet}
+                {#snippet title()}Your agent {missed ? "asked" : "asks"} to open {domains.length === 1 ? "a site" : `${domains.length} sites`} {missed ? "while you were away" : "in the Hub’s browser"}{/snippet}
                 <ul>{#each domains as domain (domain)}<li><code>{domain}</code></li>{/each}</ul>
                 {#snippet note()}Includes subdomains, until the Hub restarts. <strong>Where you’re signed in, your agent can act as you.</strong>{/snippet}
                 {#snippet actions()}

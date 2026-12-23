@@ -32,7 +32,7 @@ async function fixture(respond, { store, left = 1, browser } = {}) {
         paused: () => paused, now: Date.now,
         allowance: () => ({ status: () => ({ left }), take: () => left > 0 && !!left--, heard() {} }),
     };
-    const approvals = { sites: () => [], cancel() {}, tool: () => ({ name: "request_sites", description: "", parameters: {}, call: async () => ({ text: "", images: [], isError: false }) }) };
+    const approvals = { sites: () => [], begin() {}, heard() {}, cancel() {}, tool: () => ({ name: "request_sites", description: "", parameters: {}, call: async () => ({ text: "", images: [], isError: false }) }) };
     const studio = await openSessions({ store, model, runner: noWorker, ledger, background, approvals, browser });
     await studio.workspaces();
     const chat = studio.opened("home");

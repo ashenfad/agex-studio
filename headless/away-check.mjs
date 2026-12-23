@@ -1,5 +1,6 @@
 // A turn with nobody watching: asked on one device, allowed from
-// another, and finished with neither there. The worker, the session's
+// another, and finished with neither there. Then one a schedule started,
+// which goes on without an answer. The worker, the session's
 // database, the browser an app is tested in and a scheduled command are
 // the Hub's real ones. A scripted model, loopback only.
 import assert from "node:assert/strict";
@@ -10,7 +11,7 @@ import { ScriptedProvider } from "agex-ts";
 import { serveApps } from "./apps/apps-page.mjs";
 import { createManagedBrowser } from "./browser/index.js";
 import { step, use } from "./check/scripted.mjs";
-import { chrome, download, withStudio } from "./check/studio.mjs";
+import { chrome, download, shot, withStudio } from "./check/studio.mjs";
 
 const code = `
     await db.query("CREATE TABLE checks (id INTEGER PRIMARY KEY, name TEXT)")
@@ -32,6 +33,9 @@ const steps = [
     { ...use("run_ts", { code }), thinking: "Grouped thought ![pixel](https://example.org/test) <button>Unsafe</button>" },
     use("test_app", { actions: [{ waitUntil: "document.querySelector('h1').textContent" }, { read: "h1" }, { screenshot: true }] }),
     step({ text: 'Saved the calendar. <style>body{display:none}</style><img src="/test">' }),
+    use("request_sites", { domains: ["example.com"], why: "Collect the news" }),
+    use("request_sites", { domains: ["example.net"], why: "Collect more news" }),
+    step({ text: "I couldn't reach example.com or example.net." }),
 ];
 const reached = Promise.withResolvers();
 const release = Promise.withResolvers();
@@ -55,7 +59,7 @@ async function seed(store) {
 
 const browser = createManagedBrowser({ executablePath: chrome, serveApps });
 try {
-    await withStudio({ model, seed, worker: true, hub: { browser } }, async ({ storage, runtime, hangUp, newPage, open }) => {
+    await withStudio({ model, seed, worker: true, hub: { browser, scheduling: { patience: 300 } } }, async ({ storage, runtime, hangUp, newPage, open }) => {
         const device = async title => {
             const page = await newPage();
             await open(page);
@@ -93,16 +97,30 @@ try {
         assert.deepEqual((await db.query("SELECT name FROM checks")).rows.map(({ name }) => name), ["Calendar"]);
         assert.deepEqual(await readdir(join(storage.directory, "databases", ".tests")), []);
 
+        // One nobody started asks, and goes on without an answer.
+        const chat = runtime.studio.opened("home");
+        await chat.session.inbox.putSchedule("Collect the news", { origin: "probe", fire: "news", final: true });
+        await chat.checkWake();
+        for (let tries = 0; (await runs()).length < 2 && tries < 400; tries++) await delay(50);
+        assert.equal((await runs()).at(-1).status, "completed");
+        assert.match(JSON.stringify(model.seen.at(-1)), /Nobody answered/);
+
         const third = await device("Create a calendar");
         await third.getByText(/^Saved the calendar\./).waitFor();
-        assert.equal(calls, 4);
+        assert.equal(calls, 7);
+        await third.getByRole("heading", { name: "Your agent asked to open a site while you were away" }).waitFor();
+        await shot(third, "missed");
+        await third.locator(".ask", { hasText: "example.com" }).getByRole("button", { name: "Allow it" }).click();
+        await third.locator(".ask", { hasText: "example.net" }).getByRole("button", { name: "Not now" }).click({ timeout: 5000 });
+        await third.locator(".ask").waitFor({ state: "hidden" });
+        assert.equal((await runs()).length, 2);
         await third.getByRole("tab", { name: "Schedules" }).click();
         const probe = third.getByRole("group", { name: "probe" });
         await probe.getByRole("button", { name: "Run now" }).click();
         await third.getByRole("tab", { name: /^Files/ }).click();
         await named(third, "scheduled.txt").waitFor();
         assert.equal((await runtime.studio.opened("home").ws.files.readText("scheduled.txt")).trim(), "42");
-        assert.equal(calls, 4);
+        assert.equal(calls, 7);
 
         // The chat reads on without the Hub, and keeps what was being typed.
         await third.getByLabel("Message", { exact: true }).fill("Unsent");
@@ -113,7 +131,7 @@ try {
         await third.getByRole("button", { name: /Thought/ }).click();
         await third.getByText(/Grouped thought/).waitFor();
         assert.equal(await third.locator(".markdown :is(img, style, button)").count(), 0);
-        console.log("Approval from another device, a turn nobody watched, its worker, database and app test, and a scheduled command passed.");
+        console.log("Approval from another device, a turn nobody watched, its worker, database and app test, a site nobody allowed in time, and a scheduled command passed.");
     });
 } finally {
     release.resolve();

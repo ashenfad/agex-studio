@@ -181,3 +181,108 @@ it("retires the pending question when the agent cancels the turn", async () => {
         await ws.close();
     }
 });
+
+const on = { tab: 1, title: "Book a room", url: "https://example.org/form" };
+
+it("goes on without an answer in a turn nobody started, and keeps the sites to allow later", async () => {
+    const approvals = new SiteApprovals({ patience: 30 });
+    const { controls } = approvals;
+    const tool = approvals.tool("chat");
+    approvals.begin("chat", true);
+    const first = tool.call(request);
+    const [ask] = await controls.approvals("chat");
+    expect(ask.missed).toBeUndefined();
+    expect(await first).toMatchObject({ isError: false, text: expect.stringMatching(/^Nobody answered, so example\.org can't be opened now\. Carry on/) });
+    expect(approvals.sites("chat")).toEqual([]);
+    expect(await controls.approvals("chat")).toEqual([{ ...ask, missed: true }]);
+
+    // Nobody's there, so the rest of the turn doesn't wait. None of it is a yes.
+    const patient = vi.spyOn(globalThis, "setTimeout");
+    onTestFinished(() => patient.mockRestore());
+    await expect(approvals.confirm("chat", { step: "Click Pay", ...on })).rejects.toThrow("nobody answered, so this step wasn't taken: Click Pay.");
+    await expect(approvals.handoff("chat", { what: "Sign in", ...on })).rejects.toThrow("nobody answered, so this wasn't done: Sign in.");
+    expect((await tool.call({ ...request, domains: ["example.com"] })).text).toContain("Nobody answered");
+    expect(patient).not.toHaveBeenCalled();
+    expect(approvals.sites("chat")).toEqual([]);
+
+    // A step can't be allowed later, only sites. The next turn has those.
+    const kept = await controls.approvals("chat");
+    expect(kept.map(({ kind, domains }) => [kind, domains])).toEqual([["sites", ["example.org"]], ["sites", ["example.com"]]]);
+    await controls.answer("chat", kept[0].id, true);
+    await controls.answer("chat", kept[1].id, false);
+    expect(await controls.approvals("chat")).toEqual([]);
+    expect(approvals.sites("chat")).toEqual(["example.org"]);
+    await expect(controls.answer("chat", ask.id, true)).rejects.toThrow("matching");
+    approvals.begin("chat", true);
+    expect((await tool.call(request)).text).toContain("already allowed");
+});
+
+it("keeps one card for sites asked for again, and drops it once they're allowed or the session is gone", async () => {
+    const approvals = new SiteApprovals({ patience: 5 });
+    const { controls } = approvals;
+    const tool = approvals.tool("chat");
+    for (let night = 0; night < 3; night++) {
+        approvals.begin("chat", true);
+        await tool.call(request);
+        expect(await controls.approvals("chat")).toHaveLength(1);
+    }
+    approvals.begin("chat", false);
+    const asked = tool.call(request);
+    const [live, ...rest] = await controls.approvals("chat");
+    expect(live.missed).toBeUndefined();
+    expect(rest).toEqual([]);
+    await controls.answer("chat", live.id, true);
+    expect((await asked).text).toContain("allowed");
+    expect(await controls.approvals("chat")).toEqual([]);
+
+    approvals.begin("chat", true);
+    await tool.call({ ...request, domains: ["example.com"] });
+    expect(await controls.approvals("chat")).toHaveLength(1);
+    approvals.forget("chat");
+    expect(await controls.approvals("chat")).toEqual([]);
+});
+
+it("takes an answer given in time, and waits afresh for an owner who is there", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const approvals = new SiteApprovals({ patience: 1000 });
+    const { controls } = approvals;
+    approvals.begin("chat", true);
+    const sites = approvals.tool("chat").call(request);
+    const [ask] = await controls.approvals("chat");
+    await vi.advanceTimersByTimeAsync(900);
+    await controls.answer("chat", ask.id, true);
+    expect((await sites).text).toContain("Owner allowed example.org");
+
+    const step = approvals.confirm("chat", { step: "Click Pay", ...on });
+    await vi.advanceTimersByTimeAsync(900);
+    await controls.answer("chat", (await controls.approvals("chat"))[0].id, true);
+    await expect(step).resolves.toBe(true);
+
+    // They've taken the tab over, and are signing in.
+    const handoff = approvals.handoff("chat", { what: "Sign in", ...on });
+    const after = approvals.confirm("chat", { step: "Click Send", ...on });
+    const both = Promise.allSettled([handoff, after]);
+    await vi.advanceTimersByTimeAsync(900);
+    approvals.heard("chat");
+    await vi.advanceTimersByTimeAsync(900);
+    expect(await controls.approvals("chat")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await both).map(({ status }) => status)).toEqual(["rejected", "rejected"]);
+    expect(await controls.approvals("chat")).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Heard from since, so the next question waits for them.
+    approvals.heard("chat");
+    const next = approvals.confirm("chat", { step: "Click Send", ...on });
+    await controls.answer("chat", (await controls.approvals("chat"))[0].id, false);
+    await expect(next).resolves.toBe(false);
+
+    // A turn the owner started waits as long as it takes.
+    approvals.begin("chat", false);
+    const theirs = approvals.confirm("chat", { step: "Click Send", ...on });
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(24 * 3600_000);
+    await controls.answer("chat", (await controls.approvals("chat"))[0].id, true);
+    await expect(theirs).resolves.toBe(true);
+});

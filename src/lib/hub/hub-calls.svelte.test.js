@@ -314,7 +314,8 @@ it("tells the call of each question once, and of none after", async () => {
     const { asks } = f.calls.deps;
     asks.listen((name, ask) => heard.push([name, ask.kind, ask.id]));
     expect(asks.asking.one).toMatchObject({ kind: "sites", domains: ["a.example"] });
-    questions = [{ id: "q2", kind: "handoff", hostOnly: true }];
+    // Nor of one its turn went on without.
+    questions = [{ id: "q0", kind: "sites", hostOnly: false, domains: ["b.example"], missed: true }, { id: "q2", kind: "handoff", hostOnly: true }];
     await vi.waitFor(() => expect(heard).toEqual([["one", "host", "q2"]]), { timeout: 2000 });
     await f.reconnect(connection({ approvals: vi.fn(async () => questions) }));
     expect(heard).toHaveLength(1);

@@ -19,7 +19,7 @@ import { BrowserViews } from "./views.js";
  * commits (book, pay, send) waits for the owner's yes from `asks`, or is
  * refused without anyone to ask.
  *
- * @param {string} name @param {SessionTabs} tabs @param {Pick<SiteApprovals, "confirm" | "handoff"> | undefined} asks
+ * @param {string} name @param {SessionTabs} tabs @param {Pick<SiteApprovals, "confirm" | "handoff" | "heard"> | undefined} asks
  * @param {BrowserViews} views
  * @returns {import("@agex-ts/world").Tool}
  */
@@ -31,7 +31,7 @@ function browsing(name, tabs, asks, views) {
         browser: new Browser(tabs.port(signal)), reads, hub: true,
         asks: {
             confirm: (_, question, stop) => tabs.keep(question.tab, () => asks.confirm(name, question, stop)),
-            handoff: (_, question, stop) => tabs.keep(question.tab, () => views.asking(question.tab, () => asks.handoff(name, question, stop))),
+            handoff: (_, question, stop) => tabs.keep(question.tab, () => views.asking(question.tab, () => asks.handoff(name, question, stop), () => asks.heard(name))),
         },
     });
     return {
