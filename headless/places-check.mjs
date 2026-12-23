@@ -112,17 +112,21 @@ await withStudio({ model }, async ({ origin, storage, newPage, connect }) => {
     await reply("From the Hub").waitFor();
     assert.equal(await reply("From this browser").count(), 0);
 
-    // One Settings, which says whose each part is.
+    // Settings are those of the sessions that show.
     await button("Settings").click();
     const settings = page.getByRole("dialog", { name: "Settings" });
     await settings.getByText("Connected", { exact: true }).waitFor();
+    await settings.getByLabel(/Notify me when/).waitFor();
+    assert.equal(await settings.getByRole("tab").count(), 0);
     await shot(page, "settings-hub");
-    for (const tab of ["Model", "Notifications", "Sync & sharing", "Calls", "Browser"]) {
-        await page.getByRole("tab", { name: tab }).click();
-        assert.equal(await settings.getByText(/^For the sessions in this browser/).count(), tab === "Notifications" ? 0 : 1);
-        await shot(page, "settings-" + tab.split(" ")[0].toLowerCase());
-    }
     await page.keyboard.press("Escape");
+    await goTo(page, /^This browser/);
+    await button("Settings").click();
+    assert.deepEqual(await settings.getByRole("tab").allInnerTexts(), ["Model", "Notifications", "Sync & sharing", "Calls", "Browser"]);
+    assert.equal(await settings.getByText("Forget Hub…").count(), 0);
+    await shot(page, "settings-local");
+    await page.keyboard.press("Escape");
+    await goTo(page, /^Desk/);
 
     // The place used last is the one that opens. A Hub's is no reason to
     // start this browser's own.

@@ -146,7 +146,8 @@ studio's. See [app-preview.md](app-preview.md).
   (`hub/session-model.svelte.js`, `hub/hub-calls.svelte.js`). A Hub
   lists its providers' models with its own keys and keeps each list a
   day (`headless/providers/catalog.mjs`).
-- **SettingsDialog**: tabs, anchored near the top of the window
+- **SettingsDialog**, while this browser's own sessions are shown:
+  tabs, anchored near the top of the window
   so it grows and shrinks downward, its header and buttons fixed while
   a tab's content scrolls; Escape closes it from anywhere (an open
   list's Escape closes the list first). **Model**: the service (a
@@ -168,10 +169,11 @@ studio's. See [app-preview.md](app-preview.md).
   notifications. **Sync & sharing**: a repo and a token (Connect acts
   at once), and a token for publishing. **Calls**: the keys voice calls
   need. **Browser**: the extension, and the sites and tabs agents may
-  use. **Hub** (`hub/HubPanel.svelte`): the connection to one. All but
-  that and the notifications are for this browser's own sessions, which
-  a line says while the Hub's are shown. Settings live in
-  `localStorage` (`settings.js`), never in a session.
+  use. Settings live in `localStorage` (`settings.js`), never in a
+  session.
+- **HubSettings**, while the Hub's are: one short page of this browser's
+  notifications and the Hub itself (`hub/HubPanel.svelte`), applied as
+  they're changed. The menu above the sessions connects a Hub.
 - **A delegate's view**: a delegate's session (a dotted name) opens
   read-only, live while it runs.
 - **Play mode**: `/run/?gist=…&play=1` shows a published app alone.

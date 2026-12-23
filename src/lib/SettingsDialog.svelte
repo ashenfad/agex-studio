@@ -1,7 +1,7 @@
 <script>
-    /** Everything the person sets: draft preferences, with connections and
-     *  what's allowed applied as they change. Most is for this browser's
-     *  own sessions, and the Hub's tab for the Hub's. */
+    /** Settings while this browser's own sessions are shown: draft
+     *  preferences, with connections and what's allowed applied as they
+     *  change. The Hub's sessions have `HubSettings`. */
     import { untrack } from 'svelte'
     import { errorText } from './errors.js'
     import Dialog from './Dialog.svelte'
@@ -9,9 +9,7 @@
     import CallSettings from './CallSettings.svelte'
     import ModelSettings from './ModelSettings.svelte'
     import { getSettings, updateSettings } from './settings.js'
-    import HubPanel from './hub/HubPanel.svelte'
     import { offline } from './offline-shell.svelte.js'
-    import { places } from './places.svelte.js'
     import { HUB_NAME_LIMIT, hubIdentity, renameHub } from './hub/identity.js'
     import { GIST_TOKEN_URL } from './gist.js'
     import { IMAGES_BY_REFERENCE } from './image-compact.js'
@@ -38,7 +36,6 @@
         ['sync', 'Sync & sharing'],
         ['calls', 'Calls'],
         ['browser', 'Browser'],
-        ['hub', 'Hub'],
     ])
     /** @typedef {(typeof tabs)[number][0]} Tab */
     /** @type {{ onClose: () => void, tab?: string }} */
@@ -154,14 +151,6 @@
     }
 
     const modalId = $props.id()
-    /** What isn't among this browser's sessions: removed, unless they
-     *  haven't been read yet. @param {'app' | 'session'} what */
-    const unknown = (what) => (places.local ? `A removed ${what}` : what === 'app' ? 'An app in this browser' : 'A session in this browser')
-
-    function connectHub() {
-        onClose()
-        places.connecting = true
-    }
 
     /** A session's title, for its agent's grants; null when it's gone.
      *  @param {string} name */
@@ -188,9 +177,6 @@
     {/snippet}
 
     <div class="panel" role="tabpanel" id={modalId + '-panel'} aria-labelledby={modalId + '-' + tab}>
-        {#if places.current === 'hub' && tab !== 'hub' && tab !== 'notify'}
-            <p class="hint">For the sessions in this browser. The Hub has its own.</p>
-        {/if}
         {#if tab === 'model'}
             <ModelSettings bind:settings={s} />
             {#if Object.keys(grants.models).length > 0}
@@ -198,7 +184,7 @@
                     <h3>Apps using your model</h3>
                     <ul class="users">
                         {#each Object.keys(grants.models) as appKey (appKey)}
-                            {@const name = appName(appKey) ?? unknown('app')}
+                            {@const name = appName(appKey) ?? 'A removed app'}
                             <li>
                                 <span>{name}</span>
                                 <button class="btn secondary small" onclick={() => grants.revokeModel(appKey)} aria-label={'Revoke ' + name + '’s use of your model'}>Revoke</button>
@@ -209,13 +195,6 @@
             {/if}
         {:else if tab === 'notify'}
             <NotifySettings bind:on={s.notifyOnFinish} bind:requesting={requestingNotifications} />
-        {:else if tab === 'hub'}
-            {#if places.hasHub && places.hub}
-                <HubPanel {...places.hub} />
-            {:else}
-                <p class="hint">A Hub is a computer of yours that runs agents and their schedules, so they keep working when this page is closed. GitHub helps your devices find it, and sessions travel directly between them.</p>
-                <div><button class="btn secondary" onclick={connectHub}>Connect a Hub</button></div>
-            {/if}
         {:else if tab === 'calls'}
             <CallSettings bind:settings={s} />
         {:else if tab === 'browser'}
@@ -245,7 +224,7 @@
                     <ul class="users">
                         {#each Object.entries(grants.agentSites) as [agent, domains] (agent)}
                             {@const session = agent.slice('agent:'.length)}
-                            {@const name = (sessionTitle(session) ?? unknown('session')) + '’s agent'}
+                            {@const name = (sessionTitle(session) ?? 'A removed session') + '’s agent'}
                             <li class="sites">
                                 <span>{name}</span>
                                 {#each domains as domain (domain)}
@@ -270,7 +249,7 @@
                         {:else}
                             <ul class="users">
                                 {#each shared as { session, tab } (tab.id)}
-                                    {@const name = sessionTitle(session) ?? unknown('session')}
+                                    {@const name = sessionTitle(session) ?? 'A removed session'}
                                     <li class="shared-tab">
                                         <div><strong>{tab.title || tab.url}</strong><p class="hint">{tab.shared} · {name} · {tab.acts ? 'Can act' : 'Read only'}</p></div>
                                         <div class="actions-row">

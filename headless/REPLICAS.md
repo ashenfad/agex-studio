@@ -38,8 +38,7 @@ node headless/cli.mjs serve --scripted --dir "$HOME/.studio-replica-demo" --orig
    device has a session. Several can download at once. Send `demo`, wait for the saved
    response and open **Files** to read `hello.txt`. Downloaded sessions
    follow the Hub while connected.
-3. Wait until **Settings → Hub** no longer says it's preparing offline
-   access. Close the tab and reopen
+3. Wait until **Settings** no longer says it's preparing offline access. Close the tab and reopen
    [Studio](http://127.0.0.1:4173/) with the network offline. Read the saved reply and file. Undownloaded sessions remain
    listed and require a connection. You can draft a prompt in the open
    tab. It stays in that tab through a reload if session storage is

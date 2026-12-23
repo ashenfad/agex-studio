@@ -9,6 +9,7 @@
     import CallAudio from './lib/CallAudio.svelte'
     import { setFaviconStatus } from './lib/favicon.js'
     import HubConnectDialog from './lib/hub/HubConnectDialog.svelte'
+    import HubSettings from './lib/hub/HubSettings.svelte'
     import HubStudio from './lib/hub/HubStudio.svelte'
     import LocalStudio from './lib/LocalStudio.svelte'
     import { places } from './lib/places.svelte.js'
@@ -36,6 +37,10 @@
 <CallAudio />
 
 {#if places.settings !== null}
-    <SettingsDialog tab={places.settings} onClose={() => (places.settings = null)} />
+    {#if places.current === 'hub' && places.hub}
+        <HubSettings {...places.hub} onClose={() => (places.settings = null)} />
+    {:else}
+        <SettingsDialog tab={places.settings} onClose={() => (places.settings = null)} />
+    {/if}
 {/if}
 {#if places.connecting && places.hub}<HubConnectDialog {...places.hub} />{/if}

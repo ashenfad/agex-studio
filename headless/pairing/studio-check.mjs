@@ -109,7 +109,7 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
             };
         });
         const button = name => page.getByRole("button", { name, exact: true });
-        // The Hub's tab in Settings says how the connection stands.
+        // The Hub's Settings say how the connection stands.
         const settings = page.getByRole("dialog", { name: "Settings" });
         const connected = settings.getByText("Connected", { exact: true });
         const openHub = async () => {
