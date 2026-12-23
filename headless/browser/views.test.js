@@ -184,6 +184,8 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         "/asks": `<title>Asks</title><button style="position: absolute; left: 20px; top: 20px; width: 200px; height: 30px" onclick="document.title = String(confirm('Sure?'))">Sure</button>`,
         "/long": "<title>Long</title><script>let n = 0; setInterval(() => { document.body.append(Object.assign(document.createElement('p'), { textContent: 'line ' + n++, style: 'height: 900px' })); }, 200);</script>",
         "/next": "<title>Next</title>Next page",
+        "/ads": `<title>Loading</title><script src="https://ads.example.net/ad.js"></script><script src="https://cdn.example.net/ad.js"></script><script>document.title = String(window.ran);</script>`,
+        "/ad.js": "window.ran = (window.ran ?? '') + document.currentScript.src.slice(8, 11);",
         "/login": `<title>Log in</title><input id="who" autofocus><script>who.oninput = () => { document.title = "Welcome " + who.value; };</script>`,
     };
     let site, hub, link;
@@ -200,6 +202,7 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         hub = createManagedBrowser({
             executablePath: process.env.CHROME, args: ["--ignore-certificate-errors"], resolve: async () => {},
             dial: () => connect(site.address().port, "127.0.0.1"),
+            adRules: async () => JSON.stringify([{ id: 1, priority: 1, action: { type: "block" }, condition: { urlFilter: "||ads.example.net^" } }]),
         });
     }, 30000);
     afterAll(async () => {
@@ -308,6 +311,13 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         // and stays so: a sharp picture isn't taken for a page that moves
         await new Promise((resolve) => setTimeout(resolve, 600));
         expect(view.told.filter(({ type }) => type === "frame").map(wide).at(-1)).toBe(2800);
+        view.say("close", { tab });
+    }, 40000);
+
+    it("blocks what the ad blocker's rules do, and nothing else", async () => {
+        const view = look();
+        const tab = await visit(view, "/ads");
+        await titled(view, tab, "cdn");
         view.say("close", { tab });
     }, 40000);
 

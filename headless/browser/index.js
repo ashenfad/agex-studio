@@ -52,8 +52,8 @@ function browsing(name, tabs, asks, views) {
  *   away?: number,
  *   serveApps?: Parameters<typeof testAppTool>[0]["serveApps"],
  * } & ConstructorParameters<typeof OwnBrowser>[0] & ConstructorParameters<typeof SessionTabs>[3]} [options] */
-export function createManagedBrowser({ directory, window, executablePath, dial, args = [], serveApps, away, ...options } = {}) {
-    const own = new OwnBrowser({ directory, window, executablePath, dial, args });
+export function createManagedBrowser({ directory, window, executablePath, adRules, dial, args = [], serveApps, away, ...options } = {}) {
+    const own = new OwnBrowser({ directory, window, executablePath, adRules, dial, args });
     /** Whose each agent's tabs are, by their key in the browser. @type {Map<string, string>} */
     const names = new Map();
     /** Each session's own tabs, a delegate's aside. @type {Map<string, SessionTabs>} */

@@ -19,6 +19,7 @@ import { WebSocketServer } from "ws";
 import { idOf } from "../../extension/build.mjs";
 import { HEARTBEAT_MS, PROTOCOL } from "../../extension/src/protocol.js";
 import { ExtensionError } from "../../src/lib/browser-error.js";
+import { writeBlocker } from "./ad-rules.js";
 import { openProxy } from "./proxy.js";
 
 const extension = fileURLToPath(new URL("../../extension/", import.meta.url));
@@ -115,9 +116,11 @@ export class OwnBrowser {
     /**
      * `directory`: the Hub's, which keeps the profile; without one it's
      * temporary. `window`: whether there's a window, for a person to sign
-     * in to sites in. `dial` and `args` are for tests.
+     * in to sites in. `adRules`: what it blocks, asked for as it starts,
+     * with the folder to keep it in. `dial` and `args` are for tests.
      *
-     * @param {{ directory?: string, executablePath?: string, window?: boolean, dial?: import("./proxy.js").Dial, args?: string[] }} [options]
+     * @param {{ directory?: string, executablePath?: string, window?: boolean,
+     *   adRules?: (folder: string) => Promise<string | null>, dial?: import("./proxy.js").Dial, args?: string[] }} [options]
      */
     constructor(options = {}) {
         this.#options = options;
@@ -161,7 +164,7 @@ export class OwnBrowser {
 
     /** @returns {Promise<Running>} */
     async #start() {
-        const { directory, executablePath = chromium.executablePath(), window = false, dial, args = [] } = this.#options;
+        const { directory, executablePath = chromium.executablePath(), window = false, adRules, dial, args = [] } = this.#options;
         if (!existsSync(executablePath)) throw new Error(`the Hub has no browser at ${executablePath}: the person can install it there with "pnpm exec playwright install chromium", or name a Chromium in CHROME`);
         const home = directory === undefined ? mkdtempSync(join(tmpdir(), "hub-browser-")) : join(directory, "browser");
         const profile = join(home, "profile");
@@ -175,10 +178,16 @@ export class OwnBrowser {
         const token = randomBytes(32).toString("base64url");
         const link = openLink(token, (event) => this.onEvent(event));
         writeExtension(join(home, "extension"), { url: `ws://${LINK}/`, token });
+        const extensions = [join(home, "extension")];
+        const rules = await adRules?.(home);
+        if (rules) {
+            writeBlocker(join(home, "ad-blocker"), rules);
+            extensions.push(join(home, "ad-blocker"));
+        }
         const proxy = await openProxy(dial, { [LINK]: link.accept });
 
         const child = spawn(executablePath, [
-            `--user-data-dir=${profile}`, `--disable-extensions-except=${join(home, "extension")}`, `--load-extension=${join(home, "extension")}`,
+            `--user-data-dir=${profile}`, `--disable-extensions-except=${extensions.join()}`, `--load-extension=${extensions.join()}`,
             "--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble",
             // Only a Mac's keeps running without a window, and there it needn't show one until it's used.
             ...(process.platform === "darwin" ? ["--no-startup-window"] : ["--start-minimized", "about:blank"]),

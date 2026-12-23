@@ -89,6 +89,14 @@ Hub's browser.
   only. It looks up each host itself, refuses one with a private, loopback
   or link-local address, and connects to the address it checked. Sites with
   only IPv6 don't open.
+- **It blocks ads and trackers** (`ad-rules.js`), by uBlock Origin Lite's
+  rules, fetched from its repository as the browser first starts and again
+  once they're a week old. Only the rules that block, or let through, a
+  part of a page are taken. Chromium applies them for an extension of ours
+  that has no code and can read no page. So an ad's space may stay blank,
+  and a site that turns blockers away may turn this one away.
+  `--no-ad-blocker` leaves it out. Without the lists, the browser starts
+  without it.
 - **Eight tabs a session.** One unused for 15 minutes closes, as does one
   still hanging when a call on it runs out of time (a minute) or is
   stopped.

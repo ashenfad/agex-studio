@@ -341,7 +341,7 @@ and be closed to others (0700).
 | `models.sqlite` | each session's model |
 | `pairing.sqlite` | the Hub's signing key, approved and revoked devices |
 | `chatgpt.json` | the ChatGPT plan's sign-in |
-| `browser/` | the Hub's own browser: its profile, with any sign-ins made there |
+| `browser/` | the Hub's own browser: its profile, with any sign-ins made there, and what it blocks |
 | `owner.sqlite` | the lock that keeps it to one process, freed even by a crash |
 
 `serve` refuses a folder without a store, so a typo or a missing disk

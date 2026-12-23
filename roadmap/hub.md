@@ -93,9 +93,8 @@ separately. Generated pages stay away from privileged IPC.
   to upload, saving a download, a page's sound.
 - **Which sign-ins a session may use.** One profile serves every session,
   held to the sites each was allowed.
-- **An ad blocker.** Lighter pages, less for the agent to read, and fewer
-  places for text aimed at it. Some sites turn blockers away, and a
-  third-party extension would see every signed-in page.
+- **Closing up the space of a blocked ad.** The ad blocker only stops
+  requests. Hiding what's left takes an extension that can change pages.
 - **Filters on request (undecided).** The site-filter extension
   ([site-filters.md](site-filters.md)) has an agent that writes a filter
   for a site. A session's agent could ask it for one.
