@@ -25,7 +25,7 @@ describe("the studio's skills", () => {
     });
 
     it("are found in this directory, each with its SKILL.md", () => {
-        expect(SKILLS.map((s) => s.name)).toEqual(["agex-ecosystem", "app-agents", "browsing", "delegation", "interactive-app", "making-videos", "media", "pixel-art", "scheduling"]);
+        expect(SKILLS.map((s) => s.name)).toEqual(["agex-ecosystem", "app-agents", "browsing", "delegation", "interactive-app", "making-videos", "media", "pixel-art", "scheduling", "shared-libraries"]);
         for (const skill of SKILLS) expect(skill.files["SKILL.md"]).toMatch(new RegExp(`^---\\nname: ${skill.name}\\n`));
     });
 
