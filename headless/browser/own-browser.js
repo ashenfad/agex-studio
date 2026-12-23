@@ -79,9 +79,10 @@ function writeExtension(out, link, from) {
     writeFileSync(join(out, "manifest.json"), JSON.stringify({
         manifest_version: 3, name: "Studio Hub", key: readFileSync(join(extension, "hub/key.pub"), "utf8").trim(),
         version: ["1", ...[2 ** 32, 2 ** 16, 1].map((unit) => Math.floor(now / unit) % 2 ** 16)].join("."),
-        permissions: [...permissions, "alarms"],
+        permissions: [...permissions, "alarms", "tabCapture", "offscreen"],
         background: { service_worker: worker, type: "module" },
     }));
+    writeFileSync(join(out, "hub/capture.html"), `<!doctype html><script type="module" src="capture.js"></script>`);
     writeFileSync(join(out, "link.json"), JSON.stringify(link), { mode: 0o600 });
 }
 
@@ -201,6 +202,8 @@ export class OwnBrowser {
             "--mute-audio",
             // Without the bar that says an extension is debugging: this browser is for that.
             "--silent-debugger-extension-api",
+            // Our extension may film a tab nobody has clicked it on.
+            `--allowlisted-extension-id=${idOf(readFileSync(join(extension, "hub/key.pub"), "utf8").trim())}`,
             // The profile's own key isn't kept in the system's keychain, which
             // would ask the person each time Chromium is updated.
             "--use-mock-keychain", "--password-store=basic",
