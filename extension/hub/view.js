@@ -47,13 +47,14 @@ const HUNG_MS = 5_000;
 const views = new Map();
 /** Each tab looked at: when the debugger is on it, the size it's drawn at,
  *  its last picture, whether the browser waits to hear it was taken, and
- *  what wakes the tab if no picture comes. `light`: its pictures are
+ *  what wakes the tab if no picture comes. `drawn`: called with its first
+ *  picture at that size. `light`: its pictures are
  *  small ones now, till it has been `still`. `held`: the browser waited
  *  to hear one was taken, and may have left out the latest. `since`: when those that
  *  come close together began, the latest at `last`. `turning`: turns of the wheel and
  *  moves of fingers it hasn't said it has had.
- *  @typedef {{ ready: Promise<unknown>, shape: string, picture?: { data: string, width: number, height: number }, ack?: number, late?: ReturnType<typeof setTimeout>,
- *    light?: boolean, held?: boolean, still?: ReturnType<typeof setTimeout>, since?: number, last?: number, turning: Set<Promise<unknown>>, film?: { run: number, started: boolean, late?: ReturnType<typeof setTimeout> } }} Cast
+ *  @typedef {{ ready: Promise<unknown>, shape: string, picture?: { data: string, width: number, height: number }, ack?: number, late?: ReturnType<typeof setTimeout>, drawn?: () => void,
+ *    light?: boolean, held?: boolean, still?: ReturnType<typeof setTimeout>, since?: number, last?: number, turning: Set<Promise<unknown>>, film?: { run: number, started: boolean } }} Cast
  *  @type {Map<number, Cast>} */
 const casts = new Map();
 /** A dialog a page has open, for whoever is using it.
@@ -137,6 +138,10 @@ async function draw(tab) {
     cast.shape = shape;
     delete cast.ack;
     settle(cast);
+    if (cast.film) direct(tab, { type: "stop" });
+    delete cast.film;
+    // A tab that's being filmed can't be woken, so that waits till it's drawn.
+    const drawn = /** @type {Promise<void>} */ (new Promise((resolve) => { cast.drawn = resolve; }));
     clearTimeout(cast.late);
     cast.late = setTimeout(() => {
         if (casts.get(tab) === cast) void wake(tab).catch(() => {});
@@ -155,7 +160,7 @@ async function draw(tab) {
         throw error;
     }
     if (shrunk) void inWorld(tab, reveal, []).catch(() => {});
-    void record(tab, cast, size).catch((error) => console.warn("no video", error));
+    void drawn.then(() => record(tab, cast, size)).catch((error) => console.warn("no video", error));
 }
 
 /** Pieces of video on their way to a view before it says it has the first. */
@@ -189,11 +194,9 @@ function camera() {
 /** @param {number} tab @param {object} message */
 const direct = (tab, message) => void recorder?.then((port) => port.postMessage({ tab, ...message })).catch(() => {});
 
-/** `tab` ready to be shown as video, or no longer. @param {number} tab @param {Cast} cast @param {Size | null} size */
+/** `tab` ready to be shown as video, once it's drawn at `size`. @param {number} tab @param {Cast} cast @param {Size | null} size */
 async function record(tab, cast, size) {
-    if (cast.film) direct(tab, { type: "stop" });
-    delete cast.film;
-    if (!size?.video) return;
+    if (!size?.video || casts.get(tab) !== cast || cast.shape !== JSON.stringify(size)) return;
     const film = cast.film = { run: ++runs, started: false };
     const by = Math.min(size.scale, Math.sqrt(LIGHT / (size.width * size.height)));
     const even = (/** @type {number} */ side) => 2 * Math.round(side * by / 2);
@@ -212,15 +215,10 @@ function filmed({ type, tab, run, error, ...piece }) {
         delete cast.film;
         if (cast.light) refilm(tab, cast, true);
     } else if (type === "started") {
-        const { film } = cast;
-        film.started = true;
-        // A page that's still may give nothing to film until it moves.
-        film.late = setTimeout(() => {
-            if (casts.get(tab)?.film === film) void wake(tab).catch(() => {});
-        }, DRAWN_MS);
+        // One that's still may give no video until it moves.
+        cast.film.started = true;
         if (cast.light) refilm(tab, cast, true);
     } else {
-        clearTimeout(cast.film.late);
         const size = /** @type {Size} */ (JSON.parse(cast.shape));
         for (const [id, view] of lookers(tab)) {
             view.going++;
@@ -602,6 +600,7 @@ export function watchViews(openIn) {
         const event = /** @type {any} */ (params);
         if (method === "Page.screencastFrame") {
             clearTimeout(cast.late);
+            cast.drawn?.();
             const { deviceWidth: width, deviceHeight: height } = event.metadata;
             cast.picture = { data: event.data, width, height };
             cast.ack = event.sessionId;
