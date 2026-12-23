@@ -3,8 +3,8 @@
      *  or on their Hub. */
     import { notificationPermission, requestNotificationPermission } from './notify.js'
 
-    /** @type {{ on: boolean, requesting?: boolean }} */
-    let { on = $bindable(), requesting = $bindable(false) } = $props()
+    /** @type {{ on: boolean, requesting?: boolean, onChange?: (on: boolean) => void }} */
+    let { on = $bindable(), requesting = $bindable(false), onChange } = $props()
     let permission = $state(notificationPermission())
 
     /** Notifications turned on ask the browser first, from this click:
@@ -19,6 +19,7 @@
                 requesting = false
             }
         }
+        onChange?.(on)
     }
 </script>
 
