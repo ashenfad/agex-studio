@@ -63,22 +63,7 @@ jobs:
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
 
-    # Playwright's Chromium, kept between runs: the lockfile pins Playwright, and with it the
-    # browser; its system libraries aren't cached, so they're installed either way
-    - name: Cache Chromium
-      id: chromium
-      uses: actions/cache@v4
-      with:
-        path: ~/.cache/ms-playwright
-        key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-
-    - name: Install Chromium
-      if: steps.chromium.outputs.cache-hit != 'true'
-      run: pnpm exec playwright install --with-deps chromium
-
-    - name: Install Chromium's system libraries
-      if: steps.chromium.outputs.cache-hit == 'true'
-      run: pnpm exec playwright install-deps chromium
+    - uses: ./.github/actions/chromium
 
     - name: Run its tests
       run: pnpm ${{ matrix.extension }}:test
@@ -106,20 +91,9 @@ jobs:
         cache: pnpm
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
-    # As above. Google's own Chrome won't load the extension the Hub's
-    # browser works through.
-    - name: Cache Chromium
-      id: chromium
-      uses: actions/cache@v4
-      with:
-        path: ~/.cache/ms-playwright
-        key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-    - name: Install Chromium
-      if: steps.chromium.outputs.cache-hit != 'true'
-      run: pnpm exec playwright install --with-deps chromium
-    - name: Install Chromium's system libraries
-      if: steps.chromium.outputs.cache-hit == 'true'
-      run: pnpm exec playwright install-deps chromium
+    # Google's own Chrome won't load the extension the Hub's browser works
+    # through.
+    - uses: ./.github/actions/chromium
     # The runner's AppArmor policy otherwise denies Chromium its sandbox.
     # Never fall back to --no-sandbox.
     - name: Let Chromium have its sandbox

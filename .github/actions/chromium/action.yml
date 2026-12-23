@@ -1,0 +1,32 @@
+name: Chromium
+description: Playwright's Chromium, kept between runs. Needs the dependencies installed.
+
+runs:
+  using: composite
+  steps:
+    # The lockfile pins Playwright, and with it the browser.
+    - name: Cache Chromium
+      id: chromium
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+    - name: Install Chromium
+      if: steps.chromium.outputs.cache-hit != 'true'
+      shell: bash
+      run: pnpm exec playwright install chromium
+
+    # GitHub's machines come with the libraries Chromium needs.
+    # Playwright's `install-deps` would add only fonts for scripts no
+    # test shows, from a server that at times takes minutes to send them.
+    - name: Install Chromium's system libraries, if one is missing
+      shell: bash
+      run: |
+        chromium=(~/.cache/ms-playwright/chromium*/*/{chrome,chrome-headless-shell})
+        ls "${chromium[@]}"
+        missing=$(ldd "${chromium[@]}" | grep 'not found' || true)
+        if [ -n "$missing" ]; then
+          echo "$missing"
+          pnpm exec playwright install-deps chromium
+        fi
