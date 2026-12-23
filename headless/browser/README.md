@@ -112,7 +112,11 @@ the owner does.
   page changes. A view has two at most on their way, so a slow
   connection skips some instead of falling behind.
 - **A large page is drawn small while it moves,** and sharp once it has
-  held still for a quarter of a second. A phone's is always sharp.
+  held still for a quarter of a second. A phone's is always sharp. A view
+  that had to skip pictures gets one of how the page ended up.
+- **A device sends each move at once.** None waits for the Hub to say it
+  has the ones before (`src/lib/hub/port-channels.js`), or a slow
+  connection would play them on after the finger has stopped.
 - **Moves that wait are merged** into the latest, and turns of the wheel
   added up, so a page slower than the pointer doesn't go on after it has
   stopped. Clicks and keys keep their place, after the scrolling before

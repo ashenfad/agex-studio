@@ -14,9 +14,14 @@ import { BrowserViews, inputOf } from "./views.js";
 function viewer(open, device = "phone") {
     const { port1, port2 } = new MessageChannel();
     const told = [];
+    let slow = false;
+    let untaken = 0;
+    const take = () => { for (; untaken; untaken--) port1.postMessage({ type: "taken" }); };
     port1.onmessage = ({ data }) => {
         told.push(data);
-        if (data.type === "frame") port1.postMessage({ type: "taken" });
+        if (data.type !== "frame") return;
+        untaken++;
+        if (!slow) take();
     };
     open(port2, device);
     return {
@@ -25,10 +30,15 @@ function viewer(open, device = "phone") {
         /** The latest told of `type` that fits, once there is one. */
         when: (type, fits = () => true) => vi.waitFor(() => {
             const found = told.findLast((message) => message.type === type && fits(message));
-            if (!found) throw new Error(`never told ${type}: ${JSON.stringify(told.map((m) => m.type === "frame" ? `frame of ${m.tab}, ${m.width} x ${m.height}` : m).slice(-8))}`);
+            if (!found) throw new Error(`never told ${type}: ${JSON.stringify(told.map((m) => m.type === "frame" ? `frame of ${m.tab}, ${m.width} x ${m.height}, ${m.data.length} bytes` : m).slice(-8))}`);
             return found;
         }, { timeout: 8000, interval: 20 }),
         forget: () => { told.length = 0; },
+        /** Take no picture till it isn't. */
+        lag: (/** @type {boolean} */ on) => {
+            slow = on;
+            if (!on) take();
+        },
         close: () => port1.close(),
     };
 }
@@ -175,12 +185,22 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
             const say = () => { document.title = [name.value, secret.value.length, size.value, innerWidth].join("|"); };
             name.oninput = secret.oninput = size.onchange = onresize = say; const name_ = 0;</script>`.replaceAll("name.", "document.getElementById('name').").replace(" const name_ = 0;", ""),
         "/hang": `<title>Hang</title><button style="position: absolute; left: 20px; top: 20px; width: 200px; height: 30px" onclick="for (;;) {}">Hang</button>`,
-        "/slow": `<title>Slow</title><style>body { margin: 0; height: 9000px }</style><script>let moves = 0, turns = 0, at;
+        "/slow": `<title>Slow</title><meta name="viewport" content="width=device-width"><style>body { margin: 0; height: 9000px }</style><script>let moves = 0, turns = 0, at;
             const slow = () => { for (const from = performance.now(); performance.now() - from < 40;); };
             onmousemove = (e) => { moves++; at = e.clientX; slow(); };
             addEventListener("wheel", () => { turns++; slow(); }, { passive: false });
             onscroll = () => { document.title = [Math.round(scrollY), turns < 30].join("|"); };
-            onmouseup = (e) => { document.title = [at, e.clientX, moves < 30].join("|"); };</script>`,
+            onmouseup = (e) => { document.title = [at, e.clientX, moves < 30].join("|"); };
+            addEventListener("touchmove", (e) => { e.preventDefault(); moves++; at = e.touches[0].clientX; slow(); }, { passive: false });
+            addEventListener("touchend", (e) => { document.title = ["touch", at, e.changedTouches[0].clientX, moves < 30].join("|"); });</script>`,
+        "/ends": `<title>Ends</title><style>body { margin: 0 }</style><canvas width="390" height="700"></canvas><script>
+            const g = document.querySelector("canvas").getContext("2d");
+            const draw = (n) => {
+                for (let i = 0; i < (n < 30 ? 1 : 20000); i++) { g.fillStyle = "hsl(" + (n * 40 + i * 77) % 360 + ",80%,50%)"; g.fillRect(i * 53 % 390, i * 97 % 700, 9, 9); }
+                if (n < 30) requestAnimationFrame(() => draw(n + 1));
+                else document.title = "Ended";
+            };
+            addEventListener("wheel", () => draw(0), { once: true });</script>`,
         "/asks": `<title>Asks</title><button style="position: absolute; left: 20px; top: 20px; width: 200px; height: 30px" onclick="document.title = String(confirm('Sure?'))">Sure</button>`,
         "/long": "<title>Long</title><script>let n = 0; setInterval(() => { document.body.append(Object.assign(document.createElement('p'), { textContent: 'line ' + n++, style: 'height: 900px' })); }, 200);</script>",
         "/next": "<title>Next</title>Next page",
@@ -289,6 +309,28 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         send("up", { x: 120, clicks: 1 });
         await titled(view, tab, "110|120|true");
         view.say("close", { tab });
+        view.forget();
+        const touched = await visit(view, "/slow");
+        const finger = (type, ...points) => view.say("input", { tab: touched, input: { kind: "touch", type, points: points.map((x) => ({ x, y: 50, id: 1 })) } });
+        finger("start", 50);
+        for (let i = 1; i <= 60; i++) finger("move", 50 + i);
+        finger("end");
+        await titled(view, touched, "touch|110|110|true");
+        view.say("close", { tab: touched });
+    }, 40000);
+
+    it("shows how a page ended up, to a view too slow for all of the way there", async () => {
+        const view = look();
+        const tab = await visit(view, "/ends");
+        view.lag(true);
+        view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
+        await titled(view, tab, "Ended");
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        view.forget();
+        view.lag(false);
+        // many colours make a long picture, as those on the way there aren't
+        await view.when("frame", ({ data }) => data.length > 12_000);
+        view.say("close", { tab });
     }, 40000);
 
     it("shows a large page small while it moves, and sharp once it's still", async () => {
@@ -308,9 +350,10 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         await pictures((width) => width < 2000);
         view.forget();
         await pictures((width) => width === 2800);
-        // and stays so: a sharp picture isn't taken for a page that moves
-        await new Promise((resolve) => setTimeout(resolve, 600));
-        expect(view.told.filter(({ type }) => type === "frame").map(wide).at(-1)).toBe(2800);
+        // and stays so: neither that nor a scrollbar as it fades is taken for a page that moves
+        view.forget();
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        expect(view.told.filter(({ type }) => type === "frame").map(wide).filter((width) => width !== 2800)).toEqual([]);
         view.say("close", { tab });
     }, 40000);
 
