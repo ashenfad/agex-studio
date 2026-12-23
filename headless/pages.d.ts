@@ -13,6 +13,10 @@ declare module "*/esbuild-bridge.js" {
 declare module "*/opus.js" {
     export const speechToOpus: typeof import("../src/lib/ogg-opus.js").speechToOpus;
 }
+declare module "*/image-fit.js" {
+    export const shrinkImage: typeof import("../src/lib/image-fit.js").shrinkImage;
+    export const reencode: typeof import("../src/lib/image-fit.js").reencode;
+}
 declare module "*/document.js" {
     export const openDocument: typeof import("../src/lib/pdf-document.js").openDocument;
 }

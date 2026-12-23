@@ -24,7 +24,10 @@ can send out, to esm.sh alone.
 **PDFs** for the agent's `pdf` open in this browser too (`pdf.js`), each in
 an offline context of its own (`page.js`), with the pdf.js release local
 Studio uses. **Speech** from `media` is encoded as Opus in one too
-(`opus.js`). It stays a WAV if that fails.
+(`opus.js`). It stays a WAV if that fails. **Images** are re-encoded
+in one (`images.js`): a large one a tool returns, before the session keeps
+it, and any still too large for a model, on its way out. An agent's own
+files stay as it wrote them.
 
 **`esbuild`** bundles an app's JSX in one as well (`esbuild.js`): local
 Studio's own bridge and esbuild-wasm, at the pinned release. It's handed the

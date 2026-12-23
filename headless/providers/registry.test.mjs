@@ -244,3 +244,24 @@ it("runs the agent's web searches and music on the Hub's OpenRouter key, never r
     await expect(new Web(without.options).search("x")).rejects.toThrow("OPENROUTER_API_KEY");
     expect(sent).toHaveLength(2);
 });
+
+it("fits a history's images to what a model takes, on their way out", async () => {
+    const bodies = [];
+    const registry = createRegistry(env, {
+        fetch: async (url, init) => { bodies.push(init.body); return Response.json({}, { status: 500 }); },
+        fitImage: async image => image.data === "bGFyZ2U=" ? { data: "c21hbGw=", mediaType: "image/webp" } : image,
+    });
+    const image = (id, data) => ({ kind: "tool_result", callId: id, name: "view_image", content: "a.png", isError: false, images: [{ kind: "image", data, mediaType: "image/png" }] });
+    const messages = [
+        { role: "user", parts: [{ kind: "text", text: "look" }] },
+        { role: "assistant", parts: ["a", "b"].map(callId => ({ kind: "tool_call", callId, name: "view_image", args: {} })) },
+        { role: "tool", parts: [image("a", "bGFyZ2U="), image("b", "ZmluZQ==")] },
+    ];
+    for (const spec of ["meridian:claude", "openai:gpt"]) {
+        await expect(Array.fromAsync(aiSdk(registry.model(spec, "home")).stream(messages, [], {}))).rejects.toThrow();
+        const body = bodies.at(-1);
+        expect(body).toContain("c21hbGw=");
+        expect(body).toContain("ZmluZQ==");
+        expect(body).not.toContain("bGFyZ2U=");
+    }
+});

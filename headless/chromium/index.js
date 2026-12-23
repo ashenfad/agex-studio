@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { z } from "zod";
 import { bundle } from "./esbuild.js";
+import { compactForRecord, fitForModel } from "./images.js";
 import { speechToOpus } from "./opus.js";
 import { ESM, createPackages } from "./packages.js";
 import { openPdf } from "./pdf.js";
@@ -222,6 +223,10 @@ export function createChromiumRunner({ executablePath, packages = createPackages
         openPdf: async (data) => openPdf(await launched(), packages, data),
         /** For `mediaHost`. @type {typeof import("../../src/lib/ogg-opus.js").speechToOpus} */
         opus: async (pcm, rate, channels) => speechToOpus(await launched(), pcm, rate, channels),
+        /** For `createRegistry`. @param {import("./images.js").Img} image */
+        fitImage: (image) => fitForModel(launched, image),
+        /** For the session's record. @param {import("./images.js").Img} image */
+        compactImage: (image) => compactForRecord(launched, image),
         /** For `esbuildCommand`. @type {typeof import("../../src/lib/esbuild-bridge.js").runEsbuild} */
         bundle: async (args) => bundle(await launched(), packages, args),
         async close() {

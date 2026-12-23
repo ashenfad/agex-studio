@@ -108,6 +108,8 @@ export async function main(argv) {
         process.on("SIGINT", stop.resolve);
         process.on("SIGTERM", stop.resolve);
         try {
+            const runner = createChromiumRunner({ executablePath });
+            resources.defer(() => runner.close());
             /** @type {ScriptedProvider | undefined} */
             let model;
             /** @type {import("./providers/registry.mjs").Registry | undefined} */
@@ -118,12 +120,10 @@ export async function main(argv) {
                 const enabled = providers.CHATGPT_ENABLED === "true";
                 const plan = enabled ? await openChatGPT(hub.directory) : null;
                 if (plan) resources.defer(() => plan.close());
-                registry = createRegistry(providers, { plan });
+                registry = createRegistry(providers, { plan, fitImage: runner.fitImage });
                 // The other providers still work, so start without it.
                 if (enabled && !plan) console.warn(CHATGPT_SIGN_IN);
             }
-            const runner = createChromiumRunner({ executablePath });
-            resources.defer(() => runner.close());
             const browser = createManagedBrowser({ executablePath, directory: hub.directory, window: opts.window, adRules: opts.adBlocker ? adRules : undefined });
             resources.defer(() => browser.close());
             // A port or origin error must not launch unattended work.

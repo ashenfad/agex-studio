@@ -76,15 +76,16 @@ export class Delegates {
      *    ws: Workspace, inbox: import("@agex-ts/world").Inbox, calls: import("@agex-ts/world").CallTable,
      *    agent: (name: string) => Agent, tools: (ws: Workspace) => import("@agex-ts/world").Tool[],
      *    toolOptions: ReturnType<import("../src/lib/delegates.js").DelegateHost["toolOptions"]>,
+     *    media: import("agex-ts").MediaOptions,
      *    onCollect: CollectingSessions["onCollect"], onAnswer: () => unknown,
      *  }} options */
-    constructor({ ws, inbox, calls, agent, tools, toolOptions, onCollect, onAnswer }) {
+    constructor({ ws, inbox, calls, agent, tools, toolOptions, media, onCollect, onAnswer }) {
         this.#ws = ws;
         this.#inbox = inbox;
         this.#calls = calls;
         this.#onAnswer = onAnswer;
         const runner = new DelegateRunner(ws, {
-            agent: ({ session }) => agent(session), tools, toolOptions: () => toolOptions,
+            agent: ({ session }) => agent(session), tools, toolOptions: () => toolOptions, media: () => ({ media }),
             follow: name => this.#follow(name),
             hold: () => {
                 this.#running++;

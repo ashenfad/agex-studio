@@ -1,6 +1,6 @@
 // The same world, conversation format and turn events as Local Studio.
 // No DOM, Spoke lifetime or ambient Node execution.
-import { Wake } from "@agex-ts/world";
+import { Wake, sha256Hex } from "@agex-ts/world";
 import { AGEX_GUIDE, Agent, RunStream, ScriptedProvider, Session, readRuns } from "agex-ts";
 import { DelegateAnswers } from "../src/lib/delegate-answers.js";
 import { DELEGATE_TOOL_CALLS, WAKES, delegationOptions } from "../src/lib/delegates.js";
@@ -100,6 +100,13 @@ function assertCurrent(last, runId) {
         throw new Error("Expected the latest interrupted run");
     }
 }
+
+/** Where a tool's images go in full: nowhere. The record's own copy, the
+ *  same size in pixels, is the one there is, as after local Studio's sweep. */
+const NO_FULL_IMAGES = /** @type {import("@agex-ts/world").MediaStore} */ (/** @type {unknown} */ ({
+    put: async (/** @type {Uint8Array} */ bytes) => ({ sha256: await sha256Hex(bytes), bytes: bytes.length }),
+    get: async () => null,
+}));
 
 // Each entry has at most one writer. Capture admission before releasing
 // the caller, but let the agent finish even if every viewer disconnects.
@@ -686,12 +693,15 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
                 vision: true, codePrimer: AGEX_GUIDE, calls: "fork",
                 ...delegationOptions(name, () => hub.listSessions(), DEFAULTS.retentionHours),
             };
+            // One it can't re-encode is kept as it came.
+            /** @type {import("agex-ts").MediaOptions} */
+            const media = { thumbnail: image => runner.compactImage(image), store: NO_FULL_IMAGES };
             const answers = new DelegateAnswers(name, () => ({ ws, inbox, calls }));
             /** Whether a voice call's words are in its history, which its delegates share. */
             let heard = false;
             const primer = (/** @type {Parameters<typeof hubPrimer>[2]} */ more) => hubPrimer(profile, tools, { router: router?.ready, heard, ...more });
             const delegates = new Delegates({
-                ws, inbox, calls, toolOptions, tools: child => toolsFor(child),
+                ws, inbox, calls, toolOptions, media, tools: child => toolsFor(child),
                 agent: child => new Agent({
                     model: modelFor ? modelFor(name, child) : model, settings: { maxTokens: 16000 },
                     primer: primer({ delegate: true }), compaction, maxToolCalls: DELEGATE_TOOL_CALLS,
@@ -703,7 +713,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             // between agents. Close only when the workspace is done.
             /** @type {import("agex-ts").SessionOptions} */
             const options = {
-                inbox, tools, sessions: delegates.helper,
+                inbox, tools, media, sessions: delegates.helper,
                 // Once the owner writes, a long call runs on in the background,
                 // and its end, a note, wakes the session as an answer does.
                 toolOptions: { ...toolOptions, detach: true, wakes: true },
