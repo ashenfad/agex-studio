@@ -562,10 +562,12 @@ describe("calls running on in the background", () => {
         await session.syncJobs();
         // still in its own step: not in the background yet
         expect(session.background).toEqual([]);
+        expect(session.working).toBe(false);
 
         await live.markDetached();
         await session.syncJobs();
         expect(session.background).toEqual([{ id: live.id, tool: "test_app", summary: "click #go", started: expect.any(Number) }]);
+        expect(session.working).toBe(true);
 
         await session.stopCall(live.id);
         expect(live.signal.aborted).toBe(true);

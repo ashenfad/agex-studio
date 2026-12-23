@@ -48,8 +48,9 @@ import { workspaceActions } from "./workspace.js";
  *  or with a database's ID, the exchange with a device's copy of it.
  *  @typedef {{ open(port: MessagePort, name: string, databaseId: string): Promise<void> }} Apps */
 /** What goes on in a session beside its turn: its delegates, the calls
- * running on in the background and the messages waiting.
- * @typedef {{ name: string, task: string, status: import("@agex-ts/world").Job["status"], started: number, unread: boolean, doing: string | null }} DelegateRow
+ * running on in the background and the messages waiting. A `scheduled`
+ * delegate is a schedule's own.
+ * @typedef {{ name: string, task: string, status: import("@agex-ts/world").Job["status"], started: number, unread: boolean, doing: string | null, scheduled?: boolean }} DelegateRow
  * @typedef {{
  *   delegates: DelegateRow[],
  *   background: { id: string, tool: string, summary: string, started: number }[],

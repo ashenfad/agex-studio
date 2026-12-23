@@ -72,9 +72,10 @@ it("wakes the session with a delegate's answer, and shows both at work", async (
     const seen = [];
     f.chat.watch(update => seen.push(update));
     await f.send("How many?");
-    await vi.waitFor(async () => expect(await f.list()).toMatchObject([{ name: "home.scout", task: "Count them", status: "running", unread: true, doing: "starting" }]));
+    await vi.waitFor(async () => expect(await f.list()).toMatchObject([{ name: "home.scout", task: "Count them", status: "running", unread: true, doing: "starting", scheduled: false }]));
     await vi.waitFor(() => expect(f.chat.busy).toBe(false));
     expect(f.studio.busy()).toBe(true);
+    expect(await f.chat.working()).toBe(true);
 
     const child = [];
     const leave = f.chat.delegates.watch("home.scout", update => child.push(update));

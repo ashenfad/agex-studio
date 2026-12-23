@@ -418,6 +418,54 @@ it("shows a session at work whether or not it's the one on screen", async () => 
     stop();
 });
 
+it("shows a session at work while a delegate or a background call is, but not a schedule's delegate", async () => {
+    const scout = { name: "one.scout", task: "Look", status: "running", started: 1, unread: false, doing: null, scheduled: false };
+    const left = (delegates = [], background = []) => ({ delegates, background, queued: [] });
+    const first = Promise.withResolvers();
+    const activity = vi.fn(() => first.promise);
+    const sync = new Sync();
+    sync.running = new Set(["one"]);
+    const { hub, session, stop } = await online(remoteHub({ capabilities: ["sessions", "turns", "activity"], activity }), sync);
+    // The Hub's list stands until what the session left running is read.
+    expect(hub.statusOf("one")).toBe("working");
+    first.resolve(left([scout]));
+    await settle();
+    sync.running = new Set();
+    expect(session.busy).toBe(false);
+    expect(hub.statusOf("one")).toBe("working");
+    for (const [now, status] of [
+        [left(), null],
+        [left([], [{ id: "t1", tool: "run_ts", summary: "a nap", started: 1 }]), "working"],
+        [left([{ ...scout, scheduled: true }]), null],
+    ]) {
+        activity.mockResolvedValue(now);
+        await session.readActivity();
+        expect(hub.statusOf("one")).toBe(status);
+    }
+    stop();
+});
+
+it("keeps a session's marker as the person leaves it, and drops it once the Hub says so", async () => {
+    const delegates = [{ name: "one.scout", task: "Look", status: "running", started: 1, unread: false, doing: null, scheduled: false }];
+    const activity = vi.fn(async () => ({ delegates, background: [], queued: [] }));
+    const sync = new Sync();
+    sync.remote = remoteHub({ capabilities: ["sessions", "turns", "activity"], activity });
+    const { hub, session, stop } = open(sync);
+    await settle();
+    const leave = session.view().watch();
+    leave();
+    stop();
+    expect(hub.statusOf("one")).toBe("working");
+    // It finished meanwhile. What was read before says nothing on return.
+    sync.running = new Set();
+    activity.mockReturnValue(new Promise(() => {}));
+    const again = $effect.root(() => { session.follow(); });
+    await settle();
+    session.view().watch();
+    expect(hub.statusOf("one")).toBeNull();
+    again();
+});
+
 it("tells of a turn that ended in a session the person isn't looking at", async () => {
     const shown = [];
     vi.stubGlobal("Notification", class {

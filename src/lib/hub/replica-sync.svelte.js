@@ -42,7 +42,7 @@ export class ReplicaSync {
     copies = $state.raw([]);
     /** @type {Remote | null} */
     remote = $state.raw(null);
-    /** Sessions with a turn running, as the Hub last said. Kept apart from
+    /** Sessions at work (see `status.js`), as the Hub last said. Kept apart from
      *  the roster, which is saved for when there's no Hub to ask.
      *  @type {ReadonlySet<string>} */
     running = $state.raw(new Set());

@@ -110,6 +110,37 @@ test("one clock for two viewers and no viewers, including an unopened session at
     assert.equal(new TextDecoder().decode(await (await hub.connect()).readFile("home", "journal")), "once\n");
 });
 
+test("a session is at work until the delegate its turn left running answers", async t => {
+    const answer = Promise.withResolvers();
+    let turns = 0;
+    const hub = await setup(t, async sent => {
+        if (sent.some(([, text]) => text.includes("you are a delegate of"))) { await answer.promise; return reply("Three."); }
+        return turns++ ? reply("ok") : use("terminal", { command: "ws-sessions ask --name scout 'Look'" });
+    }, [["home", "later", "@at 2026-05-01T12:00:00Z", "echo later"]]);
+    const client = await hub.connect();
+    await client.send("home", "Count them");
+    await hub.runs("home", 1);
+    assert.deepEqual((await client.replicaRoster()).busy, ["home"]);
+    answer.resolve();
+    for (let i = 0; i < 250 && (await client.replicaRoster()).busy.length; i++) await delay(20);
+    assert.deepEqual((await client.replicaRoster()).busy, []);
+});
+
+test("a schedule's own delegate shows, without marking its session at work", async t => {
+    const asked = Promise.withResolvers(), answer = Promise.withResolvers();
+    const hub = await setup(t, async () => { asked.resolve(); await answer.promise; return reply("NOTHING\nQuiet"); }, [
+        ["home", "delegate", once, "ws-sessions ask --wait --allow-nothing --raw check"],
+    ]);
+    const client = await hub.connect();
+    const ticked = hub.tick(due);
+    await asked.promise;
+    const { delegates } = await client.activity("home");
+    assert.deepEqual(delegates.map(row => [row.status, row.scheduled]), [["running", true]]);
+    assert.deepEqual((await client.replicaRoster()).busy, []);
+    answer.resolve();
+    assert.deepEqual(await ticked, [["delegate", "ok"]]);
+});
+
 test("a quiet scheduled delegate spends the last wake, while shell jobs still run", async t => {
     const hub = await setup(t, [reply("NOTHING\nQuiet"), reply("Follow-up")], [
         ["home", "delegate", once, "ws-sessions ask --wait --allow-nothing --raw check && ws-wake follow-up"],
