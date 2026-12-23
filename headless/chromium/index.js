@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { z } from "zod";
 import { bundle } from "./esbuild.js";
-import { compactForRecord, fitForModel } from "./images.js";
+import { compactForRecord, fitForModel, shrinking } from "./images.js";
 import { speechToOpus } from "./opus.js";
 import { ESM, createPackages } from "./packages.js";
 import { openPdf } from "./pdf.js";
@@ -227,6 +227,8 @@ export function createChromiumRunner({ executablePath, packages = createPackages
         fitImage: (image) => fitForModel(launched, image),
         /** For the session's record. @param {import("./images.js").Img} image */
         compactImage: (image) => compactForRecord(launched, image),
+        /** For `publishSessions`. @type {<T>(run: Parameters<typeof shrinking<T>>[1]) => Promise<T>} */
+        shrinking: (run) => shrinking(launched, run),
         /** For `esbuildCommand`. @type {typeof import("../../src/lib/esbuild-bridge.js").runEsbuild} */
         bundle: async (args) => bundle(await launched(), packages, args),
         async close() {

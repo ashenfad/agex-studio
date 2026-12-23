@@ -192,6 +192,14 @@ a site won't work with that, start the Hub with `--no-ad-blocker`.
 
 For remote devices, see [pairing a Hub](pairing/README.md).
 
+## Publish a session
+
+**Publish…** in a session's menu puts it in a secret gist, and gives links
+anyone can open. The Hub does this with what `gh` is signed in with, or
+with `HUB_GIST_TOKEN` in its `.env`. Settings in Studio says whose gists
+they are, or what's missing. If `gh` can't make gists yet, run
+`gh auth refresh -s gist`.
+
 ## Unattended work
 
 Serving a directory enables committed schedules in **every top-level

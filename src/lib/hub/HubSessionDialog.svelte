@@ -1,7 +1,10 @@
 <script>
     /** The dialog behind a Hub session's ⋯. */
+    import { tick } from 'svelte'
     import Choices from '../Choices.svelte'
     import { errorText } from '../errors.js'
+    import { Publication } from '../publication.svelte.js'
+    import PublishPage from '../PublishPage.svelte'
     import SessionSheet from '../SessionSheet.svelte'
     import SessionVariables from '../SessionVariables.svelte'
 
@@ -40,13 +43,17 @@
         return []
     }
 
-    const headings = { overview: 'Session details', fork: 'Fork session', delete: 'Delete session' }
+    const headings = { overview: 'Session details', fork: 'Fork session', publish: 'Publish session', delete: 'Delete session' }
     /** @type {keyof typeof headings} */
     let view = $state('overview')
     /** @type {'full' | 'compact' | 'fresh'} */
     let inherit = $state('full')
     /** @type {'device' | 'all' | null} */
     let scope = $state(null)
+    /** @type {Publication | null} */
+    let publication = $state.raw(null)
+    /** @type {SessionSheet | undefined} */
+    let sheet = $state()
     let doing = $state('')
     /** @type {string | null} */
     let failed = $state(null)
@@ -65,6 +72,7 @@
 
     const submit = $derived.by(() => {
         if (view === 'fork') return { label: 'Create fork', disabled: !manage, run: fork }
+        if (view === 'publish') return publication && { ...publication.submit, disabled: publication.submit.disabled || !hub.publishing, run: publish }
         if (view !== 'delete') return null
         const label = everywhere ? 'Move to trash' : scope === 'device' || !manage ? 'Remove from this device' : 'Delete session'
         return { label, disabled: manage && scope === null, run: remove }
@@ -94,6 +102,39 @@
         }
     }
 
+    /** A page starts afresh each time. @param {string} next */
+    function reset(next) {
+        failed = null
+        inherit = 'full'
+        scope = null
+        const from = hub.publishing
+        if (next !== 'publish' || !from) {
+            publication = null
+            return
+        }
+        const page = publication = new Publication((shape, fresh) => hub.publish(name, shape, fresh))
+        const tell = (/** @type {string} */ text) => { if (page === publication) failed = text }
+        from.published(name).then((gist) => (page.prior = gist)).catch((error) => tell(errorText(error)))
+        // What would stop it, before anything is chosen.
+        from.publisher().then(({ problem }) => { if (problem) tell(problem) }).catch(() => {})
+    }
+
+    async function publish() {
+        const page = publication
+        if (!page) return
+        failed = null
+        doing = 'Publishing…'
+        try {
+            await page.publish()
+            await tick()
+            sheet?.focusHeading()
+        } catch (error) {
+            failed = errorText(error)
+        } finally {
+            doing = ''
+        }
+    }
+
     /** Goes on once the dialog closes, shown on the session's row. */
     function remove() {
         if (everywhere) void hub.trash(name)
@@ -103,16 +144,18 @@
 </script>
 
 <SessionSheet
-    label={headings[view]}
+    bind:this={sheet}
+    label={publication?.made ? 'Session published' : headings[view]}
     {title}
     bind:view
-    menu={[...(manage ? [{ view: 'fork', label: 'Fork…' }] : []), { view: 'delete', label: manage ? 'Delete…' : 'Remove from this device…', danger: true }]}
+    menu={[...(manage ? [{ view: 'fork', label: 'Fork…' }] : []), ...(kept && hub.publishing ? [{ view: 'publish', label: 'Publish…' }] : []), { view: 'delete', label: manage ? 'Delete…' : 'Remove from this device…', danger: true }]}
     {submit}
+    settled={!!publication?.made}
     working={doing !== ''}
     {doing}
     {failed}
     onRename={manage ? rename : undefined}
-    onAction={() => { failed = null; inherit = 'full'; scope = null }}
+    onAction={reset}
     onBack={() => (failed = null)}
     {onClose}
 >
@@ -120,6 +163,8 @@
         {#if view === 'fork'}
             <p class="hint">Create a new session on {hub.name} from “{title}”. If its app has saved data, the fork gets a separate copy.</p>
             <Choices legend="Include" options={contents} bind:value={inherit} disabled={doing !== ''} />
+        {:else if view === 'publish'}
+            {#if publication}<PublishPage {publication} title={title || 'New session'} working={doing !== ''} bind:failed />{/if}
         {:else if manage}
             <Choices legend={`Remove “${title}” from`} options={scopes} bind:value={scope} />
         {:else if kept}

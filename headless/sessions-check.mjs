@@ -1,9 +1,12 @@
 // Two devices on one Hub: make a session, undo and
 // redo a turn, rename, fork, then delete it from one and restore it from the
 // other. Attach files on one and delete them from the other, refuse one too
-// large, and cut an upload off. A scripted model, loopback only. SHOT=dir keeps screenshots.
+// large, and cut an upload off. Publish one, and open its link in a browser
+// that has no Hub. A scripted model, loopback only. SHOT=dir keeps screenshots.
 import assert from "node:assert/strict";
 import { ScriptedProvider } from "agex-ts";
+import { appsFile, serveAppsSite } from "./apps/apps-page.mjs";
+import { fakeGitHub } from "./check/github.mjs";
 import { step } from "./check/scripted.mjs";
 import { shot, withStudio } from "./check/studio.mjs";
 import { MERMAID_URL } from "../src/lib/cdn.js";
@@ -25,10 +28,15 @@ function serve(port, next) {
     return leave;
 }
 
-await withStudio({ model, serve }, async ({ storage, runtime, newPage, open, hangUp }) => {
+const github = fakeGitHub();
+let site = "";
+const apps = await serveAppsSite(path => appsFile(path, site));
+await withStudio({ model, serve, args: apps.args, hub: { fetch: github.fetch, gistToken: async () => "gh-token" } }, async ({ origin, storage, runtime, newPage, open, hangUp }) => {
+    site = origin;
     async function device() {
         // Notifications kept, not shown.
         const before = context => context.addInitScript(() => {
+            if (window !== top) return;
             window.shown = [];
             window.Notification = class {
                 static permission = sessionStorage.getItem("allowed") ?? "default";
@@ -115,6 +123,71 @@ await withStudio({ model, serve }, async ({ storage, runtime, newPage, open, han
     await a.button("Add").click();
     await a.dialog.getByText(/^2nd: a name is letters/).waitFor();
     await a.page.keyboard.press("Escape");
+
+    // Published from the Hub: its links, then the same ones updated.
+    const published = async label => {
+        await a.tool("Lisbon in May (fork)", /^More/);
+        await a.button("Publish…").click();
+        const go = a.button(label);
+        await go.waitFor();
+        assert.ok(await go.isDisabled());
+        await a.dialog.getByRole("checkbox", { name: /I understand that anyone/ }).check();
+        await a.shot("publish " + label);
+        await go.click();
+        await a.dialog.getByRole("heading", { name: "Session published" }).waitFor();
+        const links = await a.dialog.locator("code").allInnerTexts();
+        await a.shot("published " + label);
+        await a.button("Done").click();
+        return links;
+    };
+    const { ws } = runtime.studio.opened((await runtime.studio.hub.listSessions()).find(({ title }) => title === "Lisbon in May (fork)").name);
+    await ws.files.write("/workspace/app/index.html", "<h1>Tram times</h1>");
+    const links = await published("Publish");
+    assert.deepEqual(await published("Update link"), links);
+    const [id] = github.gists.keys();
+    assert.deepEqual(links, ["&play=1", ""].map(end => `${origin}/run/?gist=ada/${id}/lisbon-in-may-fork${end}`));
+    assert.equal(github.gists.get(id).revisions.length, 2);
+    await a.button("Settings").click();
+    await a.dialog.getByText("Sessions you publish become secret gists of ada on GitHub.").waitFor();
+    await a.shot("publishing settings");
+    await a.page.keyboard.press("Escape");
+
+    const visitor = await newPage({ allow: "https://apps.agex.studio", before: context => context.route(/^https:\/\/(gist\.githubusercontent|api\.github)\.com\//, route => {
+        const headers = { "access-control-allow-origin": "*" };
+        if (route.request().url().startsWith("https://gist.")) return route.fulfill({ headers, body: github.raw(id) });
+        return route.fulfill({ headers, json: { history: github.gists.get(id).revisions.map(version => ({ version })) } });
+    }) });
+    await visitor.goto(links[1], { waitUntil: "domcontentloaded" });
+    await visitor.getByText("Answer to Add a museum", { exact: true }).waitFor();
+    await visitor.locator("nav li.current", { hasText: "Lisbon in May (fork)" }).waitFor();
+    await shot(visitor, "visitor");
+    const play = await visitor.context().newPage();
+    await play.goto(links[0], { waitUntil: "domcontentloaded" });
+    await play.frameLocator("iframe").getByRole("heading", { name: "Tram times" }).waitFor();
+    await shot(play, "visitor-app");
+    await play.close();
+
+    // Theirs to publish too, from the browser, with a token of their own.
+    await visitor.evaluate(() => localStorage.setItem("agex-studio-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("agex-studio-settings")), publishToken: "gh-token" })));
+    await visitor.route(/^https:\/\/api\.github\.com\/gists/, async route => {
+        const request = route.request();
+        if (!["POST", "PATCH"].includes(request.method())) return route.fallback();
+        const answer = await github.fetch(request.url(), { method: request.method(), headers: { Authorization: request.headers().authorization }, body: request.postData() });
+        return route.fulfill({ status: answer.status, headers: { "access-control-allow-origin": "*" }, json: await answer.json() });
+    });
+    await visitor.goto(origin, { waitUntil: "domcontentloaded" });
+    for (const [label, count] of [["Publish", 2], ["Update link", 2]]) {
+        const row = visitor.locator("nav li.current");
+        await row.hover();
+        await row.getByRole("button", { name: /^More/ }).click();
+        await visitor.getByRole("button", { name: "Publish…", exact: true }).click();
+        await visitor.getByRole("checkbox", { name: /I understand that anyone/ }).check();
+        await visitor.getByRole("button", { name: label, exact: true }).click();
+        await visitor.getByRole("heading", { name: "Session published" }).waitFor();
+        assert.equal(github.gists.size, count);
+        await visitor.getByRole("button", { name: "Done", exact: true }).click();
+    }
+    await visitor.context().close();
 
     // Another device has it open when it's deleted.
     await b.look();
@@ -296,4 +369,4 @@ await withStudio({ model, serve }, async ({ storage, runtime, newPage, open, han
     await b.shot("offline");
 
     console.log("New session, undo, redo, files, rename, forks, trash on two devices, restore, emptying and offline passed.");
-});
+}).finally(() => apps.close());

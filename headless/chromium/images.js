@@ -1,6 +1,6 @@
 // Images re-encoded by Chromium, as local Studio does in its page: what a
 // session keeps, and one too large for a model on its way out.
-import { compactImage } from "../../src/lib/image-compact.js";
+import { compactImage, referenceThumbnail } from "../../src/lib/image-compact.js";
 import { fitImage } from "../../src/lib/image-fit.js";
 import { lib, openPage } from "./page.js";
 
@@ -26,12 +26,32 @@ export async function fitForModel(launched, image) {
     }
 }
 
+/** @type {(page: Page) => typeof import("../../src/lib/image-fit.js").reencode} */
+const reencodeIn = (page) => (image, opts) => page.step(
+    async ([image, opts]) => (await import("/image-fit.js")).reencode(image, opts), /** @type {[Img, typeof opts]} */ ([image, opts]));
+
 /** `image` as a session keeps it: the same one when small, or when it can't
  *  be made much smaller. @param {Launched} launched @param {Img} image */
 export function compactForRecord(launched, image) {
-    return compactImage(image, {
-        reencode: (image, opts) => inPage(launched, (page) => page.step(
-            async ([image, opts]) => (await import("/image-fit.js")).reencode(image, opts), /** @type {[Img, typeof opts]} */ ([image, opts]))),
+    return compactImage(image, { reencode: (image, opts) => inPage(launched, (page) => reencodeIn(page)(image, opts)) });
+}
+
+/**
+ * What a whole chat's images are made small with, in one page: `compact` as
+ * above, and `thumbnail` for one kept by reference. A WebP image was
+ * compacted once and gains nothing from it again.
+ *
+ * @template T
+ * @param {Launched} launched
+ * @param {(images: Record<"compact" | "thumbnail", (image: Img) => Promise<Img>>) => Promise<T>} run
+ */
+export function shrinking(launched, run) {
+    return inPage(launched, (page) => {
+        const reencode = reencodeIn(page);
+        return run({
+            compact: async (image) => image.mediaType === "image/webp" ? image : compactImage(image, { reencode }),
+            thumbnail: (image) => referenceThumbnail(image, { reencode }),
+        });
     });
 }
 

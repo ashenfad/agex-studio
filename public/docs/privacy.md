@@ -81,7 +81,7 @@ agex.studio connects out only when you choose to:
   GitHub's terms.
 - **GitHub gists.** When you publish a session, the bundle is
   written to a secret gist on github.com under your account,
-  using a GitHub token you've supplied. The gist is governed by
+  using a GitHub token you've supplied, or your Hub's. The gist is governed by
   GitHub's terms; the studio does not retain a copy of what was
   published. Opening a published link fetches the gist from
   GitHub, and the studio later asks GitHub whether it has a newer

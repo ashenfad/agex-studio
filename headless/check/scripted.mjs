@@ -9,7 +9,11 @@ export const step = (fields = {}) => ({
  *  @param {string} name @param {object} args */
 export const use = (name, args) => step({ tool_calls: [{ name, args }] });
 
-/** Where code would run, for a Hub whose agent runs none. */
+const asItIs = async image => image;
+
+/** Where code would run, for a Hub whose agent runs none, and images stay
+ *  as they are. */
 export const noWorker = {
     worker: { target: "browser", factory() { throw new Error("Unexpected worker"); } },
+    shrinking: run => run({ compact: asItIs, thumbnail: asItIs }),
 };

@@ -34,11 +34,13 @@ export function kept(key) {
  * @typedef {{
  *   compact?: (image: Img) => Promise<Img>,
  *   thumbnail?: (image: Img) => Promise<Img>,
- *   media?: { store: import("@agex-ts/world").MediaStore, thumbnail?: (image: Img) => Promise<Img> },
+ *   media?: { store: Pick<import("@agex-ts/world").MediaStore, "put">, thumbnail?: (image: Img) => Promise<Img>, again?: boolean },
  * }} ImageOptions
  *   `media`: keep every image by reference in `media.store`, a
  *   thumbnail (`media.thumbnail`, `referenceThumbnail` by default) in
- *   the record; without it, images stay in the record.
+ *   the record; without it, images stay in the record. `again`: those
+ *   that have a reference too, since the record's copy is the best there
+ *   is, as on a Hub.
  */
 
 /**
@@ -76,7 +78,8 @@ export async function snapshotBranch(store, at, branch, info = {}, images = {}) 
  * image put in `media.store`, before this returns, and a thumbnail with
  * a `ref` to it in the record; one too small to be worth it stays whole.
  * The sweep lets go of the full images no session needs. An image that
- * has a reference already is left as it is, with or without `media`.
+ * has a reference already is left as it is, with or without `media`,
+ * unless `media.again`.
  *
  * The runs are agex's run records: a run body's `messages`, each with
  * `parts`, a tool result's images in its `images`, as
@@ -121,7 +124,7 @@ export async function compactConversation(values, { compact = compactImage, thum
     const byRef = async (image) => {
         if (media === undefined) return image;
         const full = await compact(image);
-        const [kept] = await byReference([{ kind: "image", data: full.data, mediaType: full.mediaType }], media.store, media.thumbnail ?? ((i) => referenceThumbnail(i)));
+        const [kept] = await byReference([{ kind: "image", data: full.data, mediaType: full.mediaType }], /** @type {import("@agex-ts/world").MediaStore} */ (media.store), media.thumbnail ?? ((i) => referenceThumbnail(i)));
         return /** @type {RecordImage} */ (kept);
     };
 
@@ -134,7 +137,7 @@ export async function compactConversation(values, { compact = compactImage, thum
             let parts = message?.parts;
             if (Array.isArray(parts)) {
                 const next = [];
-                for (const part of parts) next.push(await smallerPart(part, small));
+                for (const part of parts) next.push(await smallerPart(part, small, media?.again));
                 if (next.some((part, i) => part !== parts[i])) parts = next;
             }
             if (parts === message?.parts) messages.push(message);
@@ -151,13 +154,14 @@ export async function compactConversation(values, { compact = compactImage, thum
 /** `part` with its images made small by `small`: the same part when
  *  it has none, or none changed. An image with a reference is in its
  *  smaller form already, and stays.
- *  @param {any} part @param {(image: Img) => Promise<RecordImage>} small */
-async function smallerPart(part, small) {
+ *  @param {any} part @param {(image: Img) => Promise<RecordImage>} small
+ *  @param {boolean} [again] that one too */
+async function smallerPart(part, small, again = false) {
     if (part?.kind !== "tool_result" || !Array.isArray(part.images)) return part;
     // one at a time: each holds a decoded bitmap and a canvas while it's re-encoded
     const images = [];
     for (const image of part.images) {
-        if (typeof image?.data !== "string" || typeof image?.mediaType !== "string" || image.ref !== undefined) {
+        if (typeof image?.data !== "string" || typeof image?.mediaType !== "string" || (image.ref !== undefined && !again)) {
             images.push(image);
             continue;
         }

@@ -17,6 +17,13 @@ Paste it under **Publishing** in **⚙ Settings → Sync & sharing**.
 If you sync and leave this blank, the studio tries the sync token,
 which needs the Gists permission.
 
+### With a Studio Hub
+
+Your Hub publishes its own sessions, so your browser needs no token. It
+uses what `gh` is signed in with on the Hub's computer, or
+`HUB_GIST_TOKEN` in its `.env`. **⚙ Settings** says whose gists they
+become, or what's missing.
+
 > [!NOTE]
 > Secret gists aren't listed on your profile or in search, but anyone
 > with the link can see them. Treat a published session like a link

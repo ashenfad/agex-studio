@@ -5,10 +5,11 @@
     import { formatBytes } from './bytes.js'
     import { formatDate } from './format-time.js'
     import { errorText } from './errors.js'
-    import { runUrl } from './gist.js'
     import { askPersist, isPersisted } from './persist.js'
     import Choices from './Choices.svelte'
     import { distribution } from './distribution.svelte.js'
+    import { Publication } from './publication.svelte.js'
+    import PublishPage from './PublishPage.svelte'
     import SessionSheet from './SessionSheet.svelte'
     import SessionVariables from './SessionVariables.svelte'
     import { PLANE } from './store.js'
@@ -51,24 +52,13 @@
 
     /** Files alone make a fork, not something to share. */
     const shareable = contents.filter((c) => c.value !== 'files')
-    const destinations = [
-        { value: 'existing', label: 'Update existing link', detail: 'People can keep using the link they already have.' },
-        { value: 'new', label: 'Create new link', detail: 'Publish a separate copy with its own link.' },
-    ]
     const scopes = [
         { value: 'device', label: 'This device only', detail: 'Download it again from Cloud. Local changes that have yet to sync will be lost.' },
         { value: 'all', label: 'All devices', detail: 'Move it to the sync repo’s trash. You can restore it until the trash is emptied.' },
     ]
 
-    /** @type {import('./gist.js').GistRef | null | undefined} */
-    let prior = $state(undefined)
-    /** @type {Awaited<ReturnType<typeof distribution.publish>> | null} */
-    let published = $state(null)
-    let publishDestination = $state('existing')
-    const updatingLink = $derived(prior != null && publishDestination === 'existing')
-    let understood = $state(false)
-    /** @type {string | null} */
-    let copied = $state(null)
+    /** @type {Publication | null} */
+    let publication = $state.raw(null)
 
     let working = $state(false)
     /** What is under way, while it is, for the person to see. */
@@ -83,18 +73,15 @@
         deleteScope = null
         checkpoint = null
         restored = null
-        prior = undefined
-        published = null
-        publishDestination = 'existing'
-        understood = false
-        copied = null
+        publication = next === 'publish' ? new Publication((shape, fresh) => distribution.publish(name, { shape, fresh })) : null
     }
 
     $effect(() => {
-        if (view !== 'publish') return
+        const page = publication
+        if (!page) return
         let active = true
         distribution.published(name).then(
-            (record) => { if (active) prior = record },
+            (record) => { if (active) page.prior = record },
             (e) => { if (active) failed = errorText(e) },
         )
         return () => { active = false }
@@ -175,23 +162,12 @@
     }
 
     async function publish() {
-        await act(async () => {
-            published = await distribution.publish(name, { shape: bundleShape, fresh: publishDestination === 'new' })
-        }, { doing: 'Publishing…' })
-        if (published) {
+        const page = publication
+        if (!page) return
+        await act(() => page.publish(), { doing: 'Publishing…' })
+        if (page.made) {
             await tick()
             sheet?.focusHeading()
-        }
-    }
-
-    /** @param {string} url */
-    async function copyLink(url) {
-        failed = null
-        try {
-            await navigator.clipboard.writeText(url)
-            copied = url
-        } catch (e) {
-            failed = errorText(e)
         }
     }
 
@@ -291,7 +267,7 @@
         switch (view) {
             case 'fork': return { label: 'Create fork', run: fork }
             case 'export': return { label: 'Download .agex', run: exportBundle }
-            case 'publish': return { label: updatingLink ? 'Update link' : 'Publish', disabled: !understood || prior === undefined, run: publish }
+            case 'publish': return publication && { ...publication.submit, run: publish }
             case 'delete': return {
                 label: !synced ? 'Delete permanently' : deleteScope === 'all' ? 'Move to trash' : deleteScope === 'device' ? 'Remove from this device' : 'Delete session',
                 disabled: synced && deleteScope === null,
@@ -323,7 +299,7 @@
 
 <SessionSheet
     bind:this={sheet}
-    label={published ? 'Session published' : headings[view]}
+    label={publication?.made ? 'Session published' : headings[view]}
     title={entry?.title ?? ''}
     bind:view
     menu={[
@@ -333,7 +309,7 @@
         { view: 'delete', label: 'Delete…', danger: true },
     ]}
     {submit}
-    settled={published !== null}
+    settled={!!publication?.made}
     {working}
     {doing}
     {failed}
@@ -351,29 +327,7 @@
             <p class="hint">Download “{sessionTitle}” as an importable .agex file.{#if db} You can download the SQLite database separately under App database.{/if}</p>
             <Choices legend="Include" options={shareable} bind:value={included} disabled={working} />
         {:else if view === 'publish'}
-            {#if published}
-                <p class="hint">{published.replaced ? 'The previous gist was gone, so this publication has new links.' : 'Anyone with a link can open this session.'} ({formatBytes(published.size)})</p>
-                {#each [{ label: 'The app alone', url: runUrl(location.origin, published, { play: true }) }, { label: 'The app and how it was made', url: runUrl(location.origin, published) }] as link (link.url)}
-                    <div class="link">
-                        <span>{link.label}</span>
-                        <code>{link.url}</code>
-                        <button onclick={() => copyLink(link.url)} aria-label={`${copied === link.url ? 'Copied' : 'Copy link for'} ${link.label.toLowerCase()}`}>{copied === link.url ? 'Copied' : 'Copy'}</button>
-                    </div>
-                {/each}
-                <p class="hint"><a href={published.url} target="_blank" rel="noreferrer">View gist on GitHub</a></p>
-            {:else}
-                <p class="hint">Share “{sessionTitle}” through a GitHub gist.</p>
-                <Choices legend="Include" options={shareable} bind:value={included} disabled={working} />
-                {#if prior === undefined && !failed}
-                    <p class="hint" role="status">Checking for an existing link…</p>
-                {:else if prior}
-                    <Choices legend="Publish to" options={destinations} bind:value={publishDestination} disabled={working} />
-                {/if}
-                <label class="acknowledgment">
-                    <input type="checkbox" bind:checked={understood} disabled={working} />
-                    <span>I understand that anyone with the link can see the files, conversation, session variables, and app.</span>
-                </label>
-            {/if}
+            {#if publication}<PublishPage {publication} title={sessionTitle} {working} bind:failed />{/if}
         {:else if view === 'delete'}
             {#if synced}
                 <Choices legend={`Remove “${sessionTitle}” from`} options={scopes} bind:value={deleteScope} disabled={working} />
@@ -475,17 +429,6 @@
         font-size: 0.75rem;
         margin-left: 0.35rem;
     }
-    .acknowledgment {
-        display: flex;
-        align-items: flex-start;
-        gap: 0.5rem;
-        font-size: 0.85rem;
-        cursor: pointer;
-    }
-    .acknowledgment input {
-        margin-top: 0.15rem;
-        accent-color: var(--accent);
-    }
     .row {
         display: flex;
         flex-wrap: wrap;
@@ -517,28 +460,5 @@
     .attention p {
         margin: 0 0 0.5rem;
         font-size: 0.8rem;
-    }
-    .hint a {
-        color: var(--accent);
-    }
-    .link {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 0.4rem;
-        font-size: 0.8rem;
-    }
-    .link span {
-        width: 100%;
-        color: var(--text-muted);
-    }
-    .link code {
-        flex: 1;
-        min-width: 0;
-        overflow-x: auto;
-        white-space: nowrap;
-        background: var(--input-bg);
-        padding: 0.3rem 0.4rem;
-        border-radius: 4px;
     }
 </style>
