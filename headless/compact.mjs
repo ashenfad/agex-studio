@@ -1,7 +1,7 @@
 /**
  * The Hub's store without its sessions' histories, once and for all: each
- * session as it is now, its conversation's images made small. App
- * databases, the trash and everything else stay as they are.
+ * session as it is now, one in the trash too, its conversation's images
+ * made small. App databases and everything else stay as they are.
  *
  * All of it happens in a copy. That takes the store's place only once it
  * has been compared with the original, which stays beside it.
