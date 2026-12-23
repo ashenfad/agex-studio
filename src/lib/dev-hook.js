@@ -261,7 +261,7 @@ export function installDevHook(studio, sync) {
             return { context: s.context, folds: s.folds.length, error: s.error };
         },
         /** The current session as a bundle: its file name, size, and
-         *  bytes (base64). @param {"everything" | "current"} shape */
+         *  bytes (base64). @param {import("./publishing.js").Shape} shape */
         async exportBundle(shape) {
             const { bytes, fileName } = await distribution.exportBundle(session().name, shape);
             return { fileName, size: bytes.length, base64: bytesToBase64(bytes) };
@@ -271,7 +271,7 @@ export function installDevHook(studio, sync) {
             return distribution.importBundle(base64ToBytes(base64));
         },
         /** Publish the current session as a gist; its links.
-         *  @param {"everything" | "current"} [shape] @param {boolean} [fresh] */
+         *  @param {import("./publishing.js").Shape} [shape] @param {boolean} [fresh] */
         async publish(shape = "current", fresh = false) {
             const gist = await distribution.publish(session().name, { shape, fresh });
             const { runUrl } = await import("./gist.js");

@@ -9,6 +9,8 @@ import { appsFile, serveAppsSite } from "./apps/apps-page.mjs";
 import { fakeGitHub } from "./check/github.mjs";
 import { step } from "./check/scripted.mjs";
 import { shot, withStudio } from "./check/studio.mjs";
+import { readBundleHeader } from "../src/lib/bundle.js";
+import { base64ToBytes } from "../src/lib/bytes.js";
 import { MERMAID_URL } from "../src/lib/cdn.js";
 
 /** A reply with a link to a file, and a diagram. */
@@ -125,18 +127,19 @@ await withStudio({ model, serve, args: apps.args, hub: { fetch: github.fetch, gi
     await a.page.keyboard.press("Escape");
 
     // Published from the Hub: its links, then the same ones updated.
-    const published = async label => {
+    const published = async (label, only) => {
         await a.tool("Lisbon in May (fork)", /^More/);
         await a.button("Publish…").click();
+        if (only) await a.dialog.getByText(only, { exact: true }).click();
         const go = a.button(label);
         await go.waitFor();
         assert.ok(await go.isDisabled());
         await a.dialog.getByRole("checkbox", { name: /I understand that anyone/ }).check();
-        await a.shot("publish " + label);
+        await a.shot("publish " + (only ?? label));
         await go.click();
         await a.dialog.getByRole("heading", { name: "Session published" }).waitFor();
         const links = await a.dialog.locator("code").allInnerTexts();
-        await a.shot("published " + label);
+        await a.shot("published " + (only ?? label));
         await a.button("Done").click();
         return links;
     };
@@ -147,6 +150,12 @@ await withStudio({ model, serve, args: apps.args, hub: { fetch: github.fetch, gi
     const [id] = github.gists.keys();
     assert.deepEqual(links, ["&play=1", ""].map(end => `${origin}/run/?gist=ada/${id}/lisbon-in-may-fork${end}`));
     assert.equal(github.gists.get(id).revisions.length, 2);
+    // The app alone has a link of its own.
+    const appOnly = await published("Publish", "App only");
+    const [, appId] = github.gists.keys();
+    assert.deepEqual(appOnly, [`${origin}/run/?gist=ada/${appId}/lisbon-in-may-fork&play=1`]);
+    assert.deepEqual(await published("Update link", "App only"), appOnly);
+    assert.deepEqual(await published("Update link"), links);
     await a.button("Settings").click();
     await a.dialog.getByText("Sessions you publish become secret gists of ada on GitHub.").waitFor();
     await a.shot("publishing settings");
@@ -154,7 +163,7 @@ await withStudio({ model, serve, args: apps.args, hub: { fetch: github.fetch, gi
 
     const visitor = await newPage({ allow: "https://apps.agex.studio", before: context => context.route(/^https:\/\/(gist\.githubusercontent|api\.github)\.com\//, route => {
         const headers = { "access-control-allow-origin": "*" };
-        if (route.request().url().startsWith("https://gist.")) return route.fulfill({ headers, body: github.raw(id) });
+        if (route.request().url().startsWith("https://gist.")) return route.fulfill({ headers, body: github.raw(route.request().url().split("/")[4]) });
         return route.fulfill({ headers, json: { history: github.gists.get(id).revisions.map(version => ({ version })) } });
     }) });
     await visitor.goto(links[1], { waitUntil: "domcontentloaded" });
@@ -165,6 +174,13 @@ await withStudio({ model, serve, args: apps.args, hub: { fetch: github.fetch, gi
     await play.goto(links[0], { waitUntil: "domcontentloaded" });
     await play.frameLocator("iframe").getByRole("heading", { name: "Tram times" }).waitFor();
     await shot(play, "visitor-app");
+    await play.getByRole("button", { name: "agex studio · how it was made" }).waitFor();
+    await play.goto(appOnly[0], { waitUntil: "domcontentloaded" });
+    await play.frameLocator("iframe").getByRole("heading", { name: "Tram times" }).waitFor();
+    await play.getByRole("button", { name: "agex studio", exact: true }).click();
+    await play.locator("nav li.current", { hasText: "Lisbon in May (fork)" }).waitFor();
+    assert.equal(await play.getByText("Answer to Add a museum", { exact: true }).count(), 0);
+    await shot(play, "visitor-app-only");
     await play.close();
 
     // Theirs to publish too, from the browser, with a token of their own.
@@ -176,17 +192,20 @@ await withStudio({ model, serve, args: apps.args, hub: { fetch: github.fetch, gi
         return route.fulfill({ status: answer.status, headers: { "access-control-allow-origin": "*" }, json: await answer.json() });
     });
     await visitor.goto(origin, { waitUntil: "domcontentloaded" });
-    for (const [label, count] of [["Publish", 2], ["Update link", 2]]) {
+    for (const [label, count, only] of [["Publish", 3], ["Update link", 3], ["Publish", 4, "App only"], ["Update link", 4, "App only"]]) {
         const row = visitor.locator("nav li.current");
         await row.hover();
         await row.getByRole("button", { name: /^More/ }).click();
         await visitor.getByRole("button", { name: "Publish…", exact: true }).click();
+        if (only) await visitor.getByText(only, { exact: true }).click();
         await visitor.getByRole("checkbox", { name: /I understand that anyone/ }).check();
         await visitor.getByRole("button", { name: label, exact: true }).click();
         await visitor.getByRole("heading", { name: "Session published" }).waitFor();
         assert.equal(github.gists.size, count);
         await visitor.getByRole("button", { name: "Done", exact: true }).click();
     }
+    const { header } = readBundleHeader(base64ToBytes(github.raw([...github.gists.keys()].at(-1))));
+    assert.equal(header.shape, "app");
     await visitor.context().close();
 
     // Another device has it open when it's deleted.

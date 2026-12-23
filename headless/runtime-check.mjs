@@ -29,7 +29,7 @@ async function fixture(t, model) {
         const spoke = new RemoteHub();
         await spoke.connect(port2);
         // All there are, but for choosing a model, browsing and publishing: this Hub has the one, no browser and no GitHub.
-        assert.deepEqual(spoke.capabilities, CAPABILITIES.filter(name => !["models", "catalog", "browser", "publish"].includes(name)));
+        assert.deepEqual(spoke.capabilities, CAPABILITIES.filter(name => !["models", "catalog", "browser", "publish", "publishApp"].includes(name)));
         await spoke.openSession("home");
         return spoke;
     };

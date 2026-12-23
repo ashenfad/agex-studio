@@ -12,7 +12,7 @@ import { fullImages } from "./media-read.js";
 import { horizonOf } from "./media-sweep.js";
 import { publishedTo, recordPublished, tagPublished } from "./publishing.js";
 import { getSettings } from "./settings.js";
-import { snapshotBranch } from "./snapshot.js";
+import { appBranch, snapshotBranch } from "./snapshot.js";
 import { PLANE, metaOf, newName, openStore } from "./store.js";
 import { studio } from "./studio.svelte.js";
 import { appKeyOf, grants } from "./grants.svelte.js";
@@ -81,13 +81,13 @@ class Distribution {
     }
 
     /**
-     * Session `name` as a bundle: `everything` (its history) or `current`
+     * Session `name` as a bundle: `everything` (its history), `current`
      * (as it is now; see `snapshot.js`, its images by reference once
-     * `IMAGES_BY_REFERENCE`), with the title it carries, and the full
-     * images its head still needs (`bundleMedia`). What a turn left
-     * pending here is committed first.
+     * `IMAGES_BY_REFERENCE`) or `app` (its app alone), with the title it
+     * carries, and the full images its head still needs (`bundleMedia`).
+     * What a turn left pending here is committed first.
      *
-     * @param {string} name @param {"everything" | "current"} shape
+     * @param {string} name @param {import("./publishing.js").Shape} shape
      */
     async exportBundle(name, shape) {
         const store = await openStore();
@@ -102,11 +102,13 @@ class Distribution {
         // the images it carries read from the sync repo too, when not here
         const carried = { runs: horizonOf(getSettings().mediaRuns), media: fullImages, reaches: fullImages.reaching };
         let bytes;
-        if (shape === "current") {
+        if (shape !== "everything") {
             const snap = `${name}.snapshot-${Math.random().toString(36).slice(2, 8)}`;
             try {
-                const at = await snapshotBranch(store, head, snap, { session: name }, IMAGES_BY_REFERENCE ? { media: { store: store.media } } : {});
-                bytes = await encodeBundle(kv, at, { title, shape }, await bundleMedia(store, `${snap}@${at}`, carried));
+                const at = shape === "app"
+                    ? await appBranch(store, head, snap)
+                    : await snapshotBranch(store, head, snap, { session: name }, IMAGES_BY_REFERENCE ? { media: { store: store.media } } : {});
+                bytes = await encodeBundle(kv, at, { title, shape }, shape === "app" ? [] : await bundleMedia(store, `${snap}@${at}`, carried));
             } finally {
                 await store.repo.branches.delete(snap).catch(() => undefined);
             }
@@ -118,18 +120,19 @@ class Distribution {
 
     /**
      * Publish session `name` as a gist (see `gist.js`): `shape` as for a
-     * bundle; to the gist it was published to before unless `fresh`. The
-     * gist is recorded on the session, and the commit published is
-     * tagged in the store, `published/<slug>/<version>`. What came of it.
+     * bundle; to the gist it was published to before unless `fresh`, its
+     * app alone having one of its own (`publishing.js`). The gist is
+     * recorded on the session, and the commit published is tagged in the
+     * store, `published/<slug>/<version>`. What came of it.
      *
      * @param {string} name
-     * @param {{ shape: "everything" | "current", fresh?: boolean }} opts
+     * @param {{ shape: import("./publishing.js").Shape, fresh?: boolean }} opts
      */
     async publish(name, { shape, fresh = false }) {
         const s = getSettings();
         const token = s.publishToken.trim() || s.syncToken.trim();
         if (token === "") throw new Error("publishing needs a GitHub token with gist access: add one in settings");
-        const prior = fresh ? null : await this.published(name);
+        const prior = fresh ? null : await this.published(name, shape);
         const { bytes, title } = await this.exportBundle(name, shape);
         const gist = await publishGist({ token, title, bytes, existing: prior });
         const store = await openStore();
@@ -141,11 +144,12 @@ class Distribution {
         return { ...gist, size: bytes.length };
     }
 
-    /** The gist session `name` was published to, if it was. @param {string} name */
-    async published(name) {
+    /** The gist session `name` was published to as `shape`, if it was.
+     *  @param {string} name @param {import("./publishing.js").Shape} shape */
+    async published(name, shape) {
         const view = await (await openStore()).resolve(name);
         try {
-            return await publishedTo(view, name);
+            return await publishedTo(view, shape, name);
         } finally {
             await view.close();
         }

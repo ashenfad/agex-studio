@@ -79,12 +79,13 @@ import { workspaceActions } from "./workspace.js";
  *   recordCall(name: string, record: import("../persona-call.svelte.js").CallRecord): Promise<void>
  * }} Calls */
 /** Sessions as secret gists, on the Hub's own GitHub sign-in: whose gists
- * they are and what's in the way, where a session went, and sending it
- * there, again unless `fresh` (`headless/publish.mjs`).
+ * they are and what's in the way, where a session and its app alone went,
+ * and sending it there, again unless `fresh` (`headless/publish.mjs`).
  * @typedef {import("../gist.js").GistRef & { url: string, replaced: boolean, size: number }} Published
  * @typedef {{
  *   publisher(): Promise<{ account: string, problem: string }>,
  *   published(name: string): Promise<import("../gist.js").GistRef | null>,
+ *   publishedApp(name: string): Promise<import("../gist.js").GistRef | null>,
  *   publishSession(name: string, shape: import("../publishing.js").Shape, fresh: boolean): Promise<Published>
  * }} Publish */
 /** The owner's view of the Hub's own browser, over a port

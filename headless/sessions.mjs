@@ -882,10 +882,11 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
         });
     }
 
-    /** The gist it was published to. @param {string} name */
-    async function published(name) {
+    /** The gist it was published to as `shape`.
+     *  @param {string} name @param {import("../src/lib/publishing.js").Shape} shape */
+    async function published(name, shape) {
         await known(name);
-        return read(store, name, ws => publishedTo(ws, name));
+        return read(store, name, ws => publishedTo(ws, shape, name));
     }
 
     // `copyState` gives the fork what's kept outside the workspace, before

@@ -7,25 +7,33 @@
 import { PLANE } from "./store.js";
 
 /** @typedef {import("./gist.js").GistRef} GistRef */
-/** `everything` with its history, `current` as it is now (`bundle.js`).
+/** `everything` with its history, `current` as it is now, `app` its app
+ *  alone (`bundle.js`).
  *  @typedef {import("./bundle.js").BundleHeader["shape"]} Shape */
 
+/** Where the session's plane keeps the gist. The app alone has its own:
+ *  GitHub keeps a gist's earlier versions, so in the session's, the
+ *  conversation could still be read. @param {Shape} shape */
+const recordOf = (shape) => (shape === "app" ? "publishedApp" : "published");
+
 /**
- * The gist `ws` was published to, if it was, from here or a device it
- * synced from. A fork's record is its parent's, and doesn't count.
+ * The gist `ws` was published to as `shape`, if it was, from here or a
+ * device it synced from. A fork's record is its parent's, and doesn't
+ * count.
  *
  * @param {import("@agex-ts/world").Workspace} ws
+ * @param {Shape} shape
  * @param {string} [name] the session, when `ws` only shows it
  * @returns {Promise<GistRef | null>}
  */
-export async function publishedTo(ws, name = ws.session) {
-    const record = /** @type {any} */ (await ws.plane(PLANE).get("published"));
+export async function publishedTo(ws, shape, name = ws.session) {
+    const record = /** @type {any} */ (await ws.plane(PLANE).get(recordOf(shape)));
     return record?.session === name ? { owner: record.owner, id: record.id, slug: record.slug, revision: record.revision } : null;
 }
 
 /** @param {import("@agex-ts/world").Workspace} ws @param {GistRef} gist @param {Shape} shape */
 export async function recordPublished(ws, { owner, id, slug, revision }, shape) {
-    ws.plane(PLANE).set("published", { owner, id, slug, revision, shape, session: ws.session, at: Date.now() });
+    ws.plane(PLANE).set(recordOf(shape), { owner, id, slug, revision, shape, session: ws.session, at: Date.now() });
     await ws.autoCommit({ tool: "studio.publish", gist: id });
 }
 

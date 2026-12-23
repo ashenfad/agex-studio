@@ -119,7 +119,8 @@ The host bridge (`HOST_BRIDGE_SCRIPT`) gives the page:
   shim is read-only: it reports its stores to the test alone, for a
   `{reload: true}`.
 - **The cache**: `getCacheValue(key)` reads a value the agent's code
-  put in its cache (`cache.set`).
+  put in its cache (`cache.set`). It's for older apps: agents are told to
+  put an app's data in files under `app/`, which go wherever it does.
 - **`notify(title, body)`**: the preview shows it (`appNotify` in
   `notify.js`) only when the browser already allows the studio's
   notifications, which the person grants from the settings (an app's
@@ -510,6 +511,7 @@ drops the earliest entries, logs first, and says so).
 
 `/run/?gist=<owner>/<id>/<slug>&play=1` opens a published session and
 shows its app alone (`LocalStudio.svelte`: `playing`), with a pill back to the
-full view; until the gist's session is open it shows a loading line,
-not the session last looked at. See
+full view (which has no conversation, if the app was published alone);
+until the gist's session is open it shows a loading line, not the session
+last looked at. See
 [sessions-and-storage.md](sessions-and-storage.md).

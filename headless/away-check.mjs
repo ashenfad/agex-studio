@@ -20,8 +20,9 @@ const code = `
         await kv.set("seen", new Uint8Array([7]));
         await agex.db.query("INSERT INTO checks VALUES (2, 'A test')");
         const { rows } = await agex.db.query("SELECT count(*) AS n FROM checks");
-        document.querySelector("h1").textContent = "Calendar " + rows[0].n + " " + (await kv.get("seen"))[0] + " " + await getCacheValue("mood");
+        document.querySelector("h1").textContent = "Calendar " + rows[0].n + " " + (await kv.get("seen"))[0] + " " + await getCacheValue("mood") + " " + (await (await fetch("place.json")).json()).name;
     </script>\`)
+    await fs.write("app/place.json", JSON.stringify({ name: "Lisbon" }))
     await cache.set("mood", "sunny")
     return 42
 `;
@@ -85,7 +86,7 @@ try {
         assert.deepEqual(results.map(({ name }) => name), ["request_sites", "run_ts", "test_app"]);
         for (const result of results) assert.ok(!result.isError, result.content);
         assert.match(results[1].content, /42/);
-        assert.match(results[2].content, /Calendar 2 7 sunny/);
+        assert.match(results[2].content, /Calendar 2 7 sunny Lisbon/);
         assert.ok(results[2].images.length, results[2].content);
         // The app was tested on a copy of the database, gone with the test.
         const db = await runtime.apps.database("home");

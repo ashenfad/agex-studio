@@ -119,6 +119,7 @@ const HOST_BRIDGE_SCRIPT = `
 <script>
 // getCacheValue(key) — read a value the agent stashed via cache.set(key, value).
 // The agent must have called cache.set on the key before the app reads it.
+// For older apps: agents now put an app's data in files under app/.
 window.getCacheValue = function(key) {
     var id = Math.random().toString(36).slice(2) + Date.now().toString(36);
     return new Promise(function(resolve, reject) {

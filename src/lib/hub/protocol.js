@@ -33,6 +33,7 @@ export const capabilities = {
     edits: {},
     browser: { needs: "approvals" },
     publish: { needs: "sessions" },
+    publishApp: { needs: "publish" },
 };
 export const CAPABILITIES = Object.freeze(Object.keys(capabilities));
 
@@ -106,7 +107,7 @@ const cursor = argument("event cursor", (value, { hubId, name }) => value === nu
 const changes = argument("variables", (value) => value !== null && typeof value === "object" && !Array.isArray(value)
     && Object.values(value).every((each) => each === null || typeof each === "string"));
 const sessionNames = argument("session name", (value) => Array.isArray(value) && value.every(sessionName));
-const shape = argument("bundle shape", (value) => value === "everything" || value === "current");
+const shape = argument("bundle shape", (value) => value === "everything" || value === "current" || value === "app");
 const offer = argument("call offer", (value) => typeof value === "string" && value.startsWith("v=0") && value.length <= 65536);
 
 /**
@@ -184,6 +185,7 @@ export const operations = /** @type {const} @satisfies {Record<string, Operation
 
     publisher: { capability: "publish", service: "publish", about: "hub", takes: [] },
     published: { capability: "publish", service: "publish", about: "session", takes: [] },
+    publishedApp: { capability: "publishApp", service: "publish", about: "session", takes: [] },
     publishSession: { capability: "publish", service: "publish", about: "session", takes: [shape, flag], changes: true },
 
     // What starts a voice call stays out of the ledger, tokens above all,

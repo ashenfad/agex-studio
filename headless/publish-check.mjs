@@ -14,7 +14,8 @@ import { applyBundle } from "../src/lib/bundle.js";
 import { base64ToBytes } from "../src/lib/bytes.js";
 import { renderPublished } from "../src/lib/delegates.js";
 import { RemoteHub } from "../src/lib/hub/remote.js";
-import { metaOf } from "../src/lib/store.js";
+import { metaOf, PLANE } from "../src/lib/store.js";
+import { VARIABLES_KEY } from "../src/lib/variables.js";
 import { openHubStore } from "./store.mjs";
 import { openRuntime } from "./runtime.mjs";
 
@@ -78,7 +79,10 @@ async function opened(github, id) {
     const header = await applyBundle(store.repo.store, base64ToBytes(github.raw(id)), "s-new", { media: store.media });
     const ws = await store.resolve("s-new");
     return {
-        header, title: (await metaOf(ws)).title, runs: await readRuns(ws),
+        header, ws, title: (await metaOf(ws)).title, runs: await readRuns(ws),
+        keys: (await (await store.repo.snapshot({ branch: "s-new" })).keys()).sort(),
+        // Everything in it, to look for what shouldn't be there.
+        all: Buffer.concat(await Array.fromAsync(store.repo.store.items(""), ([, value]) => Buffer.from(value))).toString("latin1"),
         file: async path => new TextDecoder().decode(await ws.files.read(path)),
     };
 }
@@ -128,6 +132,54 @@ test("a session as it is now, and the same link again", async t => {
     assert.equal((await client.published("home")).id, fresh.id);
 
     assert.match(await renderPublished(store), /Trip Planner|Renamed/);
+    assert.deepEqual((await store.sessions()).filter(name => name.includes(".")), []);
+});
+
+test("the app alone, and nothing else", async t => {
+    const { github, client, ws, store, say } = await setup(t, { model: new ScriptedProvider(() => step({ text: "PRIVATE answer" })) });
+    await assert.rejects(client.publishSession("home", "app", false), /no app to publish/);
+    assert.equal(github.gists.size, 0);
+
+    await say("PRIVATE question");
+    await ws.files.write("app/index.html", "<h1>PRIVATE draft</h1>");
+    await ws.commit({});
+    await ws.files.write("app/index.html", "<script src=./main.js></script>");
+    await ws.files.write("app/main.js", "fetch(env.API_URL); getCacheValue('draft')");
+    await ws.files.write("app/img/logo.png", new Uint8Array([1, 2, 3]));
+    await ws.files.write("application.txt", "PRIVATE neighbour");
+    await ws.files.write("uploads/bank.csv", "PRIVATE upload");
+    ws.plane(PLANE).set(VARIABLES_KEY, { API_URL: "https://api.example.com", OTHER_URL: "PRIVATE variable" });
+    await ws.cache.set("draft", "PRIVATE value");
+
+    // What GitHub keeps of an earlier version has the conversation.
+    const whole = await client.publishSession("home", "current", false);
+    assert.match((await opened(github, whole.id)).all, /PRIVATE/);
+    const app = await client.publishSession("home", "app", false);
+    assert.notEqual(app.id, whole.id);
+    assert.deepEqual([(await client.published("home")).id, (await client.publishedApp("home")).id], [whole.id, app.id]);
+
+    const there = await opened(github, app.id);
+    assert.deepEqual([there.header.title, there.header.shape, there.runs], ["Trip Planner", "app", []]);
+    assert.ok(there.header.commits <= 2);
+    assert.ok(!there.all.includes("PRIVATE"));
+    assert.deepEqual(there.keys.filter(key => !key.startsWith("__meta__/workspace/app/")), [
+        "__file__/workspace/app/img/logo.png", "__file__/workspace/app/index.html", "__file__/workspace/app/main.js",
+        "__meta__/workspace", "__meta__/workspace/app", "__plane__/studio/variables",
+    ]);
+    assert.deepEqual(await there.ws.plane(PLANE).get(VARIABLES_KEY), { API_URL: "https://api.example.com" });
+    assert.deepEqual((await there.ws.files.list("/workspace", { recursive: true })).filter(path => path.includes(".")).sort(), ["app/img/logo.png", "app/index.html", "app/main.js"]);
+
+    // Each is updated on its own, and what the version's tag keeps is the app too.
+    await ws.files.write("app/index.html", "<h1>New</h1>");
+    assert.equal((await client.publishSession("home", "app", false)).id, app.id);
+    assert.equal(await (await opened(github, app.id)).file("app/index.html"), "<h1>New</h1>");
+    const tagged = await store.tags.at([...(await store.tags.list()).keys()].at(-1));
+    assert.deepEqual(await readRuns(tagged), []);
+
+    assert.equal((await client.publishSession("home", "everything", false)).id, whole.id);
+    assert.ok(!(await opened(github, app.id)).all.includes("PRIVATE"));
+    assert.equal(github.gists.size, 2);
+    assert.equal(await client.publishedApp(await client.forkSession("home", "full")), null);
     assert.deepEqual((await store.sessions()).filter(name => name.includes(".")), []);
 });
 
