@@ -223,6 +223,15 @@ it("knows which sessions are at work while connected, and saves none of it", asy
     await device.close();
 });
 
+it("says which session a new one was forked from", async () => {
+    const library = cache();
+    const device = new ReplicaSync(async () => library);
+    await device.attach(hub());
+    await device.download("b", "a");
+    expect(library.pull.mock.lastCall[2].forkOf).toBe("a");
+    await device.close();
+});
+
 it("fetches a new roster when a turn ended just before a download", async () => {
     const library = cache();
     const device = new ReplicaSync(async () => library);

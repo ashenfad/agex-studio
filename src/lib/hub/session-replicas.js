@@ -115,19 +115,21 @@ export async function openReplicas(id) {
      * Build the next revision beside the published one, check it, then
      * switch. Call with the lock held.
      * @param {string} name @param {string} head @param {Copy | null} saved
+     * @param {Copy | null} from what the update is to: `saved`, or for a
+     *   new copy, the one of the session it was forked from
      * @param {Awaited<ReturnType<typeof receive>>} update
      */
-    async function publish(name, head, saved, update) {
+    async function publish(name, head, saved, from, update) {
         const next = name + ".next";
         const discard = async () => { if (await branches.has(next)) await branches.delete(next); };
         // Left by a tab that closed while it held the lock.
         await discard();
-        const onto = update.base !== null && saved && saved.updates < COLLAPSE_AFTER ? saved : null;
+        const onto = update.base !== null && from && from.updates < COLLAPSE_AFTER ? from : null;
         try {
             await branches.create(next, onto?.local);
             const tree = await raw.worktree(next);
-            if (update.base !== null && saved && !onto) {
-                const old = (await raw.snapshot({ commit: saved.local })).raw;
+            if (update.base !== null && from && !onto) {
+                const old = (await raw.snapshot({ commit: from.local })).raw;
                 const keys = (await old.keys()).filter((key) => kept(key) && key !== COPY_KEY);
                 for (const [key, bytes] of await old.getMany(keys)) tree.set(key, bytes);
             }
@@ -191,14 +193,16 @@ export async function openReplicas(id) {
 
         /** Only explicit downloads may add a session to this device.
          * @param {Source} remote @param {Row} row
-         * @param {{refresh?: boolean, progress?: (fraction: number) => void}} [options] */
-        async pull(remote, { name, head }, { refresh = false, progress } = {}) {
+         * @param {{refresh?: boolean, progress?: (fraction: number) => void, forkOf?: string}} [options]
+         *   `forkOf`: the session it was just forked from. With a copy of
+         *   that here, only what differs is sent. */
+        async pull(remote, { name, head }, { refresh = false, progress, forkOf } = {}) {
             checkName(name);
             const before = await locked(async () => {
                 const generation = await current(name, head);
                 const prior = await copy(name);
                 if (refresh && !prior) throw new Error("Download removed");
-                return { generation, prior };
+                return { generation, prior, from: prior ?? (forkOf ? await copy(forkOf) : null) };
             });
             if (before.prior?.head === head) return download(before.prior);
             /** @param {string | null} have */
@@ -211,10 +215,15 @@ export async function openReplicas(id) {
                     const actual = await copy(name);
                     if (actual?.head === head) return download(actual);
                     if (actual?.local !== before.prior?.local) throw new Error("Download changed");
-                    return publish(name, head, actual, update);
+                    // What the fork's copy starts from may have been
+                    // updated, and its earlier commit let go.
+                    if (update.base !== null && !actual && forkOf && (await copy(forkOf))?.local !== before.from?.local) {
+                        throw new Mismatch("The copy it was forked from changed");
+                    }
+                    return publish(name, head, actual, before.from, update);
                 });
             };
-            const have = before.prior?.head ?? null;
+            const have = before.from?.head ?? null;
             try {
                 return await attempt(have);
             } catch (error) {

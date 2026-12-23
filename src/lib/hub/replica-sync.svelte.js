@@ -282,13 +282,14 @@ export class ReplicaSync {
         if (JSON.stringify(updated) !== JSON.stringify(this.copies)) this.copies = updated;
     }
 
-    /** Asking again for one under way joins it. @param {string} name */
-    download(name) {
+    /** Asking again for one under way joins it.
+     *  @param {string} name @param {string} [forkOf] the session it was just forked from */
+    download(name, forkOf) {
         const existing = this.#downloads.get(name);
         if (existing) return existing;
         const remote = this.remote;
         this.downloading[name] = null;
-        const work = this.#download(name, remote).finally(() => {
+        const work = this.#download(name, remote, forkOf).finally(() => {
             this.#downloads.delete(name);
             delete this.downloading[name];
         });
@@ -296,8 +297,8 @@ export class ReplicaSync {
         return work;
     }
 
-    /** @param {string} name @param {Remote | null} remote */
-    async #download(name, remote) {
+    /** @param {string} name @param {Remote | null} remote @param {string} [forkOf] */
+    async #download(name, remote, forkOf) {
         if (this.#running >= AT_ONCE) await new Promise(resolve => this.#waiting.push(() => resolve(undefined)));
         else this.#running++;
         try {
@@ -310,7 +311,7 @@ export class ReplicaSync {
                 if (!row) throw new Error("It’s no longer on the Hub.");
                 if (this.#id !== rememberedHub()) throw new Error("Hub changed. Reload Studio.");
                 try {
-                    await library.pull(remote, row, { progress: done => { this.downloading[name] = done; } });
+                    await library.pull(remote, row, { forkOf, progress: done => { this.downloading[name] = done; } });
                     break;
                 } catch (error) {
                     // A turn ended there since the last roster.

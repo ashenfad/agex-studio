@@ -184,6 +184,12 @@ out, since covering them would mean reading the whole session after each
 turn. A copy that fails the check is fetched whole. Undo, fork and
 anything else that needs the history run on the Hub.
 
+A fork made here starts from this device's copy of its parent: that
+revision is in the fork's history, so the Hub sends only the difference,
+and the two copies share what they store. A **current state** fork has no
+history to find it in, and is sent whole, as is one made on another
+device.
+
 One browser profile keeps one Hub. Drafts stay in the tab.
 
 **Changes go to the Hub, never into the copy.** Uploads (`uploads.js`)

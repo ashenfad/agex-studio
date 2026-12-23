@@ -319,3 +319,101 @@ it("replaces a copy that has come apart from the Hub's, and refuses a wrong one"
     expect(await store.downloads()).toEqual(good);
     expect(await read(store)).toBe("old");
 });
+
+/** Two sessions the size of a chat with files, the second forked from the first. */
+async function forked(inherit = "full") {
+    const { store, home, extra, source, save } = await setup();
+    const model = new ScriptedProvider([{ kind: "model", text: "OK", thinking: "", tool_calls: [], fail: "", input_tokens: 0 }]);
+    const agent = new Agent({ model }).session(home);
+    try { await agent.say("hello"); }
+    finally { await agent.close(); }
+    await home.files.write("docs/big", "0".repeat(200_000));
+    await home.files.write("docs/note", "shared");
+    const parent = await store.pull(source, await save());
+    const child = await home.fork("fork", { inherit });
+    onTestFinished(() => child.close());
+    await child.plane("studio").set("meta", { title: "Fork" });
+    await child.commit({});
+    await store.saveRoster(roster(row(home), row(extra), row(child)));
+    const sent = [];
+    const recording = {
+        async *replicaChanges(...args) {
+            for await (const block of source.replicaChanges(...args)) { sent.push(block); yield block; }
+        },
+    };
+    const [local] = device.values();
+    const stored = async () => (await Array.fromAsync(local.items(""), ([, value]) => value.length)).reduce((sum, n) => sum + n, 0);
+    return { store, home, extra, child, parent, source, recording, sent, stored };
+}
+
+it("starts a fork's copy from its parent's, sharing what they share", async () => {
+    const { store, home, child, parent, source, recording, sent, stored } = await forked();
+    const before = await stored();
+    await store.pull(recording, row(child), { forkOf: "home" });
+    expect(source.replicaChanges.mock.lastCall.slice(0, 3)).toEqual(["fork", child.head, parent.head]);
+    expect(sent[0].base).toBe(parent.head);
+    expect(sent[0].bytes).toBeLessThan(5000);
+    expect(await stored() - before).toBeLessThan(20_000);
+    expect((await store.runs("fork")).length).toBe(1);
+    expect(await store.files("fork")).toEqual(["docs", "docs/big", "docs/note"]);
+
+    // Each goes its own way from there.
+    await child.files.write("docs/note", "fork's");
+    await store.saveRoster(roster(row(home), row(child)));
+    await store.pull(source, row(child), { refresh: true });
+    expect(source.replicaChanges.mock.lastCall[2]).not.toBe(parent.head);
+    expect(await read(store)).toBe("shared");
+    await store.remove("home");
+    expect(new TextDecoder().decode(await store.readFile("fork", "docs/note"))).toBe("fork's");
+    expect((await store.readFile("fork", "docs/big")).length).toBe(200_000);
+});
+
+it("starts a fork of the files alone from its parent's copy too, without the chat", async () => {
+    const { store, child, parent, recording, sent } = await forked("fresh");
+    await store.pull(recording, row(child), { forkOf: "home" });
+    expect(sent[0].base).toBe(parent.head);
+    expect(sent[0].bytes).toBeLessThan(5000);
+    expect(await store.runs("fork")).toEqual([]);
+    expect(await store.files("fork")).toEqual(["docs", "docs/big", "docs/note"]);
+    expect((await store.runs("home")).length).toBe(1);
+});
+
+it("takes a fork whole without a copy to start from, or when that one changes meanwhile", async () => {
+    const { store, home, extra, child, source, recording, sent } = await forked();
+    await store.pull(recording, row(child), { forkOf: "extra" });
+    expect(sent[0].base).toBeNull();
+    await store.remove("fork");
+
+    source.replicaChanges.mockClear();
+    let moved = false;
+    await store.pull({
+        async *replicaChanges(...args) {
+            yield* source.replicaChanges(...args);
+            if (moved) return;
+            moved = true;
+            await home.files.write("docs/note", "later");
+            await store.saveRoster(roster(row(home), row(extra), row(child)));
+            await store.pull(source, row(home), { refresh: true });
+        },
+    }, row(child), { forkOf: "home" });
+    expect(source.replicaChanges.mock.calls.filter(([name]) => name === "fork").map(call => call[2] === null)).toEqual([false, true]);
+    expect(new TextDecoder().decode(await store.readFile("fork", "docs/note"))).toBe("shared");
+    expect(await read(store)).toBe("later");
+});
+
+it("starts from a copy due to be collapsed, as one commit and leaving that one be", async () => {
+    const { store, home, extra, child, source, recording, sent } = await forked();
+    for (let i = 0; i < 50; i++) {
+        await home.files.write("docs/later", "v" + i);
+        await store.saveRoster(roster(row(home), row(extra), row(child)));
+        await store.pull(source, row(home));
+    }
+    const again = await home.fork("again", { inherit: "full" });
+    onTestFinished(() => again.close());
+    await store.saveRoster(roster(row(home), row(again)));
+    await store.pull(recording, row(again), { forkOf: "home" });
+    expect(sent[0].base).toBe(home.head);
+    expect((await Array.fromAsync((await deviceStore()).repo.log({ branch: "again" }))).length).toBe(2);
+    expect(await commits(await deviceStore())).toBeGreaterThan(50);
+    expect(await store.files("again")).toEqual(["docs", "docs/big", "docs/later", "docs/note"]);
+});
