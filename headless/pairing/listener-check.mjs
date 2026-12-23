@@ -13,7 +13,7 @@ import { listenOffers } from "./listener.mjs";
 
 // This transport has no network dependencies. The owner terminal, key
 // checks, admission and disposal are the same as in the desktop process.
-function pair(signal) {
+function pair(signal, quiet) {
     const streams = [new TransformStream(), new TransformStream()];
     const ended = Promise.withResolvers();
     const peers = streams.map((s, i) => {
@@ -31,7 +31,7 @@ function pair(signal) {
                 if (done) throw new Error("Peer closed");
                 return value;
             },
-            closed: ended.promise, close,
+            closed: ended.promise, close, quiet,
         };
     });
     return peers;
@@ -49,22 +49,24 @@ test("the terminal admits a Studio port only after approval and revoke closes it
     output.on("data", bytes => { terminal += bytes; });
     const identity = { id: crypto.randomUUID(), name: "Home" };
     const offer = { hubId: identity.id, id: crypto.randomUUID(), sdp: "offer", expires: Date.now() + 10000 };
-    const remote = Promise.withResolvers();
-    let count = 0, serving = false, answered = false;
+    const remotes = [Promise.withResolvers(), Promise.withResolvers()];
+    const waiting = [offer];
+    let count = 0, serving = false, asleep = false;
     const close = listenOffers({
         owner, identity, grants: new Map(), interval: 10, report() {},
         mailbox: {
             async publish() {},
             async offers() {
-                if (answered) throw new Error("GitHub offline");
-                return [offer];
+                if (!waiting.length) throw new Error("GitHub offline");
+                return [...waiting];
             },
-            async answer() { answered = true; },
+            async answer() { waiting.length = 0; },
         },
         responder: {
             async answerPeer(sdp, { signal }) {
-                const [hub, spoke] = pair(signal);
-                remote.resolve(spoke);
+                const first = sdp === "offer";
+                const [hub, spoke] = pair(signal, () => first && asleep);
+                remotes[first ? 0 : 1].resolve(spoke);
                 return { answer: "answer", close: hub.close, connect: async () => hub };
             },
         },
@@ -78,7 +80,7 @@ test("the terminal admits a Studio port only after approval and revoke closes it
         },
     });
     try {
-        const link = await remote.promise;
+        const link = await remotes[0].promise;
         const other = await mkdtemp(join(tmpdir(), "phone-"));
         const device = await openPairing(other);
         t.after(() => { device.close(); return rm(other, { recursive: true, force: true }); });
@@ -104,9 +106,21 @@ test("the terminal admits a Studio port only after approval and revoke closes it
         assert.equal(count, 1);
         ports.studio.postMessage({ type: "hello" });
         assert.deepEqual(await once(ports.studio, "message"), [{ type: "hello" }]);
+        // Back on another connection, it needs no approval, and the one it
+        // left asleep goes.
+        asleep = true;
+        waiting.push({ ...offer, id: crypto.randomUUID(), sdp: "again" });
+        const next = await remotes[1].promise;
+        await authenticateSpoke(next, {
+            name: "Phone", pinned: owner.identity.publicKey, identity: phone, hubId: identity.id,
+            offer: "again", answer: "answer", onCode: async () => false,
+        });
+        await link.closed;
+        while (count < 2) await new Promise(resolve => setTimeout(resolve, 5));
+        assert.equal(serving, true);
         input.write("revoke 1\n");
         assert.equal(serving, false);
-        await link.closed;
+        await next.closed;
         assert.equal(await owner.approve({ publicKey: phone.publicKey, name: "Phone", code: value },
             new AbortController().signal), false);
         ports.close();

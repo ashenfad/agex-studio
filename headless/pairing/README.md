@@ -42,9 +42,10 @@ There is no relay. Restrictive NAT, firewalls or browser policies can
 prevent connection. Try another network. Live peers can keep working
 during a GitHub outage.
 
-The Hub checks about every five seconds (at most 720 idle checks/hour).
-Unchanged responses use conditional requests. The Spoke polls every
-1.5 seconds only while waiting for an answer, up to 90 seconds. GitHub
+The Hub checks every second. Unchanged responses use conditional
+requests, which don't count against GitHub's hourly limit. The Spoke
+polls every second only while waiting for an answer, up to 90 seconds.
+**Settings** shows how long each step of its last connection took. GitHub
 rate limits and retries can add delay. Avoid frequent manual reconnects.
 
 ## Connect from Studio

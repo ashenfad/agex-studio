@@ -1,6 +1,8 @@
 // A browser and the real Hub share a fake
 // private GitHub mailbox. No provider, public STUN or GitHub access.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { PassThrough } from "node:stream";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -25,6 +27,28 @@ async function until(check, label) {
         await delay(200);
     }
     throw new Error("Timed out waiting for " + label);
+}
+
+/** The renderer processes under this one: the phone's and the Hub's. */
+async function renderers() {
+    const { stdout } = await promisify(execFile)("ps", ["-axo", "pid=,ppid=,args="], { maxBuffer: 1 << 26 });
+    const rows = stdout.split("\n").map(line => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(row => row !== null);
+    const parent = new Map(rows.map(([, pid, ppid]) => [Number(pid), Number(ppid)]));
+    const ours = pid => pid === process.pid || (parent.has(pid) && ours(parent.get(pid)));
+    return rows.filter(([, pid, , args]) => args.includes("--type=renderer") && ours(Number(pid))).map(([, pid]) => Number(pid));
+}
+
+/** Freeze processes while `work` runs, as a sleeping device is. */
+async function asleep(pids, work) {
+    const send = signal => {
+        for (const pid of pids) try { process.kill(pid, signal); } catch { /* It ended. */ }
+    };
+    send("SIGSTOP");
+    try {
+        await work();
+    } finally {
+        send("SIGCONT");
+    }
 }
 
 // The session's own app, shown from the downloaded copy.
@@ -166,7 +190,30 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         await page.keyboard.press("Escape");
         await preview.getByRole("button", { name: "Add checkup" }).click();
         await until(async () => await checkups() === 2, "the preview's edit after reconnecting");
-        await openHub();
+
+        // A short sleep: the same connection picks up again.
+        const cdp = await page.context().browser().newBrowserCDPSession();
+        const phone = (await cdp.send("SystemInfo.getProcessInfo")).processInfo.filter(p => p.type === "renderer").map(p => p.id);
+        await asleep(phone, () => delay(10000));
+        const woke = Date.now();
+        await preview.getByRole("button", { name: "Add checkup" }).click();
+        await until(async () => await checkups() === 3, "the preview's edit after a sleep");
+        console.log("Back after a sleep in", Date.now() - woke, "ms");
+        assert.equal(admitted, 2);
+        // One whose connection didn't survive: nothing says so, and the page
+        // finds a new one by itself.
+        const hubs = (await renderers()).filter(pid => !phone.includes(pid));
+        assert.ok(hubs.length);
+        await asleep(hubs, async () => {
+            const lost = Date.now();
+            await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+            await until(() => admitted === 3, "a new connection beside a silent one");
+            await openHub();
+            await connected.waitFor();
+            console.log("Replaced a silent connection in", Date.now() - lost, "ms");
+        });
+        await settings.getByText(/^Connected in [\d.]+ s: GitHub/).waitFor();
+        if (process.env.SHOT) await page.screenshot({ path: join(process.env.SHOT, "settings-connected.png") });
 
         // Keep the UUID and mailbox. A different Hub key must fail before
         // a new approval request or access to the downloaded library.
@@ -175,18 +222,18 @@ test("approve once, work without GitHub, reconnect and revoke", { timeout: 24000
         resources.defer(() => replacement.close());
         stop = start(replacement);
         await settings.getByText(/Hub key changed/).waitFor();
-        assert.equal(admitted, 2);
+        assert.equal(admitted, 3);
         await stop();
         stop = start(owner);
         await button("Reconnect").click();
         await connected.waitFor();
-        assert.equal(admitted, 3);
+        assert.equal(admitted, 4);
         const atRevoke = fixture.requests.length;
         input.write("revoke 1\n");
         await connected.waitFor({ state: "hidden" });
         await until(() => fixture.requests.slice(atRevoke).filter(r => r.method === "PUT").length >= 2, "fresh signaling");
         await settings.getByText(/Waiting to reconnect…$/).waitFor();
-        assert.equal(admitted, 3);
+        assert.equal(admitted, 4);
         assert.equal(terminal.match(/Pair request/g)?.length, 1);
         await page.keyboard.press("Escape");
         assert.ok(await button("Send").isDisabled());
