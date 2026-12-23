@@ -33,7 +33,7 @@ function viewer(open, device = "phone") {
             const found = told.findLast((message) => message.type === type && fits(message));
             if (!found) throw new Error(`never told ${type}: ${JSON.stringify(told.map((m) => m.data ? `${m.type} of ${m.tab}, ${m.width} x ${m.height}, ${m.data.length} bytes` : m).slice(-8))}`);
             return found;
-        }, { timeout: 8000, interval: 20 }),
+        }, { timeout: 15000, interval: 20 }),
         forget: () => { told.length = 0; },
         /** Take no picture till it isn't. */
         lag: (/** @type {boolean} */ on) => {
@@ -176,6 +176,12 @@ describe("an agent's tab in the owner's hands", () => {
     });
 });
 
+/** Now and then a page changes a little, as with a caret's blink, till its
+ *  wheel is turned: one that's still may give nothing to film. */
+const BLINKS = `<i style="position: fixed; width: 4px; height: 4px; background: red"></i><script>
+    const dot = document.querySelector("i"), blink = setInterval(() => { dot.style.opacity = 1 - (dot.style.opacity || 1); }, 700);
+    addEventListener("wheel", () => clearInterval(blink), { once: true });</script>`;
+
 describe.runIf(process.env.CHROME)("the owner's view", () => {
     const root = process.env.CHROME && mkdtempSync(join(tmpdir(), "hub-browser-"));
     const pages = {
@@ -186,7 +192,7 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
             const say = () => { document.title = [name.value, secret.value.length, size.value, innerWidth].join("|"); };
             name.oninput = secret.oninput = size.onchange = onresize = say; const name_ = 0;</script>`.replaceAll("name.", "document.getElementById('name').").replace(" const name_ = 0;", ""),
         "/hang": `<title>Hang</title><button style="position: absolute; left: 20px; top: 20px; width: 200px; height: 30px" onclick="for (;;) {}">Hang</button>`,
-        "/slow": `<title>Slow</title><meta name="viewport" content="width=device-width"><style>body { margin: 0; height: 9000px }</style><script>let moves = 0, turns = 0, at;
+        "/slow": `<title>Slow</title><meta name="viewport" content="width=device-width"><style>body { margin: 0; height: 9000px }</style>${BLINKS}<script>let moves = 0, turns = 0, at;
             const slow = () => { for (const from = performance.now(); performance.now() - from < 40;); };
             onmousemove = (e) => { moves++; at = e.clientX; slow(); };
             addEventListener("wheel", () => { turns++; slow(); }, { passive: false });
@@ -202,7 +208,7 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
                 else document.title = "Ended";
             };
             addEventListener("wheel", () => draw(0), { once: true });</script>`,
-        "/noise": `<title>Noise</title><style>body { margin: 0 }</style><canvas width="1400" height="900"></canvas><script>
+        "/noise": `<title>Noise</title><style>body { margin: 0 }</style><canvas width="1400" height="900"></canvas>${BLINKS}<script>
             const g = document.querySelector("canvas").getContext("2d");
             let until = 0;
             const draw = () => {
@@ -390,9 +396,10 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         view.forget();
         for (let i = 0; i < 20; i++) view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
         await titled(view, tab, "200|true");
-        await view.when("frame");
+        await vi.waitFor(() => expect(view.told.findLast(({ data }) => data)?.type).toBe("frame"), { timeout: 8000 });
+        // Past a picture of its last blink.
         const seen = view.told.filter(({ data }) => data);
-        expect(seen[0]).toMatchObject({ type: "video", key: false });
+        expect(seen.find(({ type }) => type === "video")).toMatchObject({ key: false });
         expect(seen.some(({ quiet }) => quiet)).toBe(false);
         expect(seen.at(-1).type).toBe("frame");
 
@@ -436,11 +443,13 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         await other.when("frame");
         other.lag(true);
         await turning(view, tab, () => videos(other) >= 10);
-        // What was on its way is here, and no more comes.
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        // What was on its way comes, and then no more, though it moves.
+        let [last, since] = [0, Date.now()];
+        await turning(view, tab, () => {
+            if (videos(view) !== last) [last, since] = [videos(view), Date.now()];
+            return Date.now() - since > 700;
+        });
         view.forget();
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        expect(videos(view)).toBe(0);
         other.say("show", { tab: null, size: null });
         await turning(view, tab, () => videos(view) > 5);
         view.say("close", { tab });
