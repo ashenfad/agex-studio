@@ -47,13 +47,13 @@ function browsing(name, tabs, asks, views) {
 
 /** `directory` is the Hub's, where its browser's profile is kept, and
  * `window` whether that has a window for a person to sign in to sites in.
- * `dial`, `resolve`, `args`, `idle`, `away` and `serveApps` are for tests.
+ * `dial`, `resolve`, `args`, `source`, `idle`, `away` and `serveApps` are for tests.
  * @param {{
  *   away?: number,
  *   serveApps?: Parameters<typeof testAppTool>[0]["serveApps"],
  * } & ConstructorParameters<typeof OwnBrowser>[0] & ConstructorParameters<typeof SessionTabs>[3]} [options] */
-export function createManagedBrowser({ directory, window, executablePath, adRules, dial, args = [], serveApps, away, ...options } = {}) {
-    const own = new OwnBrowser({ directory, window, executablePath, adRules, dial, args });
+export function createManagedBrowser({ directory, window, executablePath, adRules, dial, args = [], source, serveApps, away, ...options } = {}) {
+    const own = new OwnBrowser({ directory, window, executablePath, adRules, dial, args, source });
     /** Whose each agent's tabs are, by their key in the browser. @type {Map<string, string>} */
     const names = new Map();
     /** Each session's own tabs, a delegate's aside. @type {Map<string, SessionTabs>} */

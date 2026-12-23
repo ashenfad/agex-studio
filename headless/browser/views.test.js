@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -218,6 +218,12 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         "/login": `<title>Log in</title><input id="who" autofocus><script>who.oninput = () => { document.title = "Welcome " + who.value; };</script>`,
     };
     let site, hub, link;
+    const manage = (more) => createManagedBrowser({
+        executablePath: process.env.CHROME, args: ["--ignore-certificate-errors"], resolve: async () => {},
+        dial: () => connect(site.address().port, "127.0.0.1"),
+        adRules: async () => JSON.stringify([{ id: 1, priority: 1, action: { type: "block" }, condition: { urlFilter: "||ads.example.net^" } }]),
+        ...more,
+    });
     beforeAll(async () => {
         const { handleUpgrade } = WebSocketServer.prototype;
         vi.spyOn(WebSocketServer.prototype, "handleUpgrade").mockImplementation(function (request, stream, head, done) {
@@ -228,11 +234,7 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
             response.writeHead(200, { "content-type": "text/html" }).end(pages[request.url] ?? "Not here");
         });
         await new Promise((resolve) => site.listen(0, "127.0.0.1", resolve));
-        hub = createManagedBrowser({
-            executablePath: process.env.CHROME, args: ["--ignore-certificate-errors"], resolve: async () => {},
-            dial: () => connect(site.address().port, "127.0.0.1"),
-            adRules: async () => JSON.stringify([{ id: 1, priority: 1, action: { type: "block" }, condition: { urlFilter: "||ads.example.net^" } }]),
-        });
+        hub = manage();
     }, 30000);
     afterAll(async () => {
         await hub?.close();
@@ -408,6 +410,57 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         expect(pieces.length).toBeGreaterThan(5);
         expect(rate).toBeLessThan(14);
         view.say("close", { tab });
+    }, 40000);
+
+    it("goes on with the video once a device that had fallen behind leaves", async () => {
+        const view = look();
+        const at = { ...size, video: true };
+        const tab = await visit(view, "/noise", at);
+        await view.when("video", ({ quiet }) => quiet);
+        const other = look("desk");
+        await other.when("tabs");
+        other.say("show", { tab, size: at });
+        await other.when("frame");
+        other.lag(true);
+        view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
+        await vi.waitFor(() => { if (other.told.filter(({ type }) => type === "video").length < 10) throw new Error("not behind yet"); }, { timeout: 8000, interval: 5 });
+        // What was on its way is here, and no more comes.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        view.forget();
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(view.told.some(({ type }) => type === "video")).toBe(false);
+        other.say("show", { tab: null, size: null });
+        await view.when("video");
+        view.say("close", { tab });
+    }, 40000);
+
+    it("goes back to pictures at once when filming fails while a page moves", async () => {
+        const source = join(root, "failing");
+        for (const part of ["src", "hub", "manifest.json"]) cpSync(join("extension", part), join(source, part), { recursive: true });
+        const capture = join(source, "hub/capture.js");
+        const code = readFileSync(capture, "utf8");
+        const broken = code.replace("const quiet = film.quiet.delete(chunk.timestamp);", (line) => `${line} if (!quiet && chunk.timestamp > 4) return failed("broken");`);
+        expect(broken).not.toBe(code);
+        writeFileSync(capture, broken);
+        const ours = link;
+        const failing = manage({ source });
+        try {
+            const view = viewer(failing.view);
+            open.push(view);
+            const tab = await visit(view, "/noise", { ...size, video: true });
+            await view.when("video", ({ quiet }) => quiet);
+            view.forget();
+            // Without a rest, after which one comes anyway.
+            for (let i = 0; i < 25; i++) {
+                view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
+                await new Promise((resolve) => setTimeout(resolve, 50));
+            }
+            expect(view.told.some(({ type }) => type === "video")).toBe(true);
+            expect(view.told.filter(({ type }) => type === "frame").length).toBeGreaterThan(5);
+        } finally {
+            await failing.close();
+            link = ours;
+        }
     }, 40000);
 
     it("blocks what the ad blocker's rules do, and nothing else", async () => {
