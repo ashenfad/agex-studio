@@ -260,11 +260,12 @@ export class HubSessions {
         this.switchTo(this.sessions.find((s) => s.name === last)?.name ?? this.sessions[0].name);
     }
 
-    /** Whether it opened, as the last one asked for. @param {string} name */
-    async download(name) {
+    /** Whether it opened, as the last one asked for.
+     *  @param {string} name @param {string} [forkOf] the session it was just forked from */
+    async download(name, forkOf) {
         this.#opening = name;
         try {
-            await this.sync.download(name);
+            await this.sync.download(name, forkOf);
         } catch (error) {
             const title = this.cloud.find((s) => s.name === name)?.title ?? name;
             throw new Error(`Couldn’t download ${title}. ${errorText(error)}`);
@@ -275,12 +276,12 @@ export class HubSessions {
     }
 
     /** Bring a session just made or restored here, and open it.
-     *  @param {string} name */
-    async #arrive(name) {
+     *  @param {string} name @param {string} [forkOf] */
+    async #arrive(name, forkOf) {
         this.#arriving.add(name);
         try {
             await this.sync.refresh();
-            await this.download(name);
+            await this.download(name, forkOf);
         } finally {
             this.#arriving.delete(name);
         }
@@ -311,7 +312,7 @@ export class HubSessions {
     /** Fork a session, and open the fork.
      *  @param {string} name @param {"full" | "compact" | "fresh"} inherit */
     async fork(name, inherit) {
-        await this.#arrive(await this.#hub.forkSession(name, inherit));
+        await this.#arrive(await this.#hub.forkSession(name, inherit), name);
     }
 
     /** `work` on a session, its row saying what's under way. What fails is
