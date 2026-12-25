@@ -48,13 +48,15 @@ import { workspaceActions } from "./workspace.js";
  *  or with a database's ID, the exchange with a device's copy of it.
  *  @typedef {{ open(port: MessagePort, name: string, databaseId: string): Promise<void> }} Apps */
 /** What goes on in a session beside its turn: its delegates, the calls
- * running on in the background and the messages waiting. A `scheduled`
- * delegate is a schedule's own.
+ * running on in the background, and the messages and other sessions' notes
+ * waiting. A `scheduled` delegate is a schedule's own. An older Hub says
+ * nothing of notes.
  * @typedef {{ name: string, task: string, status: import("@agex-ts/world").Job["status"], started: number, unread: boolean, doing: string | null, scheduled?: boolean }} DelegateRow
  * @typedef {{
  *   delegates: DelegateRow[],
  *   background: { id: string, tool: string, summary: string, started: number }[],
- *   queued: { id: string, text: string }[]
+ *   queued: { id: string, text: string }[],
+ *   notes?: import("../peers.js").PeerNote[]
  * }} ActivityReport
  * @typedef {{
  *   activity(name: string): Promise<ActivityReport>,

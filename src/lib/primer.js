@@ -14,14 +14,14 @@ import { primerFor } from "./primer-text.js";
  * The primer for a turn under `settings`. `heard`: the session holds
  * messages that came by voice, whose form it explains. `voice`: the name
  * of the voice the person is on a call with about this session now, or
- * null.
+ * null. `delegate`: it's for a delegate's.
  *
  * @param {import("./settings.js").Settings} settings
- * @param {{ heard?: boolean, voice?: string | null, schedules?: boolean }} [options]
+ * @param {{ heard?: boolean, voice?: string | null, schedules?: boolean, delegate?: boolean }} [options]
  */
-export function primer(settings, { heard = false, voice = null, schedules = false } = {}) {
+export function primer(settings, { heard = false, voice = null, schedules = false, delegate = false } = {}) {
     return primerFor({
-        hosts: LOCAL.hosts, tools: LOCAL.tools, delegates: true, schedules, heard, voice,
+        hosts: LOCAL.hosts, tools: LOCAL.tools, delegates: true, peers: !delegate, schedules, heard, voice,
         router: hasRouterKey(settings), vision: visionOf(settings),
         // the extension is here to reach the tabs through
         browser: browserExtension.status === "found",

@@ -3,6 +3,8 @@ import { Store, renderAnswer } from "@agex-ts/world";
 import { ScriptedProvider } from "agex-ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { answerShown, answersRead } from "./delegate-answers.js";
+import { openingNotes, turnOpening } from "./notes.js";
+import { peerNotes } from "./peers.js";
 import { ChatSession } from "./session.svelte.js";
 import { sweepStore } from "./retention.js";
 
@@ -385,20 +387,59 @@ describe("a session's delegates", () => {
         expect(session.unread).toEqual([]);
     });
 
-    it("lists the Studio catalog in the interactive terminal alone", async () => {
-        const { session } = await openSession();
-        session.studio.sessions = ["s1", "other", "other.scout"].map((name) => ({ name, title: "Project", createdAt: 1, updatedAt: 1 }));
+    it("finds the other sessions and leaves one a note, as its delegates can't", async () => {
+        const { store, session } = await openSession();
+        await (await store.open("other")).close();
+        session.studio.sessions = ["s1", "other", "s1.scout"].map((name) => ({ name, title: name === "other" ? "Fox game" : "", createdAt: 1, updatedAt: 1 }));
+        const command = "ws-sessions directory; ws-sessions send other 'The score skips March'";
         let calls = 0;
-        respond = () => ++calls === 1
-            ? step({ tool_calls: [{ name: "terminal", args: { command: "ws-studio published && ws-studio others" } }] })
-            : step({ text: "Done." });
-        await session.say("list");
-        const record = JSON.stringify(session.runs[0]?.messages);
-        expect(record).toContain("published nothing");
-        expect(record).toContain("- other: ");
-        expect(record).not.toContain("- s1: ");
-        expect(record).not.toContain("other.scout");
-        expect((await session.ws?.terminal("ws-studio others"))?.exitCode).not.toBe(0);
+        let refused = "";
+        respond = (sent) => {
+            if (isDelegate(sent)) {
+                if (sent.length > 1) refused = sent.at(-1)?.[1] ?? "";
+                return sent.length > 1 ? step({ text: "Refused." }) : step({ tool_calls: [{ name: "terminal", args: { command: "ws-sessions send other hello" } }] });
+            }
+            calls++;
+            if (calls === 1) return step({ tool_calls: [{ name: "terminal", args: { command } }] });
+            return calls === 2 ? WAITED : step({ text: "Done." });
+        };
+        await session.say("tell the game");
+        const record = JSON.stringify(session.runs[0]?.messages.slice(0, 3));
+        expect(record).toMatch(/other@\w+ \\"Fox game\\"/);
+        expect(record).toContain("Queued for other's next turn.");
+        expect(record).not.toContain("s1.scout@");
+        expect(refused).not.toContain("Queued");
+        const inbox = store.inbox("other");
+        expect(peerNotes(await inbox.pending())).toMatchObject([{ from: "s1", text: "The score skips March" }]);
+        inbox.close();
+    });
+
+    it("shows a note another session left, reads it with the person's next message, and gives it back on undo", async () => {
+        const { store, session } = await openSession();
+        const inbox = store.inbox("s1");
+        await inbox.put("The score skips March\nSee app/score.js", { kind: "event", label: "session other", passive: true });
+        const waiting = [{ from: "other", text: "The score skips March\nSee app/score.js" }];
+        await session.syncJobs();
+        expect(session.notes).toMatchObject(waiting);
+        expect(session.runs).toEqual([]);
+        let live = "";
+        respond = () => {
+            live = session.prompt;
+            return step({ text: "Fixed." });
+        };
+        await session.say("anything new?");
+        expect(openingNotes(live)).toMatchObject({ said: "anything new?", notes: [{ label: "session other" }] });
+        expect(session.notes).toEqual([]);
+        const { text } = turnOpening(session.runs[0].messages);
+        expect(openingNotes(text ?? "")).toEqual({ said: "anything new?", notes: [{ kind: "event", label: "session other", text: waiting[0].text }] });
+
+        await session.undo(session.runs[0].runId);
+        await session.syncJobs();
+        expect(session.notes).toMatchObject(waiting);
+        await session.redo();
+        await session.syncJobs();
+        expect(session.notes).toEqual([]);
+        inbox.close();
     });
 
     it("refuses a third level in the terminal", async () => {

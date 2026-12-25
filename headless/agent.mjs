@@ -82,7 +82,8 @@ export function hubProfile({ worker, db, agex, hold, network, openPdf, opus, bun
     };
 }
 
-/** What its agent is told first. A delegate can't set schedules.
+/** What its agent is told first. A delegate can't set schedules
+ *  or reach other sessions.
  *  `router`: `web` and `media` have an account to run on. `heard`: some of
  *  its messages came by voice. `voice`: who the owner is on a call with.
  *  @param {ReturnType<typeof hubProfile>} profile
@@ -91,7 +92,7 @@ export function hubProfile({ worker, db, agex, hold, network, openPdf, opus, bun
 export function hubPrimer(profile, tools, { delegate = false, router = false, heard = false, voice = null } = {}) {
     return primerFor({
         hub: true, router, browser: true, hosts: Object.keys(profile.hostObjects), tools: tools.map(({ name }) => name),
-        delegates: true, schedules: !delegate && Object.hasOwn(profile.commands, "ws-cron"), heard, voice,
+        delegates: true, peers: !delegate, schedules: !delegate && Object.hasOwn(profile.commands, "ws-cron"), heard, voice,
     });
 }
 

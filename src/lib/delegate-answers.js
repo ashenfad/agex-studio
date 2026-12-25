@@ -1,11 +1,13 @@
 /**
  * What a session's turns did with its delegates' answers, so that a turn
  * stopped or undone gives back the ones it read: for local Studio's
- * sessions (`ChatSession`) and a Hub's alike.
+ * sessions (`ChatSession`) and a Hub's alike. An undo gives back the notes
+ * other sessions left too.
  */
 
 import { noteParts, renderAnswer } from "@agex-ts/world";
-import { notesIn, notesOf } from "./notes.js";
+import { notesIn, notesOf, openingNotes, turnOpening } from "./notes.js";
+import { senderOf } from "./peers.js";
 import { PLANE } from "./store.js";
 
 /** @typedef {import("agex-ts").Run} Run */
@@ -77,6 +79,11 @@ export class DelegateAnswers {
         await calls.unsay(cut.map((run) => run.runId));
         for (const name of answersRead(cut, this.#name)) owed.push({ name, started: null });
         this.#givenBack = await this.#redeliver(owed);
+        const { inbox } = this.#parts();
+        for (const { label, text } of peerNotesRead(cut)) {
+            const note = await inbox?.put(text, { kind: "event", label, passive: true });
+            if (note) this.#givenBack.push(note.id);
+        }
     }
 
     /**
@@ -162,6 +169,15 @@ export class DelegateAnswers {
         }
         return queued;
     }
+}
+
+/** The notes other sessions left that `runs` opened with.
+ *  @param {readonly Run[]} runs */
+function peerNotesRead(runs) {
+    return runs.flatMap((run) => {
+        const { text } = turnOpening(run.messages);
+        return (openingNotes(text ?? "")?.notes ?? []).filter((note) => note.kind === "event" && senderOf(note.label) !== null);
+    });
 }
 
 /**

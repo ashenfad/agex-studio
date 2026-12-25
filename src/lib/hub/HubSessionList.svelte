@@ -84,6 +84,7 @@
                 status={hub.statusOf(s.name)}
                 {doing}
                 deleting={hub.leaving(s.name)}
+                noted={hub.noted(s.name)}
                 onOpen={() => { hub.switchTo(s.name); onPicked() }}
                 onRename={hub.manage ? (title) => act(() => hub.rename(s.name, title)) : undefined}
             >

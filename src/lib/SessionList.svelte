@@ -133,6 +133,7 @@
                 status={shown ? statusOf(shown) : null}
                 doing={deleting}
                 deleting={deleting !== undefined}
+                noted={shown?.inbox ? shown.notes.length > 0 : studio.noted.has(s.name)}
                 onOpen={() => pick(s.name)}
                 onRename={(title) => rename(s.name, title)}
             >

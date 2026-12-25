@@ -24,6 +24,7 @@ const CAN = Object.freeze({ undo: false, attach: false, queue: false, deleteFile
 const ACTIVE_MS = 1000;
 const QUIET_MS = 10_000;
 /** @type {import("./port-host.js").ActivityReport} */
+/** @type {import("./port-host.js").ActivityReport} */
 const NO_ACTIVITY = { delegates: [], background: [], queued: [] };
 
 /** `now`, or `before` while they say the same, so nothing redraws.
@@ -170,6 +171,17 @@ export class HubSession {
         const delivered = this.following?.delivered ?? [];
         return delivered.length ? queued.filter((note) => !delivered.includes(note.id)) : queued;
     }
+
+    /** Notes other sessions left for its next turn. */
+    get notes() {
+        const { notes = [] } = this.#activity;
+        const delivered = this.following?.delivered ?? [];
+        return delivered.length ? notes.filter((note) => !delivered.includes(note.id)) : notes;
+    }
+    /** Whether one waits, or null while the Hub's list knows better. */
+    get noted() { return this.remote && this.#current ? this.notes.length > 0 : null; }
+    /** @param {string} name */
+    titleOf(name) { return titleOf(this.#hub.sync.roster?.sessions.find((s) => s.name === name) ?? { name }); }
 
     /** Read what goes on again. The last read asked for wins. */
     async readActivity() {
@@ -613,6 +625,8 @@ export class HubDelegate {
     background = [];
     /** @type {never[]} */
     queued = [];
+    /** @type {never[]} */
+    notes = [];
     /** @type {string | null} */
     error = $state(null);
     /** @type {string | null} */

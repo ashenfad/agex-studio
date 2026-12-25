@@ -14,6 +14,7 @@ vi.mock("./store.js", () => {
     });
     const store = {
         sessions: async () => [...infos.keys()],
+        inbox: () => ({ pending: async () => [], close: () => {} }),
         resolve: async (/** @type {string} */ name) => ({ ...ws(name), info: infos.get(name) }),
         open: async (/** @type {string} */ name) => ws(name),
         delete: async (/** @type {string | string[]} */ names) => {

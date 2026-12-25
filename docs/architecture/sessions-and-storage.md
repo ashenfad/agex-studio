@@ -345,7 +345,7 @@ readable, so in the session's gist its conversation would be too.
 
 Each publish also tags the commit published in the store,
 `published/<slug>/<n>`, with the gist and its revision in the tag's
-info; `ws-studio published` lists these. Store tags don't sync, so the
+info; `ws-git tag --store` lists these. Store tags don't sync, so the
 list is the publishing device's. A Hub publishes its own sessions, with
 its own token (`headless/publish.mjs`, [hub.md](hub.md#a-turn-on-the-hub)).
 

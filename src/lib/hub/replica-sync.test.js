@@ -202,9 +202,10 @@ it("knows which sessions are at work while connected, and saves none of it", asy
     const device = new ReplicaSync(async () => library);
     const remote = hub();
     const roster = { id: "desktop", name: "Home", sessions: [row("a"), row("b")] };
-    remote.replicaRoster.mockResolvedValue({ ...roster, busy: ["a"] });
+    remote.replicaRoster.mockResolvedValue({ ...roster, busy: ["a"], noted: ["b"] });
     await device.attach(remote);
     expect([...device.running]).toEqual(["a"]);
+    expect([...device.noted]).toEqual(["b"]);
     expect(await library.roster()).toEqual(roster);
     expect(device.roster).toEqual(roster);
     device.ran("b", true);

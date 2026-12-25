@@ -20,8 +20,8 @@ A Hub has a turn loop of its own, `Chat` in `headless/sessions.mjs`.
    budget isn't 0.
 3. Opens an agex-ts `Session` over the workspace (`#session`): the
    session's inbox, its delegation helper, and the studio's tools
-   beside the world's. Interactive terminals get `ws-sessions` and
-   `ws-studio` for this call only.
+   beside the world's. Interactive terminals get `ws-sessions` for
+   this call only.
 4. Streams the turn (`session.stream(prompt)`), applying each
    `TurnEvent` to `live` (`#apply`), the parts `LiveTurn.svelte`
    shows: text and thinking as their deltas arrive, each tool call
@@ -265,7 +265,8 @@ or a redo isn't done while it runs.
 - `web` and `media` when the settings hold an OpenRouter key, or a
   line saying they need one;
 - `pdf`, and delegation with ws-git (separable work only; don't poll;
-  read the diff, then merge or check out; `ws-studio published`);
+  read the diff, then merge or check out; `ws-git tag --store`);
+- in a session the person made, the others and leaving them notes;
 - with vision off, how to check an app without screenshots.
 
 The world appends its own tool instructions after it.
@@ -294,11 +295,8 @@ agex-ts's; `delegates.js` adds the rest for the page
   `agex`'s guide).
 - **A depth cap**: `DEPTH_CAP`, 2. At that depth `ws-sessions ask` is
   refused, saying to do the work itself (`StudioSessions`).
-- **`ws-studio published`**: the published apps, from the store's
-  `published/<slug>/<n>` tags (`renderPublished`). `ws-studio others`
-  lists other top-level sessions from the sidebar. The workspace profile
-  carries neither command into scheduled runs or app snapshots.
-  A real schedule run can receive its own grant as described below.
+- **Published apps** are tags to start from: `ws-git tag --store` lists
+  the store's `published/<slug>/<n>` tags with their titles.
 
 With `--allow-nothing`, a delegate can answer `NOTHING` on the first line.
 The job strip shows “nothing to report” and the reason stays available
@@ -379,6 +377,24 @@ differences:
   the trash keep theirs.
 - **`agex.task` in code** is refused in a schedule's own command, which
   would otherwise get round the allowance, and in a helper's code.
+
+## Other sessions
+
+A session the person made can find the others and leave one a note
+(`peers.js`, on the world's `sessionDirectory` and `sendTo`):
+
+- **`ws-sessions directory`** lists the top-level sessions, newest first.
+- **`ws-sessions send`** leaves a note in another's inbox. It starts
+  nothing: it opens that session's next turn, before the person's message.
+
+Its delegates and schedules get neither. The store is the boundary, as for
+reading: sessions in this browser, or on one Hub.
+
+The person sees a note that waits: a card above the composer
+(`PeerNote.svelte`) and a ✉ on the session's row. Local Studio reads the
+inboxes as it lists the sessions (`Studio.noted`). A Hub says which in its
+roster (`noted`), and the notes themselves in `activity`. Undoing the turn
+that read a note puts it back (`DelegateAnswers`).
 
 ## Schedules
 

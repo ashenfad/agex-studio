@@ -29,8 +29,13 @@ describe("primer", () => {
         const text = primer(DEFAULTS);
         expect(text).toContain("read the delegation skill");
         expect(text).toContain("ws-sessions ask --name");
-        expect(text).toContain("ws-studio published");
+        expect(text).toContain("ws-git tag --store");
         expect(text).not.toContain("`sessions` tool");
+    });
+
+    it("tells a session of the others, and not its delegates", () => {
+        expect(primer(DEFAULTS)).toContain("ws-sessions send");
+        expect(primer(DEFAULTS, { delegate: true })).not.toMatch(/ws-sessions (send|directory)/);
     });
 
     it("tells the agent it has no keys, never to take one in the chat, and how it reaches the network", () => {

@@ -20,7 +20,7 @@ folder and `COMMIT` a release's commit.
 1. Find its session by title. If none fits, or several do, ask the person.
 
    ```sh
-   ws-studio others
+   ws-sessions directory
    ```
 
 2. See what it offers, then read the guide before writing any code.
@@ -52,8 +52,9 @@ copy what you need from the session as it is.
 
 **Don't edit the copy.** The next update replaces the whole folder. Put
 changes in your own files, wrapping what the library exports. If
-something is missing or broken, tell the person exactly what the library
-needs, so they can ask its session.
+something is missing or broken, leave the library's session a note of
+exactly what it needs, with `ws-sessions send LIB 'NOTE'`. It is read with
+the person's next message there, so tell them it's waiting.
 
 **To update,** when the person asks: compare the newest release with the
 commit in `SOURCES.md`, read Changes in the new `ABOUT.md`, repeat steps

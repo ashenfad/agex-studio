@@ -40,9 +40,14 @@ it("pulls a committed snapshot and incremental updates, without opening a live s
     const { client } = await connect();
     const roster = await client.replicaRoster();
     const first = ws.head;
-    expect(roster).toEqual({ ...identity, busy: [], sessions: [{
+    expect(roster).toEqual({ ...identity, busy: [], noted: [], sessions: [{
         name: "home", title: "", createdAt: 0, updatedAt: 0, head: first,
     }] });
+    const inbox = ws.store.inbox("home");
+    const note = await inbox.put("The score skips March", { kind: "event", label: "session game", passive: true });
+    expect((await client.replicaRoster()).noted).toEqual(["home"]);
+    await inbox.withdraw(note.id);
+    inbox.close();
     const local = await Store.open(new Memory());
     const pull = (head, have = null) => applyWire(local.repo.store, client.replicaCommits("home", head, have));
     expect((await pull(first)).head).toBe(first);

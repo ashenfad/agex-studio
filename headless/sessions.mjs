@@ -5,6 +5,7 @@ import { AGEX_GUIDE, Agent, RunStream, ScriptedProvider, Session, readRuns } fro
 import { DelegateAnswers } from "../src/lib/delegate-answers.js";
 import { DELEGATE_TOOL_CALLS, WAKES, delegationOptions } from "../src/lib/delegates.js";
 import { sessionSummary } from "../src/lib/hub/contract.js";
+import { peerNotes, peerOptions } from "../src/lib/peers.js";
 import { asOne, wordsOf } from "../src/lib/notes.js";
 import { appendPart } from "../src/lib/live-parts.js";
 import { heardByVoice } from "../src/lib/persona-bridge.js";
@@ -500,7 +501,7 @@ class Chat {
     }
 
     /** What the owner sees of it beside the turn: its delegates, the calls
-     *  running on in the background, and messages the agent hasn't read.
+     *  running on in the background, and messages and notes the agent hasn't read.
      *  @returns {Promise<import("../src/lib/hub/port-host.js").ActivityReport>} */
     async activity() {
         const [delegates, pending, background] = await Promise.all([this.delegates.list(), this.session.inbox.pending(), this.#backgroundCalls()]);
@@ -508,6 +509,7 @@ class Chat {
             delegates,
             background: background.map(({ id, tool, summary, started }) => ({ id, tool, summary, started })),
             queued: pending.filter(note => note.kind === "principal").map(({ id, text }) => ({ id, text })),
+            notes: peerNotes(pending),
         };
     }
 
@@ -554,7 +556,11 @@ class Chat {
         let waited = [];
         const unlisten = this.session.inbox.listen(notes => {
             for (const note of notes) turn.notes.push(note.id);
-            if (woken && turn.live && !turn.live.prompt) turn.live.prompt = turn.opening = this.session.inbox.render(notes);
+            const { live } = turn;
+            if (!live) return;
+            if (woken && !live.prompt) live.prompt = turn.opening = this.session.inbox.render(notes);
+            // What another session left opens the owner's turn, ahead of the message.
+            else if (peerNotes(notes).length > 0) live.prompt = turn.opening = `${this.session.inbox.render(notes)}\n${live.prompt}`;
         });
         try {
             const runs = await this.session.runs();
@@ -708,7 +714,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             /** @type {import("@agex-ts/world").ToolOptions & { vision: boolean }} */
             const toolOptions = {
                 vision: true, codePrimer: AGEX_GUIDE, calls: "fork",
-                ...delegationOptions(name, () => hub.listSessions(), DEFAULTS.retentionHours),
+                ...delegationOptions(DEFAULTS.retentionHours),
             };
             // One it can't re-encode is kept as it came.
             /** @type {import("agex-ts").MediaOptions} */
@@ -733,7 +739,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
                 inbox, tools, media, sessions: delegates.helper,
                 // Once the owner writes, a long call runs on in the background,
                 // and its end, a note, wakes the session as an answer does.
-                toolOptions: { ...toolOptions, detach: true, wakes: true },
+                toolOptions: { ...toolOptions, ...peerOptions(() => hub.listSessions()), detach: true, wakes: true },
                 checkpoint: snapshot => chat.checkpoint(snapshot),
             };
             const agentFor = (/** @type {Model} */ model) => new Agent({ model, settings: { maxTokens: 16000 }, primer: primer({ voice: voice?.voice(name) ?? null }), compaction });

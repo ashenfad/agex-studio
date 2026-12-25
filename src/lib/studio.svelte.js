@@ -15,6 +15,7 @@ import { PROFILE, profileFor } from "./profile.js";
 import { ChatSession } from "./session.svelte.js";
 import { snapshotBranch } from "./snapshot.js";
 import { onScreen } from "./status.js";
+import { hasPeerNotes } from "./peers.js";
 import { PLANE, metaOf, newName, openStore, settleFork } from "./store.js";
 import { forgetLiveVariables } from "./variables.js";
 import { appKeyOf, grants } from "./grants.svelte.js";
@@ -69,6 +70,9 @@ export class Studio {
     hub = new LocalHub(this);
     /** @type {SessionInfo[]} */
     sessions = $state([]);
+    /** The sessions another session's note waits in, as last read.
+     *  @type {ReadonlySet<string>} */
+    noted = $state.raw(new Set());
     /** @type {ChatSession | null} */
     current = $state(null);
     /** The person is looking at their Hub's sessions instead. */
@@ -172,7 +176,9 @@ export class Studio {
                 }
             }),
         );
+        const notes = await Promise.all(names.map((name) => hasPeerNotes(store, name)));
         this.sessions = infos.sort((a, b) => b.updatedAt - a.updatedAt);
+        this.noted = new Set(names.filter((_, i) => notes[i]));
         // a renamed session's tab group follows
         this.#sites?.sync();
     }
