@@ -91,6 +91,8 @@ try {
         await d.button("Share").click();
         await shot(desk, "share");
         await d.button("Read").click();
+        // The Hub answers before the message can name the tab.
+        await desk.getByText("tab: Scrolled · read only").waitFor();
         await d.message.fill("What is on this page?");
         await shot(desk, "shared");
         await d.button("Send").click();
