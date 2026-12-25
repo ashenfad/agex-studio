@@ -6,5 +6,5 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@agex-ts/kvsql@0.2.1'
   - '@agex-ts/termish@0.10.0'
-  - '@agex-ts/world@0.12.0'
-  - agex-ts@0.17.0
+  - '@agex-ts/world@0.13.0'
+  - agex-ts@0.18.0

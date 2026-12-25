@@ -189,6 +189,12 @@ export class HubSessions {
     /** What a session's row says of it. @param {string} name */
     statusOf(name) { return statusOf(this.#stateOf(name)); }
 
+    /** Whether another session's note waits in one. The session on screen
+     *  knows first. @param {string} name */
+    noted(name) {
+        return this.#open.get(name)?.noted ?? this.sync.noted.has(name);
+    }
+
     /** Every session's, for the tab's icon. */
     get states() { return this.sessions.map(({ name }) => this.#stateOf(name)); }
 

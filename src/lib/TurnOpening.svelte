@@ -13,6 +13,8 @@
     import CallEndCard from './CallEndCard.svelte'
     import { delegateTask, deliveredAnswers } from './delegates.js'
     import { callEnd, openingNotes } from './notes.js'
+    import PeerNote from './PeerNote.svelte'
+    import { senderOf } from './peers.js'
     import { studio } from './studio.svelte.js'
     import UserBubble from './UserBubble.svelte'
 
@@ -30,7 +32,7 @@
             .map((n) => callEnd(n.text))
             .filter((end) => end !== null),
     )
-    /** The rest of what it delivered (an event, say): a quiet line each. */
+    /** The rest of what it delivered: a card for another session's note, a quiet line for any other. */
     const others = $derived(
         (opened?.notes ?? []).filter((n) => !(n.label === CALLS_LABEL && callEnd(n.text) !== null) && !(delivered !== null && n.label.startsWith('delegate '))),
     )
@@ -87,7 +89,12 @@
     <CallEndCard {end} />
 {/each}
 {#each others as note, i (i)}
-    <div class="note">{note.label ? `${note.label}: ` : ''}{note.text.split('\n')[0]}</div>
+    {@const sender = senderOf(note.label)}
+    {#if sender !== null}
+        <PeerNote from={view.titleOf?.(sender) ?? sender} text={note.text} />
+    {:else}
+        <div class="note">{note.label ? `${note.label}: ` : ''}{note.text.split('\n')[0]}</div>
+    {/if}
 {/each}
 
 <style>

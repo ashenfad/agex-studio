@@ -12,7 +12,6 @@ import { fakeGitHub } from "./check/github.mjs";
 import { noWorker, step, use } from "./check/scripted.mjs";
 import { applyBundle } from "../src/lib/bundle.js";
 import { base64ToBytes } from "../src/lib/bytes.js";
-import { renderPublished } from "../src/lib/delegates.js";
 import { RemoteHub } from "../src/lib/hub/remote.js";
 import { metaOf, PLANE } from "../src/lib/store.js";
 import { VARIABLES_KEY } from "../src/lib/variables.js";
@@ -131,7 +130,8 @@ test("a session as it is now, and the same link again", async t => {
     assert.equal(fresh.replaced, true);
     assert.equal((await client.published("home")).id, fresh.id);
 
-    assert.match(await renderPublished(store), /Trip Planner|Renamed/);
+    const listed = (await ws.terminal("ws-git tag --store")).stdout;
+    assert.match(listed, /^published\/\S+ -> \w+ "(Trip Planner|Renamed)"$/m);
     assert.deepEqual((await store.sessions()).filter(name => name.includes(".")), []);
 });
 

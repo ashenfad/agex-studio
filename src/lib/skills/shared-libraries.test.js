@@ -1,15 +1,15 @@
 import { Memory } from "@agex-ts/kvgit/backends/memory";
-import { Store, wsGit } from "@agex-ts/world";
+import { Store, Toolset, wsGit } from "@agex-ts/world";
 import { expect, it } from "vitest";
 import { readApp } from "../app-files.js";
-import { delegationOptions } from "../delegates.js";
+import { peerOptions } from "../peers.js";
 import { SKILLS } from "./index.js";
 
 it("releases, finds, copies and updates a library with the shared-libraries skill's commands", async () => {
     const store = await Store.open(new Memory());
     const sessions = async () => [{ name: "game", title: "Fox game" }, { name: "cast", title: "Character library" }];
     const open = (/** @type {string} */ name) => store.open(name, { profile: {
-        commands: { "ws-git": wsGit, .../** @type {any} */ (delegationOptions(name, /** @type {any} */ (sessions), 24)).terminalCommands },
+        commands: { "ws-git": wsGit },
         skills: SKILLS,
     } });
     const lib = await open("cast");
@@ -40,7 +40,8 @@ it("releases, finds, copies and updates a library with the shared-libraries skil
 
         await game.files.write("app/index.js", "import { hero } from './lib/characters/index.js'\n");
         await game.files.write("app/lib/SOURCES.md", "characters\n");
-        expect(await run(game, find)).toContain('- cast: "Character library"');
+        const terminal = new Toolset(game, peerOptions(sessions)).tools.find((tool) => tool.name === "terminal");
+        expect((await terminal.call({ command: find.join("\n") })).text).toMatch(/^cast@\w+ "Character library"$/m);
         const seen = await run(game, look);
         expect(seen).toContain("characters/index.js");
         expect(seen).toContain("# Characters 1.1");

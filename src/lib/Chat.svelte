@@ -29,6 +29,7 @@
     import { browserAsks } from './browser-asks.svelte.js'
     import { siteRequests } from './site-requests.svelte.js'
     import LiveTurn from './LiveTurn.svelte'
+    import PeerNote from './PeerNote.svelte'
     import RunView from './RunView.svelte'
     import { isConfigured, settingsStore } from './settings.js'
     import { ChatSession } from './session.svelte.js'
@@ -330,6 +331,9 @@
             {@const share = studio.shares.waiting[0]}
             {#key share.tab}<SharedTabCard {share} current={session.name} />{/key}
         {/if}
+        {#each session.notes as note (note.id)}
+            <PeerNote from={session.titleOf?.(note.from) ?? note.from} text={note.text} waiting />
+        {/each}
         {#each session.queued as q (q.id)}
             <div class="mine">
                 <UserBubble {session} text={q.text} label={turn.busy ? 'Queued · reaches the agent with its next step' : 'Waiting · goes with your next message'} faded onWithdraw={session.offline ? undefined : () => void act(() => withdraw(q))} />

@@ -1,5 +1,6 @@
 import { ROOT_COMMIT, UnknownCommitError, cborCodec, isAncestor, walkDelta } from "@agex-ts/kvgit";
 import { encodePack } from "@agex-ts/kvgit/github";
+import { hasPeerNotes } from "../peers.js";
 import { kept } from "../snapshot.js";
 import { metaOf } from "../store.js";
 import { sessionSummary } from "./contract.js";
@@ -10,8 +11,9 @@ import { replicaState } from "./replica-state.js";
 /** @typedef {import("./identity.js").HubIdentity & {
  *   sessions: (import("./contract.js").SessionSummary & {head: string})[]
  * }} ReplicaRoster */
-/** `busy`: the sessions at work (see `status.js`). A Hub that doesn't say leaves it out.
- *  @typedef {ReplicaRoster & { busy?: string[] }} LiveRoster */
+/** `busy`: the sessions at work (see `status.js`). `noted`: those another
+ *  session's note waits in. A Hub that doesn't say leaves them out.
+ *  @typedef {ReplicaRoster & { busy?: string[], noted?: string[] }} LiveRoster */
 
 const PAGE_BYTES = 1024 * 1024;
 
@@ -38,8 +40,9 @@ export function replicaSource(store, identity, { hidden = () => false, busy = ()
             }
         }
         sessions.sort((a, b) => b.updatedAt - a.updatedAt);
-        const working = await Promise.all(sessions.map(s => busy(s.name)));
-        yield cborCodec.encode({ id: identity.id, name: identity.name, sessions, busy: sessions.map(s => s.name).filter((_, i) => working[i]) });
+        const names = sessions.map(s => s.name);
+        const [working, notes] = await Promise.all([Promise.all(names.map(busy)), Promise.all(names.map(name => hasPeerNotes(store, name)))]);
+        yield cborCodec.encode({ id: identity.id, name: identity.name, sessions, busy: names.filter((_, i) => working[i]), noted: names.filter((_, i) => notes[i]) });
     }
 
     /** @param {string} name @param {string} head */

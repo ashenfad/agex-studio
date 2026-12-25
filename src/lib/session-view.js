@@ -63,7 +63,7 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  * model can be used, `interruption` what a turn cut short means there,
  * `refuses` why files can't be added to it, or empty, `foldBudget` and `folded` what its context meter reads against,
  * `app` what its app's preview runs on, `offline` why the Hub can't be asked for anything, or empty,
- * `doing` what each delegate at work is doing, `openDelegate` shows one, and `back` leaves a delegate's.
+ * `doing` what each delegate at work is doing, `openDelegate` shows one, `titleOf` gives another session's title, and `back` leaves a delegate's.
  * The rest of what goes on beside a turn (delegates, background calls, messages waiting) both have.
  *
  * @typedef {Pick<import("./session.svelte.js").ChatSession,
@@ -71,13 +71,14 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  *   "draft" | "attached" | "attaching" | "sharedTabs" | "composerProblem" | "unsend" | "resume" | "abandon" |
  *   "files" | "appStamp" | "refreshFiles" | "importFiles" | "readFile" | "readPart" | "removeFile" |
  *   "readSchedules" | "readDefinition" | "redoHead" | "redo" |
- *   "unread" | "background" | "queued" | "withdraw" | "stopCall"
+ *   "unread" | "background" | "queued" | "notes" | "withdraw" | "stopCall"
  * > & {
  *   can: Readonly<Abilities>,
  *   jobs: readonly Pick<import("@agex-ts/world").Job, "name" | "task" | "status" | "started">[],
  *   doing?: Readonly<Record<string, string>>,
  *   openDelegate?(name: string): void,
  *   back?: { title: string, open(): void },
+ *   titleOf?(name: string): string,
  *   undo(runId: string): Promise<unknown>,
  *   view?(): ChatView,
  *   replica?: boolean,

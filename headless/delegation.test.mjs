@@ -47,7 +47,7 @@ async function fixture(respond, { store, left = 1, browser } = {}) {
     onTestFinished(close);
     return {
         store, studio, chat, model, close, left: () => left, pause(value) { paused = value; },
-        send: text => { const id = crypto.randomUUID(); return ledger.run(id, { method: "send", name: "home", args: [text] }, () => studio.hub.sendTracked("home", text, id)); },
+        send: (text, name = "home") => { const id = crypto.randomUUID(); return ledger.run(id, { method: "send", name, args: [text] }, () => studio.hub.sendTracked(name, text, id)); },
         idle: () => vi.waitFor(() => { if (studio.busy()) throw new Error("busy"); }, 5000),
         runs: () => chat.session.runs(),
         list: () => chat.delegates.list(),
@@ -281,3 +281,33 @@ it("moves a long call to the background once the owner writes, and hears how it 
     expect((await f.runs())[1].messages.at(-1).parts[0].text).toBe("It slept.");
     expect(await f.studio.idle()).toBe(true);
 }, 20000);
+
+it("leaves another session a note that starts nothing, shows it, and opens its next turn with it", async () => {
+    const store = await Store.open(new Memory());
+    for (const name of ["home", "game"]) await (await store.open(name)).close();
+    const seen = [];
+    const f = await fixture(sent => {
+        seen.push(textOf(sent));
+        if (last(sent).includes("tell the game")) return shell("ws-sessions directory && ws-sessions send game 'The score skips March'");
+        return step({ text: "Done." });
+    }, { store });
+    await f.send("tell the game");
+    await f.idle();
+    expect(JSON.stringify(await f.runs())).toContain("Queued for game's next turn.");
+    const game = f.studio.opened("game");
+    await game.checkWake();
+    expect(await game.session.runs()).toEqual([]);
+    expect((await game.activity()).notes).toMatchObject([{ from: "home", text: "The score skips March" }]);
+
+    const updates = [];
+    const leave = game.watch(update => updates.push(update));
+    await f.send("anything new?", "game");
+    await f.idle();
+    leave();
+    expect(updates.find(update => update.type === "event" && update.prompt)?.prompt).toMatch(/The score skips March[^]*\nanything new\?$/);
+    expect(seen.at(-1)).toContain("The score skips March");
+    expect((await game.activity()).notes).toEqual([]);
+    const [run] = await game.session.runs();
+    await game.undo(run.runId, async () => {});
+    expect((await game.activity()).notes).toMatchObject([{ from: "home", text: "The score skips March" }]);
+});

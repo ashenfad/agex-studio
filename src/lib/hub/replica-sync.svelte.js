@@ -46,6 +46,9 @@ export class ReplicaSync {
      *  the roster, which is saved for when there's no Hub to ask.
      *  @type {ReadonlySet<string>} */
     running = $state.raw(new Set());
+    /** The sessions another session's note waits in, as the Hub last said.
+     *  @type {ReadonlySet<string>} */
+    noted = $state.raw(new Set());
     problem = $state("");
     syncing = $state(false);
     /** What the Hub has in its trash. Empty while it can't say.
@@ -93,7 +96,8 @@ export class ReplicaSync {
 
     /** @param {Remote} remote @returns {Promise<Roster>} */
     async #ask(remote) {
-        const { busy = [], ...roster } = await remote.replicaRoster();
+        const { busy = [], noted = [], ...roster } = await remote.replicaRoster();
+        if (remote === this.#connection) this.noted = new Set(noted);
         if (remote === this.#connection && (busy.length !== this.running.size || !busy.every((name) => this.running.has(name)))) {
             this.running = new Set(busy);
         }
@@ -343,6 +347,7 @@ export class ReplicaSync {
         this.#pending = null;
         this.trash = [];
         this.running = new Set();
+        this.noted = new Set();
         this.problem = "";
         remote?.disconnect();
     }

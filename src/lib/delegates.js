@@ -14,15 +14,13 @@
  *   tool calls per turn.
  * - **A depth cap:** delegation nests two levels deep, past which
  *   `ws-sessions ask` is refused, saying to do the work itself.
- * - **`ws-studio published`:** the apps the person published (the
- *   store's `published/<slug>/<n>` tags), each a tag to start from.
  *
  * Waking a parent whose delegates answered while it was idle is its
  * session's (`ChatSession`, or the Hub's `sessions.mjs`), as are stopping
  * and undoing.
  */
 
-import { Sessions, SessionsError, commandFactory, untilSettled } from "@agex-ts/world";
+import { Sessions, SessionsError, untilSettled } from "@agex-ts/world";
 import { RunStream } from "agex-ts";
 
 /** How deep delegation nests: a delegate's delegate, and no further. */
@@ -131,64 +129,11 @@ export class CollectingSessions extends StudioSessions {
     }
 }
 
-/** @typedef {Pick<import("./store.js").SessionInfo, "name" | "title">} SessionRow */
-
-/**
- * Only an interactive session and its delegates receive these commands.
- * `sessions` lists the top-level ones, newest first.
- * @param {string} owner
- * @param {() => readonly SessionRow[] | Promise<readonly SessionRow[]>} sessions
- * @param {number} hours
- */
-export function delegationOptions(owner, sessions, hours) {
-    const usage = "usage: ws-studio published | others";
-    const catalog = commandFactory(({ ws }) => async ({ args, stdout }) => {
-        const [verb] = args;
-        if (args.length !== 1 || !verb || !["published", "others", "--help", "-h"].includes(verb)) {
-            return { exitCode: 2, stderr: usage };
-        }
-        if (verb === "published") stdout.write(`${await renderPublished(ws.store)}\n`);
-        else if (verb === "others") {
-            const other = (await sessions()).filter((row) => row.name !== owner && !row.name.includes("."));
-            if (!other.length) stdout.write("There are no other sessions.\n");
-            else {
-                stdout.write("Other sessions, newest first. Use ws-sessions ask --fork-from NAME 'task' to consult one.\n");
-                for (const row of other.slice(0, 30)) {
-                    stdout.write(`- ${row.name}: ${JSON.stringify(row.title || "(untitled)")}\n`);
-                }
-                if (other.length > 30) stdout.write(`… and ${other.length - 30} older sessions.\n`);
-            }
-        } else stdout.write(`${usage}\n`);
-        return { exitCode: 0, stderr: "" };
-    }, { description: "ws-studio published lists app tags. ws-studio others lists other sessions. Start from either with ws-sessions ask --fork-from REF 'task'." });
-    return {
-        sessionsInterface: /** @type {const} */ ("terminal"),
-        terminalCommands: { "ws-studio": catalog },
-        terminalPrimer: retentionNote(hours).trim(),
-    };
-}
-
-/**
- * The published apps as `ws-studio published` says them: newest version
- * of each, with its tag.
- *
- * @param {import("@agex-ts/world").Store} store
- */
-export async function renderPublished(store) {
-    /** @type {Map<string, { title: string, version: number, tag: string }>} */
-    const apps = new Map();
-    for (const tag of (await store.tags.list()).keys()) {
-        const m = /^published\/([^/]+)\/(\d+)$/.exec(tag);
-        if (m === null) continue;
-        const slug = /** @type {string} */ (m[1]);
-        const version = Number(m[2]);
-        if ((apps.get(slug)?.version ?? 0) >= version) continue;
-        const info = /** @type {any} */ ((await store.tags.info(tag))?.info);
-        apps.set(slug, { title: typeof info?.title === "string" ? info.title : slug, version, tag });
-    }
-    if (apps.size === 0) return "The person has published nothing yet.";
-    const lines = [...apps.values()].sort((a, b) => b.version - a.version).map((a) => `- ${a.title} (version ${a.version}): ${a.tag}`);
-    return `Published apps, each with the store tag of its latest version:\n${lines.join("\n")}`;
+/** How a session delegates, and its delegates in turn: from the terminal,
+ *  told of the retention sweep. `hours` is the `retentionHours` setting.
+ *  @param {number} hours */
+export function delegationOptions(hours) {
+    return { sessionsInterface: /** @type {const} */ ("terminal"), terminalPrimer: retentionNote(hours).trim() };
 }
 
 /** A delegate's turn ended other than completed. */

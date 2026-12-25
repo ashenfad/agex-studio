@@ -16,6 +16,7 @@ import { CollectingSessions, DELEGATE_TOOL_CALLS, WAKES, cancelRunning, delegati
 import { StudioRunner, openings, turnSoFar } from "./delegation.svelte.js";
 import { buildModel, foldBudgetOf, thinkingOf } from "./model.js";
 import { gathered, wordsOf } from "./notes.js";
+import { peerNotes, peerOptions } from "./peers.js";
 import { lastReply, lastWords, notifyTurnEnded } from "./notify.js";
 import { heardByVoice, liveCall } from "./persona-bridge.js";
 import { sayTool } from "./persona-say.js";
@@ -34,6 +35,7 @@ import { Gate, SessionBusy, turnLock, withoutTurns } from "./gate.js";
 import { PLANE, metaOf, openStore } from "./store.js";
 import { agentTools, delegateTools } from "./agent-tools.js";
 import { generateTitle, personTurns, titleDue, transcriptText } from "./titles.js";
+import { titleOf } from "./hub/title.js";
 import { errorText } from "./errors.js";
 import { VARIABLES_KEY, applyVariables, namesTaken, putLiveVariables, variablesOf } from "./variables.js";
 import { importFiles } from "./ws-paths.js";
@@ -118,12 +120,15 @@ function queuedBy(id) {
     return /^q\.([0-9a-f]+)\./.exec(id)?.[1] ?? null;
 }
 
-/** @param {ChatSession} owner */
+/** What a session's tools and its delegates' run with. */
+function delegatingOptions() {
+    return { ...toolOptionsNow(), ...delegationOptions(getSettings().retentionHours) };
+}
+
+/** What only the session's own have: the other sessions here.
+ *  @param {ChatSession} owner */
 function interactiveOptions(owner) {
-    return {
-        ...toolOptionsNow(),
-        ...delegationOptions(owner.name, () => owner.studio.sessions ?? [], getSettings().retentionHours),
-    };
+    return { ...delegatingOptions(), ...peerOptions(() => owner.studio.sessions ?? []) };
 }
 
 /**
@@ -142,7 +147,7 @@ function runnerHost(owner) {
         agent: (opts) => owner.delegateAgent(opts),
         tools: delegateTools,
         observe: (name) => owner.studio.opened(name),
-        toolOptions: () => interactiveOptions(owner),
+        toolOptions: delegatingOptions,
         // a delegate's run keeps the browser extension's port up, as a turn does
         hold: () => browserExtension.hold(),
         allowance: owner.allowance,
@@ -204,6 +209,8 @@ export class ChatSession {
      *  tool result: queued here while a turn runs, or in another tab.
      *  @type {{ id: string, text: string }[]} */
     queued = $state([]);
+    /** Notes other sessions left for its next turn. @type {import("./peers.js").PeerNote[]} */
+    notes = $state([]);
     /** Counts the changes made to `queued` here: a read of the inbox
      *  that began before one is older than it. */
     #queuedChanged = 0;
@@ -506,6 +513,7 @@ export class ChatSession {
                 this.jobs = [];
                 this.unread = [];
                 this.background = [];
+                this.notes = [];
                 break;
             }
             try {
@@ -531,6 +539,7 @@ export class ChatSession {
                     }
                 }
                 this.unread = unreadOf(jobs, pending, rows);
+                this.notes = peerNotes(pending);
                 this.background = rows
                     .filter((row) => row.detached && row.state === "running" && row.child === null)
                     .map((row) => ({ id: row.id, tool: row.tool, summary: row.summary, started: row.started }));
@@ -550,12 +559,25 @@ export class ChatSession {
         this.#pollEvery = every;
     }
 
-    /** Notes reached the model: a woken turn's first are its opening.
+    /** What the person calls session `name`. @param {string} name */
+    titleOf(name) {
+        return titleOf((this.studio.sessions ?? []).find((s) => s.name === name) ?? { name });
+    }
+
+    /** Notes reached the model: a woken turn's first are its
+     *  opening, and what another session left opens the person's.
      *  @param {readonly import("@agex-ts/world").Note[]} notes */
     #delivered(notes) {
-        if (!this.#awaitingOpening || this.inbox === null) return;
-        this.#awaitingOpening = false;
-        this.opened(this.inbox.render(notes));
+        const read = new Set(notes.map(({ id }) => id));
+        this.notes = this.notes.filter(({ id }) => !read.has(id));
+        if (this.inbox === null) return;
+        if (this.#awaitingOpening) {
+            this.#awaitingOpening = false;
+            this.opened(this.inbox.render(notes));
+        } else if (this.busy && peerNotes(notes).length > 0) {
+            // only ever ahead of the person's message, as the record keeps them
+            this.opened(`${this.inbox.render(notes)}\n${this.prompt}`);
+        }
     }
 
     /** The turn running opened with `text` (a woken turn's, delivered
@@ -769,6 +791,7 @@ export class ChatSession {
             primer: opts.scheduled
                 ? "You are running an unattended check. Use the workspace and report findings in your reply. You have no interactive browser, app preview, approval tools, or further delegation. File changes stay on your branch. Database and network writes are live."
                 : primer(s, {
+                    delegate: opts.delegate,
                     heard: heardByVoice(this.runs),
                     voice: !opts.delegate && this.#onCall() ? liveCall.name || "the voice" : null,
                     schedules: !opts.delegate && this.#clock !== null,

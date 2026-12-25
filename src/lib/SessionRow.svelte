@@ -17,13 +17,14 @@
      *   doing?: string,
      *   done?: number | null,
      *   deleting?: boolean,
+     *   noted?: boolean,
      *   onOpen?: () => void,
      *   onRename?: (title: string) => void,
      *   badges?: import('svelte').Snippet,
      *   tools?: import('svelte').Snippet,
      *   children?: import('svelte').Snippet,
      * }} */
-    let { title, updatedAt, current = false, status = null, doing, done, deleting = false, onOpen, onRename, badges, tools, children } = $props()
+    let { title, updatedAt, current = false, status = null, doing, done, deleting = false, noted = false, onOpen, onRename, badges, tools, children } = $props()
 
     let renaming = $state(false)
     let draft = $state('')
@@ -68,6 +69,7 @@
             {:else}
                 <span class="row static">{@render name()}</span>
             {/if}
+            {#if noted}<span class="noted" role="img" aria-label="Note waiting" title="A note from another session is waiting">✉</span>{/if}
             {@render badges?.()}
             {#if doing}
                 {#if done === undefined}
@@ -92,6 +94,10 @@
     }
     li.current {
         background: var(--surface-hover);
+    }
+    .noted {
+        color: var(--accent);
+        padding: 0 0.3rem;
     }
     /* A row: its title, its badges, and its tools over the end of it. */
     .line {
