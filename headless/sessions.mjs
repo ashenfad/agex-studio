@@ -75,6 +75,7 @@ import { Delegates, codeTasks } from "./delegation.mjs";
  *   allowedSites?: readonly string[],
  *   apps?: import("./apps/databases.mjs").HubDatabases,
  *   appAgent?: import("./apps/agent.mjs").HubAppAgent,
+ *   live?: import("./apps/live.mjs").LivePreviews,
  *   approvals?: import("./approvals.mjs").SiteApprovals,
  *   background?: Background,
  *   trash?: import("./trash.mjs").Trash,
@@ -260,6 +261,9 @@ class Chat {
     }
 
     get busy() { return !!this.#active; }
+
+    /** Whether the owner started the turn under way. */
+    get attended() { return !!this.#active?.requestId && !this.#active.woken; }
 
     // Take the turn's place, so none starts meanwhile.
     /** @template T @param {() => Promise<T>} work @returns {Promise<T>} */
@@ -649,7 +653,7 @@ class Chat {
 }
 
 /** @param {SessionsOptions} options */
-export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, approvals, background, trash, calls: voice }) {
+export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, live, approvals, background, trash, calls: voice }) {
     if (typeof Session.prototype.recover !== "function") throw new Error("Session recovery requires agex-ts 0.15.2 or newer");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
@@ -693,18 +697,21 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             await readVariables();
             const sites = () => [...allowedSites, ...approvals.sites(name)];
             // What an app under test reaches, as in its preview.
-            /** @param {Workspace} ws @returns {import("./browser/test-app.mjs").Reach} */
-            const reach = ws => ({
+            // The preview itself is for turns the owner started, who may be using it.
+            /** @param {Workspace} ws @param {boolean} own whether it's the session's, not a delegate's
+             *  @returns {import("./browser/test-app.mjs").Reach} */
+            const reach = (ws, own) => ({
                 database: options => apps.testCopy(name, options),
                 task: (call, options) => appAgent.task(name, call, { ...options, prompt: false }),
                 model: (call, options) => appAgent.model(name, call, { ...options, prompt: false }),
                 variables: () => variables,
+                ...(own && live && { live: (actions, options) => live.act(ws, actions, options), attended: () => chats.get(name)?.attended ?? false }),
             });
             // A delegate tests its own app and browses in tabs of its own,
             // on the sites its session may see. It can't ask the owner.
             /** @param {Workspace} ws @param {typeof approvals} [asks] @returns {import("@agex-ts/world").Tool[]} */
             const toolsFor = (ws, asks) => [
-                ...(browser ? [...browser.tools({ ws, allowedSites: sites, reach: reach(ws), asks, tabs }), approvals.tool(ws.session)] : []),
+                ...(browser ? [...browser.tools({ ws, allowedSites: sites, reach: reach(ws, !!asks), asks, tabs }), approvals.tool(ws.session)] : []),
                 ...hubTools({ name: ws.session, delegate: !asks, setVariables }),
             ];
             const tools = toolsFor(ws, approvals);

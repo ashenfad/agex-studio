@@ -16,18 +16,18 @@ import {
     startTask,
     _attachBridges,
     _enforceTotalCap,
+    addPreview,
     bootFailure,
     callStarted,
     callsLost,
     capResults,
     executeActions,
+    liveFrame,
     resolveViewport,
     runLiveApp,
     runTestApp,
-    setLiveSettled,
     settleFirstLoad,
     waitForIdle,
-    whenLiveSettled,
 } from "./app-control.js";
 import { APPS_ORIGIN } from "./apps-origin.js";
 import { hasLoaded, pageGone, pageLoaded, pageUp, sendControl, waitForLoad } from "./send-control.js";
@@ -752,29 +752,41 @@ describe("a live preview that was still loading", () => {
     });
 });
 
-describe("a live test after a write", () => {
-    it("waits for the preview to go on with the files, at once with no preview, and not past its cap", async () => {
-        await whenLiveSettled();
-        /** @type {() => void} */
-        let rebuilt = () => {};
-        setLiveSettled(() => new Promise((r) => (rebuilt = () => r(undefined))));
-        let done = false;
-        const p = whenLiveSettled().then(() => (done = true));
+describe("a live test's preview", () => {
+    const frame = /** @type {any} */ ({});
+    /** @param {Partial<import("./app-control.js").LivePreview>} [given] */
+    const preview = (given) => addPreview({ name: () => "a", shown: () => "a", iframe: () => frame, settled: async () => {}, ...given });
+
+    it("is its own session's, once that shows its app, and none after it goes", async () => {
+        const gone = [preview(), preview({ name: () => "b", shown: () => "a" })];
+        expect(await liveFrame("a")).toBe(frame);
+        expect(await liveFrame("b")).toBe(null);
+        expect(await liveFrame("c")).toBe(null);
+        for (const go of gone) go();
+        expect(await liveFrame("a")).toBe(null);
+    });
+
+    it("is waited for to go on with the files just written, but not past its cap", async () => {
+        const rebuilt = Promise.withResolvers();
+        const done = vi.fn();
+        let gone = preview({ settled: () => rebuilt.promise });
+        const found = liveFrame("a").then(done);
         await Promise.resolve();
-        expect(done).toBe(false);
-        rebuilt();
-        await p;
-        expect(done).toBe(true);
+        expect(done).not.toHaveBeenCalled();
+        rebuilt.resolve(undefined);
+        await found;
+        expect(done).toHaveBeenCalledWith(frame);
+        gone();
 
         vi.useFakeTimers();
+        gone = preview({ settled: () => new Promise(() => {}) });
         try {
-            setLiveSettled(() => new Promise(() => {}));
-            const capped = whenLiveSettled(15_000);
+            const capped = liveFrame("a", 15_000);
             await vi.advanceTimersByTimeAsync(15_000);
-            await capped;
+            expect(await capped).toBe(frame);
         } finally {
             vi.useRealTimers();
-            setLiveSettled(null);
+            gone();
         }
     });
 });

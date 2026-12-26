@@ -16,6 +16,7 @@
     import { appAgent } from './app-tasks.svelte.js'
     import { isDriveImportAvailable } from './drive-import.js'
     import FilesPanel from './FilesPanel.svelte'
+    import { layout } from './layout.svelte.js'
     import SchedulesPanel from './SchedulesPanel.svelte'
     import { ChatSession } from './session.svelte.js'
 
@@ -128,7 +129,7 @@
             {/if}
         {/if}
     </div>
-    <div class="panel" hidden={tab !== 'app'}>
+    <div class="panel" class:laid-out={layout.previewUses > 0} hidden={tab !== 'app'}>
         <AppPreview bind:this={preview} bind:loading bind:empty bind:asking {session} />
     </div>
     {#if tab === 'files'}
@@ -150,6 +151,7 @@
         height: 100%;
         min-height: 0;
         background: var(--bg);
+        position: relative;
     }
     .bar {
         display: flex;
@@ -242,6 +244,13 @@
     .panel {
         flex: 1;
         min-height: 0;
+    }
+    /* out of sight behind another tab, at the size it would have */
+    .panel.laid-out[hidden] {
+        display: block;
+        position: absolute;
+        inset: 2.4rem 0 0;
+        visibility: hidden;
     }
     .add .glyph {
         display: none;

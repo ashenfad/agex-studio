@@ -8,42 +8,15 @@
  */
 
 import { readApp } from "./app-files.js";
-import { getLiveIframe, runLiveApp, whenLiveSettled } from "./app-control.js";
 import { appDbs } from "./app-db-clients.js";
 import { NEEDS_PATH, parseNeeds } from "./app-needs.js";
 import { read as readAppStorage } from "./app-storage.js";
 import { appAgent } from "./app-tasks.svelte.js";
-import { resultOf, testApp } from "./test-app-run.js";
-import { testAppSpec } from "./test-app-spec.js";
+import { actOnPreview } from "./live-app.js";
+import { HIDDEN_NOTE, watchHidden } from "./page-hidden.js";
+import { testApp } from "./test-app-run.js";
+import { NO_STAND_INS, testAppSpec } from "./test-app-spec.js";
 import { liveVariables } from "./variables.js";
-
-/** The line a result gets when the studio's page was hidden during the call. */
-export const HIDDEN_NOTE = "Note: the studio's tab was in the background during this test: animation frames were paused and timers slowed, so timing-based results may be wrong. Keep the studio window at least partly visible while testing.";
-
-/**
- * Watch whether `doc` (the studio's page, which every app frame in it
- * follows) is hidden at any point until the function returned is
- * called, which stops watching and says whether it was. A hidden page
- * gets no animation frames, and its timers are slowed to about one a
- * second, so a test's timing then means little.
- *
- * @param {Document | undefined} [doc]
- * @returns {() => boolean}
- */
-export function watchHidden(doc = globalThis.document) {
-    if (doc === undefined) return () => false;
-    let hidden = false;
-    const look = () => {
-        if (doc.visibilityState === "hidden") hidden = true;
-    };
-    look();
-    doc.addEventListener("visibilitychange", look);
-    return () => {
-        look();
-        doc.removeEventListener("visibilitychange", look);
-        return hidden;
-    };
-}
 
 /**
  * The tool, over `session`: a chat session, or a delegate's workspace
@@ -83,18 +56,12 @@ async function runTest(session, args, signal = null) {
     if (ws === null) return { text: "the session isn't open", images: [], isError: true };
     if (args.live === true) {
         if (Array.isArray(args.standIns) && args.standIns.length > 0) {
-            return { text: "standIns are for a hidden test: live acts on the preview the person is looking at, with its real services; test without live", images: [], isError: true };
+            return { text: NO_STAND_INS, images: [], isError: true };
         }
         if (session.delegate) {
             return { text: "live: true acts on the preview the person is looking at, which shows the session that asked you, not your app: test without live", images: [], isError: true };
         }
-        return resultOf(async () => {
-            // files just written: the preview rebuilds from them first
-            await whenLiveSettled();
-            const iframe = getLiveIframe();
-            if (iframe === null) throw new Error("the preview isn't open: the person has to show it for live: true; test without live instead");
-            return runLiveApp({ iframe, actions: Array.isArray(args.actions) ? args.actions : [], signal });
-        }, signal);
+        return actOnPreview(session.name, Array.isArray(args.actions) ? args.actions : [], signal);
     }
     const app = await readApp(ws);
     /** Who the app is, for asking: in a hidden test, nobody is asked. */

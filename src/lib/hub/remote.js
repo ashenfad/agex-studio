@@ -356,17 +356,22 @@ export class RemoteHub extends Asking {
      * closes with the connection.
      * @param {string} name @param {string} [databaseId] @returns {Promise<MessagePort>}
      */
-    appPort(name, databaseId = "") { return this.#open("appPort", name, databaseId); }
+    appPort(name, databaseId = "") { return this.#open("appPort", name, [databaseId]); }
 
-    /** @param {string} method @param {string} name @param {string} arg */
-    async #open(method, name, arg) {
+    /** A port that stays open while this device shows session `name`'s app.
+     * What the agent does in it comes over it (`live-port.js`).
+     * @param {string} name @returns {Promise<MessagePort>} */
+    livePort(name) { return this.#open("livePort", name, []); }
+
+    /** @param {string} method @param {string} name @param {string[]} args */
+    async #open(method, name, args) {
         const id = crypto.randomUUID();
         const channels = this.#channels;
         if (!this.#peer || !channels) throw new Error("Hub disconnected");
         // Before the reply, which the Hub's first message may follow at once.
         const port = channels.open(id);
         try {
-            await this.ask(method, name, [arg], undefined, id);
+            await this.ask(method, name, args, undefined, id);
             return port;
         } catch (error) {
             channels.drop(id);
@@ -389,10 +394,10 @@ export class RemoteHub extends Asking {
     /** A port that stays open while this device is on a call about session
      * `name` with `voice`. What the agent asks of the call comes over it.
      * @param {string} name @param {string} voice @returns {Promise<MessagePort>} */
-    callPort(name, voice) { return this.#open("callPort", name, voice); }
+    callPort(name, voice) { return this.#open("callPort", name, [voice]); }
 
     /** A port to see and use the Hub's own browser over. `device` names this
      * page, which keeps the tabs it took over if the connection drops.
      * @param {string} device @returns {Promise<MessagePort>} */
-    browserPort(device) { return this.#open("browserPort", "", device); }
+    browserPort(device) { return this.#open("browserPort", "", [device]); }
 }
