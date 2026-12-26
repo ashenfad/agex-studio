@@ -1,9 +1,11 @@
 /**
  * What a session's agent can do with the other sessions here, in this
  * browser and on a Hub: find them (`ws-sessions directory`) and leave one
- * a note (`ws-sessions send`). A note starts nothing: it waits in the
- * other session's inbox and opens its next turn, so the person is shown
- * what waits.
+ * a note (`ws-sessions send`). A turn running there reads it with its next
+ * tool result. Otherwise it starts one, drawing on that session's allowance
+ * (`allowance.js`), which is what stops two agents waking each other
+ * without end. One that may not start a turn, or was sent with `--no-wake`,
+ * waits to open the next, and the person is shown what waits.
  *
  * Only a session the person made has these. Its delegates and schedules
  * don't.
@@ -29,21 +31,29 @@ export function senderOf(label) {
  * command runs.
  *
  * @param {() => readonly SessionRow[] | Promise<readonly SessionRow[]>} sessions
- * @returns {Required<Pick<import("@agex-ts/world").ToolOptions, "sessionDirectory" | "sendTo">>}
+ * @param {import("@agex-ts/world").WakePeer} wakePeer
+ * @returns {Required<Pick<import("@agex-ts/world").ToolOptions, "sessionDirectory" | "sendTo" | "wakePeer">>}
  */
-export function peerOptions(sessions) {
+export function peerOptions(sessions, wakePeer) {
     const made = async () => (await sessions()).filter(({ name }) => !name.includes("."));
     return {
         sessionDirectory: async () => (await made()).map(({ name, title }) => ({ session: name, title: title || null })),
         sendTo: async () => (await made()).map(({ name }) => name),
+        wakePeer,
     };
+}
+
+/** Whether another session left `note` to start a turn (no `--no-wake`).
+ *  @param {import("@agex-ts/world").Note} note */
+export function wakesFromPeer({ label, passive }) {
+    return !passive && senderOf(label) !== null;
 }
 
 /** The notes other sessions left among `pending`, oldest first.
  *  @param {readonly import("@agex-ts/world").Note[]} pending @returns {PeerNote[]} */
 export function peerNotes(pending) {
-    return pending.flatMap(({ id, label, text, passive }) => {
-        const from = passive ? senderOf(label) : null;
+    return pending.flatMap(({ id, label, text }) => {
+        const from = senderOf(label);
         return from === null ? [] : [{ id, from, text }];
     });
 }

@@ -5,7 +5,7 @@ import { AGEX_GUIDE, Agent, RunStream, ScriptedProvider, Session, readRuns } fro
 import { DelegateAnswers } from "../src/lib/delegate-answers.js";
 import { DELEGATE_TOOL_CALLS, WAKES, delegationOptions } from "../src/lib/delegates.js";
 import { sessionSummary } from "../src/lib/hub/contract.js";
-import { peerNotes, peerOptions } from "../src/lib/peers.js";
+import { peerNotes, peerOptions, wakesFromPeer } from "../src/lib/peers.js";
 import { asOne, wordsOf } from "../src/lib/notes.js";
 import { appendPart } from "../src/lib/live-parts.js";
 import { heardByVoice } from "../src/lib/persona-bridge.js";
@@ -31,7 +31,8 @@ import { Delegates, codeTasks } from "./delegation.mjs";
 /** @typedef {import("../src/lib/hub/contract.js").SendResult} SendResult */
 /** @typedef {import("../src/lib/hub/contract.js").Observation} Observation */
 /** @typedef {import("../src/lib/persona-call.svelte.js").CallRecord} CallRecord */
-/** What starts a turn nobody sent. @typedef {"schedule" | "answer"} Woken */
+/** What starts a turn nobody sent, a "peer" being another session.
+ * @typedef {"schedule" | "peer" | "answer"} Woken */
 /** The inbox's word on what waits to open a turn.
  * @typedef {Extract<import("@agex-ts/world").WakeDecision, { kind: "message" | "woken" }>} Waiting */
 /** The run a turn had begun, as it stood, and the notes it had read.
@@ -122,7 +123,7 @@ class Chat {
     #blocked = false;
     #closing = false;
 
-    /** @type {Promise<unknown> | null | undefined} */
+    /** @type {Promise<SendResult | undefined> | null | undefined} */
     #checking;
     #generation = 0;
     #wake;
@@ -140,8 +141,8 @@ class Chat {
     /** Whether messages left waiting may start a turn: not ones a
      *  restart found, which go with the owner's next message. */
     #heard = false;
-    /** No owner has spoken since a schedule woke it, so what its
-     *  delegates' answers start is background work too. */
+    /** No owner has spoken since a schedule or another session woke it, so
+     *  what its delegates' answers start is background work too. */
     #unattended = false;
     /** What the last undo took away, while nothing has followed it.
      *  @type {{ from: string, at: string } | null} */
@@ -208,7 +209,7 @@ class Chat {
         if (!turn.runId) {
             this.ledger.bindRun(turn.requestId, snapshot.runId);
             turn.runId = snapshot.runId;
-            if (turn.woken === "schedule") this.#unattended = true;
+            if (turn.woken === "schedule" || turn.woken === "peer") this.#unattended = true;
             else if (!turn.woken) this.#spoke({ resumed: turn.resumeId !== undefined });
             turn.admitted.resolve({ type: "started", runId: snapshot.runId });
         }
@@ -435,17 +436,21 @@ class Chat {
         if (ready) this.#waiting = false;
         const decision = await this.#wake.next(this.session.inbox);
         if (decision.kind !== "woken" && decision.kind !== "message") return;
+        const asking = decision.notes.filter(note => note.kind !== "principal" && !note.passive);
         // A message a restart found starts nothing, and holds up nothing.
         const why = decision.kind === "message" && this.#mayStart("message") ? "message"
-            : decision.notes.some(isScheduled) && this.#mayStart("schedule") ? "schedule" : "answer";
-        if (!this.#mayStart(why) || why === "answer" && !decision.notes.some(note => note.kind !== "principal" && !isScheduled(note))) return;
+            : asking.some(isScheduled) && this.#mayStart("schedule") ? "schedule"
+            : asking.some(wakesFromPeer) && this.#mayStart("peer") ? "peer" : "answer";
+        if (!this.#mayStart(why) || why === "answer" && !asking.some(note => !isScheduled(note) && !wakesFromPeer(note))) return;
         if (!ready) {
             if (!this.#waiting) console.warn(`${name}: notes are waiting. The selected model is unavailable.`);
             this.#waiting = true;
             return;
         }
         if (generation !== this.#generation || this.#closing || this.#blocked) return;
-        if ((await this.session.runs()).at(-1)?.status === "interrupted") return;
+        const last = (await this.session.runs()).at(-1)?.status;
+        // One the owner stopped is theirs to go on with, after a restart too.
+        if (last === "interrupted" || why === "peer" && last === "cancelled") return;
         if (generation !== this.#generation || this.#closing || this.#blocked || !this.#mayStart(why)) return;
         const id = "wake-" + crypto.randomUUID();
         return this.ledger.run(id, { method: "wake", name, args: decision.notes.map(n => n.id) }, () => {
@@ -454,15 +459,16 @@ class Chat {
         });
     }
 
-    /** Whether a turn nobody sent may start now. Schedules draw on the
-     *  session's allowance, and stop while background work is paused. The
-     *  answers to what an owner's turn asked have their own few.
+    /** Whether a turn nobody sent may start now. Schedules and other
+     *  sessions draw on the session's allowance, and stop while background
+     *  work is paused. The answers to what an owner's turn asked have their
+     *  own few.
      *  @param {Woken | "message"} why */
     #mayStart(why) {
         if (why === "message") return this.#heard;
         const { allowance, paused } = this.#background;
         if (why === "answer" && !this.#unattended) return this.#answerWakes > 0;
-        return (why === "schedule" || this.#unattended) && !paused() && allowance(this.ws.session).status().left > 0;
+        return (why !== "answer" || this.#unattended) && !paused() && allowance(this.ws.session).status().left > 0;
     }
 
     /** @param {Woken} why */
@@ -470,6 +476,17 @@ class Chat {
         if (!this.#mayStart(why)) return false;
         if (why === "answer" && !this.#unattended) return --this.#answerWakes >= 0;
         return this.#background.allowance(this.ws.session).take();
+    }
+
+    /** Another session left a note here to start a turn: what comes of it.
+     *  @returns {Promise<import("@agex-ts/world").PeerWake>} */
+    async wakeForPeer() {
+        if (this.#active) return "running";
+        // A check under way may have read the inbox before the note landed.
+        await this.#checking?.catch(() => {});
+        const started = await this.checkWake();
+        if (started?.type === "started") return "waking";
+        return this.#active ? "running" : "waiting";
     }
 
     /** @param {string} requestId @param {string} prompt @param {string} [resumeId] @returns {SendResult | Promise<SendResult>} */
@@ -536,8 +553,8 @@ class Chat {
      *  schedule's work is the clock's. */
     async working() { return this.delegates.busy || (await this.#backgroundCalls()).length > 0; }
 
-    /** `woken`: what starts it when nobody sent it, a "schedule" or an
-     *  "answer". It opens with the notes, told once they're delivered.
+    /** `woken`: what starts it when nobody sent it. It opens with the
+     *  notes, told once they're delivered.
      *  `waiting` is the inbox's word on messages to open with.
      *  @param {{ requestId: string, prompt: string, resumeId?: string, woken?: Woken | null, waiting?: Waiting | null }} start
      *  @returns {SendResult | Promise<SendResult>} */
@@ -564,7 +581,9 @@ class Chat {
             if (!live) return;
             if (woken && !live.prompt) live.prompt = turn.opening = this.session.inbox.render(notes);
             // What another session left opens the owner's turn, ahead of the message.
-            else if (peerNotes(notes).length > 0) live.prompt = turn.opening = `${this.session.inbox.render(notes)}\n${live.prompt}`;
+            // Read later in the turn, it shows where it came (`Delivered`).
+            else if (peerNotes(notes).length > 0 && live.events.every(({ kind }) => kind === "RunStarted"))
+                live.prompt = turn.opening = `${this.session.inbox.render(notes)}\n${live.prompt}`;
         });
         try {
             const runs = await this.session.runs();
@@ -746,7 +765,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
                 inbox, tools, media, sessions: delegates.helper,
                 // Once the owner writes, a long call runs on in the background,
                 // and its end, a note, wakes the session as an answer does.
-                toolOptions: { ...toolOptions, ...peerOptions(() => hub.listSessions()), detach: true, wakes: true },
+                toolOptions: { ...toolOptions, ...peerOptions(() => hub.listSessions(), async name => (await open(name)).wakeForPeer()), detach: true, wakes: true },
                 checkpoint: snapshot => chat.checkpoint(snapshot),
             };
             const agentFor = (/** @type {Model} */ model) => new Agent({ model, settings: { maxTokens: 16000 }, primer: primer({ voice: voice?.voice(name) ?? null }), compaction });

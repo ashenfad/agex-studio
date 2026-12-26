@@ -1,17 +1,18 @@
 <script>
     /**
      * A note another session's agent left for this one: who from and its
-     * first line, opening to the whole. One the agent hasn't read says so.
+     * first line, opening to the whole. One the agent hasn't read says so,
+     * in `waiting`.
      */
-    /** @type {{ from: string, text: string, waiting?: boolean }} */
-    let { from, text, waiting = false } = $props()
+    /** @type {{ from: string, text: string, waiting?: string }} */
+    let { from, text, waiting = '' } = $props()
 </script>
 
-<details class="peer" class:waiting>
+<details class="peer" class:waiting={!!waiting}>
     <summary>
         <span class="from">✉ {from}</span>
         <span class="first">{text.trim().split('\n')[0]}</span>
-        {#if waiting}<span class="when">Goes with your next message</span>{/if}
+        {#if waiting}<span class="when">{waiting}</span>{/if}
     </summary>
     <div class="text">{text}</div>
 </details>

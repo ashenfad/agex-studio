@@ -16,7 +16,7 @@ import { CollectingSessions, DELEGATE_TOOL_CALLS, WAKES, cancelRunning, delegati
 import { StudioRunner, openings, turnSoFar } from "./delegation.svelte.js";
 import { buildModel, foldBudgetOf, thinkingOf } from "./model.js";
 import { gathered, wordsOf } from "./notes.js";
-import { peerNotes, peerOptions } from "./peers.js";
+import { peerNotes, peerOptions, wakesFromPeer } from "./peers.js";
 import { lastReply, lastWords, notifyTurnEnded } from "./notify.js";
 import { heardByVoice, liveCall } from "./persona-bridge.js";
 import { sayTool } from "./persona-say.js";
@@ -128,7 +128,7 @@ function delegatingOptions() {
 /** What only the session's own have: the other sessions here.
  *  @param {ChatSession} owner */
 function interactiveOptions(owner) {
-    return { ...delegatingOptions(), ...peerOptions(() => owner.studio.sessions ?? []) };
+    return { ...delegatingOptions(), ...peerOptions(() => owner.studio.sessions ?? [], async (name) => await owner.studio.wakePeer?.(name) ?? "waiting") };
 }
 
 /**
@@ -300,6 +300,9 @@ export class ChatSession {
     #clock = null;
     /** Scheduled notes and delegates share the same wake budget. */
     #wake = new Wake(WAKES);
+    /** Nothing has run here since it opened, nor has the person written.
+     *  Only another session's note starts a turn then. */
+    #asleep = true;
     /** Stops the loop that watches the inbox. @type {AbortController | null} */
     #watching = null;
     /** The last look found another tab's turn running on the session. */
@@ -350,7 +353,7 @@ export class ChatSession {
 
     /** The studio the session is open in: what the person is looking at,
      *  the sessions open beside it, and whether this one is being deleted.
-     *  @type {Pick<import("./studio.svelte.js").Studio, "current" | "opened"> & Partial<Pick<import("./studio.svelte.js").Studio, "away" | "beingDeleted" | "sessions">>} */
+     *  @type {Pick<import("./studio.svelte.js").Studio, "current" | "opened"> & Partial<Pick<import("./studio.svelte.js").Studio, "away" | "beingDeleted" | "wakePeer" | "sessions">>} */
     studio;
 
     /** What its schedules' delegates start out of. */
@@ -574,8 +577,9 @@ export class ChatSession {
         if (this.#awaitingOpening) {
             this.#awaitingOpening = false;
             this.opened(this.inbox.render(notes));
-        } else if (this.busy && peerNotes(notes).length > 0) {
-            // only ever ahead of the person's message, as the record keeps them
+        } else if (this.busy && this.live.length === 0 && peerNotes(notes).length > 0) {
+            // ahead of the person's message, as the record keeps them. Ones
+            // read later in the turn show where they came (`Delivered`)
             this.opened(`${this.inbox.render(notes)}\n${this.prompt}`);
         }
     }
@@ -883,6 +887,7 @@ export class ChatSession {
         if (this.ws === null) throw new NotSent(new Error("the session isn't open"));
         if (this.#leaving()) throw new NotSent(new Error("the session is being deleted"));
         // the person spoke (a note mid-turn too): answers may wake the session again
+        this.#asleep = false;
         this.#wake.heard();
         this.allowance.heard();
         this.#nudge();
@@ -1083,6 +1088,7 @@ export class ChatSession {
         void this.syncJobs();
         // the browser extension's port kept up, and the studio's tab kept, while it runs
         const letGo = browserExtension.hold();
+        this.#asleep = false;
         this.#tell({ type: "started", prompt });
         const run = (async () => {
             try {
@@ -1418,6 +1424,34 @@ export class ChatSession {
         for (const done of [...this.#nudges]) done();
     }
 
+    /** The last turn, in whichever tab, was stopped or cut short: it is
+     *  the person's to go on with, so no other session's note starts one. */
+    get #stopped() {
+        const last = this.runs.at(-1)?.status;
+        return last === "cancelled" || last === "interrupted";
+    }
+
+    /**
+     * Another session left a note here to start a turn: what comes of it.
+     * The inbox's watcher starts the turn (`#maybeWake`).
+     * @returns {Promise<import("@agex-ts/world").PeerWake>}
+     */
+    async wakeForPeer() {
+        if (this.busy) return "running";
+        // the last turn may be another tab's
+        await this.edit(() => this.#followBranch());
+        if (this.busy) return "waking";
+        if (this.#watching === null || this.#leaving() || !isConfigured(getSettings())) return "waiting";
+        if (this.#stopped) return "waiting";
+        if (this.#asleep) {
+            this.#asleep = false;
+            this.#wake.heard();
+        }
+        if (!this.#wake.on || this.#wake.left === 0 || this.allowance.status().left === 0) return "waiting";
+        this.#nudge();
+        return "waking";
+    }
+
     /**
      * Whether the inbox started a turn while idle. Answers and schedule
      * notes share the wake budget. Failed wakes retry with backoff, a
@@ -1444,7 +1478,18 @@ export class ChatSession {
         const release = both(turnHeld, taken);
         /** @type {import("@agex-ts/world").WakeDecision} */
         let decision;
+        // turns only other sessions ask for draw on the allowance too
+        /** @param {readonly import("@agex-ts/world").Note[]} notes */
+        const onlyPeers = (notes) => {
+            const asking = notes.filter((note) => !note.passive);
+            return asking.length > 0 && asking.every(wakesFromPeer);
+        };
         try {
+            // read only when it matters: other tabs wait on the lock held here
+            if (this.allowance.status().left === 0 && onlyPeers(await inbox.pending())) {
+                release();
+                return false;
+            }
             decision = await this.#wake.next(inbox);
         } catch (e) {
             release();
@@ -1465,6 +1510,14 @@ export class ChatSession {
             release();
             return false;
         }
+        const fromPeer = decision.kind === "woken" && onlyPeers(decision.notes);
+        if (fromPeer && this.#stopped) {
+            // another tab stopped it since: wait here too, as after a stop here
+            this.#asleep = true;
+            await this.#wake.ended("cancelled");
+            release();
+            return false;
+        }
         /** @type {import("agex-ts").Session} */
         let session;
         try {
@@ -1473,6 +1526,7 @@ export class ChatSession {
             release();
             throw error;
         }
+        if (fromPeer) this.allowance.take();
         const startedAt = ws.head;
         if (decision.kind === "message") {
             // the person's words (from another tab, whose turn ended first) open
@@ -1547,6 +1601,7 @@ export class ChatSession {
             await this.reload();
             // what follows is the person's: they're editing the conversation,
             // and the answers given back wait for their next message
+            this.#asleep = false;
             await this.#wake.ended("cancelled");
             return ws.head;
         };

@@ -315,6 +315,42 @@ describe("a sync of a session another tab runs a turn on", () => {
     });
 });
 
+describe("another session's note", () => {
+    it("wakes no tab once the person stopped the session in another, until they write", async () => {
+        const kv = new Memory();
+        const a = await (await tab(kv)).open("s1");
+        const there = await tab(kv);
+        const b = await there.open("s1");
+        const inbox = there.store.inbox("s1");
+        const leave = () => inbox.put("The app is down", { kind: "event", label: "session other" });
+        respond = () => step({ text: "Done." });
+        await a.say("hello");
+        const asked = later();
+        respond = () => {
+            asked.settle();
+            return new Promise(() => {});
+        };
+        const turn = b.say("hang");
+        await asked.promise;
+        b.cancel();
+        await turn;
+        respond = () => step({ text: "Looked." });
+        await leave();
+        expect(await a.wakeForPeer()).toBe("waiting");
+        await new Promise((r) => setTimeout(r, 1500));
+        expect(a.runs).toHaveLength(2);
+        expect(a.runs.at(-1)?.status).toBe("cancelled");
+        expect(b.runs).toHaveLength(2);
+
+        await b.say("go on");
+        await until(() => !a.busy && !b.busy);
+        await leave();
+        expect(["waking", "running"]).toContain(await a.wakeForPeer());
+        await until(async () => (await inbox.pending()).length === 0 && !a.busy && !b.busy);
+        inbox.close();
+    }, 20000);
+});
+
 describe("a session's schedule clock", () => {
     beforeEach(() => {
         // Advance the browser tick without advancing storage leases or inbox waits.

@@ -282,18 +282,18 @@ it("moves a long call to the background once the owner writes, and hears how it 
     expect(await f.studio.idle()).toBe(true);
 }, 20000);
 
-it("leaves another session a note that starts nothing, shows it, and opens its next turn with it", async () => {
+it("leaves another session a note that starts nothing with --no-wake, shows it, and opens its next turn with it", async () => {
     const store = await Store.open(new Memory());
     for (const name of ["home", "game"]) await (await store.open(name)).close();
     const seen = [];
     const f = await fixture(sent => {
         seen.push(textOf(sent));
-        if (last(sent).includes("tell the game")) return shell("ws-sessions directory && ws-sessions send game 'The score skips March'");
+        if (last(sent).includes("tell the game")) return shell("ws-sessions directory && ws-sessions send --no-wake game 'The score skips March'");
         return step({ text: "Done." });
     }, { store });
     await f.send("tell the game");
     await f.idle();
-    expect(JSON.stringify(await f.runs())).toContain("Queued for game's next turn.");
+    expect(JSON.stringify(await f.runs())).toContain("Queued for game's current or next turn.");
     const game = f.studio.opened("game");
     await game.checkWake();
     expect(await game.session.runs()).toEqual([]);
@@ -310,4 +310,106 @@ it("leaves another session a note that starts nothing, shows it, and opens its n
     const [run] = await game.session.runs();
     await game.undo(run.runId, async () => {});
     expect((await game.activity()).notes).toMatchObject([{ from: "home", text: "The score skips March" }]);
+});
+
+/** Two sessions, where `home` sends `game` what `command` says when told to. */
+async function pair(command, respond, options) {
+    const store = await Store.open(new Memory());
+    for (const name of ["home", "game"]) await (await store.open(name)).close();
+    const f = await fixture(sent => last(sent).includes("tell the game") ? shell(command) : respond(sent), { store, ...options });
+    return { ...f, game: f.studio.opened("game") };
+}
+const openingOf = run => run.messages[0].parts[0].text;
+
+it("hands a note to a session at work with its next tool result, and gives it back on undo", async () => {
+    const napping = Promise.withResolvers();
+    const seen = [];
+    const f = await pair("ws-sessions send game 'The score skips March'", async sent => {
+        seen.push(textOf(sent));
+        if (last(sent).includes("build it")) { await napping.promise; return shell("echo built"); }
+        return step({ text: "Done." });
+    });
+    const updates = [];
+    const leave = f.game.watch(update => updates.push(update));
+    await f.send("build it", "game");
+    await f.send("tell the game");
+    await vi.waitFor(() => expect(f.chat.busy).toBe(false), 5000);
+    napping.resolve();
+    await f.idle();
+    leave();
+    const runs = await f.game.session.runs();
+    expect(runs).toHaveLength(1);
+    expect(openingOf(runs[0])).toBe("build it");
+    expect(seen.at(-1)).toContain("The score skips March");
+    // It shows where it was read, not ahead of the owner's message.
+    expect(updates.filter(update => update.type === "event" && update.prompt)).toEqual([]);
+    expect(updates.find(update => update.event?.kind === "Delivered")?.event.notes).toMatchObject([{ label: "session home" }]);
+    expect((await f.game.activity()).notes).toEqual([]);
+    await f.game.undo(runs[0].runId, async () => {});
+    expect((await f.game.activity()).notes).toMatchObject([{ from: "home", text: "The score skips March" }]);
+});
+
+it("starts another session's turn with a note, from its allowance, and says when it can't", async () => {
+    const f = await pair("ws-sessions send game 'The app is down'", () => step({ text: "Done." }), { left: 1 });
+    await f.send("tell the game");
+    await f.idle();
+    expect(JSON.stringify(await f.runs())).toContain("Queued for game. A turn is starting there.");
+    const [run] = await f.game.session.runs();
+    expect(openingOf(run)).toMatch(/session home[^]*The app is down/);
+    expect(f.left()).toBe(0);
+
+    await f.send("tell the game");
+    await f.idle();
+    expect(JSON.stringify((await f.runs())[1])).toContain("can't start one by itself now");
+    await f.game.checkWake();
+    expect(await f.game.session.runs()).toHaveLength(1);
+    expect((await f.game.activity()).notes).toMatchObject([{ from: "home", text: "The app is down" }]);
+    // The owner's next message opens with it.
+    await f.send("anything new?", "game");
+    await f.idle();
+    const { messages } = (await f.game.session.runs())[1];
+    expect(messages.slice(0, 2).map(message => message.parts[0].text)).toEqual([expect.stringContaining("The app is down"), "anything new?"]);
+});
+
+it("wakes no session while background work is paused, or whose turn was cut short", async () => {
+    const f = await pair("ws-sessions send game 'The app is down'", sent => last(sent).includes("hang") ? new Promise(() => {}) : step({ text: "Done." }));
+    f.pause(true);
+    await f.send("tell the game");
+    await f.idle();
+    expect(await f.game.session.runs()).toEqual([]);
+    f.pause(false);
+    await f.send("hang", "game");
+    f.studio.hub.stop("game");
+    await f.idle();
+    await f.send("tell the game");
+    await f.idle();
+    expect(JSON.stringify((await f.runs())[1])).toContain("can't start one by itself now");
+    expect(await f.game.session.runs()).toHaveLength(1);
+});
+
+it("stops two sessions waking each other once their allowances are spent", async () => {
+    const store = await Store.open(new Memory());
+    for (const name of ["home", "game"]) await (await store.open(name)).close();
+    const f = await fixture(sent => {
+        const said = last(sent);
+        if (said.includes("start") || said.includes("session game")) return shell("ws-sessions send game ping");
+        if (said.includes("session home")) return shell("ws-sessions send home pong");
+        return step({ text: "Done." });
+    }, { store, left: 4 });
+    await f.send("start");
+    await vi.waitFor(() => expect(f.left()).toBe(0), 5000);
+    await f.idle();
+    expect((await f.runs()).length + (await f.studio.opened("game").session.runs()).length).toBeLessThanOrEqual(5);
+});
+
+it("leaves a turn the owner stopped to them after a restart, whoever would wake it", async () => {
+    const f = await pair("ws-sessions send game 'The app is down'", sent => last(sent).includes("hang") ? new Promise(() => {}) : step({ text: "Done." }));
+    await f.send("hang", "game");
+    f.studio.hub.stop("game");
+    await f.idle();
+    await f.close();
+    const again = await fixture(sent => last(sent).includes("tell the game") ? shell("ws-sessions send game 'The app is down'") : step({ text: "Done." }), { store: f.store });
+    await again.send("tell the game");
+    await again.idle();
+    expect(await again.studio.opened("game").session.runs()).toHaveLength(1);
 });

@@ -391,7 +391,7 @@ describe("a session's delegates", () => {
         const { store, session } = await openSession();
         await (await store.open("other")).close();
         session.studio.sessions = ["s1", "other", "s1.scout"].map((name) => ({ name, title: name === "other" ? "Fox game" : "", createdAt: 1, updatedAt: 1 }));
-        const command = "ws-sessions directory; ws-sessions send other 'The score skips March'";
+        const command = "ws-sessions directory; ws-sessions send --no-wake other 'The score skips March'";
         let calls = 0;
         let refused = "";
         respond = (sent) => {
@@ -406,7 +406,7 @@ describe("a session's delegates", () => {
         await session.say("tell the game");
         const record = JSON.stringify(session.runs[0]?.messages.slice(0, 3));
         expect(record).toMatch(/other@\w+ \\"Fox game\\"/);
-        expect(record).toContain("Queued for other's next turn.");
+        expect(record).toContain("Queued for other's current or next turn.");
         expect(record).not.toContain("s1.scout@");
         expect(refused).not.toContain("Queued");
         const inbox = store.inbox("other");
@@ -440,6 +440,86 @@ describe("a session's delegates", () => {
         await session.syncJobs();
         expect(session.notes).toEqual([]);
         inbox.close();
+    });
+
+    it("reads another session's note with a tool result while at work, shows it there, and gives it back on undo", async () => {
+        const { store, session } = await openSession();
+        const inbox = store.inbox("s1");
+        let calls = 0;
+        let opened = "";
+        let seen = "";
+        respond = async (sent) => {
+            if (++calls === 1) {
+                await inbox.put("The score skips March", { kind: "event", label: "session other", passive: true });
+                return step({ tool_calls: [{ name: "terminal", args: { command: "echo built" } }] });
+            }
+            opened = session.prompt;
+            seen = JSON.stringify(sent);
+            return step({ text: "Fixed." });
+        };
+        await session.say("build it");
+        expect(seen).toContain("The score skips March");
+        expect(opened).toBe("build it");
+        expect(session.runs).toHaveLength(1);
+        await session.syncJobs();
+        expect(session.notes).toEqual([]);
+        await session.undo(session.runs[0].runId);
+        await session.syncJobs();
+        expect(session.notes).toMatchObject([{ from: "other", text: "The score skips March" }]);
+        inbox.close();
+    });
+
+    /** What `ws-sessions send` leaves. @param {Store} store */
+    async function wakeNote(store) {
+        const inbox = store.inbox("s1");
+        await inbox.put("The app is down", { kind: "event", label: "session other" });
+        inbox.close();
+    }
+
+    it("is woken by another session, even just opened, within its allowance", async () => {
+        const { store, session } = await openSession();
+        respond = () => step({ text: "Looked." });
+        await wakeNote(store);
+        // a page that only opened it starts nothing on its own
+        await new Promise((r) => setTimeout(r, 1200));
+        expect(session.runs).toEqual([]);
+        expect(await session.wakeForPeer()).toBe("waking");
+        await until(() => session.runs.length === 1 && !session.busy);
+        expect(turnOpening(session.runs[0].messages).text).toContain("The app is down");
+        expect(session.allowance.status().left).toBe(9);
+
+        while (session.allowance.take());
+        await wakeNote(store);
+        expect(await session.wakeForPeer()).toBe("waiting");
+        await new Promise((r) => setTimeout(r, 1200));
+        expect(session.runs).toHaveLength(1);
+        // which spends none of what its delegates' answers start
+        await session.syncJobs();
+        expect(session.notes).toMatchObject([{ from: "other" }]);
+        await session.say("what's new?");
+        expect(await session.wakeForPeer()).toBe("waking");
+    }, 15000);
+
+    it("isn't woken by another session after a stop, until the person writes", async () => {
+        const { store, session } = await openSession();
+        const asked = later();
+        respond = () => {
+            asked.settle();
+            return forever;
+        };
+        const turn = session.say("hang");
+        await asked.promise;
+        expect(await session.wakeForPeer()).toBe("running");
+        session.cancel();
+        await turn;
+        await wakeNote(store);
+        expect(await session.wakeForPeer()).toBe("waiting");
+        // nor in a page opened on it since
+        await session.close();
+        const again = new ChatSession("s1", { current: null, opened: () => undefined });
+        await again.open(await store.open("s1"));
+        open.push(again);
+        expect(await again.wakeForPeer()).toBe("waiting");
     });
 
     it("refuses a third level in the terminal", async () => {
