@@ -8,6 +8,7 @@
      *
      * On a narrow screen one pane shows at a time, `mobileView`'s: the
      * chat's header and the app's bar each have the way to the other.
+     * `laidOut` gives the workbench its size there too, still out of sight.
      */
     import { onMount } from 'svelte'
     import { readLocal, writeLocal } from './local.js'
@@ -16,10 +17,11 @@
      *   single?: boolean,
      *   appOnly?: boolean,
      *   mobileView?: 'chat' | 'app',
+     *   laidOut?: boolean,
      *   children: import('svelte').Snippet,
      *   side: import('svelte').Snippet,
      * }} */
-    let { single = false, appOnly = false, mobileView = 'chat', children, side } = $props()
+    let { single = false, appOnly = false, mobileView = 'chat', laidOut = false, children, side } = $props()
 
     const RATIO_KEY = 'agex-split'
     const FOLDED_KEY = 'agex-chat-folded'
@@ -119,6 +121,7 @@
     class:single
     class:chat-hidden={chatHidden}
     class:mobile-app={!single && mobileView === 'app'}
+    class:laid-out={laidOut}
     bind:this={container}
 >
     {#if dragging}
@@ -265,6 +268,12 @@
         }
         .split:not(.single) .side {
             display: none;
+        }
+        .split.laid-out:not(.mobile-app) .side {
+            display: flex;
+            position: absolute;
+            inset: 0;
+            visibility: hidden;
         }
         .split.mobile-app .chat {
             display: none;

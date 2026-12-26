@@ -20,49 +20,45 @@ import { checkBag } from "./app-storage.js";
 import { LOAD_TIMEOUT_MS } from "./test-app-spec.js";
 
 // ---------------------------------------------------------------------------
-// Live preview iframe — module-level ref shared by callers
+// The live previews on this page
 // ---------------------------------------------------------------------------
 
-/** @type {HTMLIFrameElement | null} */
-let _liveIframe = null;
+/**
+ * A preview on this page (`AppPreview.svelte`): whose app it is for
+ * (`AppHost.name`), whose the page in its frame is, and its `settled`, once
+ * no rebuild is due or under way. Local Studio's and a Hub's can both be
+ * here, so each is found by name: an agent reaches only its own session's.
+ *
+ * @typedef {{ name: () => string, shown: () => string | null, iframe: () => HTMLIFrameElement | null, settled: () => Promise<unknown> }} LivePreview
+ */
 
-/** Register the live preview iframe for `runLiveApp` to target.
- *  Called by `AppPreview.svelte` on mount / unmount. */
-export function setLiveIframe(iframe) {
-    _liveIframe = iframe;
-}
+/** @type {Set<LivePreview>} */
+const _previews = new Set();
 
-/** Read the current live iframe ref. Used by adapters' `live_app`
- *  agent.fn registrations. */
-export function getLiveIframe() {
-    return _liveIframe;
-}
-
-/** The live preview's `whenSettled`: no rebuild due or under way. */
-/** @type {(() => Promise<unknown>) | null} */
-let _liveSettled = null;
-
-/** Register how to wait for the live preview to settle. Called by
- *  `AppPreview.svelte` on mount / unmount. */
-export function setLiveSettled(fn) {
-    _liveSettled = fn;
+/** Register a preview for as long as it's on the page. @param {LivePreview} preview */
+export function addPreview(preview) {
+    _previews.add(preview);
+    return () => void _previews.delete(preview);
 }
 
 /** How long `test_app` with `live` waits for the preview to rebuild
  *  from files just written before acting on it as it is. */
 const LIVE_SETTLE_TIMEOUT_MS = 15_000;
 
-/** Settle once the live preview has gone on with the app's files as
- *  they are (the rebuild a write set off has built its page and handed
- *  it to the frame), or at once with no preview; past `ms`, settle
- *  anyway. The page may still be loading: `runLiveApp` waits for that. */
-export function whenLiveSettled(ms = LIVE_SETTLE_TIMEOUT_MS) {
-    if (_liveSettled === null) return Promise.resolve();
+/** The frame showing `name`'s app, or null with none: once its preview has
+ *  gone on with the app's files as they are (the rebuild a write set off has
+ *  built its page and handed it to the frame); past `ms`, as it is. The page
+ *  may still be loading: `runLiveApp` waits for that.
+ *  @param {string} name @returns {Promise<HTMLIFrameElement | null>} */
+export async function liveFrame(name, ms = LIVE_SETTLE_TIMEOUT_MS) {
+    const preview = [..._previews].find((each) => each.name() === name);
+    if (preview === undefined) return null;
     let timer;
-    return Promise.race([
-        _liveSettled(),
+    await Promise.race([
+        preview.settled(),
         new Promise((resolve) => (timer = setTimeout(resolve, ms))),
     ]).finally(() => clearTimeout(timer));
+    return preview.shown() === name ? preview.iframe() : null;
 }
 
 /**

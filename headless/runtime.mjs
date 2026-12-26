@@ -6,6 +6,7 @@ import { DurableRequestLedger } from "./ledger.mjs";
 import { HubAppAgent } from "./apps/agent.mjs";
 import { HubCalls } from "./calls.mjs";
 import { HubDatabases } from "./apps/databases.mjs";
+import { LivePreviews } from "./apps/live.mjs";
 import { createPublicFetch } from "./browser/public-fetch.js";
 import { HubPreviews } from "./apps/previews.mjs";
 import { SiteApprovals } from "./approvals.mjs";
@@ -81,26 +82,27 @@ export async function openRuntime(options) {
             modelFor: modelFor ?? (() => model), modelOf: name => choices?.modelOptions(name).current ?? "",
         });
         const calls = new HubCalls({ phonicKey: options.phonicKey, openaiKey: options.openaiKey, nuanceKey: options.nuanceKey, fetch: options.fetch });
-        const studio = await openSessions({ ...options, calls, network, router: options.registry?.router ?? options.router, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash });
+        const live = new LivePreviews();
+        const studio = await openSessions({ ...options, calls, live, network, router: options.registry?.router ?? options.router, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash });
         resources.defer(() => studio.close());
         resources.defer(() => approvals.close());
         const previews = new HubPreviews({ apps, agent, studio, store: options.store, identity: options.identity });
         resources.defer(() => previews.close());
 
         /** @type {import("@agex-ts/world").Workspace[]} */
-        let live = [];
+        let open = [];
         const clock = new HubClock({
             now, interval, hold,
             async workspaces() {
-                live = await studio.workspaces();
-                return live;
+                open = await studio.workspaces();
+                return open;
             },
             scheduledRunner: scheduledRunner({ model, modelFor, compaction, allowance, hold }),
             onWake: name => studio.opened(name)?.checkWake(),
             async afterTick() {
                 // Also look for alerts left by a previous process, a busy
                 // session or an exhausted budget. Wait only for admission.
-                for (const ws of live) {
+                for (const ws of open) {
                     try { await studio.opened(ws.session)?.checkWake(); }
                     catch (error) { console.warn("Hub inbox check failed", ws.session, error); }
                 }
@@ -141,7 +143,7 @@ export async function openRuntime(options) {
         };
         /** @type {import("../src/lib/hub/port-host.js").Calls} */
         const voice = { ...calls.starts, join: (...line) => calls.join(...line), recap: studio.recap, recordCall: studio.recordCall };
-        const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, activity: studio.activity, config, calls: voice, browser: options.browser?.view && options.browser, publish: publishing?.service });
+        const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, live, activity: studio.activity, config, calls: voice, browser: options.browser?.view && options.browser, publish: publishing?.service });
         resources.defer(() => host.close());
         const { hub } = studio;
         /** @template T @param {string} method @param {(name: string, arg: string, requestId: string) => T | Promise<T>} execute */

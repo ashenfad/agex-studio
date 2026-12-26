@@ -23,6 +23,10 @@ export class Layout {
     mobileView = $state(/** @type {'chat' | 'app'} */ ("chat"));
     /** The app alone, filling the window. */
     fullscreen = $state(false);
+    /** How many of the agent's calls act on the app's preview now. One out
+     *  of sight is laid out as it would show while they do: without a size
+     *  it has nothing to click or picture. */
+    previewUses = $state(0);
 
     /** Shows the workbench beside the chat, or not, and keeps it.
      *  @param {boolean} on */

@@ -8,7 +8,7 @@ import { build } from "vite";
 import { fileURLToPath } from "node:url";
 import { dataModule, ecosystemPackages } from "../../scripts/ecosystem.mjs";
 import { hasApp, readApp } from "../../src/lib/app-files.js";
-import { testAppSpec } from "../../src/lib/test-app-spec.js";
+import { NO_STAND_INS, testAppSpec } from "../../src/lib/test-app-spec.js";
 
 // The apps page takes an app only from a Studio it knows. Nothing here
 // reaches the real one: the page is served from this file.
@@ -21,13 +21,16 @@ const ACTIONS_MAX = 200;
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
 /**
  * What an app under test may reach: a copy of its database, its agent
- * calls and its session's variables.
+ * calls and its session's variables. `live` acts on the preview the person
+ * has open instead, in a turn they started (`attended`).
  *
  * @typedef {{
  *   database(options: { empty: boolean }): Promise<import("../apps/databases.mjs").TestDatabase>,
  *   task(call: any, options: { signal: AbortSignal }): Promise<unknown>,
  *   model(call: any, options: { signal: AbortSignal, onEvent: (event: unknown) => void }): Promise<unknown>,
  *   variables(): Record<string, string> | Promise<Record<string, string>>,
+ *   live?(actions: unknown[], options: { signal?: AbortSignal }): Promise<import("@agex-ts/world").ToolOutput>,
+ *   attended?(): boolean,
  * }} Reach
  */
 
@@ -115,8 +118,13 @@ export function testAppTool({ newContext, ws, reach = {}, serveApps }) {
         async call(args, { signal } = {}) {
             signal?.throwIfAborted();
             const failed = (/** @type {string} */ text) => ({ text, images: [], isError: true });
-            if (args.live) return failed("live: there's no preview to act on from the Hub: test without live");
             if (!Array.isArray(args.actions) || args.actions.length > ACTIONS_MAX) return failed(`actions: a list of up to ${ACTIONS_MAX}`);
+            if (args.live) {
+                if (!reach.live) return failed("live acts on the preview of the session that asked you, not on your app: test without live");
+                if (!reach.attended?.()) return failed("live: the person didn't start this turn, and may be using the app: test without live");
+                if (Array.isArray(args.standIns) && args.standIns.length) return failed(NO_STAND_INS);
+                return reach.live(args.actions, { signal });
+            }
             const app = await readApp(ws);
             if (!hasApp(app)) return failed("there is no app yet: write /workspace/app/index.html (or app/main.js) first");
             const variables = await reach.variables?.() ?? {};
