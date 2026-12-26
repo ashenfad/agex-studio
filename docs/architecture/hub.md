@@ -118,8 +118,8 @@ device's copy is updated before the live view goes.
 ### Port channels
 
 `port-channels.js` opens further `MessagePort`s over the same
-connection, for an app (`appPort`), a voice call (`callPort`) and the Hub's own
-browser (`browserPort`).
+connection, for an app (`appPort`), what the agent does in it (`livePort`), a
+voice call (`callPort`) and the Hub's own browser (`browserPort`).
 Messages go in small acknowledged parts, so a large one doesn't hold up
 the chat.
 
@@ -328,6 +328,16 @@ origin, as local Studio does ([app-preview.md](app-preview.md)).
 
 On the Hub, `HubDatabases` owns the databases and `HubPreviews` serves
 the open apps. `test_app` runs on a copy that is then deleted.
+
+With `live`, `test_app` acts on the preview a person has open. A device
+showing an app keeps a `livePort` to `LivePreviews`
+(`headless/apps/live.mjs`), and says when it's used. The Hub asks the one in
+sight that was used last whether it's there, then sends it the actions,
+which run as local Studio's do (`live-app.js`). A device that says nothing
+is passed over before any are sent, so one that wakes later does none. The
+preview has the app as of the last turn, and the result says when that
+differs. Only the session's own agent can do this, not a delegate, and only
+in a turn the person started, since what it writes there stays.
 
 ## Models
 

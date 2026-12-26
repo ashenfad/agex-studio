@@ -47,6 +47,9 @@ import { workspaceActions } from "./workspace.js";
 /** What a session's app asks of the Hub, on a port of its own: its calls,
  *  or with a database's ID, the exchange with a device's copy of it.
  *  @typedef {{ open(port: MessagePort, name: string, databaseId: string): Promise<void> }} Apps */
+/** A device shows a session's app: what the agent does in it comes over the
+ *  port (`headless/apps/live.mjs`).
+ *  @typedef {{ join(port: MessagePort, name: string): void }} Live */
 /** What goes on in a session beside its turn: its delegates, the calls
  * running on in the background, and the messages and other sessions' notes
  * waiting. A `scheduled` delegate is a schedule's own. An older Hub says
@@ -118,7 +121,7 @@ import { workspaceActions } from "./workspace.js";
  * can answer.
  * @typedef {{
  *   hub: PortHub, workspace: ReturnType<typeof workspaceActions>, controls: Controls, models: Models, manage: Manage,
- *   replicas: Replicas, apps: Apps, activity: Activity, config: Config, calls: Calls, browser: HubBrowser, publish: Publish
+ *   replicas: Replicas, apps: Apps, live: Live, activity: Activity, config: Config, calls: Calls, browser: HubBrowser, publish: Publish
  * }} Services */
 
 /** Copy only display fields before replying or recording a mutation in
@@ -241,7 +244,7 @@ export class PortHost {
      * @param {MessagePort} port @param {readonly string[]} [allowed] no more than these */
     serve(port, allowed = CAPABILITIES) {
         if (this.#closed) throw new Error("Hub closed");
-        const { hub, replicas, apps, calls, browser } = this.#services;
+        const { hub, replicas, apps, live, calls, browser } = this.#services;
         const offered = CAPABILITIES.filter((capability) => this.#offers(capability, allowed));
         /** @type {ReturnType<typeof negotiate> | undefined} */
         let peer;
@@ -272,12 +275,13 @@ export class PortHost {
             const { mutation } = checkCall(peer, call);
             const { method, args, name, id, requestId } = call;
             if (method.startsWith("replica")) return transfers.dispatch(method, name, args);
-            if (method === "appPort" || method === "callPort" || method === "browserPort") {
+            if (method === "appPort" || method === "livePort" || method === "callPort" || method === "browserPort") {
                 // Named by its call. It goes with this connection.
                 const inner = channels.open(id);
                 try {
                     if (method === "callPort") calls.join(inner, name, args[0]);
                     else if (method === "browserPort") browser.view(inner, args[0]);
+                    else if (method === "livePort") live.join(inner, name);
                     else await apps.open(inner, name, args[0]);
                 } catch (error) {
                     channels.drop(id);

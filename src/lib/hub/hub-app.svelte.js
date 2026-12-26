@@ -1,8 +1,11 @@
 import { untrack } from "svelte";
 import { dbError } from "../app-db-bridge.js";
+import { appDigest } from "../app-files.js";
 import { NO_HUB_KEYS } from "../app-fetch.js";
+import { actOnPreview } from "../live-app.js";
 import { appNotify } from "../notify.js";
 import { appPortClient } from "./app-port.js";
+import { serveLivePort } from "./live-port.js";
 import { SessionDb } from "./session-db.js";
 
 /** @typedef {import("./app-port.js").AppQuestion} AppQuestion */
@@ -33,6 +36,8 @@ export class HubApp {
     #question = $state.raw(null);
     /** The data changed, and a turn may change it more. */
     #due = $state(false);
+    /** The app as last read, for the agent to know which it acts on. */
+    #read = "";
     #session;
     #library;
     #db;
@@ -80,6 +85,22 @@ export class HubApp {
                 this.#calls = null;
             };
         });
+        // What the agent does in the app while it's open here.
+        $effect(() => {
+            const { remote } = session;
+            if (!remote?.capabilities.includes("live")) return;
+            let active = true;
+            /** @type {(() => void) | undefined} */
+            let close;
+            void remote.livePort(session.name).then((port) => {
+                close = serveLivePort(port, { act: (actions, signal) => actOnPreview(this.name, actions, signal), app: () => this.#read });
+                if (!active) close();
+            }).catch((error) => console.warn("the agent can't see this app:", error));
+            return () => {
+                active = false;
+                close?.();
+            };
+        });
         return () => void this.#db.close().catch((error) => console.warn("closing the app's data failed:", error));
     }
 
@@ -89,7 +110,9 @@ export class HubApp {
         const library = this.#library();
         const { name } = this.#session;
         try {
-            return await library?.app(name) ?? null;
+            const read = await library?.app(name) ?? null;
+            if (read) this.#read = appDigest(read.app);
+            return read;
         } catch (error) {
             // Deleted or removed as it was read, and about to go from here.
             if (!(await library?.downloads().catch(() => []))?.some((copy) => copy.name === name)) return null;

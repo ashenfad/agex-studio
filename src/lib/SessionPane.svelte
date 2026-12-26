@@ -24,6 +24,7 @@
         single={!narrow && !layout.showApp && !fullscreen}
         appOnly={fullscreen}
         mobileView={fullscreen ? 'app' : layout.mobileView}
+        laidOut={layout.previewUses > 0}
     >
         <Chat {session} {onSettings} {asks} {extras} />
         {#snippet side()}

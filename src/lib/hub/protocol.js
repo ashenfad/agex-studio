@@ -29,6 +29,7 @@ export const capabilities = {
     calls: { needs: "turns" },
     voices: { needs: "calls" },
     apps: {},
+    live: { needs: "apps" },
     config: {},
     edits: {},
     browser: { needs: "approvals" },
@@ -202,6 +203,7 @@ export const operations = /** @type {const} @satisfies {Record<string, Operation
     // The device's own name for itself, so it finds the tabs it had taken over.
     browserPort: { capability: "browser", service: "browser", about: "hub", takes: [id("device")], own: true },
     appPort: { capability: "apps", service: "apps", about: "session", takes: [databaseOrNone], own: true },
+    livePort: { capability: "live", service: "live", about: "session", takes: [], own: true },
     replicaRoster: { capability: "replicas", service: "replicas", about: "hub", takes: [], own: true },
     replicaStart: { capability: "replicas", service: "replicas", about: "session", takes: [hash, hashOrNone], own: true },
     replicaChanges: { capability: "replicas", service: "replicas", about: "session", takes: [hash, hashOrNone], own: true },

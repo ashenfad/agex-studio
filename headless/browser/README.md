@@ -178,7 +178,9 @@ actions and stand-ins. Each call has a fresh context.
   Chromium picks, which may be software. When an app under test uses WebGL,
   the result says what drew it, so the agent knows whether its timings mean
   anything. There's no WebGPU. The browser for the agent's code is unchanged.
-- **Not here:** `live`, and the person's app storage.
+- **`live`** acts on no page here but on the preview the person has open
+  ([hub.md](../../docs/architecture/hub.md#apps)).
+- **Not here:** the person's app storage.
 
 The page is served at `https://agex.studio/hub-test/`, since the apps
 origin takes apps only from a Studio it knows. Nothing reaches the real

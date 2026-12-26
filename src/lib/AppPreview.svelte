@@ -32,7 +32,7 @@
      */
     import { onDestroy, tick, untrack } from 'svelte'
     import { errorText } from './errors.js'
-    import { callStarted, callsLost, cancelTasks, setLiveIframe, setLiveSettled, startTask } from './app-control.js'
+    import { addPreview, callStarted, callsLost, cancelTasks, startTask } from './app-control.js'
     import { dbRestores } from './db-restore.svelte.js'
     import { afterDbChange, busyCount, setLiveBusy } from './app-busy.js'
     import { formatDate } from './format-time.js'
@@ -229,15 +229,7 @@
         }, 300)
     })
 
-    $effect(() => {
-        setLiveIframe(iframe)
-        return () => setLiveIframe(null)
-    })
-
-    $effect(() => {
-        setLiveSettled(whenSettled)
-        return () => setLiveSettled(null)
-    })
+    $effect(() => addPreview({ name: () => host.name, shown: () => current?.name ?? null, iframe: () => iframe, settled: whenSettled }))
 
     /** The app data stamp when the app was last built: past it, another
      *  device's data arrived, and the preview offers to reload. */

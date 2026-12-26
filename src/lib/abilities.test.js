@@ -49,7 +49,8 @@ it("the Hub's agent is told of what it has, and of nothing it lacks but as lacki
     expect(has).not.toMatch(/media\.image|\(CORS\) can't be reached|Studio tab|shared tab|db\.restore/);
     for (const { say } of HUB_LACKS) if (say) expect(lacks).toContain(say);
     const skills = Object.fromEntries(profile.skills.map((skill) => [skill.name, skill.files["SKILL.md"]]));
-    expect(skills["interactive-app"]).not.toMatch(/<!--\/?(tab|hub)-->|live: true/);
+    expect(skills["interactive-app"]).not.toMatch(/<!--\/?(tab|hub)-->|is looking at/);
+    expect(skills["interactive-app"]).toContain("the person has open");
     expect(skills["interactive-app"]).not.toContain("WEATHER_KEY");
     expect(skills["app-agents"]).not.toContain("WEATHER_KEY");
     expect(skills["interactive-app"]).toContain("esbuild app/index.jsx --outfile=app/bundle.js");

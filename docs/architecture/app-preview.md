@@ -406,9 +406,13 @@ Its description is in `test-app-spec.js` and the test itself in
   `fresh: true`, gets an empty one. Tool calls run one
   after another, so the files a call before it wrote are there.
 - **`live: true`** acts on the preview the person sees
-  (`getLiveIframe`), with the person's storage and database, once the preview has gone on with the files as
-  they are (`whenLiveSettled`: no rebuild due from a write's debounce
-  or under way). A delegate's `live` is refused: the preview shows the
+  (`live-app.js`), with the person's storage and database, once the
+  preview has gone on with the files as they are (`liveFrame`: no rebuild
+  due from a write's debounce or under way). Previews are found by their
+  session, since local Studio's and a Hub's can both be on the page. One
+  out of sight, behind another tab or a phone's chat, is laid out unseen
+  while the actions run (`layout.previewUses`): without a size there's
+  nothing to picture. A delegate's `live` is refused: the preview shows the
   session that asked it.
 
 Before the first action, the call waits for the app's first load

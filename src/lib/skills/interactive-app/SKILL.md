@@ -270,14 +270,9 @@ at the call (kept across `{reload: true}`, gone after the call), so a
 test runs on real data and still never changes it: write freely, even
 migrate, and check the result. `fresh: true` gives an empty database
 instead; seed what a test needs from its actions (`{eval:
-<!--tab-->
 "agex.db.query(...)"}`). With `live: true` the app is on the person's
 database, and what a test writes there stays: write only when the
 person asked.
-<!--/tab-->
-<!--hub-->
-"agex.db.query(...)"}`).
-<!--/hub-->
 
 ## An agent in the app: `agex.task`
 
@@ -517,12 +512,7 @@ Options beside `actions`:
   real, so give a stand-in to every request the test shouldn't send.
   Each answer shows in the console output as
   `[stand-in] GET … → 200`, with the header that named the key, as its
-<!--tab-->
   reference. Not with `live`.
-<!--/tab-->
-<!--hub-->
-  reference.
-<!--/hub-->
 <!--tab-->
 - `live: true`: act on the preview **the person is looking at** instead,
   to read what they entered or selected, or to apply something to the
@@ -530,6 +520,14 @@ Options beside `actions`:
   preview to rebuild and load. `viewport` and `reload` aren't available
   live.
 <!--/tab-->
+<!--hub-->
+- `live: true`: act on the preview **the person has open** instead, on the
+  device they used last: a first look when they report a problem, with
+  what they entered or selected and at their screen's size. It shows the
+  app as it was before this turn, so check your own changes without
+  `live`. With the app open nowhere it fails: ask them to open it.
+  `viewport` and `reload` aren't available live.
+<!--/hub-->
 
 Use `assert` for a known condition, `eval` when you need the value to
 decide what to do, and a screenshot for layout and look; text checks are

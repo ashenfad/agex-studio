@@ -33,6 +33,7 @@ const checks = {
     world: [test("headless/world-check.mjs")],
     offline: [["scripts/check-offline.mjs"]],
     calls: [["headless/calls-check.mjs"]],
+    live: [["headless/live-check.mjs"]],
     places: [["headless/places-check.mjs"]],
     replicas: [["headless/replicas-check.mjs"]],
     models: [test("headless/providers/studio.mjs")],
