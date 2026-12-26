@@ -171,12 +171,14 @@ export class DelegateAnswers {
     }
 }
 
-/** The notes other sessions left that `runs` opened with.
- *  @param {readonly Run[]} runs */
+/** The notes other sessions left that `runs` read, as they opened or with
+ *  a tool's result. @param {readonly Run[]} runs */
 function peerNotesRead(runs) {
     return runs.flatMap((run) => {
         const { text } = turnOpening(run.messages);
-        return (openingNotes(text ?? "")?.notes ?? []).filter((note) => note.kind === "event" && senderOf(note.label) !== null);
+        const later = run.messages.slice(1).flatMap(({ role, parts }) =>
+            role === "user" ? parts.flatMap((part) => (part.kind === "text" && notesOf(part.text)) || []) : []);
+        return [...(openingNotes(text ?? "")?.notes ?? []), ...later].filter((note) => note.kind === "event" && senderOf(note.label) !== null);
     });
 }
 

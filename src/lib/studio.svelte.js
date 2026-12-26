@@ -313,6 +313,14 @@ export class Studio {
         return this.#open.get(name);
     }
 
+    /** Start a turn in session `name` for the note another session just
+     *  left there, opening it in the page if it isn't.
+     *  @param {string} name @returns {Promise<import("@agex-ts/world").PeerWake>} */
+    async wakePeer(name) {
+        await this.hub.openSession(name);
+        return await this.opened(name)?.wakeForPeer() ?? "waiting";
+    }
+
     /** The person's sessions open in this page (not delegates'). */
     openSessions() {
         return [...this.#open.values()].filter((s) => !s.readonly);

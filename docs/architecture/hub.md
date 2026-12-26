@@ -244,12 +244,14 @@ next tool result or starts a turn of its own. Until then any device can
 take it back.
 
 A turn also starts with nobody writing, when a note is waiting: an answer
-from a delegate, the end of a background call, or a schedule. Answers
-start at most ten turns until the owner writes, and none after a restart
-until some turn has run. Schedules, and answers to work a schedule began,
-draw on the session's allowance: ten starts, one back each hour, full
-again when the owner writes or the Hub restarts. **This limits starts,
-not cost.** One start can make many model calls.
+from a delegate, the end of a background call, a schedule, or a note
+from another session's agent
+([Other sessions](agent-loop.md#other-sessions)). Answers start at most ten
+turns until the owner writes, and none after a restart until some turn has
+run. Schedules, other sessions' notes, and answers to work either began,
+draw on the session's allowance: ten starts, one back each hour, full again
+when the owner writes or the Hub restarts. **This limits starts, not cost.**
+One start can make many model calls.
 
 ### Checkpoints and recovery
 

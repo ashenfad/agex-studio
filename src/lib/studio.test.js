@@ -59,6 +59,9 @@ vi.mock("./session.svelte.js", () => ({
         }
         async close() {}
         seen() {}
+        wakeForPeer() {
+            return "waking";
+        }
     },
 }));
 vi.mock("./profile.js", () => ({ PROFILE: {}, profileFor: () => ({}) }));
@@ -318,4 +321,13 @@ describe("deleting a session in the background", () => {
         expect(infos.has("s-a")).toBe(false);
         expect(studio.deleteFailures).toEqual([]);
     });
+});
+
+it("opens a session another one wakes, without showing it", async () => {
+    for (const name of ["s-a", "s-b"]) infos.set(name, { name, title: name, createdAt: 0, updatedAt: 0 });
+    const studio = new Studio();
+    await studio.switchTo("s-a");
+    expect(await studio.wakePeer("s-b")).toBe("waking");
+    expect(studio.opened("s-b")).toBeDefined();
+    expect(studio.current?.name).toBe("s-a");
 });

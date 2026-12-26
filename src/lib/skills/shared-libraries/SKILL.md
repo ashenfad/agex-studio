@@ -53,8 +53,8 @@ copy what you need from the session as it is.
 **Don't edit the copy.** The next update replaces the whole folder. Put
 changes in your own files, wrapping what the library exports. If
 something is missing or broken, leave the library's session a note of
-exactly what it needs, with `ws-sessions send LIB 'NOTE'`. It is read with
-the person's next message there, so tell them it's waiting.
+exactly what it needs, with `ws-sessions send LIB 'NOTE'`. Tell the person
+you sent it, and whether it started a turn there or is waiting.
 
 **To update,** when the person asks: compare the newest release with the
 commit in `SOURCES.md`, read Changes in the new `ABOUT.md`, repeat steps

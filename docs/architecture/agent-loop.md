@@ -381,11 +381,23 @@ differences:
 ## Other sessions
 
 A session the person made can find the others and leave one a note
-(`peers.js`, on the world's `sessionDirectory` and `sendTo`):
+(`peers.js`, on the world's `sessionDirectory`, `sendTo` and `wakePeer`):
 
 - **`ws-sessions directory`** lists the top-level sessions, newest first.
-- **`ws-sessions send`** leaves a note in another's inbox. It starts
-  nothing: it opens that session's next turn, before the person's message.
+- **`ws-sessions send`** leaves a note in another's inbox. A turn running
+  there reads it with its next tool result. An idle session starts a turn
+  for it. The sender is told whether a turn is running, starting or has to wait.
+- **`ws-sessions send --no-wake`** starts nothing in an idle session: the note
+  opens its next turn, before the person's message. So does one that had to
+  wait.
+
+**Waking is limited.** Each start another session causes is one of the
+recipient's ten (`allowance.js`), the count its schedules use: one returns
+each hour, and a message from the person restores all ten. That is what
+stops two agents waking each other without end. Nothing wakes after a stop
+or an interrupted turn until the person writes. Local Studio opens the
+session in the page first, and there the turn counts against `WAKES` too.
+Pausing a Hub's background work stops these turns as well.
 
 Its delegates and schedules get neither. The store is the boundary, as for
 reading: sessions in this browser, or on one Hub.
