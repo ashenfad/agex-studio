@@ -1,8 +1,8 @@
 // Relative-time formatting shared across the session UI. Two formatters
 // with deliberately different tails:
 //
-//   formatDate    — session-row timestamps. Falls back to an absolute
-//                   locale date once a session is older than a week,
+//   formatDate    — session-row timestamps. Falls back to a short date
+//                   (its year only when that's another) once a session is older than a week,
 //                   because "37d ago" is less useful than a real date
 //                   for archival sessions.
 //   relativeTime  — sync ledgers and the publish destination's
@@ -22,7 +22,7 @@ export function formatDate(iso) {
     if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`
     if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`
     if (diff < 604800000) return `${Math.floor(diff / 86400000)}d ago`
-    return d.toLocaleDateString()
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) })
 }
 
 /** Coarse "X ago" that stays relative out to years. Days / months /

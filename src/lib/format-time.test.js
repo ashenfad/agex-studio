@@ -47,7 +47,9 @@ describe("formatDate", () => {
 
     it("falls back to an absolute date past a week", () => {
         const old = ago(10 * DAY);
-        expect(formatDate(old)).toBe(new Date(old).toLocaleDateString());
+        expect(formatDate(old)).toBe(new Date(old).toLocaleDateString(undefined, { month: "short", day: "numeric" }));
+        const lastYear = ago(300 * DAY);
+        expect(formatDate(lastYear)).toBe(new Date(lastYear).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }));
     });
 });
 
