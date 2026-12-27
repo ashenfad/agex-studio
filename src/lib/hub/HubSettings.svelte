@@ -3,6 +3,7 @@
      *  notifications, and the Hub. Both apply as they're changed. This
      *  browser's own sessions have `SettingsDialog`. */
     import Dialog from '../Dialog.svelte'
+    import HelpLink from '../HelpLink.svelte'
     import NotifySettings from '../NotifySettings.svelte'
     import { notificationPermission } from '../notify.js'
     import { getSettings, updateSettings } from '../settings.js'
@@ -19,6 +20,7 @@
             <NotifySettings bind:on={notify} onChange={(notifyOnFinish) => updateSettings({ notifyOnFinish })} />
         </section>
         <HubPanel {link} {hub} />
+        <HelpLink />
     </div>
 </Dialog>
 

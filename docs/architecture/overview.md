@@ -131,7 +131,10 @@ studio's. See [app-preview.md](app-preview.md).
   edge hides the chat; on a narrow screen one pane shows at a time: the
   chat under the studio's header, whose app button (its last, at the edge
   the pane opens from) brings the app's pane, or the app's pane alone,
-  its bar starting with the way back to the chat.
+  its bar starting with the way back to the chat. A session with no app
+  yet is its chat alone (`Layout.meet`): the workbench comes with its
+  first app, or when asked for. With no session open (a Hub's, none
+  downloaded), the list fills a narrow screen.
 - **Full screen**: the app (or a Hub's browser) fills the window, with
   nothing of the studio's over it but a button (`ChatButton`) at one
   edge. It dims when left alone, drags to either side, says how the turn
@@ -193,7 +196,8 @@ studio's. See [app-preview.md](app-preview.md).
   most low), until they rename it.
 - **The docs**: `/docs/` renders `public/docs/*.md` (`Docs.svelte`;
   `main.js` picks it by the path, and the build copies `index.html` to
-  `docs/` as it does to `run/`); the header's ? opens it.
+  `docs/` as it does to `run/`); the header's ? opens it,
+  or Settings on a narrow screen.
 
 ## The browser extension
 

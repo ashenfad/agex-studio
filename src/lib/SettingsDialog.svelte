@@ -5,6 +5,7 @@
     import { untrack } from 'svelte'
     import { errorText } from './errors.js'
     import Dialog from './Dialog.svelte'
+    import HelpLink from './HelpLink.svelte'
     import DialogTabs from './DialogTabs.svelte'
     import CallSettings from './CallSettings.svelte'
     import ModelSettings from './ModelSettings.svelte'
@@ -344,6 +345,7 @@
                 </div>
             </details>
         {/if}
+        <HelpLink />
     </div>
 
     {#snippet actions()}

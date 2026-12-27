@@ -27,12 +27,16 @@ await withStudio({ model, seed, args: site.args }, async ({ newPage, open, origi
     async function device(name, viewport, turn) {
         const page = await newPage({ viewport, allow: "https://apps.agex.studio" });
         await open(page);
-        // with no session there's no app to show, nor a header to lose
-        const drawer = page.locator("header button").last();
-        await page.getByRole("heading", { name: "Desk" }).waitFor({ state: "attached" });
-        assert.ok(await drawer.isDisabled());
-        await download(page, "home");
         const narrow = viewport.width <= 768;
+        // with no session there's no app to show, and on a phone the list is the page
+        const drawer = page.locator("header .icon.app");
+        await page.locator("aside").getByText("On Hub (1)").waitFor();
+        if (narrow) {
+            assert.equal((await page.locator("aside").boundingBox()).width, viewport.width);
+            assert.ok(await drawer.isHidden() && await page.locator("main").isHidden());
+            await shot(page, "home-phone");
+        } else assert.ok(await drawer.isDisabled());
+        await download(page, "home");
         const button = label => page.getByRole("button", { name: label });
         const app = page.frameLocator('iframe[title="App preview"]');
         const iframe = page.locator('iframe[title="App preview"]');
@@ -42,7 +46,16 @@ await withStudio({ model, seed, args: site.args }, async ({ newPage, open, origi
         // the drawer's is the last thing in the header
         const right = await page.locator("header button").last().getAttribute("aria-label");
         assert.match(right, /app, files and schedules$/);
-        if (narrow) await button("Show the app, files and schedules").click();
+        if (narrow) {
+            // the session's name has the studio's place, and Settings the help
+            await chat.waitFor();
+            assert.ok(await page.locator("header .brand").isHidden() && await page.locator("header .help").isHidden());
+            await shot(page, "chat-phone");
+            await button("Settings").click();
+            await page.getByRole("dialog").getByRole("link", { name: /^Help/ }).waitFor();
+            await page.keyboard.press("Escape");
+            await button("Show the app, files and schedules").click();
+        }
         await app.locator("#name").fill("Ada");
         await button("Full screen").click();
         await dock.waitFor();
@@ -129,6 +142,7 @@ await withStudio({ model, seed, args: site.args }, async ({ newPage, open, origi
             await other.getByText("Trash (1)").waitFor();
             await page.evaluate(() => window.dispatchEvent(new Event("focus")));
             await page.locator("header").waitFor();
+            assert.equal((await page.locator("aside").boundingBox()).width, viewport.width);
             await page.getByText("“home” was deleted from another device.").waitFor();
         }
         await page.context().close();

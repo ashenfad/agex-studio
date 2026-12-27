@@ -3,8 +3,8 @@
      * A session in the list: its status, title and when it was last used,
      * its tools over the end of the row on hover, and what's under way on
      * it in their place. One with `onOpen` opens on a click, and with
-     * `onRename` is renamed by a double-click. One that isn't on this
-     * device has only its tools.
+     * `onRename` is renamed by a double-click. `away` is one that
+     * isn't on this device, which a click downloads first.
      */
     import StatusDot from './StatusDot.svelte'
     import { formatDate } from './format-time.js'
@@ -17,6 +17,8 @@
      *   doing?: string,
      *   done?: number | null,
      *   deleting?: boolean,
+     *   away?: boolean,
+     *   disabled?: boolean,
      *   noted?: boolean,
      *   onOpen?: () => void,
      *   onRename?: (title: string) => void,
@@ -24,7 +26,7 @@
      *   tools?: import('svelte').Snippet,
      *   children?: import('svelte').Snippet,
      * }} */
-    let { title, updatedAt, current = false, status = null, doing, done, deleting = false, noted = false, onOpen, onRename, badges, tools, children } = $props()
+    let { title, updatedAt, current = false, status = null, doing, done, deleting = false, away = false, disabled = false, noted = false, onOpen, onRename, badges, tools, children } = $props()
 
     let renaming = $state(false)
     let draft = $state('')
@@ -65,7 +67,14 @@
     {:else}
         <div class="line">
             {#if onOpen}
-                <button class="row" disabled={deleting} onclick={onOpen} ondblclick={startRename} title={deleting ? doing : onRename ? 'Open it; double-click to rename' : 'Open it'}>{@render name()}</button>
+                <button
+                    class="row"
+                    disabled={deleting || disabled}
+                    onclick={onOpen}
+                    ondblclick={startRename}
+                    aria-label={away ? `Download ${title}` : undefined}
+                    title={deleting ? doing : away ? 'Download it to this device and open it' : onRename ? 'Open it; double-click to rename' : 'Open it'}
+                >{@render name()}</button>
             {:else}
                 <span class="row static">{@render name()}</span>
             {/if}
@@ -195,9 +204,6 @@
     .tray :global(.tool):hover {
         color: var(--text);
         background: var(--surface);
-    }
-    .tray :global(.tool.download) {
-        font-size: 0.75rem;
     }
     input {
         width: 100%;

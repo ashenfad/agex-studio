@@ -97,6 +97,15 @@
         return act(async () => void studio.deleteInBackground(name, () => studio.remove(name, { keepDb: true }), 'Removing…'))
     }
 
+    /** Unless the person has gone to another meanwhile. @param {string} name */
+    async function fetchAndOpen(name) {
+        const from = studio.current
+        await sync.download(name)
+        if (studio.current !== from) return
+        await studio.switchTo(name)
+        onPicked()
+    }
+
     /** @param {string} name */
     async function pick(name) {
         await act(() => studio.switchTo(name))
@@ -209,7 +218,7 @@
                 label="Cloud"
                 sessions={sync.cloud}
                 doing={(name) => busy[name]}
-                onDownload={(name) => busyWith(name, 'Downloading…', () => sync.download(name))}
+                onOpen={(name) => busyWith(name, 'Downloading…', () => fetchAndOpen(name))}
             />
         {/if}
         {#if sync.trash.length > 0}

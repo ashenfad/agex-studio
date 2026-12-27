@@ -181,8 +181,7 @@ await withStudio({ model, hub, args: ["--disable-audio-output"] }, async ({ orig
 
     // What's asked goes to the Hub. The agent answers aloud, and shows it.
     const app = page.getByRole("tab", { name: "App", exact: true });
-    await button("Hide the app, files and schedules").click();
-    await app.waitFor({ state: "hidden" });
+    assert.equal(await app.count(), 0, "a session with no app yet showed its side");
     ask("Make the clock blue");
     await told("generate_reply", "Your clock is ready.");
     await page.getByText("The clock is in the preview.").waitFor();

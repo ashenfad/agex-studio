@@ -17,8 +17,16 @@ import { readLocal, writeLocal } from "./local.js";
 export class Layout {
     /** A narrow screen: the session list a drawer, one pane at a time. */
     narrow = $state(false);
-    /** The workbench beside the chat, on a wide screen (kept). */
-    showApp = $state(readLocal("agex-workbench") !== "0");
+    /** Whether the person has the workbench beside the chat, on a wide
+     *  screen (kept). */
+    #kept = $state(readLocal("agex-workbench") !== "0");
+    /** The session on screen has no app yet, so its chat starts alone. */
+    #bare = $state(false);
+    /** Those like it the workbench was asked for in all the same.
+     *  @type {ReadonlySet<string>} */
+    #asked = $state.raw(new Set());
+    /** The session on screen. */
+    #met = $state("");
     /** On a narrow screen, which pane shows. @type {'chat' | 'app'} */
     mobileView = $state(/** @type {'chat' | 'app'} */ ("chat"));
     #fullscreen = $state(false);
@@ -48,10 +56,43 @@ export class Layout {
         else this.fullscreen = false;
     }
 
-    /** Shows the workbench beside the chat, or not, and keeps it.
+    /** The workbench beside the chat, on a wide screen. */
+    get showApp() { return this.#bare ? this.#asked.has(this.#met) : this.#kept; }
+
+    /**
+     * Session `name` is on screen, and has an app or not. The workbench
+     * comes with its first app, if the person has it beside the others',
+     * and one that loses its app keeps it for now. `settled` is false
+     * while the app may be half written.
+     *
+     * @param {string} name @param {boolean} hasApp @param {boolean} [settled]
+     */
+    meet(name, hasApp, settled = true) {
+        if (name !== this.#met) {
+            this.#met = name;
+            this.#bare = !hasApp;
+        } else if (hasApp && settled && this.#bare) {
+            const { showApp } = this;
+            this.#bare = false;
+            if (showApp) this.setShowApp(true);
+        }
+    }
+
+    /** No session is on screen. */
+    part() { this.meet("", true); }
+
+    /** Shows the workbench beside the chat, or not, and keeps it. Asked
+     *  for where there's no app yet, it's for that session alone.
      *  @param {boolean} on */
     setShowApp(on) {
-        this.showApp = on;
+        if (this.#bare) {
+            const asked = new Set(this.#asked);
+            if (on) asked.add(this.#met);
+            else asked.delete(this.#met);
+            this.#asked = asked;
+            return;
+        }
+        this.#kept = on;
         writeLocal("agex-workbench", on ? "1" : "0");
     }
 

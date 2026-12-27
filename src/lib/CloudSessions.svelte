@@ -1,8 +1,8 @@
 <script>
     /**
      * Sessions kept elsewhere and not on this device yet, folded away: in
-     * the GitHub repo this device syncs with, or on a Hub. Each downloads
-     * on its own.
+     * the GitHub repo this device syncs with, or on a Hub. A click
+     * downloads one and opens it.
      */
     import SessionRow from './SessionRow.svelte'
 
@@ -17,10 +17,10 @@
      *   disabled?: boolean,
      *   doing: (name: string) => string | undefined,
      *   done?: (name: string) => number | null | undefined,
-     *   onDownload: (name: string) => unknown,
+     *   onOpen: (name: string) => unknown,
      *   children?: import('svelte').Snippet,
      * }} */
-    let { label, sessions, open = $bindable(false), disabled = false, doing, done, onDownload, children } = $props()
+    let { label, sessions, open = $bindable(false), disabled = false, doing, done, onOpen, children } = $props()
 </script>
 
 <details class="sync-section" bind:open>
@@ -28,11 +28,8 @@
     <ul>
         {#each sessions as s (s.name)}
             {@const title = s.title || 'Untitled'}
-            <SessionRow {title} updatedAt={s.updatedAt} doing={doing(s.name)} done={done?.(s.name)}>
-                {#snippet tools()}
-                    <button class="tool download" {disabled} aria-label="Download {title}" title="Download to this device" onclick={() => onDownload(s.name)}>Download</button>
-                {/snippet}
-            </SessionRow>
+            {@const under = doing(s.name)}
+            <SessionRow {title} updatedAt={s.updatedAt} doing={under} done={done?.(s.name)} away disabled={disabled || under !== undefined} onOpen={() => onOpen(s.name)} />
         {/each}
     </ul>
     {@render children?.()}

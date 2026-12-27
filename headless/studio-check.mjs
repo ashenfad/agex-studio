@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { ScriptedProvider } from "agex-ts";
 import { step, use } from "./check/scripted.mjs";
-import { download, shot, withStudio } from "./check/studio.mjs";
+import { download, shot, showSide, withStudio } from "./check/studio.mjs";
 
 const ask = domain => use("request_sites", { domains: [domain], why: "Read the status" });
 const model = new ScriptedProvider([
@@ -92,6 +92,7 @@ await withStudio({ model, seed, hub: { browser: { tools: about => [book(about)] 
     assert.equal(model.seen.length, asked);
 
     // A schedule is held and let go on the Hub. Its command comes from the copy.
+    await showSide(page);
     await page.getByRole("tab", { name: "Schedules" }).click();
     const row = page.getByRole("group", { name: "yearly" });
     await row.getByRole("button", { name: "Pause" }).click();

@@ -8,7 +8,7 @@ import { ScriptedProvider } from "agex-ts";
 import { appsFile, serveAppsSite } from "./apps/apps-page.mjs";
 import { fakeGitHub } from "./check/github.mjs";
 import { step } from "./check/scripted.mjs";
-import { shot, withStudio } from "./check/studio.mjs";
+import { shot, showSide, withStudio } from "./check/studio.mjs";
 import { readBundleHeader } from "../src/lib/bundle.js";
 import { base64ToBytes } from "../src/lib/bytes.js";
 import { MERMAID_URL } from "../src/lib/cdn.js";
@@ -302,6 +302,7 @@ await withStudio({ model, serve, args: apps.args, hub: { fetch: github.fetch, gi
     await b.look();
     await chip(b.page, "trams.csv").waitFor();
     for (const d of [a, b]) {
+        await showSide(d.page);
         await files(d).click();
         await d.page.locator(".files").getByText("trams.csv").waitFor();
     }

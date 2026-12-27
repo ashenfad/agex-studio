@@ -86,6 +86,42 @@ describe("the page's layout", () => {
     });
 });
 
+describe("the workbench of a session with no app yet", () => {
+    it("stays away until there's an app, then comes if the person has it", () => {
+        const layout = new Layout();
+        layout.setShowApp(true);
+        layout.meet("new", false);
+        expect(layout.view).toBe("chat");
+        // half written, it waits for the turn to end
+        layout.meet("new", true, false);
+        expect(layout.view).toBe("chat");
+        layout.meet("new", true);
+        expect(layout.view).toBe("split");
+        // an app deleted leaves it there
+        layout.meet("new", false);
+        expect(layout.view).toBe("split");
+        layout.meet("busy", true, false);
+        expect(layout.view).toBe("split");
+    });
+
+    it("comes when asked for, in that session alone", () => {
+        const layout = new Layout();
+        layout.setShowApp(false);
+        layout.meet("new", false);
+        layout.show("split");
+        expect(layout.view).toBe("split");
+        layout.meet("other", true);
+        expect(layout.view).toBe("chat");
+        layout.meet("new", false);
+        expect(layout.view).toBe("split");
+        layout.show("chat");
+        layout.meet("new", true);
+        expect(layout.view).toBe("chat");
+        layout.part();
+        expect(layout.showApp).toBe(false);
+    });
+});
+
 describe("the view tool", () => {
     it("shows what it's asked for, in the session on screen", async () => {
         const { layout, tool } = setup();

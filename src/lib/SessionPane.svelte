@@ -4,7 +4,7 @@
      * person drags it, as the page's layout has them. Full screen is the
      * app's alone, with a button that opens the chat over it.
      */
-    import { onMount } from 'svelte'
+    import { onMount, untrack } from 'svelte'
     import Chat from './Chat.svelte'
     import ChatButton from './ChatButton.svelte'
     import { layout } from './layout.svelte.js'
@@ -27,7 +27,17 @@
         return () => {
             layout.panes -= 1
             layout.fullscreen = false
+            layout.part()
         }
+    })
+    // a new session is its chat alone, until there's an app to show
+    $effect.pre(() => {
+        if (session.loaded === false) return
+        const { name, files } = session
+        const hasApp = files.includes('app/index.html') || files.includes('app/main.js')
+        // a Hub's agent may be halfway through writing it
+        const settled = !(session.replica && session.busy)
+        untrack(() => layout.meet(name, hasApp, settled))
     })
 </script>
 

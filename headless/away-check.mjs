@@ -11,7 +11,7 @@ import { ScriptedProvider } from "agex-ts";
 import { serveApps } from "./apps/apps-page.mjs";
 import { createManagedBrowser } from "./browser/index.js";
 import { step, use } from "./check/scripted.mjs";
-import { chrome, download, shot, withStudio } from "./check/studio.mjs";
+import { chrome, download, shot, showSide, withStudio } from "./check/studio.mjs";
 
 const code = `
     await db.query("CREATE TABLE checks (id INTEGER PRIMARY KEY, name TEXT)")
@@ -114,6 +114,7 @@ try {
         await third.locator(".ask", { hasText: "example.net" }).getByRole("button", { name: "Not now" }).click({ timeout: 5000 });
         await third.locator(".ask").waitFor({ state: "hidden" });
         assert.equal((await runs()).length, 2);
+        await showSide(third);
         await third.getByRole("tab", { name: "Schedules" }).click();
         const probe = third.getByRole("group", { name: "probe" });
         await probe.getByRole("button", { name: "Run now" }).click();
