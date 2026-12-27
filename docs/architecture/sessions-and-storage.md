@@ -11,8 +11,12 @@ and `gist.js`.
 
 One world `Store` over one IndexedDB database, `agex-studio`
 (`openStore()`): a kvgit v4 repository, values CBOR-encoded. A
-**session is a branch**, named by its id. The studio names new ones
-`s-<time>-<random>`; a dotted name (`<session>.<name>`) is a
+**session is a branch**, named by its id. The studio, or the Hub, gives a
+new one two words, `sleepy-otter` (`newName` in `store.js`), or three when
+the pairs run short. Older ones are `s-<time>-<random>`, and keep that. A
+name is claimed under `studio/named/`, outside every session, and never
+given twice: a deleted session's may still be in another's notes, tags or
+library records. A dotted name (`<session>.<name>`) is a
 delegate's, a task's or a ws-git stash's, and the session list leaves
 those out. Everything a session holds is in its commits: its files
 (`__file__…`, `__meta__…`), the conversation and folds the world and

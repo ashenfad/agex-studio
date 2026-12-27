@@ -14,7 +14,7 @@
  */
 
 import { IndexedDB } from "@agex-ts/kvgit/backends/idb";
-import { Store } from "@agex-ts/world";
+import { Store, petName } from "@agex-ts/world";
 import { STORE_DB } from "./store-name.js";
 
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
@@ -40,9 +40,28 @@ export function openStore() {
  * @typedef {{ head: string, gist?: import("./gist.js").GistRef & { pinned: boolean } }} SessionSource
  */
 
-/** A new session's name: a session id, never a delegate's (no dot). */
-export function newName() {
-    return `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+/** Where each name made here is kept, for good: beside the sessions,
+ *  so deleting one leaves its name taken. */
+const NAMED = "studio/named/";
+/** How many two-word names to try before one of three. */
+const PAIRS = 8;
+
+/**
+ * A new session's name, such as `sleepy-otter`: a session id, never a
+ * delegate's (no dot). It is claimed in `store` as it's given, so two tabs
+ * can't take the same one, and a deleted session's is never given again:
+ * notes, tags and library records elsewhere may still use it.
+ *
+ * @param {Store} store @param {() => number} [random]
+ */
+export async function newName(store, random = Math.random) {
+    for (let tries = 0; tries < 100; tries++) {
+        const pair = petName(random);
+        const name = tries < PAIRS ? pair : `${petName(random).split("-")[0]}-${pair}`;
+        if (await store.exists(name)) continue;
+        if (await store.repo.store.cas(NAMED + name, new Uint8Array([1]), null)) return name;
+    }
+    throw new Error("Couldn't find an unused name for the session.");
 }
 
 /** Session `ws` as the list shows it. @param {Workspace} ws */

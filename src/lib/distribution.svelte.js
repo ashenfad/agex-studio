@@ -13,7 +13,7 @@ import { horizonOf } from "./media-sweep.js";
 import { publishedTo, recordPublished, tagPublished } from "./publishing.js";
 import { getSettings } from "./settings.js";
 import { appBranch, snapshotBranch } from "./snapshot.js";
-import { PLANE, metaOf, newName, openStore } from "./store.js";
+import { PLANE, metaOf, openStore } from "./store.js";
 import { studio } from "./studio.svelte.js";
 import { appKeyOf, grants } from "./grants.svelte.js";
 
@@ -51,7 +51,7 @@ class Distribution {
             return { name: known.name, existing: true };
         }
         const store = await openStore();
-        const branch = `${newName()}.import`;
+        const branch = `import.${crypto.randomUUID()}`;
         // its full images with its commits, the pack checked before either
         await applyBundle(store.repo.store, bytes, branch, { media: store.media });
         const name = await this.studio.adopt(branch, {
