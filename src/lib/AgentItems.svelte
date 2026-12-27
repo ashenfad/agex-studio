@@ -13,19 +13,24 @@
     import CallEndCard from './CallEndCard.svelte'
     import { callEnd } from './notes.js'
     import { renderMarkdown } from './markdown.js'
+    import NewLine from './NewLine.svelte'
     import PeerNote from './PeerNote.svelte'
     import { senderOf } from './peers.js'
     import ReplyText from './ReplyText.svelte'
+    import { splitAt } from './seen.js'
     import ThinkingBlock from './ThinkingBlock.svelte'
     import ToolGroup from './ToolGroup.svelte'
     import UserBubble from './UserBubble.svelte'
 
     /** `view`: the session shown, wherever it runs. `session`: it, when
-     *  this page runs it.
-     *  @type {{ session: import('./session.svelte.js').ChatSession | null, view: import('./session-view.js').SessionView, items: import('./activity.js').Item[], streaming?: boolean, at?: string | null }} */
-    let { session, view, items, streaming = false, at = null } = $props()
+     *  this page runs it. `fresh`: how many steps come before what's new.
+     *  @type {{ session: import('./session.svelte.js').ChatSession | null, view: import('./session-view.js').SessionView, items: import('./activity.js').Item[], streaming?: boolean, at?: string | null, fresh?: number | null }} */
+    let { session, view, items, streaming = false, at = null, fresh = null } = $props()
 
-    const groups = $derived(groupWork(items, { streaming }))
+    /** What comes before the line, and after it: work on both sides of it is two groups. */
+    const split = $derived(fresh === null ? 0 : splitAt(items, fresh))
+    const before = $derived(groupWork(items.slice(0, split)))
+    const groups = $derived([...before, ...groupWork(items.slice(split), { streaming })])
     /** Whether the newest item already shows the turn is under way. */
     const tailLive = $derived.by(() => {
         const last = items.at(-1)
@@ -34,6 +39,7 @@
 </script>
 
 {#each groups as g, i (i)}
+    {#if fresh !== null && i === before.length}<NewLine />{/if}
     {#if g.kind === 'work'}
         <ToolGroup replica={!session} entries={g.entries} live={streaming} />
     {:else if g.kind === 'thinking'}
