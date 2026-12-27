@@ -5,6 +5,9 @@
  *   & { ws: Workspace | null, readonly?: boolean }} OpenChat */
 /** @typedef {{ opened(name: string): OpenChat | undefined, beingDeleted(name: string): boolean }} OpenStudio */
 
+/** A commit that only made thumbnails of pictures, which nobody asked for. */
+export const THUMBNAILS = "studio.thumbnails";
+
 /** Where a workspace-relative path is. @param {string} path */
 export function workspacePath(path) {
     if (typeof path !== "string" || /[\\\0]/.test(path) || path.split("/").some((part) => !part || part === "." || part === "..")) {
@@ -40,11 +43,24 @@ export function workspaceActions(studio) {
         }
     }
 
-    /** Called only with both the session gate and turn lock held.
+    /** `commit`, or the one before it that did more than make thumbnails.
+     * @param {Workspace} ws @param {string} commit @param {string} until  no further than this */
+    async function beforeThumbnails(ws, commit, until) {
+        for (let at = commit; ;) {
+            if (at === until) return at;
+            const { info, parents } = await ws.store.repo.getCommit(at);
+            if (info?.tool !== THUMBNAILS) return at;
+            [at] = parents;
+        }
+    }
+
+    /** Called only with both the session gate and turn lock held. A page may
+     * not have heard of the thumbnails yet, which take nothing from an undo.
      * @param {Workspace} ws @param {string} expectedHead */
     async function check(ws, expectedHead) {
         const tip = await ws.store.repo.branches.get(ws.session);
-        if (!expectedHead || tip !== expectedHead || ws.head !== expectedHead || ws.uncommitted || opened(ws.session).ws !== ws) {
+        if (!expectedHead || tip !== ws.head || ws.uncommitted || opened(ws.session).ws !== ws
+            || await beforeThumbnails(ws, tip, expectedHead) !== expectedHead) {
             throw new Error("Stale workspace head");
         }
     }

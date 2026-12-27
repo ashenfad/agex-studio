@@ -142,23 +142,10 @@ export async function compactConversation(values, { compact = compactImage, thum
     }
     if (runs.length === 0) return values;
 
-    // the messages in the conversation's order: what the fold in force covers
-    /** @type {string[]} */
-    const order = runs.flatMap(([, body]) => body.messages.map((m) => (typeof m?.id === "string" ? m.id : "")));
-    const folds = [...values]
+    const folded = foldedMessages(runs.map(([, body]) => body), [...values]
         .filter(([key, value]) => key.startsWith(FOLD_PREFIX) && typeof (/** @type {any} */ (value)?.through) === "string")
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-        .map(([, value]) => /** @type {import("@agex-ts/world").Fold} */ (value));
-    const fold = inForce(folds, order.filter((id) => id !== ""));
-    /** @type {Set<string>} */
-    const folded = new Set();
-    if (fold !== null) {
-        // from its first message (the start, for a fold with none) through its anchor;
-        // a fold whose first message isn't here covers nothing that can be told
-        const start = typeof fold.first === "string" ? order.indexOf(fold.first) : 0;
-        const end = order.indexOf(fold.through);
-        if (start !== -1) for (const id of order.slice(start, end + 1)) if (id !== "") folded.add(id);
-    }
+        .map(([, value]) => /** @type {import("@agex-ts/world").Fold} */ (value)));
 
     /** Compacted, then by reference in the media store.
      *  @param {Img} image @returns {Promise<RecordImage>} */
@@ -171,25 +158,59 @@ export async function compactConversation(values, { compact = compactImage, thum
 
     const out = new Map(values);
     for (const [id, body] of runs) {
-        let changed = false;
-        const messages = [];
-        for (const message of body.messages) {
-            const small = media !== undefined ? byRef : folded.has(message?.id) ? thumbnail : compact;
-            let parts = message?.parts;
-            if (Array.isArray(parts)) {
-                const next = [];
-                for (const part of parts) next.push(await smallerPart(part, small, media?.again));
-                if (next.some((part, i) => part !== parts[i])) parts = next;
-            }
-            if (parts === message?.parts) messages.push(message);
-            else {
-                messages.push({ ...message, parts });
-                changed = true;
-            }
-        }
-        if (changed) out.set(`${CONVERSATION_RUN_PREFIX}${id}`, { ...body, messages });
+        const small = await smallerRun(body, (message) => (media !== undefined ? byRef : folded.has(message?.id) ? thumbnail : compact), media?.again);
+        if (small !== body) out.set(`${CONVERSATION_RUN_PREFIX}${id}`, small);
     }
     return out;
+}
+
+/**
+ * The ids of the messages the fold in force covers, which the model is no
+ * longer sent.
+ *
+ * @param {readonly { messages: readonly any[] }[]} runs  the conversation's, oldest first
+ * @param {readonly import("@agex-ts/world").Fold[]} folds  oldest first
+ */
+export function foldedMessages(runs, folds) {
+    const order = runs.flatMap((run) => run.messages.map((m) => (typeof m?.id === "string" ? m.id : "")));
+    const fold = inForce(folds, order.filter((id) => id !== ""));
+    /** @type {Set<string>} */
+    const folded = new Set();
+    if (fold !== null) {
+        // from its first message (the start, for a fold with none) through its anchor;
+        // a fold whose first message isn't here covers nothing that can be told
+        const start = typeof fold.first === "string" ? order.indexOf(fold.first) : 0;
+        const end = order.indexOf(fold.through);
+        if (start !== -1) for (const id of order.slice(start, end + 1)) if (id !== "") folded.add(id);
+    }
+    return folded;
+}
+
+/**
+ * Run `body` with its tools' images made small, each message's by what
+ * `smallFor` gives for it (nothing: they stay). The same body when none
+ * changed.
+ *
+ * @template {{ messages: any[] }} B
+ * @param {B} body
+ * @param {(message: any) => ((image: Img) => Promise<RecordImage>) | undefined} smallFor
+ * @param {boolean} [again]  those that have a reference too
+ * @returns {Promise<B>}
+ */
+export async function smallerRun(body, smallFor, again = false) {
+    let changed = false;
+    const messages = [];
+    for (const message of body.messages) {
+        const small = smallFor(message);
+        const parts = [];
+        if (small && Array.isArray(message?.parts)) for (const part of message.parts) parts.push(await smallerPart(part, small, again));
+        if (parts.every((part, i) => part === message.parts[i])) messages.push(message);
+        else {
+            messages.push({ ...message, parts });
+            changed = true;
+        }
+    }
+    return changed ? { ...body, messages } : body;
 }
 
 /** `part` with its images made small by `small`: the same part when

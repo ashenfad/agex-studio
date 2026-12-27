@@ -23,6 +23,7 @@ import { hubPrimer, hubProfile, hubTools } from "./agent.mjs";
 import { browserOf } from "./browser/tabs.js";
 import { createPublicFetch } from "./browser/public-fetch.js";
 import { Delegates, codeTasks } from "./delegation.mjs";
+import { thumbnailFolded } from "./thumbnails.mjs";
 
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
 /** @typedef {import("@agex-ts/world").Store} Store */
@@ -52,8 +53,9 @@ import { Delegates, codeTasks } from "./delegation.mjs";
  * }} Turn
  */
 /** What has the session: a turn, a fold on request (`fold` stops it), or
- * other work in its place (`held`).
- * @typedef {Partial<Turn> & { held?: true, fold?: AbortController }} Active */
+ * other work in its place (`held`). What comes during a `brief` one waits
+ * for it.
+ * @typedef {Partial<Turn> & { held?: true, brief?: true, fold?: AbortController }} Active */
 /** Background work's allowances, and what holds it back.
  * @typedef {{
  *   allowance: (name: string) => import("../src/lib/allowance.js").Allowance,
@@ -155,6 +157,12 @@ class Chat {
     /** No owner has spoken since a schedule or another session woke it, so
      *  what its delegates' answers start is background work too. */
     #unattended = false;
+    #shrinking;
+    /** The fold whose screenshots are thumbnails now, by its last message.
+     *  @type {string | null} */
+    #thumbnailed = null;
+    /** @type {Promise<void> | null} */
+    #thumbnailing = null;
     /** What the last undo took away, while nothing has followed it.
      *  @type {{ from: string, at: string } | null} */
     #undone = null;
@@ -176,10 +184,12 @@ class Chat {
      *   setVariables: (changes: Record<string, unknown>) => Promise<string[]>,
      *   approvals?: SessionsOptions["approvals"],
      *   titler?: Titler,
+     *   shrinking?: import("./chromium/index.js").Runner["shrinking"],
      * }} options
      */
-    constructor(ws, session, calls, ledger, background, { bindModel, modelReady, delegates, answers, readVariables, setVariables, approvals, titler }) {
+    constructor(ws, session, calls, ledger, background, { bindModel, modelReady, delegates, answers, readVariables, setVariables, approvals, titler, shrinking }) {
         this.#titler = titler;
+        this.#shrinking = shrinking;
         this.#approvals = approvals;
         this.delegates = delegates;
         this.answers = answers;
@@ -264,6 +274,7 @@ class Chat {
     // already ended. Check the revision and persist synchronously in apply.
     /** @template T @param {() => T} apply */
     async changeModel(apply) {
+        if (this.#active?.brief) await this.#brief();
         if (this.#closing || this.#blocked) throw new Error("Session unavailable");
         if (this.#active) throw new Error("Session busy");
         const generation = this.#generation;
@@ -279,9 +290,15 @@ class Chat {
     /** Whether the owner started the turn under way. */
     get attended() { return !!this.#active?.requestId && !this.#active.woken; }
 
+    /** Wait for work too short to turn anything away over. */
+    async #brief() {
+        while (this.#active?.brief) await this.#active.done?.catch(() => {});
+    }
+
     // Take the turn's place, so none starts meanwhile.
     /** @template T @param {() => Promise<T>} work @param {Active} [action] @returns {Promise<T>} */
     async hold(work, action = { held: true }) {
+        if (this.#active?.brief) await this.#brief();
         if (this.#closing || this.#blocked) throw new Error("Session unavailable");
         if (this.#active) throw new Error("A turn is running in this session. Stop it or wait for it to finish.");
         this.#active = action;
@@ -307,6 +324,7 @@ class Chat {
      * @param {string} commit */
     async #checkout(commit) {
         await this.ws.checkout(commit);
+        this.#thumbnailed = null;
         await this.#readVariables();
         // What follows is the owner's. Don't wake over it.
         await this.#wake.ended("cancelled");
@@ -387,10 +405,34 @@ class Chat {
             if (!fold.signal.aborted) throw error;
         } finally {
             this.#recheck();
+            this.#thumbnail();
         }
     }
 
     stopFold() { this.#active?.fold?.abort(); }
+
+    /** The screenshots a fold covers become thumbnails, once the turn or
+     *  the fold on request is over. Their full size stays in the commits
+     *  before, which an undo goes back to. */
+    #thumbnail() {
+        if (!this.#shrinking || this.#closing || this.#blocked) return;
+        this.#thumbnailing ??= this.#thumbnailFolded()
+            .catch(error => { if (!this.#closing) console.warn("Making thumbnails failed", this.ws.session, error); })
+            .finally(() => { this.#thumbnailing = null; });
+    }
+
+    async #thumbnailFolded() {
+        const made = await thumbnailFolded(this.ws, { done: this.#thumbnailed, shrinking: this.#shrinking, stopped: () => this.#closing });
+        if (!made) return;
+        while (this.#active) await this.#active.done?.catch(() => {});
+        if (this.#closing || this.#blocked) return;
+        await this.hold(async () => {
+            // A commit now would end the redo.
+            if (this.#undone?.at === this.ws.head) return;
+            if (await made.commit()) this.#thumbnailed = made.through;
+        }, { held: true, brief: true });
+        this.#recheck();
+    }
 
     /** The model names it while the person's turn goes, from `runs` before
      *  it and what they said now: once at first, then as the work moves on
@@ -554,6 +596,7 @@ class Chat {
 
     /** @param {string} requestId @param {string} prompt @param {string} [resumeId] @returns {SendResult | Promise<SendResult>} */
     start(requestId, prompt, resumeId) {
+        if (this.#active?.brief) return this.#brief().then(() => this.start(requestId, prompt, resumeId));
         if (this.#active && !this.#active.held && resumeId === undefined && !this.#blocked && !this.#closing) return this.#queue(requestId, prompt);
         return this.#start({ requestId, prompt, resumeId });
     }
@@ -724,6 +767,7 @@ class Chat {
             this.#active = null;
             // For answers that landed after its last tool call.
             this.#recheck();
+            this.#thumbnail();
         }
     }
 
@@ -733,6 +777,7 @@ class Chat {
         this.session.cancel();
         await this.#checking?.catch(() => {});
         await this.#active?.done?.catch(() => {});
+        await this.#thumbnailing;
         for (const { id } of await this.#backgroundCalls()) await this.calls.kill(id).catch(() => {});
         await this.delegates.close();
         await this.session.close();
@@ -849,6 +894,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             /** @type {Chat} */
             const chat = new Chat(ws, agent.session(ws, options), calls, ledger, background, {
                 bindModel, modelReady: modelReady && (() => modelReady(name)), delegates, answers, readVariables, setVariables, approvals, titler,
+                shrinking: runner.shrinking,
             });
             chats.set(name, chat);
             return chat;
