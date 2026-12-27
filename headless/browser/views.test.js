@@ -272,6 +272,8 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
             await new Promise((resolve) => setTimeout(resolve, 50));
         }
     };
+    /** What's seen of what was told: a quiet piece of video isn't. */
+    const shown = ({ told }) => told.filter(({ data, quiet }) => data && !quiet);
     const videos = ({ told }) => told.filter(({ type }) => type === "video").length;
     const visit = async (view, path, at = size) => {
         view.say("open", { url: "https://example.org" + path });
@@ -397,12 +399,12 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         view.forget();
         for (let i = 0; i < 20; i++) view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
         await titled(view, tab, "200|true");
-        await vi.waitFor(() => expect(view.told.findLast(({ data }) => data)?.type).toBe("frame"), { timeout: 8000 });
+        await vi.waitFor(() => expect(shown(view).at(-1)?.type).toBe("frame"), { timeout: 8000 });
         // Past a picture of its last blink.
-        const seen = view.told.filter(({ data }) => data);
-        expect(seen.find(({ type }) => type === "video")).toMatchObject({ key: false });
-        expect(seen.some(({ quiet }) => quiet)).toBe(false);
-        expect(seen.at(-1).type).toBe("frame");
+        const first = view.told.find(({ type }) => type === "video");
+        expect(first).toMatchObject({ key: false });
+        expect(first.quiet).toBeUndefined();
+        expect(shown(view).at(-1).type).toBe("frame");
 
         // One that can't play it looks too: pictures, for both.
         const other = look("desk");
@@ -456,14 +458,43 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         view.say("close", { tab });
     }, 40000);
 
-    it("goes back to pictures at once when filming fails while a page moves", async () => {
-        const source = join(root, "failing");
+    /** The extension with `line` of what films a tab changed. */
+    const filming = (name, line, to) => {
+        const source = join(root, name);
         for (const part of ["src", "hub", "manifest.json"]) cpSync(join("extension", part), join(source, part), { recursive: true });
         const capture = join(source, "hub/capture.js");
         const code = readFileSync(capture, "utf8");
-        const broken = code.replace("const quiet = film.quiet.delete(chunk.timestamp);", (line) => `${line} if (!quiet && chunk.timestamp > 4) return failed("broken");`);
-        expect(broken).not.toBe(code);
-        writeFileSync(capture, broken);
+        expect(code).toContain(line);
+        writeFileSync(capture, code.replace(line, () => to));
+        return source;
+    };
+
+    it("leaves the picture of a still page there when its last video comes late", async () => {
+        const line = 'port.postMessage({ type: "chunk"';
+        // Past a scrollbar's fade, whose pictures would cover it again.
+        const source = filming("late", line, 'setTimeout((piece) => port.postMessage(piece), 900, { type: "chunk"');
+        const ours = link;
+        const late = manage({ source });
+        try {
+            const view = viewer(late.view);
+            open.push(view);
+            const tab = await visit(view, "/slow", { ...size, video: true });
+            await view.when("video", ({ quiet }) => quiet);
+            view.forget();
+            for (let i = 0; i < 5; i++) view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
+            await view.when("video");
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            expect(view.told.findLast(({ data }) => data).type).toBe("video");
+            expect(shown(view).at(-1).type).toBe("frame");
+        } finally {
+            await late.close();
+            link = ours;
+        }
+    }, 40000);
+
+    it("goes back to pictures at once when filming fails while a page moves", async () => {
+        const line = "const quiet = film.quiet.delete(chunk.timestamp);";
+        const source = filming("failing", line, `${line} if (!quiet && chunk.timestamp > 4) return failed("broken");`);
         const ours = link;
         const failing = manage({ source });
         try {

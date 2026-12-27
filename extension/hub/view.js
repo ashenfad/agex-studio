@@ -220,9 +220,12 @@ function filmed({ type, tab, run, error, ...piece }) {
         if (cast.light) refilm(tab, cast, true);
     } else {
         const size = /** @type {Size} */ (JSON.parse(cast.shape));
+        // One the encoder was still at as the page came to rest would cover
+        // the sharp picture: only what comes after follows from it.
+        const quiet = piece.quiet || !cast.light;
         for (const [id, view] of lookers(tab)) {
             view.going++;
-            tell({ event: "video", view: id, tab, width: size.width, height: size.height, ...piece });
+            tell({ event: "video", view: id, tab, width: size.width, height: size.height, ...piece, ...(quiet && { quiet }) });
         }
         makeRoom(tab);
         if (cast.still !== undefined && !piece.quiet) stir(tab);
