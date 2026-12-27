@@ -8,8 +8,11 @@ done.
 - [Scheduled delegation budgets](scheduled-delegation.md): what the
   limit of ten starts doesn't cover yet, chiefly cost.
 - [hub.md](hub.md): what a Hub doesn't do yet: installed apps, moving a
-  Studio to one, backup, a desktop app, networks with no direct route,
-  and the gaps beside local Studio.
+  Studio to one or sessions between two, backup, a desktop app, networks
+  with no direct route, and the gaps beside local Studio.
+- [remove-github-sync.md](remove-github-sync.md): taking out local
+  Studio's sync through a GitHub repo, now that a Hub does that job: what
+  goes, what stays, and the order.
 - [rebuild.md](rebuild.md): the studio rebuilt on the new agex-ts (one
   TypeScript kernel, the world's sessions and tools): what goes, what
   stays, and the steps.
