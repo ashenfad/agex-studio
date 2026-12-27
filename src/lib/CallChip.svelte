@@ -80,7 +80,7 @@
         border: 1px solid var(--border);
         border-radius: 999px;
         padding: 0.15rem 0.2rem 0.15rem 0.6rem;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         color: var(--text);
         background: var(--surface);
     }
@@ -123,7 +123,7 @@
     button.hang {
         background: var(--error);
         border-color: var(--error);
-        color: white;
+        color: var(--bg);
     }
     button.close {
         border: none;
@@ -158,7 +158,7 @@
             width: 1.45rem;
             height: 1.45rem;
             padding: 0;
-            font-size: 0.95rem;
+            font-size: var(--size-base);
         }
     }
 </style>

@@ -36,6 +36,6 @@
 
 <style>
     .panel { display: flex; flex-direction: column; gap: 0.8rem; }
-    p { color: var(--text-muted); font-size: 0.9rem; line-height: 1.5; overflow-wrap: anywhere; }
+    p { color: var(--text-muted); font-size: var(--size-md); line-height: 1.5; overflow-wrap: anywhere; }
     p[role='alert'] { color: var(--caution); }
 </style>

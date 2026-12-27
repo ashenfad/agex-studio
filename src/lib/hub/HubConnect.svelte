@@ -36,10 +36,10 @@
 
 <style>
     form { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.5rem; }
-    label { font-size: 0.85rem; color: var(--text-muted); }
+    label { font-size: var(--size-md); color: var(--text-muted); }
     .input { margin-top: 0.25rem; }
-    details { font-size: 0.9rem; }
+    details { font-size: var(--size-md); }
     summary { cursor: pointer; color: var(--text-muted); padding: 0.3rem 0; }
-    p { font-size: 0.85rem; color: var(--text-muted); line-height: 1.5; }
+    p { font-size: var(--size-md); color: var(--text-muted); line-height: 1.5; }
     form .btn { align-self: flex-start; }
 </style>

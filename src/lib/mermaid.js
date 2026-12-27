@@ -6,34 +6,67 @@
 
 import { loadModule, MERMAID_URL } from "./cdn.js";
 
-/** Load Mermaid and initialize it: dark, and `strict`, since a
+/** The page's theme (`theme.svelte.js`), as Mermaid names it. */
+const themeNow = () => (document.documentElement.dataset.theme === "light" ? "default" : "dark");
+
+/** What was initialized last, and for which theme.
+ *  @type {{ mermaid?: any, theme?: string }} */
+let readied = {};
+
+/** Load Mermaid and initialize it: in the page's theme, and `strict`, since a
  *  diagram's source can come from an imported session (no HTML labels,
  *  no click handlers, sanitized text). A failed load is forgotten, so
  *  the next render tries again. */
-function loadMermaid() {
-    return loadModule(MERMAID_URL, (mod) => {
-        mod.default.initialize({
-            startOnLoad: false,
-            securityLevel: "strict",
-            theme: "dark",
-            fontFamily: "system-ui, -apple-system, sans-serif",
-        });
-        return mod.default;
+async function loadMermaid() {
+    const mermaid = await loadModule(MERMAID_URL, (mod) => mod.default);
+    if (readied.mermaid === mermaid && readied.theme === themeNow()) return mermaid;
+    readied = { mermaid, theme: themeNow() };
+    mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: themeNow(),
+        fontFamily: "system-ui, -apple-system, sans-serif",
     });
+    return mermaid;
 }
 
-/** The SVG each diagram source drew as, the latest last: a block of
+/** The SVG each diagram source drew as in each theme, the latest last: a block of
  *  the same source drawn again (the live turn's reply giving way to the
  *  stored one, a session reopened) takes it, and Mermaid isn't asked
  *  twice. @type {Map<string, string>} */
 const drawn = new Map();
 const DRAWN_MAX = 50;
 
-/** @param {string} source @param {string} svg */
-function remember(source, svg) {
-    drawn.delete(source);
-    drawn.set(source, svg);
+/** @param {string} source */
+const keyOf = (source) => `${themeNow()}\n${source}`;
+
+/** @param {string} key @param {string} svg */
+function remember(key, svg) {
+    drawn.delete(key);
+    drawn.set(key, svg);
     if (drawn.size > DRAWN_MAX) drawn.delete(drawn.keys().next().value ?? "");
+}
+
+/** Show `svg` in `block`, which keeps what it was drawn from.
+ *  @param {Element} block @param {string} source @param {string} svg */
+function show(block, source, svg) {
+    sources.set(block, { source, theme: themeNow() });
+    block.innerHTML = svg;
+    block.setAttribute("data-processed", "true");
+}
+/** @type {WeakMap<Element, { source: string, theme: string }>} */
+const sources = new WeakMap();
+
+/** Put back the source of each diagram drawn in the other theme.
+ *  @param {Element} container */
+function undrawStale(container) {
+    for (const block of [container, ...container.querySelectorAll("pre.mermaid")]) {
+        const was = sources.get(block);
+        if (was === undefined || was.theme === themeNow()) continue;
+        sources.delete(block);
+        block.textContent = was.source;
+        block.removeAttribute("data-processed");
+    }
 }
 
 const SELECTOR = "pre.mermaid:not([data-processed])";
@@ -48,15 +81,16 @@ function undrawn(container) {
  * Draw at once, with no Mermaid, each block in `container` whose source
  * was drawn before: called as the blocks come into the page, so a
  * diagram shown again is in place, at its size, from its first frame.
+ * One drawn before the theme changed is to be drawn again.
  *
  * @param {Element} container
  */
 export function redrawKnown(container) {
+    undrawStale(container);
     for (const block of undrawn(container)) {
-        const svg = drawn.get(block.textContent ?? "");
-        if (svg === undefined) continue;
-        block.innerHTML = svg;
-        block.setAttribute("data-processed", "true");
+        const source = block.textContent ?? "";
+        const svg = drawn.get(keyOf(source));
+        if (svg !== undefined) show(block, source, svg);
     }
 }
 
@@ -125,18 +159,17 @@ export async function renderMermaidBlocks(container) {
         if (block.hasAttribute("data-processed")) continue;
         const code = block.textContent ?? "";
         const id = `mermaid-${Math.random().toString(36).slice(2)}`;
-        const known = drawn.get(code);
+        const key = keyOf(code);
+        const known = drawn.get(key);
         if (known !== undefined) {
             // drawn while Mermaid was loading, or by another block's render
-            block.innerHTML = known;
-            block.setAttribute("data-processed", "true");
+            show(block, code, known);
             continue;
         }
         try {
             const { svg } = await mermaid.render(id, code);
-            remember(code, svg);
-            block.innerHTML = svg;
-            block.setAttribute("data-processed", "true");
+            remember(key, svg);
+            show(block, code, svg);
         } catch (e) {
             // A failed render can leave its scratch element in <body>.
             document.getElementById(`d${id}`)?.remove();

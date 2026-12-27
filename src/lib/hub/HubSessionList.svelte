@@ -138,12 +138,16 @@
         overflow-y: auto;
     }
     .new {
-        background: var(--accent);
-        color: white;
-        border: none;
-        border-radius: 6px;
+        background: var(--raised);
+        color: var(--text);
+        border: 1px solid var(--line);
+        border-radius: var(--round-sm);
         padding: 0.45rem;
+        font-weight: 550;
         cursor: pointer;
+    }
+    .new:hover:not(:disabled) {
+        background: var(--selected);
     }
     .new:disabled {
         opacity: 0.5;
@@ -153,9 +157,9 @@
         background: var(--surface);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         padding: 0.15rem 0.5rem;
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         cursor: pointer;
         margin-left: 0.4rem;
     }
@@ -169,12 +173,12 @@
     }
     .failed {
         color: var(--error);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         overflow-wrap: anywhere;
     }
     .hint {
         color: var(--text-muted);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         line-height: 1.5;
         padding: 0 0.5rem;
     }

@@ -23,16 +23,16 @@ describe("badged", () => {
         const { badged, STATUS_COLORS } = await load();
         const out = badged(BASE, "attention");
         expect(out.startsWith(BASE.slice(0, -"</svg>".length))).toBe(true);
-        expect(out).toMatch(/<circle [^>]*fill="#d9a441"[^>]*\/><\/svg>$/);
-        expect(STATUS_COLORS).toEqual({ working: "#e94560", attention: "#d9a441", unseen: "#4caf50" });
+        expect(out).toMatch(/<circle [^>]*fill="#e0ad4b"[^>]*\/><\/svg>$/);
+        expect(STATUS_COLORS).toEqual({ working: "#b9b7ff", attention: "#e0ad4b", unseen: "#5cc08b" });
     });
 });
 
 describe("setFaviconStatus", () => {
     it.each([
-        ["working", "%23e94560"],
-        ["attention", "%23d9a441"],
-        ["unseen", "%234caf50"],
+        ["working", "%23b9b7ff"],
+        ["attention", "%23e0ad4b"],
+        ["unseen", "%235cc08b"],
     ])("badges the icon for %s", async (status, color) => {
         const { setFaviconStatus } = await load();
         await setFaviconStatus(/** @type {any} */ (status));
@@ -54,7 +54,7 @@ describe("setFaviconStatus", () => {
         await setFaviconStatus("working");
         await setFaviconStatus("unseen");
         expect(fetch).toHaveBeenCalledTimes(1);
-        expect(href()).toContain("%234caf50");
+        expect(href()).toContain("%235cc08b");
     });
 
     it("lets the latest status win over one still waiting for the icon", async () => {
@@ -72,6 +72,6 @@ describe("setFaviconStatus", () => {
         expect(href()).toBe("/favicon.svg");
         vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, text: async () => BASE })));
         await setFaviconStatus("working");
-        expect(href()).toContain("%23e94560");
+        expect(href()).toContain("%23b9b7ff");
     });
 });

@@ -148,9 +148,9 @@
         flex-shrink: 0;
         padding: 0;
         background: var(--surface);
-        border: 1px solid rgb(255 255 255 / 18%);
+        border: 1px solid var(--line);
         border-radius: 50%;
-        box-shadow: 0 3px 14px rgb(0 0 0 / 45%);
+        box-shadow: var(--lift);
         color: var(--text);
         cursor: pointer;
         touch-action: none;

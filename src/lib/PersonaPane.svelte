@@ -125,7 +125,7 @@
         position: relative;
         flex: none;
         width: 12rem;
-        border-radius: 10px;
+        border-radius: var(--round-md);
         overflow: hidden;
         background: #111;
         outline: 2px solid transparent;
@@ -150,7 +150,7 @@
         text-align: center;
         color: #ddd;
         background: rgba(0, 0, 0, 0.55);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     .side {
         flex: 1;
@@ -166,7 +166,7 @@
         margin: 0;
         padding: 0;
         list-style: none;
-        font-size: 0.9rem;
+        font-size: var(--size-md);
         line-height: 1.4;
     }
     .captions li {
@@ -195,7 +195,7 @@
         background: var(--error);
     }
     .status {
-        font-size: 0.82rem;
+        font-size: var(--size-sm);
         color: var(--text-muted);
     }
     .status.warn {
@@ -206,11 +206,11 @@
     }
     .btn.small {
         padding: 0.15rem 0.6rem;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     .you-speaking {
         color: var(--success);
-        font-size: 0.7rem;
+        font-size: var(--size-xs);
     }
     /* a phone, or a window with little height to spare: a strip with a
        small face, the latest couple of lines and the controls on one row */
@@ -222,17 +222,17 @@
         }
         .face {
             width: 4.45rem;
-            border-radius: 8px;
+            border-radius: var(--round-md);
         }
         .veil {
             padding: 0.2rem;
-            font-size: 0.66rem;
+            font-size: var(--size-xs);
         }
         .side {
             gap: 0.3rem;
         }
         .captions {
-            font-size: 0.82rem;
+            font-size: var(--size-sm);
             line-height: 1.35;
         }
         .captions li {
@@ -246,14 +246,14 @@
         .controls .btn {
             flex: none;
             padding: 0.25rem 0.7rem;
-            font-size: 0.8rem;
+            font-size: var(--size-sm);
         }
         .status {
             min-width: 0;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            font-size: 0.75rem;
+            font-size: var(--size-xs);
         }
     }
 </style>

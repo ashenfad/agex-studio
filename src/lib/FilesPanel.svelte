@@ -101,7 +101,7 @@
         padding: 0.4rem 0.8rem;
         border-bottom: 1px solid var(--border);
         color: var(--text-muted);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     .dismiss {
         margin-left: auto;
@@ -113,6 +113,6 @@
     .empty {
         padding: 1rem;
         color: var(--text-muted);
-        font-size: 0.9rem;
+        font-size: var(--size-md);
     }
 </style>

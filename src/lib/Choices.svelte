@@ -33,7 +33,7 @@
         padding: 0;
     }
     legend {
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         color: var(--text-muted);
         padding: 0 0 0.35rem;
     }
@@ -41,11 +41,11 @@
         display: flex;
         align-items: flex-start;
         gap: 0.5rem;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         cursor: pointer;
         padding: 0.5rem 0.65rem;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
     }
     .choice:has(input:checked) {
         border-color: var(--accent);
@@ -57,7 +57,7 @@
     }
     small {
         display: block;
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         color: var(--text-muted);
         overflow-wrap: anywhere;
     }

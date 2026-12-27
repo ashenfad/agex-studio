@@ -45,7 +45,7 @@
 
 <style>
     .sync-section {
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         color: var(--text-muted);
     }
     .sync-section:first-of-type {
@@ -67,13 +67,13 @@
         flex-wrap: wrap;
         gap: 0.3rem;
         padding: 0.3rem 0.5rem 0.5rem;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     .menu button {
         background: var(--surface);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         padding: 0.2rem 0.5rem;
         cursor: pointer;
     }
@@ -85,9 +85,9 @@
         background: var(--surface);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         padding: 0.15rem 0.5rem;
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         cursor: pointer;
         margin-right: 0.4rem;
     }

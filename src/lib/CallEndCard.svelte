@@ -31,9 +31,9 @@
         background: var(--surface);
         border: 1px solid var(--border);
         border-left: 3px solid var(--success);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         margin: 0.3rem 0;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     .end.error,
     .end.failed {
@@ -60,7 +60,7 @@
     .command {
         color: var(--text-muted);
         font-family: var(--font-mono);
-        font-size: 0.78rem;
+        font-size: var(--size-sm);
         overflow: hidden;
         text-overflow: ellipsis;
         min-width: 0;
@@ -68,7 +68,7 @@
     .how {
         margin-left: auto;
         color: var(--text-muted);
-        font-size: 0.78rem;
+        font-size: var(--size-sm);
         flex-shrink: 0;
     }
     .kept {
@@ -78,7 +78,7 @@
         margin: 0;
         padding: 0.4rem 0.6rem 0.5rem;
         border-top: 1px solid var(--border);
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         white-space: pre-wrap;
         word-break: break-word;
         max-height: 20rem;

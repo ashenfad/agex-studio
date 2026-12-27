@@ -128,7 +128,7 @@
     }
     .note {
         margin: 0.5rem 0;
-        color: var(--caution, #d9a441);
-        font-size: 0.85rem;
+        color: var(--caution);
+        font-size: var(--size-md);
     }
 </style>

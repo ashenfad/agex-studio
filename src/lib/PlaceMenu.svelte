@@ -69,11 +69,11 @@
         width: 100%;
         background: none;
         border: 1px solid transparent;
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         color: var(--text);
         padding: 0.4rem 0.5rem;
         font: inherit;
-        font-size: 0.9rem;
+        font-size: var(--size-md);
         text-align: left;
         cursor: pointer;
     }
@@ -105,7 +105,7 @@
     }
     .note {
         color: var(--text-muted);
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
     }
     .place .note {
         display: block;

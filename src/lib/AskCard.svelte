@@ -39,15 +39,15 @@
         flex-direction: column;
         gap: 0.4rem;
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: var(--round-md);
         padding: 0.6rem 0.7rem;
         margin: 0.5rem 0;
         background: var(--surface);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     h2 {
         margin: 0;
-        font-size: 0.9rem;
+        font-size: var(--size-md);
         font-weight: 600;
     }
     p {
@@ -57,12 +57,12 @@
         color: var(--text-muted);
     }
     .note {
-        color: var(--caution, #d9a441);
-        font-size: 0.8rem;
+        color: var(--caution);
+        font-size: var(--size-sm);
     }
     .ask :global(code) {
         font-family: var(--font-mono);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         overflow-wrap: anywhere;
     }
     .errors {
@@ -70,7 +70,7 @@
         margin: 0;
         padding: 0;
         color: var(--error);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     .actions {
         display: flex;

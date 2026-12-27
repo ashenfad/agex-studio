@@ -19,7 +19,7 @@
     .stat-card {
         background: var(--surface-hover);
         border: 1px solid var(--border);
-        border-radius: 10px;
+        border-radius: var(--round-md);
         padding: 0.75rem 0.85rem;
         display: flex;
         flex-direction: column;
@@ -29,13 +29,13 @@
     }
 
     .stat-label {
-        font-size: 0.78rem;
+        font-size: var(--size-sm);
         color: var(--text-muted);
         line-height: 1.2;
     }
 
     .stat-value {
-        font-size: 1.4rem;
+        font-size: var(--size-xl);
         font-weight: 600;
         color: var(--text);
         line-height: 1.1;
@@ -43,7 +43,7 @@
     }
 
     .stat-sublabel {
-        font-size: 0.72rem;
+        font-size: var(--size-xs);
         color: var(--text-muted);
         margin-top: 0.1rem;
     }

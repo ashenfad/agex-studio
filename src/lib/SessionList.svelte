@@ -252,12 +252,16 @@
         overflow-y: auto;
     }
     .new {
-        background: var(--accent);
-        color: white;
-        border: none;
-        border-radius: 6px;
+        background: var(--raised);
+        color: var(--text);
+        border: 1px solid var(--line);
+        border-radius: var(--round-sm);
         padding: 0.45rem;
+        font-weight: 550;
         cursor: pointer;
+    }
+    .new:hover:not(:disabled) {
+        background: var(--selected);
     }
     .footer {
         margin-top: auto;
@@ -265,10 +269,10 @@
     .import {
         background: none;
         border: none;
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         color: var(--text-muted);
         padding: 0.45rem 0.5rem;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         cursor: pointer;
     }
     .import:hover,
@@ -291,13 +295,13 @@
         flex-wrap: wrap;
         gap: 0.3rem;
         padding: 0.3rem 0.5rem 0.5rem;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     .menu button {
         background: var(--surface);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         padding: 0.2rem 0.5rem;
         cursor: pointer;
     }
@@ -307,19 +311,19 @@
     }
     .failed {
         color: var(--error);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     .failed .small {
         margin: 0 0 0 0.4rem;
     }
     .delegates {
         color: var(--accent);
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         padding: 0 0.2rem;
     }
     .sync {
         color: var(--text-muted);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         padding: 0 0.2rem;
     }
     .attention span {
@@ -330,9 +334,9 @@
         background: var(--surface);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         padding: 0.15rem 0.5rem;
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         cursor: pointer;
         margin-right: 0.4rem;
     }

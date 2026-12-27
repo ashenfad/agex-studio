@@ -74,7 +74,7 @@
         gap: 0.3rem;
     }
     .head {
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         color: var(--text-muted);
     }
     .cards {
@@ -91,10 +91,10 @@
         background: var(--surface);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         padding: 0.35rem 0.5rem;
         cursor: pointer;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     .card:disabled {
         cursor: default;
@@ -108,12 +108,12 @@
     }
     .time {
         color: var(--text-muted);
-        font-size: 0.7rem;
+        font-size: var(--size-xs);
     }
     .doing {
         grid-column: 2 / 4;
         color: var(--text-muted);
-        font-size: 0.72rem;
+        font-size: var(--size-xs);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -129,7 +129,7 @@
         animation: pulse 1.2s ease-in-out infinite;
     }
     .dot.answered {
-        background: #4caf50;
+        background: var(--success);
     }
     .dot.failed,
     .dot.killed {
@@ -142,7 +142,7 @@
     }
     .dot.capped,
     .dot.declined {
-        background: #e0a030;
+        background: var(--caution);
     }
     @keyframes pulse {
         50% {

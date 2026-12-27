@@ -65,7 +65,7 @@
     }
     .note {
         margin: 0.5rem 0 0;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         color: var(--text-muted);
         text-align: center;
     }

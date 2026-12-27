@@ -63,6 +63,15 @@
       base-uri 'self';
     ">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- the theme (src/lib/theme.svelte.js), before the first paint -->
+    <script>
+        (() => {
+            let kept = null
+            try { kept = localStorage.getItem('agex-theme') } catch {}
+            const light = kept === 'light' || (kept !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches)
+            document.documentElement.dataset.theme = light ? 'light' : 'dark'
+        })()
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <title>agex studio</title>
 </head>

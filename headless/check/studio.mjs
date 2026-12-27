@@ -22,7 +22,8 @@ export async function servedStudio() {
     return { origin: "http://127.0.0.1:" + address.port, close: () => vite.close() };
 }
 
-/** Keeps a picture in the folder SHOT names, when it names one.
+/** Keeps a picture in the folder SHOT names, when it names one, in the light
+ * theme with THEME=light.
  *  @param {import("playwright").Page} page @param {string} name */
 export async function shot(page, name) {
     if (process.env.SHOT) await page.screenshot({ path: join(process.env.SHOT, name + ".png") });
@@ -139,7 +140,7 @@ export async function withStudio({ model, worker = false, hub = {}, seed, serve,
         await check({
             origin: site.origin, token, storage, runtime, listen, hangUp, connect,
             async newPage({ viewport = { width: 1200, height: 850 }, allow, before } = {}) {
-                const context = await browser.newContext({ viewport, colorScheme: "dark" });
+                const context = await browser.newContext({ viewport, colorScheme: process.env.THEME === "light" ? "light" : "dark" });
                 // Nothing here may reach the internet.
                 await context.route(url => url.protocol === "https:" && url.origin !== allow, route => route.abort());
                 await before?.(context);

@@ -192,7 +192,7 @@
         overflow: auto;
         padding: 0.4rem 0.7rem;
         color: var(--text-muted);
-        font-size: 0.84rem;
+        font-size: var(--size-md);
         overflow-wrap: anywhere;
         container-type: inline-size;
     }
@@ -203,7 +203,7 @@
     button {
         padding: 0.25rem 0.5rem;
         border: 1px solid var(--border);
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         background: var(--surface);
         color: var(--text);
         font: inherit;

@@ -9,7 +9,7 @@
     a {
         display: none;
         color: var(--text-muted);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         padding: 0.3rem 0;
     }
     @media (max-width: 768px) {

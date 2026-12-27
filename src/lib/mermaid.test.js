@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { _setImporterForTesting } from "./cdn.js";
 import { mermaidErrorLine, mermaidFallback, redrawKnown, renderMermaidBlocks } from "./mermaid.js";
 
@@ -57,6 +57,26 @@ describe("renderMermaidBlocks", () => {
         expect(importer).toHaveBeenCalledTimes(1);
         expect(mermaid.initialize).toHaveBeenCalledTimes(1);
         expect(mermaid.initialize.mock.calls[0][0]).toMatchObject({ securityLevel: "strict" });
+    });
+
+    it("draws again, in the new theme, what was drawn before the theme changed", async () => {
+        const mermaid = fakeMermaid();
+        _setImporterForTesting(async () => ({ default: mermaid }));
+        const root = document.documentElement;
+        onTestFinished(() => { delete root.dataset.theme; });
+        const div = page("graph TD; X-->Y");
+        root.dataset.theme = "dark";
+        await renderMermaidBlocks(div);
+        root.dataset.theme = "light";
+        await renderMermaidBlocks(div);
+        expect(mermaid.initialize.mock.calls.map(([options]) => options.theme)).toEqual(["dark", "default"]);
+        expect(mermaid.render.mock.calls.map(([, code]) => code)).toEqual(["graph TD; X-->Y", "graph TD; X-->Y"]);
+        expect(div.querySelectorAll("svg")).toHaveLength(1);
+        // and back, with nothing left to draw
+        root.dataset.theme = "dark";
+        redrawKnown(div);
+        expect(div.querySelectorAll("svg")).toHaveLength(1);
+        expect(mermaid.render).toHaveBeenCalledTimes(2);
     });
 
     it("draws a source once: a block of it shown again takes that drawing at once", async () => {

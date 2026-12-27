@@ -438,7 +438,7 @@
         grid-template-columns: 6.5rem 1fr;
         align-items: center;
         gap: 0.6rem;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         color: var(--text-muted);
     }
     .row > :global(*:last-child) {
@@ -468,7 +468,7 @@
         display: flex;
         align-items: center;
         gap: 0.5rem;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         color: var(--text-muted);
     }
     .check.indent {
@@ -483,7 +483,7 @@
     .segments {
         display: inline-flex;
         border: 1px solid var(--border);
-        border-radius: 7px;
+        border-radius: var(--round-sm);
         overflow: hidden;
         justify-self: start;
     }
@@ -492,27 +492,27 @@
         border: none;
         border-radius: 0;
         color: var(--text-muted);
-        padding: 0.35rem 0.8rem;
+        padding: 0.35rem 0.6rem;
         font: inherit;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         cursor: pointer;
     }
     .segments button + button {
         border-left: 1px solid var(--border);
     }
     .segments button.on {
-        background: var(--input-bg);
+        background: var(--selected);
         color: var(--text);
     }
     /* the first time a plan is in use, as OpenAI's guidelines ask */
     .notice {
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: var(--round-md);
         padding: 0.7rem 0.8rem;
         display: flex;
         flex-direction: column;
         gap: 0.35rem;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     .notice p {
         margin: 0;
@@ -540,16 +540,16 @@
     .connect {
         background: #000;
         color: #fff;
-        border: 1px solid #000;
-        border-radius: 7px;
+        border: 1px solid var(--line);
+        border-radius: var(--round-sm);
         padding: 0.4rem 0.9rem;
         font: inherit;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         cursor: pointer;
     }
     .advanced {
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: var(--round-md);
     }
     .advanced summary {
         display: flex;
@@ -557,7 +557,7 @@
         gap: 0.6rem;
         padding: 0.55rem 0.7rem;
         cursor: pointer;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         color: var(--text);
         list-style: none;
     }
@@ -567,14 +567,14 @@
     .advanced summary::before {
         content: '▸';
         color: var(--text-muted);
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
     }
     .advanced[open] summary::before {
         content: '▾';
     }
     .sum {
         color: var(--text-muted);
-        font-size: 0.78rem;
+        font-size: var(--size-sm);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -594,18 +594,18 @@
         border-top: 1px solid var(--border);
     }
     .sub {
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         text-transform: uppercase;
         letter-spacing: 0.06em;
         color: var(--text-muted);
     }
     .hint {
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         color: var(--text-muted);
         margin: 0;
     }
     .hint.inline {
-        font-size: 0.82rem;
+        font-size: var(--size-sm);
     }
     .hint a {
         color: var(--accent);
@@ -614,6 +614,6 @@
         color: var(--error);
     }
     .warn-text {
-        color: var(--caution, #d9a441);
+        color: var(--caution);
     }
 </style>

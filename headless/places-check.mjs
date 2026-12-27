@@ -122,9 +122,19 @@ await withStudio({ model }, async ({ origin, storage, newPage, connect }) => {
     await page.keyboard.press("Escape");
     await goTo(page, /^This browser/);
     await button("Settings").click();
-    assert.deepEqual(await settings.getByRole("tab").allInnerTexts(), ["Model", "Notifications", "Sync & sharing", "Calls", "Browser"]);
+    assert.deepEqual(await settings.getByRole("tab").allInnerTexts(), ["Model", "General", "Sync & sharing", "Calls", "Browser"]);
     assert.equal(await settings.getByText("Forget Hub…").count(), 0);
     await shot(page, "settings-local");
+    // The theme is the device's until one is chosen, at once and for good.
+    const shown = () => page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]);
+    const before = await shown();
+    await settings.getByRole("tab", { name: "General" }).click();
+    assert.ok(await settings.getByRole("radio", { name: "Auto" }).isChecked());
+    await settings.getByText(before[0] === "dark" ? "Light" : "Dark", { exact: true }).click();
+    const chosen = await shown();
+    assert.notEqual(chosen[0], before[0]);
+    assert.notEqual(chosen[1], before[1]);
+    await shot(page, "settings-theme");
     await page.keyboard.press("Escape");
     await goTo(page, /^Desk/);
 
@@ -132,6 +142,7 @@ await withStudio({ model }, async ({ origin, storage, newPage, connect }) => {
     // start this browser's own.
     await page.reload();
     await menu.getByText("Desk").waitFor();
+    assert.deepEqual(await shown(), chosen);
     await reply("From the Hub").waitFor();
     await goTo(page, /^This browser/);
     await reply("From this browser").waitFor();

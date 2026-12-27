@@ -144,12 +144,12 @@
         overflow-y: auto;
         background: var(--surface);
         border: 1px solid var(--border);
-        border-radius: 8px;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        border-radius: var(--round-md);
+        box-shadow: var(--lift);
         padding: 0.25rem;
     }
     .note {
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         color: var(--text-muted);
         margin: 0.4rem 0.5rem;
     }
@@ -157,7 +157,7 @@
         display: flex;
         align-items: center;
         gap: 0.4rem;
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         color: var(--text-muted);
         padding: 0.35rem 0.5rem 0.2rem;
         border-top: 1px solid var(--border);

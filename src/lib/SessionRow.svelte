@@ -99,10 +99,13 @@
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        border-radius: 6px;
+        border-radius: var(--round-sm);
     }
     li.current {
-        background: var(--surface-hover);
+        background: var(--selected);
+    }
+    li.current .title {
+        font-weight: 550;
     }
     .noted {
         color: var(--accent);
@@ -118,12 +121,12 @@
         min-width: 0;
         display: flex;
         align-items: center;
-        border-radius: 6px;
+        border-radius: var(--round-sm);
     }
     li.current .line {
-        --row-bg: var(--surface-hover);
+        --row-bg: var(--selected);
     }
-    .line:hover {
+    li:not(.current) .line:hover {
         --row-bg: var(--surface-hover);
         background: var(--row-bg);
     }
@@ -131,13 +134,13 @@
         flex: 1;
         min-width: 0;
         display: flex;
-        flex-direction: column;
-        align-items: flex-start;
+        align-items: baseline;
+        gap: 0.6rem;
         background: none;
         border: none;
         color: var(--text);
         text-align: left;
-        padding: 0.4rem 0.5rem;
+        padding: 0.45rem 0.6rem;
         cursor: pointer;
     }
     /* a session being deleted: muted, and not to be opened */
@@ -146,13 +149,15 @@
         cursor: default;
     }
     .title {
-        width: 100%;
+        flex: 1;
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
     }
     .when {
-        font-size: 0.75rem;
+        flex: none;
+        font-size: var(--size-xs);
         color: var(--text-muted);
     }
     /* A row's tools sit over the end of its title, not beside it:
@@ -170,7 +175,7 @@
         display: flex;
         align-items: center;
         padding: 0 0.2rem 0 1.4rem;
-        border-radius: 0 6px 6px 0;
+        border-radius: 0 var(--round-sm) var(--round-sm) 0;
         background: linear-gradient(to right, transparent, var(--row-bg) 1.1rem);
         opacity: 0;
         pointer-events: none;
@@ -191,15 +196,21 @@
             opacity: 1;
             pointer-events: auto;
         }
+        /* which leaves the date no room there */
+        .row {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0;
+        }
     }
     .tray :global(.tool) {
         background: none;
         border: none;
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         color: var(--text-muted);
         cursor: pointer;
         padding: 0.15rem 0.35rem;
-        font-size: 0.9rem;
+        font-size: var(--size-md);
     }
     .tray :global(.tool):hover {
         color: var(--text);
@@ -210,7 +221,7 @@
         background: var(--input-bg);
         color: var(--text);
         border: 1px solid var(--border);
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         padding: 0.35rem;
         font: inherit;
     }
@@ -221,9 +232,9 @@
         background: var(--surface);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         padding: 0.15rem 0.5rem;
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         cursor: pointer;
         margin-right: 0.4rem;
     }

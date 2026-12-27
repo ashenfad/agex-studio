@@ -159,7 +159,7 @@
     section { display: flex; flex-direction: column; gap: 0.55rem; }
     section + section { border-top: 1px solid var(--border); padding-top: 0.9rem; }
     h3 { font: 600 0.95rem var(--font-body); }
-    p, label { font-size: 0.88rem; line-height: 1.5; color: var(--text-muted); overflow-wrap: anywhere; }
+    p, label { font-size: var(--size-md); line-height: 1.5; color: var(--text-muted); overflow-wrap: anywhere; }
     [role='alert'] { color: var(--caution); }
     form { display: flex; flex-direction: column; gap: 0.6rem; }
     .input { margin-top: 0.25rem; }

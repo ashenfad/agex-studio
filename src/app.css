@@ -1,5 +1,3 @@
-@import 'highlight.js/styles/github-dark-dimmed.css';
-
 /* ---------------------------------------------------------------------------
  * Typography
  *
@@ -23,34 +21,116 @@
  * --------------------------------------------------------------------------- */
 @import url('https://fonts.googleapis.com/css2?family=Fraunces:wght,SOFT@300..900,0..100&family=Public+Sans:wght@300..700&display=swap');
 
+/* ---------------------------------------------------------------------------
+ * The two themes, dark and light: quiet greys, one violet accent (the
+ * icon's) for links, focus and work under way, and red for trouble alone.
+ * `theme.svelte.js` puts the one shown in `data-theme`. Every color in the
+ * studio is one of these, so both themes have it; `theme.test.js` checks
+ * that each reads clearly.
+ *
+ * Grounds, from the back: `bg` (the conversation), `surface` (what frames
+ * it), `raised` (what's written on: the message box, a card), `selected`.
+ * --------------------------------------------------------------------------- */
 :root {
-    --bg: #1a1a2e;
-    --surface: #16213e;
-    --surface-hover: #1a2744;
-    --border: #0f3460;
-    --text: #e0e0e0;
-    --text-muted: #888;
-    --accent: #e94560;
-    --accent-hover: #d63851;
-    --input-bg: #0f3460;
-    --user-bubble: #0f3460;
-    --agent-bubble: #1e2a45;
-    --success: #4caf50;
-    --warning: #ff9800;
+    color-scheme: dark;
+    --bg: #141518;
+    --surface: #191b1f;
+    --surface-hover: #22252b;
+    --raised: #202329;
+    --selected: #282b33;
+    --input-bg: #22252b;
+    --user-bubble: #282b33;
+    --border: rgb(255 255 255 / 8%);
+    /* round something to be pressed or written in */
+    --line: rgb(255 255 255 / 16%);
+    --tint: rgb(255 255 255 / 5%);
+    --tint-strong: rgb(255 255 255 / 9%);
+    --scrim: rgb(0 0 0 / 50%);
+    --lift: 0 6px 24px rgb(0 0 0 / 32%);
+    --lift-high: 0 10px 40px rgb(0 0 0 / 50%);
+
+    --text: #ebecef;
+    --text-muted: #9b9ea8;
+    --accent: #9a97ff;
+    --success: #5cc08b;
+    --warning: #e6a23c;
     /* softer than --warning: a meter filling up, a turn that went wrong
        while the person was away */
-    --caution: #d9a441;
-    --error: #e94560;
-    --purple: #a371f7;
+    --caution: #e0ad4b;
+    --error: #f2707a;
+
+    --code-word: #f47067;
+    --code-text: #96d0ff;
+    --code-value: #6cb6ff;
+    --code-name: #dcbdfb;
+    --code-type: #f69d50;
+    --code-tag: #8ddb8c;
+    --code-note: #9198a1;
+}
+:root[data-theme='light'] {
+    color-scheme: light;
+    --bg: #fdfdfc;
+    --surface: #f5f5f3;
+    --surface-hover: #ececea;
+    --raised: #ffffff;
+    --selected: #e8e8e5;
+    --input-bg: #ffffff;
+    --user-bubble: #ecebf7;
+    --border: rgb(20 20 30 / 9%);
+    --line: rgb(20 20 30 / 18%);
+    --tint: rgb(20 20 30 / 4%);
+    --tint-strong: rgb(20 20 30 / 7%);
+    --scrim: rgb(20 20 30 / 35%);
+    --lift: 0 4px 18px rgb(20 20 40 / 10%);
+    --lift-high: 0 10px 40px rgb(20 20 40 / 20%);
+
+    --text: #1d1e23;
+    --text-muted: #62656f;
+    --accent: #5650d3;
+    --success: #1f7046;
+    --warning: #8f5400;
+    --caution: #805900;
+    --error: #bd2c3c;
+
+    --code-word: #c21c2a;
+    --code-text: #0a3069;
+    --code-value: #0550ae;
+    --code-name: #7a45d1;
+    --code-type: #8a3a00;
+    --code-tag: #116329;
+    --code-note: #59636e;
+}
+
+/* The same in both: six sizes of text, three of corner, the fonts. */
+:root {
+    --ink-hover: color-mix(in srgb, var(--text) 85%, var(--bg));
+
+    --size-xs: 0.72rem;
+    --size-sm: 0.8rem;
+    --size-md: 0.875rem;
+    --size-base: 0.95rem;
+    --size-lg: 1.2rem;
+    --size-xl: 1.75rem;
+
+    --round-sm: 6px;
+    --round-md: 10px;
+    --round-lg: 16px;
 
     --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
     --font-body: 'Public Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'SF Mono', 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Menlo, monospace;
 }
 
-.hljs {
-    background: transparent !important;
-}
+/* Code's colors (highlight.js). */
+.hljs-keyword, .hljs-doctag, .hljs-template-tag, .hljs-template-variable, .hljs-type, .hljs-variable.language_ { color: var(--code-word); }
+.hljs-title, .hljs-title.class_, .hljs-title.function_ { color: var(--code-name); }
+.hljs-attr, .hljs-attribute, .hljs-literal, .hljs-meta, .hljs-number, .hljs-operator, .hljs-variable, .hljs-selector-attr, .hljs-selector-class, .hljs-selector-id, .hljs-section { color: var(--code-value); }
+.hljs-string, .hljs-regexp { color: var(--code-text); }
+.hljs-built_in, .hljs-symbol, .hljs-bullet { color: var(--code-type); }
+.hljs-comment, .hljs-code, .hljs-formula { color: var(--code-note); }
+.hljs-name, .hljs-quote, .hljs-selector-tag, .hljs-selector-pseudo { color: var(--code-tag); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong, .hljs-section { font-weight: 600; }
 
 * {
     margin: 0;
@@ -65,6 +145,7 @@ html, body, #app {
 
 body {
     font-family: var(--font-body);
+    font-size: var(--size-base);
     background: var(--bg);
     color: var(--text);
     /* Tighter letter-spacing on the body face — Public Sans default
@@ -96,7 +177,12 @@ h1, h2, h3, h4, h5, h6 {
 /* Browsers give these their own font (Arial, mostly), not the page's. */
 button, input, select, textarea {
     font-family: inherit;
+    font-size: var(--size-md);
     letter-spacing: inherit;
+}
+
+:focus-visible {
+    outline-color: var(--accent);
 }
 
 /* Default to system mono for any code outside the explicit
@@ -107,23 +193,30 @@ code, kbd, samp, pre {
 }
 
 /* ---------------------------------------------------------------------------
- * Controls shared across the studio: a button (the accent one that does
+ * Controls shared across the studio: a button (the solid one that does
  * what a dialog is for, and a quiet `secondary` one beside it) and a
  * text field or select. A component with its own look for one keeps it
  * in its own styles.
  * --------------------------------------------------------------------------- */
 .btn {
-    background: var(--accent);
-    color: white;
+    background: var(--text);
+    color: var(--bg);
     border: none;
-    border-radius: 6px;
+    border-radius: var(--round-sm);
     padding: 0.4rem 1rem;
+    font-weight: 550;
     cursor: pointer;
+}
+.btn:hover:not(:disabled) {
+    background: var(--ink-hover);
 }
 .btn.secondary {
     background: transparent;
-    border: 1px solid var(--border);
+    border: 1px solid var(--line);
     color: var(--text);
+}
+.btn.secondary:hover:not(:disabled) {
+    background: var(--tint);
 }
 .btn:disabled {
     opacity: 0.5;
@@ -133,8 +226,8 @@ code, kbd, samp, pre {
 .input {
     background: var(--input-bg);
     color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--round-sm);
     padding: 0.4rem;
     font: inherit;
     width: 100%;
@@ -159,7 +252,7 @@ code, kbd, samp, pre {
 
 .markdown { white-space: normal; }
 
-.markdown p { margin: 0.4em 0; }
+.markdown p { margin: 0.6em 0; }
 .markdown p:first-child { margin-top: 0; }
 .markdown p:last-child { margin-bottom: 0; }
 
@@ -168,21 +261,21 @@ code, kbd, samp, pre {
     margin: 0.4em 0;
     padding-left: 1.4em;
 }
-.markdown li { margin: 0.15em 0; }
+.markdown li { margin: 0.3em 0; }
 
 .markdown strong { font-weight: 600; }
 
 .markdown code {
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--tint-strong);
     padding: 0.1em 0.3em;
-    border-radius: 3px;
-    font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+    border-radius: var(--round-sm);
+    font-family: var(--font-mono);
     font-size: 0.82em;
 }
 
 .markdown pre {
-    background: rgba(255, 255, 255, 0.08);
-    border-radius: 6px;
+    background: var(--tint-strong);
+    border-radius: var(--round-sm);
     padding: 0.5em 0.7em;
     overflow-x: auto;
     margin: 0.4em 0;
@@ -204,7 +297,7 @@ code, kbd, samp, pre {
 .markdown h3 { font-size: 0.95em; }
 
 .markdown a {
-    color: #7cb7ff;
+    color: var(--accent);
     text-decoration: underline;
 }
 
@@ -230,7 +323,7 @@ code, kbd, samp, pre {
 .markdown a.ws-file:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: 2px;
-    border-radius: 2px;
+    border-radius: var(--round-sm);
 }
 
 .markdown table {
@@ -241,24 +334,24 @@ code, kbd, samp, pre {
 }
 .markdown th,
 .markdown td {
-    border: 1px solid rgba(255, 255, 255, 0.15);
+    border: 1px solid var(--tint-strong);
     padding: 0.35em 0.6em;
     text-align: left;
 }
 .markdown th {
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--tint-strong);
     font-weight: 600;
 }
 .markdown tr:nth-child(even) {
-    background: rgba(255, 255, 255, 0.03);
+    background: var(--tint);
 }
 
 .markdown blockquote {
-    border-left: 3px solid rgba(255, 255, 255, 0.2);
-    background: rgba(255, 255, 255, 0.06);
+    border-left: 3px solid var(--tint-strong);
+    background: var(--tint);
     margin: 0.5em 0;
     padding: 0.4em 0.8em;
-    border-radius: 0 4px 4px 0;
+    border-radius: 0 var(--round-sm) var(--round-sm) 0;
 }
 
 /* GFM-style callouts. The renderer (markdown.js) rewrites
@@ -270,12 +363,12 @@ code, kbd, samp, pre {
     margin: 1em 0;
     padding: 0.75em 1em;
     border-left: 3px solid;
-    border-radius: 0 6px 6px 0;
-    background: rgba(255, 255, 255, 0.04);
+    border-radius: 0 var(--round-sm) var(--round-sm) 0;
+    background: var(--tint);
 }
 
 .markdown .callout-label {
-    font-size: 0.7rem;
+    font-size: var(--size-xs);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -290,11 +383,11 @@ code, kbd, samp, pre {
 }
 
 .markdown .callout-note {
-    border-left-color: #7cb7ff;
-    background: color-mix(in srgb, #7cb7ff 9%, transparent);
+    border-left-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
 .markdown .callout-note .callout-label {
-    color: #7cb7ff;
+    color: var(--accent);
 }
 
 .markdown .callout-tip {
@@ -316,16 +409,16 @@ code, kbd, samp, pre {
 }
 
 .markdown .callout-important {
-    border-left-color: var(--purple);
-    background: color-mix(in srgb, var(--purple) 10%, transparent);
+    border-left-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 .markdown .callout-important .callout-label {
-    color: var(--purple);
+    color: var(--accent);
 }
 
 .markdown pre.mermaid {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 6px;
+    background: var(--tint);
+    border-radius: var(--round-sm);
     padding: 1em;
     overflow-x: auto;
     text-align: center;
@@ -345,7 +438,7 @@ code, kbd, samp, pre {
     display: block;
     margin-top: 0.6em;
     padding-top: 0.5em;
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    border-top: 1px solid var(--tint-strong);
     color: var(--text-muted);
     font-family: var(--font-body);
     font-size: 0.8em;
@@ -383,7 +476,7 @@ code, kbd, samp, pre {
 /* ---------------------------------------------------------------------------
  * The agent's work, quietly: "Ran code 2 times ⌄", "Thought ⌄", each a
  * line in place between the agent's prose. Text rather than chrome (no
- * card, no dot), the verb a step brighter than what it acted on, and a
+ * card, no dot), and a
  * chevron that turns when the line is open. Shared by work groups, tool
  * steps and thinking (lib/activity.js has the wording).
  * --------------------------------------------------------------------------- */
@@ -397,7 +490,7 @@ code, kbd, samp, pre {
     padding: 0.12rem 0;
     margin: 0.1rem 0;
     font: inherit;
-    font-size: 0.84rem;
+    font-size: var(--size-md);
     color: var(--text-muted);
     cursor: pointer;
     text-align: left;
@@ -407,7 +500,7 @@ code, kbd, samp, pre {
     color: var(--text);
 }
 .act-verb {
-    color: #b3b3b3;
+    color: var(--text-muted);
     white-space: nowrap;
 }
 .act-rest {
@@ -419,10 +512,10 @@ code, kbd, samp, pre {
 }
 .act-rest.code {
     font-family: var(--font-mono);
-    font-size: 0.78rem;
+    font-size: var(--size-sm);
 }
 .act-chev {
-    font-size: 0.7rem;
+    font-size: var(--size-xs);
     color: var(--text-muted);
     transition: transform 0.15s ease;
     transform: rotate(-90deg);
@@ -454,5 +547,5 @@ code, kbd, samp, pre {
 .act-body {
     margin: 0.1rem 0 0.35rem 0.2rem;
     padding-left: 0.75rem;
-    border-left: 1px solid rgba(255, 255, 255, 0.08);
+    border-left: 1px solid var(--tint-strong);
 }

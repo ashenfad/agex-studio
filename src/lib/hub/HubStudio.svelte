@@ -197,12 +197,12 @@
 
 <style>
     .welcome { margin: auto; width: min(30rem, 85%); text-align: center; }
-    .welcome h1 { font-family: var(--font-display); font-size: 1.6rem; font-weight: 400; }
+    .welcome h1 { font-family: var(--font-display); font-size: var(--size-xl); font-weight: 400; }
     .welcome p { margin: 0.7rem auto; color: var(--text-muted); }
     .landing { height: 100%; overflow: auto; display: flex; }
     .landing main { margin: auto; width: min(26rem, 100%); padding: 1.5rem; display: flex; flex-direction: column; gap: 0.8rem; }
-    .landing .brand { font-family: var(--font-display); font-size: 1.2rem; color: var(--text-muted); }
-    .landing h1 { font-family: var(--font-display); font-size: 1.6rem; font-weight: 400; }
-    .landing p { color: var(--text-muted); font-size: 0.92rem; line-height: 1.5; overflow-wrap: anywhere; }
+    .landing .brand { font-family: var(--font-display); font-size: var(--size-lg); color: var(--text-muted); }
+    .landing h1 { font-family: var(--font-display); font-size: var(--size-xl); font-weight: 400; }
+    .landing p { color: var(--text-muted); font-size: var(--size-md); line-height: 1.5; overflow-wrap: anywhere; }
     .landing [role='alert'] { color: var(--caution); }
 </style>

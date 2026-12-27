@@ -36,7 +36,7 @@
         width: 1.75rem;
         height: 1.75rem;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         background: transparent;
         color: var(--text);
         cursor: pointer;

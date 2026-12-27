@@ -64,7 +64,7 @@
     }
     h2 {
         margin: 0;
-        font-size: 0.9rem;
+        font-size: var(--size-md);
         font-weight: 600;
     }
     .needs {
@@ -82,7 +82,7 @@
         flex-direction: column;
         gap: 0.3rem;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         padding: 0.45rem 0.6rem;
     }
     p {
@@ -95,12 +95,12 @@
         color: var(--text-muted);
     }
     .warn {
-        color: var(--caution, #d9a441);
-        font-size: 0.8rem;
+        color: var(--caution);
+        font-size: var(--size-sm);
     }
     code {
         font-family: var(--font-mono);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         overflow-wrap: anywhere;
     }
     /* the buttons stay in view while the needs above them scroll */

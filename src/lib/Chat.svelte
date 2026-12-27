@@ -387,14 +387,14 @@
         gap: 0.8rem;
         padding: 0.6rem var(--gutter);
         border-top: 1px solid var(--border);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         color: var(--text-muted);
     }
     .delegate-bar button {
         background: var(--surface);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         padding: 0.3rem 0.7rem;
         cursor: pointer;
     }
@@ -417,12 +417,12 @@
         overflow-y: auto;
         display: flex;
         flex-direction: column;
-        gap: 0.6rem;
-        padding: 1rem var(--gutter);
+        gap: 0.85rem;
+        padding: 1.4rem var(--gutter) 1rem;
     }
     .error {
         color: var(--error);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     /* notices: quiet pills over the message box, or in the transcript
        where they belong to it */
@@ -444,17 +444,17 @@
         background: var(--surface);
         border: 1px solid var(--border);
         /* round ends on one line, and clear of the text on more */
-        border-radius: 1.1rem;
+        border-radius: var(--round-lg);
         padding: 0.3rem 0.45rem 0.3rem 0.9rem;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         color: var(--text-muted);
     }
     .pill.attention {
         border-color: var(--warning);
     }
     .pill button {
-        background: var(--accent);
-        color: white;
+        background: var(--text);
+        color: var(--bg);
         border: none;
         border-radius: 999px;
         padding: 0.18rem 0.7rem;
@@ -481,10 +481,10 @@
         align-items: center;
         justify-content: center;
         border: 2px dashed var(--accent);
-        border-radius: 12px;
+        border-radius: var(--round-md);
         background: color-mix(in srgb, var(--bg) 85%, transparent);
         color: var(--text);
-        font-size: 1rem;
+        font-size: var(--size-base);
         pointer-events: none;
     }
 </style>
