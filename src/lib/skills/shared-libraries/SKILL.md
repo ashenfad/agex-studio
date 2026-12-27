@@ -13,7 +13,7 @@ Sessions can read each other only in the same place: one browser's
 Studio, or one Hub.
 
 In the commands below, `LIB` is the library's session name, `NAME` its
-folder and `COMMIT` a release's commit.
+folder and `NAME-1.1` the tag of a release.
 
 ## Use a library
 
@@ -30,20 +30,22 @@ folder and `COMMIT` a release's commit.
    ws-git show LIB:app/lib/NAME/ABOUT.md
    ```
 
-3. Find the newest release: a commit whose message starts with `NAME`
-   and a version.
+3. Find the newest release: a commit with a tag like `NAME-1.1`. In a
+   library without tags, it is a commit whose message names a version,
+   and its id goes where the tag does below.
 
    ```sh
    ws-git log LIB -n 10
    ```
 
-4. Copy that release to the same path here.
+4. Copy that release to the same path here. A tag belongs to the session
+   that made it, so it always needs `LIB@` in front.
 
    ```sh
-   ws-git checkout LIB@COMMIT -- app/lib/NAME
+   ws-git checkout LIB@NAME-1.1 -- app/lib/NAME
    ```
 
-5. Record the session, commit and version in `app/lib/SOURCES.md`.
+5. Record the session, tag and commit in `app/lib/SOURCES.md`.
 6. Import only its entry file: `import { … } from './lib/NAME/index.js'`.
    Check the app with `test_app`.
 
@@ -57,8 +59,15 @@ exactly what it needs, with `ws-sessions send LIB 'NOTE'`. Tell the person
 you sent it, and whether it started a turn there or is waiting.
 
 **To update,** when the person asks: compare the newest release with the
-commit in `SOURCES.md`, read Changes in the new `ABOUT.md`, repeat steps
-4 and 5, make the edits it calls for, and test again.
+one in `SOURCES.md`, and read Changes in the new `ABOUT.md`. Commit your
+work, then see what copying the release would change here, edits to the
+copy included:
+
+```sh
+ws-git diff LIB@NAME-1.1 --stat -- app/lib/NAME
+```
+
+Repeat steps 4 and 5, make the edits it calls for, and test again.
 
 ## Make a library
 
@@ -97,12 +106,20 @@ session, in about a page:
 ### Release
 
 Check the gallery with `test_app`. Update the version and Changes, then
-commit with the folder's name and version first:
+commit with the folder's name and version first, and tag it:
 
 ```sh
 ws-git commit -m 'NAME 1.1: what changed'
+ws-git tag NAME-1.1
 ```
 
-Apps copy only these commits, so make one only when the library works.
+Apps copy only tagged commits, so tag one only when the library works.
+If a release is wrong, make another: don't move its tag, since apps may
+have copied it.
+
+In a note about a release, give the whole command, with this session's
+name: `ws-git checkout LIB@NAME-1.1 -- app/lib/NAME`. The tag alone
+means nothing in another session.
+
 Keep names that apps already use. If one must go, raise the first number
 and say so in Changes.
