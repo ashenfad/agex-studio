@@ -60,6 +60,7 @@ async function answerCall(offer) {
     window.heard = [];
     peer.addTransceiver("audio");
     peer.ondatachannel = ({ channel }) => {
+        window.channel = channel;
         window.send = event => channel.send(JSON.stringify(event));
         channel.onmessage = ({ data }) => {
             const event = JSON.parse(data);
@@ -76,20 +77,39 @@ async function answerCall(offer) {
     return peer.localDescription.sdp;
 }
 
+/** In OpenAI's page: how far the call's connection got. */
+async function connection() {
+    if (!window.peer) return "no call was offered";
+    const { iceGatheringState: gathering, iceConnectionState: ice, connectionState: connected } = window.peer;
+    const stats = [...(await window.peer.getStats()).values()];
+    return {
+        gathering, ice, connected, events: window.channel?.readyState ?? "none",
+        candidates: stats.filter(({ type }) => /-candidate$/.test(type)).map(({ type, candidateType, protocol }) => [type, candidateType, protocol].join(" ")),
+        pairs: stats.filter(({ type }) => type === "candidate-pair").map(({ state, requestsSent, responsesReceived }) => `${state}, ${requestsSent} asked, ${responsesReceived} answered`),
+        heard: window.heard.map(({ type }) => type),
+    };
+}
+
 const hub = { phonicKey: KEY, openaiKey: OPENAI, nuanceKey: NUANCE, fetch: services };
 // Sound goes nowhere, on a clock of the browser's own: the computer's can
 // stall while other checks run, and the microphone with it.
 await withStudio({ model, hub, args: ["--disable-audio-output"] }, async ({ origin, storage, runtime, newPage, open, connect: connectPage, listen, hangUp }) => {
     // A microphone that needs no device, nor the system's permission for one.
-    const microphone = context => context.addInitScript(() => {
-        navigator.mediaDevices.getUserMedia = async () => {
-            const audio = new AudioContext();
-            const [tone, out] = [audio.createOscillator(), audio.createMediaStreamDestination()];
-            tone.connect(out);
-            tone.start();
-            return out.stream;
-        };
-    });
+    // The browser's is granted, as in any call: without it, the two ends of
+    // the GPT-Live call are given names for their addresses in place of the
+    // addresses, to be looked up on the network.
+    const microphone = async context => {
+        await context.grantPermissions(["microphone"]);
+        await context.addInitScript(() => {
+            navigator.mediaDevices.getUserMedia = async () => {
+                const audio = new AudioContext();
+                const [tone, out] = [audio.createOscillator(), audio.createMediaStreamDestination()];
+                tone.connect(out);
+                tone.start();
+                return out.stream;
+            };
+        });
+    };
     const page = await newPage({
         viewport: { width: 1200, height: 800 },
         async before(context) {
@@ -279,7 +299,10 @@ await withStudio({ model, hub, args: ["--disable-audio-output"] }, async ({ orig
     await button("Start a call about this session").click();
     const live = page.getByRole("region", { name: "Call with Cedar" });
     await live.waitFor();
-    const heard = words => openai.waitForFunction(words => window.heard?.some(({ content }) => content?.includes(words)), words, { timeout: 15000 });
+    const heard = words => openai.waitForFunction(words => window.heard?.some(({ content }) => content?.includes(words)), words, { timeout: 15000 })
+        .catch(async cause => {
+            throw new Error(`GPT-Live never heard “${words}”: ${JSON.stringify(await openai.evaluate(connection), null, 1)}`, { cause });
+        });
     await heard("Greet the person");
     await heard("Draw a tram");
     assert.equal(offers.length, 1);
