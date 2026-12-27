@@ -1,5 +1,6 @@
 // Where a chat opens and how it scrolls: at its end, or at a line before
-// what came since the person last looked; and the way back to the end. A
+// what came since the person last looked; the way back to the end; and a long
+// chat's newest turns first, the rest drawn over them. A
 // Hub with a scripted model, and a second device that writes to its chats.
 // Loopback only. SHOT=dir keeps screenshots.
 import assert from "node:assert/strict";
@@ -19,7 +20,7 @@ const model = new ScriptedProvider(async sent => {
         return step({ text: (work ? "Worked. " : "") + long });
     }
     if (words.startsWith("Work")) return use("file_write", { path: "note.txt", content: "Noted" });
-    if (words.startsWith("Short")) return step({ text: "Brief" });
+    if (/^(Short|Brief)/.test(words)) return step({ text: "Brief" });
     // Anything else asks for a session's name.
     return step({ text: words.startsWith("Long") ? long : "A name" });
 });
@@ -41,6 +42,8 @@ await withStudio({ model }, async ({ runtime, newPage, open }) => {
     const [trip, brief] = [await other.createSession(), await other.createSession()];
     for (const n of [1, 2, 3]) await write(trip, "Long " + n);
     await write(brief, "Short");
+    const many = await other.createSession();
+    for (let n = 1; n <= 45; n++) await write(many, "Brief " + n);
 
     const page = await newPage({ viewport: { width: 900, height: 700 } });
     const list = page.locator(".messages");
@@ -135,6 +138,35 @@ await withStudio({ model }, async ({ runtime, newPage, open }) => {
     await hide(false);
     await line.waitFor();
     await until(async () => { const y = await top(line); return y > 20 && y < 120; }, "The page came back somewhere else");
+
+    // A long one opens with its newest, and has the rest soon after.
+    await page.evaluate(() => {
+        window.drawn = [];
+        new MutationObserver(() => {
+            if (document.querySelector(".messages")?.textContent.includes("Brief 45")) window.drawn.push(document.querySelectorAll("[data-run]").length);
+        }).observe(document.body, { childList: true, subtree: true });
+    });
+    await show("Brief 1", "Brief 45");
+    await until(async () => await turns.count() === 45, "The rest were never drawn");
+    assert.equal(await page.evaluate(() => window.drawn[0]), 30);
+    await atEnd();
+    await list.getByText("Brief 1", { exact: true }).waitFor();
+
+    // They're drawn over what's being read, which stays where it is.
+    await show("Short", "Short");
+    await write(many, "Long 7");
+    await page.evaluate(() => { window.idle = window.requestIdleCallback; window.waiting = []; window.requestIdleCallback = fn => window.waiting.push(fn); });
+    await show("Brief 1", "Long 7");
+    await line.waitFor();
+    await until(async () => { const y = await top(line); return y > 20 && y < 120; }, "The new part wasn't at the top");
+    // The copy here may have opened before the new one came.
+    assert.ok([30, 31].includes(await turns.count()));
+    const place = await top(line);
+    await page.evaluate(() => { window.requestIdleCallback = window.idle; for (const fn of window.waiting) window.idle(fn); });
+    await until(async () => await turns.count() === 46, "The rest were never drawn");
+    assert.ok(Math.abs(await top(line) - place) < 2, `what was read moved: ${place}, ${await top(line)}`);
+    await page.setViewportSize({ width: 390, height: 780 });
+    await shot(page, "phone");
     other.disconnect();
-    console.log("Where a chat opens, what's new in it, and the way to its end passed.");
+    console.log("Where a chat opens, what's new in it, the way to its end, and a long one's turns passed.");
 });

@@ -11,7 +11,7 @@
      * The session may be a connected Hub's, read from its copy here. It
      * brings its own view of the turn, and `asks`, its agent's questions.
      */
-    import { tick, untrack } from 'svelte'
+    import { flushSync, tick, untrack } from 'svelte'
     import { Spoke } from './hub/spoke.svelte.js'
     import { errorText, linkedParts } from './errors.js'
     import Composer from './Composer.svelte'
@@ -145,6 +145,10 @@
         // out of sight it has no size, and keeps what it had
         if (list == null || list.clientHeight === 0) return
         following = list.scrollHeight - list.scrollTop - list.clientHeight < 80
+        if (!placing) scrolledAt = performance.now()
+        placing = false
+        // an older turn is about to be needed
+        if (from > 0 && list.scrollTop < 1500) drawOlder()
         noteReading()
     }
 
@@ -160,6 +164,48 @@
     /** Where the line before what's new is, from when it's shown until
      *  they send a message. @type {import('./seen.js').Seen | null} */
     let line = $state.raw(null)
+    /** How many turns a chat opens with, the newest, and how many older
+     *  ones are drawn at a time after. */
+    const NEWEST = 30
+    const OLDER = 10
+    /** Which turn the drawn ones start at, once the chat is open. @type {number | null} */
+    let start = $state.raw(null)
+    const from = $derived(Math.max(0, Math.min(start ?? firstFor(newSince(seen, turn.runs, live)), turn.runs.length - 1)))
+    /** When the person last scrolled, and whether the next scroll is the chat's own. */
+    let scrolledAt = -Infinity
+    let placing = false
+
+    /** The first turn to draw to show the newest, and what comes before `place`.
+     *  @param {import('./seen.js').Seen | null} place */
+    function firstFor(place) {
+        const newest = turn.runs.length - NEWEST
+        return place === null ? newest : Math.min(newest, turn.runs.findIndex((run) => run.runId === place.after))
+    }
+
+    /** Draw some more turns over the ones there, which stay where they are. */
+    function drawOlder() {
+        const el = list
+        if (el == null) return
+        const { scrollHeight, scrollTop } = el
+        start = Math.max(0, from - OLDER)
+        flushSync()
+        el.scrollTop = following ? el.scrollHeight : scrollTop + el.scrollHeight - scrollHeight
+        placing = el.scrollTop !== scrollTop
+    }
+
+    // the rest are drawn while nothing else goes on, so they're there to
+    // scroll to and to find
+    $effect(() => {
+        if (start === null || from === 0) return
+        /** @type {number} */
+        let id
+        const idle = typeof requestIdleCallback === 'function'
+        const wait = () => (id = idle ? requestIdleCallback(draw) : window.setTimeout(draw, 60))
+        const draw = () => (performance.now() - scrolledAt < 200 ? wait() : drawOlder())
+        wait()
+        return () => (idle ? cancelIdleCallback(id) : clearTimeout(id))
+    })
+
     /** Whether the chat has been shown yet, and the turns that were in it. */
     let opened = false
     const met = new Set()
@@ -206,6 +252,7 @@
         const next = newSince(seen, turn.runs, live)
         if (next === null) return noteSeen()
         line = next
+        start = Math.min(from, Math.max(0, firstFor(next)))
         await tick()
         const el = list
         const top = el?.querySelector('[data-new]')?.getBoundingClientRect().top
@@ -241,6 +288,7 @@
             const arrived = !opened || (!ran && !sent && (came || midway))
             if (ran && !busy) sent = false
             opened = true
+            start ??= from
             ran = busy
             if (arrived) void showNew()
             else noteSeen()
@@ -398,7 +446,8 @@
 >
     {#if dragging}<div class="drop">Drop files to attach</div>{/if}
     <div class="messages" bind:this={list} onscroll={onScroll} onclickcapture={onClick}>
-        {#each turn.runs as run, i (run.runId)}
+        {#each turn.runs.slice(from) as run, nth (run.runId)}
+            {@const i = from + nth}
             {@const editable = session.can.undo && !turn.busy && !session.readonly}
             <RunView
                 session={local}
