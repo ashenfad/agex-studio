@@ -22,8 +22,8 @@
     import { studio } from './studio.svelte.js'
     import { isConfigured, settingsStore } from './settings.js'
 
-    /** @type {{ session: import('./session-view.js').SessionView, spoke: import('./session-view.js').ChatView, extras?: import('svelte').Snippet }} */
-    let { session, spoke, extras } = $props()
+    /** @type {{ session: import('./session-view.js').SessionView, spoke: import('./session-view.js').ChatView, extras?: import('svelte').Snippet, onSent?: () => void }} */
+    let { session, spoke, extras, onSent = () => {} } = $props()
 
     /** @type {HTMLTextAreaElement | undefined} */
     let textarea = $state()
@@ -86,6 +86,7 @@
     function send() {
         if (!written || !configured || attaching || waiting || spoke.hold) return
         void sendDraft(spoke, session, session.replica ? undefined : studio.shares)
+        onSent()
     }
 
     function stop() {
