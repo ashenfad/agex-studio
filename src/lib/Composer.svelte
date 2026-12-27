@@ -197,17 +197,18 @@
     .card {
         /* what the page adds to its row fits itself to the width */
         container: composer / inline-size;
-        background: var(--input-bg);
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        padding: 0.55rem 0.6rem 0.45rem 0.75rem;
+        background: var(--raised);
+        border: 1px solid var(--line);
+        border-radius: var(--round-lg);
+        box-shadow: var(--lift);
+        padding: 0.7rem 0.7rem 0.55rem 0.95rem;
         display: flex;
         flex-direction: column;
         gap: 0.35rem;
         transition: border-color 0.15s;
     }
     .card:focus-within {
-        border-color: var(--text-muted);
+        border-color: var(--accent);
     }
     /* not the card, whose menus would show through */
     .card.disabled textarea {
@@ -225,7 +226,7 @@
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 999px;
-        font-size: 0.74rem;
+        font-size: var(--size-xs);
         padding: 0.12rem 0.55rem;
         max-width: 14rem;
         overflow: hidden;
@@ -240,7 +241,7 @@
         border: none;
         color: var(--text-muted);
         cursor: pointer;
-        font-size: 0.9rem;
+        font-size: var(--size-md);
         line-height: 1;
         padding: 0;
     }
@@ -257,6 +258,16 @@
         line-height: 1.45;
         padding: 0.15rem 0;
         max-height: 220px;
+    }
+    textarea::placeholder {
+        color: var(--text-muted);
+        opacity: 1;
+    }
+    /* an iPhone zooms in on a field with smaller text */
+    @media (pointer: coarse) {
+        textarea {
+            font-size: 1rem;
+        }
     }
     .row {
         position: relative;
@@ -278,7 +289,7 @@
         height: 1.9rem;
         border-radius: 50%;
         background: none;
-        border: 1px solid var(--border);
+        border: none;
         color: var(--text-muted);
         cursor: pointer;
     }
@@ -300,18 +311,18 @@
         min-width: 13rem;
         background: var(--surface);
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: var(--round-md);
         padding: 0.25rem;
-        box-shadow: 0 6px 20px rgb(0 0 0 / 40%);
+        box-shadow: var(--lift);
     }
     .menu button {
         background: none;
         border: none;
-        border-radius: 5px;
+        border-radius: var(--round-sm);
         color: var(--text);
         cursor: pointer;
         font: inherit;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         text-align: left;
         padding: 0.4rem 0.6rem;
     }
@@ -320,12 +331,12 @@
     }
     .hold {
         color: var(--text-muted);
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         min-width: 0;
     }
     .problem {
         color: var(--error);
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         overflow-wrap: anywhere;
         min-width: 0;
     }
@@ -337,17 +348,14 @@
         height: 2rem;
         border-radius: 50%;
         border: none;
-        background: var(--accent);
-        color: white;
+        background: var(--text);
+        color: var(--bg);
         cursor: pointer;
         flex-shrink: 0;
     }
     .send:disabled {
-        opacity: 0.35;
+        background: var(--selected);
+        color: var(--text-muted);
         cursor: default;
-    }
-    .send.stop {
-        background: var(--text);
-        color: var(--bg);
     }
 </style>

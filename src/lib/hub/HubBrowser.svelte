@@ -442,7 +442,7 @@
 </div>
 
 <style>
-    .browser { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 0.85rem; }
+    .browser { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: var(--size-md); }
     p { margin: 0; line-height: 1.45; }
     .row { position: relative; display: flex; align-items: center; padding: 0.3rem 0.5rem 0; gap: 0.4rem; flex-shrink: 0; }
     .tabs { display: flex; flex: 1; min-width: 0; align-items: center; gap: 0.25rem; overflow-x: auto; scrollbar-width: none; }
@@ -451,13 +451,13 @@
     .far li { display: flex; align-items: center; }
     .far .name { flex: 1; flex-direction: column; align-items: flex-start; gap: 0; text-align: left; padding-left: 0; color: var(--text); }
     .far .words { max-width: 100%; }
-    .far .of { color: var(--text-muted); font-size: 0.75rem; }
-    .tab { display: flex; align-items: center; min-width: 0; max-width: 13rem; flex-shrink: 0; border: 1px solid var(--border); border-radius: 6px; color: var(--text-muted); }
+    .far .of { color: var(--text-muted); font-size: var(--size-xs); }
+    .tab { display: flex; align-items: center; min-width: 0; max-width: 13rem; flex-shrink: 0; border: 1px solid var(--border); border-radius: var(--round-sm); color: var(--text-muted); }
     .tab.on { background: var(--surface); color: var(--text); }
     .tab.asks { border-color: var(--caution); }
     .name { display: flex; align-items: center; gap: 0.35rem; min-width: 0; background: none; border: none; color: inherit; font: inherit; padding: 0.3rem 0 0.3rem 0.5rem; cursor: pointer; }
     .words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .whose { font-size: 0.68rem; border-radius: 999px; padding: 0 0.35rem; background: var(--input-bg); color: var(--text); }
+    .whose { font-size: var(--size-xs); border-radius: 999px; padding: 0 0.35rem; background: var(--input-bg); color: var(--text); }
     .shut { background: none; border: none; color: inherit; cursor: pointer; padding: 0.3rem 0.5rem; font: inherit; }
     .shut:hover, .name:hover { color: var(--text); }
     .bar { position: relative; display: flex; align-items: center; gap: 0.2rem; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border); flex-shrink: 0; }
@@ -465,16 +465,16 @@
     .row :global(.panel), .bar :global(.panel) { top: calc(100% + 0.3rem); bottom: auto; right: 0.5rem; max-width: calc(100% - 1rem); }
     .bar form { flex: 1; min-width: 0; margin: 0 0.2rem; }
     .bar .input { padding: 0.3rem 0.5rem; }
-    .icon { display: flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem; flex-shrink: 0; background: none; border: none; border-radius: 6px; color: var(--text-muted); font-size: 1.15rem; cursor: pointer; }
+    .icon { display: flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem; flex-shrink: 0; background: none; border: none; border-radius: var(--round-sm); color: var(--text-muted); font-size: var(--size-lg); cursor: pointer; }
     .icon:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
     .icon:disabled { opacity: 0.4; cursor: default; }
-    .icon.warn { color: var(--caution); font-size: 1rem; }
-    .share { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; color: var(--text); font: inherit; font-size: 0.8rem; padding: 0.2rem 0.6rem; cursor: pointer; }
+    .icon.warn { color: var(--caution); font-size: var(--size-base); }
+    .share { background: var(--surface); border: 1px solid var(--border); border-radius: var(--round-sm); color: var(--text); font: inherit; font-size: var(--size-sm); padding: 0.2rem 0.6rem; cursor: pointer; }
     .share.on { border-color: var(--caution); }
     .choices { display: flex; flex-wrap: wrap; gap: 0.4rem; }
     .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--border); background: var(--surface); flex-shrink: 0; }
     .strip span { flex: 1; min-width: 10rem; overflow-wrap: anywhere; }
-    .strip .btn { padding: 0.25rem 0.7rem; font-size: 0.8rem; }
+    .strip .btn { padding: 0.25rem 0.7rem; font-size: var(--size-sm); }
     .strip.asks { border-left: 3px solid var(--caution); }
     .strip.problem { color: var(--caution); }
     .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; }
@@ -488,15 +488,15 @@
     .keys { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: none; opacity: 0; font-size: 16px; pointer-events: none; }
     @media (pointer: fine) { .stage:has(.keys:focus-visible) { outline: 1px solid var(--accent); outline-offset: -1px; } }
     .empty { position: absolute; margin: auto; width: min(26rem, 88%); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 0.7rem; color: var(--text-muted); }
-    .empty h2 { margin: 0; font-family: var(--font-display); font-size: 1.2rem; font-weight: 400; color: var(--text); }
-    .real { color: var(--caution); font-size: 0.8rem; }
-    .raise { position: absolute; bottom: 0.8rem; right: 0.8rem; box-shadow: 0 3px 12px rgb(0 0 0 / 40%); }
+    .empty h2 { margin: 0; font-family: var(--font-display); font-size: var(--size-lg); font-weight: 400; color: var(--text); }
+    .real { color: var(--caution); font-size: var(--size-sm); }
+    .raise { position: absolute; bottom: 0.8rem; right: 0.8rem; box-shadow: var(--lift); }
     .over { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / 45%); z-index: 3; }
-    .card { display: flex; flex-direction: column; gap: 0.6rem; width: min(22rem, 90%); max-height: 90%; padding: 0.8rem; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+    .card { display: flex; flex-direction: column; gap: 0.6rem; width: min(22rem, 90%); max-height: 90%; padding: 0.8rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--round-md); }
     .message { white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; }
     .card ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
-    .card li button { width: 100%; text-align: left; background: none; border: none; border-radius: 4px; color: var(--text); font: inherit; padding: 0.5rem; cursor: pointer; }
+    .card li button { width: 100%; text-align: left; background: none; border: none; border-radius: var(--round-sm); color: var(--text); font: inherit; padding: 0.5rem; cursor: pointer; }
     .card li button:hover:not(:disabled), .card li button.on { background: var(--input-bg); }
     .card li button:disabled { opacity: 0.5; }
-    .group { color: var(--text-muted); font-size: 0.78rem; padding: 0.4rem 0.5rem 0; }
+    .group { color: var(--text-muted); font-size: var(--size-sm); padding: 0.4rem 0.5rem 0; }
 </style>

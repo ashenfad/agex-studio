@@ -153,8 +153,8 @@
 <style>
     form { display:flex; flex-direction:column; gap:.6rem; min-width:0; }
     .input { margin-top:.25rem; }
-    p, label { font-size:.86rem; line-height:1.45; overflow-wrap:anywhere; }
-    p { color:#aeb5ca; }
-    p[role="alert"] { color:#ffd098; }
+    p, label { font-size: var(--size-md); line-height:1.45; overflow-wrap:anywhere; }
+    p { color:var(--text-muted); }
+    p[role="alert"] { color:var(--caution); }
     output { text-align:center; font:600 1.5rem monospace; letter-spacing:.15em; }
 </style>

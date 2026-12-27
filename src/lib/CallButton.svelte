@@ -108,7 +108,7 @@
         flex-shrink: 0;
         height: 2rem;
         border: 1px solid var(--border);
-        border-radius: 1rem;
+        border-radius: var(--round-lg);
     }
     .start,
     .more {
@@ -121,11 +121,11 @@
     }
     .start {
         padding: 0 0.3rem 0 0.65rem;
-        border-radius: 1rem 0 0 1rem;
+        border-radius: var(--round-lg) 0 0 var(--round-lg);
     }
     .more {
         padding: 0 0.55rem 0 0.25rem;
-        border-radius: 0 1rem 1rem 0;
+        border-radius: 0 var(--round-lg) var(--round-lg) 0;
     }
     .start:hover:enabled,
     .more:hover:enabled {
@@ -147,7 +147,7 @@
     .voice span,
     p {
         color: var(--text-muted);
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
     }
     .one {
         color: var(--text);

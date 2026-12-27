@@ -57,10 +57,10 @@
         overflow-y: auto;
         background: var(--surface);
         border: 1px solid var(--border);
-        border-radius: 10px;
+        border-radius: var(--round-md);
         padding: 0.6rem;
-        box-shadow: 0 6px 20px rgb(0 0 0 / 40%);
-        font-size: 0.85rem;
+        box-shadow: var(--lift);
+        font-size: var(--size-md);
     }
     .panel.wide {
         width: 26rem;

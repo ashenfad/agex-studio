@@ -52,19 +52,20 @@
         color: var(--text-muted);
         padding: 0.2rem 0 0.45rem;
         font: inherit;
-        font-size: 0.9rem;
+        font-size: var(--size-md);
         cursor: pointer;
     }
     .tab.on {
         color: var(--text);
-        border-bottom-color: var(--accent);
+        border-bottom-color: var(--text);
+        font-weight: 550;
     }
     @media (max-width: 30rem) {
         .tabs {
             column-gap: 0.6rem;
         }
         .tab {
-            font-size: 0.82rem;
+            font-size: var(--size-sm);
         }
     }
 </style>

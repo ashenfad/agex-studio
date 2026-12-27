@@ -600,24 +600,24 @@
         padding: 0.4rem 0.8rem;
         border-bottom: 1px solid var(--border);
         background: var(--surface);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     .data-note button,
     .retry {
-        background: var(--accent);
-        color: white;
+        background: var(--text);
+        color: var(--bg);
         border: none;
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         padding: 0.2rem 0.6rem;
         cursor: pointer;
     }
     .consent :global(button) {
-        background: var(--accent);
-        color: white;
+        background: var(--text);
+        color: var(--bg);
         border: none;
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         padding: 0.2rem 0.6rem;
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         cursor: pointer;
     }
     .consent {
@@ -628,7 +628,7 @@
         padding: 0.6rem 0.8rem;
         border-bottom: 1px solid var(--border);
         background: var(--surface);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     .consent p {
         width: 100%;
@@ -656,7 +656,10 @@
         flex: 1;
         width: 100%;
         border: none;
+        /* an app is its own page: the ground and the scheme it was made
+           for, whichever theme is round it */
         background: #1a1a2e;
+        color-scheme: normal;
     }
     iframe.unheard {
         visibility: hidden;
@@ -670,7 +673,7 @@
         white-space: pre-line;
     }
     .errors {
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         color: var(--warning);
         padding: 0.3rem 0.8rem;
         border-top: 1px solid var(--border);

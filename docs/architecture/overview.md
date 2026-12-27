@@ -176,15 +176,22 @@ studio's. See [app-preview.md](app-preview.md).
   OpenRouter's catalog doesn't say: an endpoint's model, or an unlisted
   one), the fold budget (presets), and an endpoint's optional
   OpenRouter key for web search and media. The scripted model has no
-  control here: the dev driver sets it. **Notifications**: turn
-  notifications. **Sync & sharing**: a repo and a token (Connect acts
+  control here: the dev driver sets it. **General**: the theme and
+  turn notifications. **Sync & sharing**: a repo and a token (Connect acts
   at once), and a token for publishing. **Calls**: the keys voice calls
   need. **Browser**: the extension, and the sites and tabs agents may
   use. Settings live in `localStorage` (`settings.js`), never in a
   session.
 - **HubSettings**, while the Hub's are: one short page of this browser's
-  notifications and the Hub itself (`hub/HubPanel.svelte`), applied as
+  theme and notifications and the Hub itself (`hub/HubPanel.svelte`), applied as
   they're changed. The menu above the sessions connects a Hub.
+- **The look** (`app.css`): two themes, dark and light, of the same named
+  colors, with six text sizes and three corners; a component uses those
+  and no color or size of its own, so both themes have it.
+  `theme.svelte.js` follows the device or the person's choice and sets
+  `data-theme` on the page (`index.html` does first, before the first
+  paint). Charts, diagrams and HTML results are redrawn when it changes.
+  An app keeps the dark ground it was made for, whichever is shown.
 - **A delegate's view**: a delegate's session (a dotted name) opens
   read-only, live while it runs.
 - **Play mode**: `/run/?gist=…&play=1` shows a published app alone.

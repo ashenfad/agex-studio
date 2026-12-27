@@ -9,6 +9,7 @@
     import { errorText } from './errors.js'
     import { renderMarkdown } from './markdown.js'
     import { renderMermaidBlocks } from './mermaid.js'
+    import { theme } from './theme.svelte.js'
 
     /** The sections, in the sidebar's order (the first is the default):
      *  `slug` names the `.md` file and the hash, `title` the sidebar's
@@ -38,6 +39,7 @@
     // a section's ```mermaid blocks drawn once it's on the page
     $effect(() => {
         void content
+        void theme.dark
         if (article != null) void renderMermaidBlocks(article)
     })
     /** Mobile sidebar visibility. Sidebar is always-shown on
@@ -203,7 +205,7 @@
         color: var(--text);
         cursor: pointer;
         font-family: var(--font-display);
-        font-size: 1.25rem;
+        font-size: var(--size-lg);
         font-weight: 750;
         font-variation-settings: 'opsz' 72, 'SOFT' 100;
         letter-spacing: -0.02em;
@@ -220,7 +222,7 @@
 
     .header-section {
         color: var(--text-muted);
-        font-size: 0.95rem;
+        font-size: var(--size-base);
     }
 
     .header-spacer {
@@ -234,7 +236,7 @@
         color: var(--text-muted);
         cursor: pointer;
         padding: 0.3rem;
-        border-radius: 4px;
+        border-radius: var(--round-sm);
     }
 
     .sidebar-toggle:hover {
@@ -243,18 +245,18 @@
     }
 
     .enter-editor {
-        background: var(--accent);
-        color: white;
+        background: var(--text);
+        color: var(--bg);
         border: none;
         padding: 0.45rem 0.85rem;
-        border-radius: 6px;
-        font-size: 0.85rem;
+        border-radius: var(--round-sm);
+        font-size: var(--size-md);
         font-weight: 500;
         cursor: pointer;
     }
 
     .enter-editor:hover {
-        background: var(--accent-hover);
+        background: var(--ink-hover);
     }
 
     .docs-body {
@@ -294,8 +296,8 @@
         color: var(--text-muted);
         cursor: pointer;
         padding: 0.4rem 0.65rem;
-        border-radius: 5px;
-        font-size: 0.88rem;
+        border-radius: var(--round-sm);
+        font-size: var(--size-md);
         text-align: left;
         text-decoration: none;
         transition: color 0.15s, background 0.15s;
@@ -326,11 +328,11 @@
     .markdown-body {
         max-width: 70ch;
         line-height: 1.65;
-        font-size: 0.95rem;
+        font-size: var(--size-base);
     }
 
     .markdown-body :global(h1) {
-        font-size: 2.5rem;
+        font-size: var(--size-xl);
         margin: 0 0 1.25rem;
         line-height: 1.05;
         /* Page-title scale gets full optical-size + softness — this
@@ -341,14 +343,14 @@
         font-weight: 500;
     }
     .markdown-body :global(h2) {
-        font-size: 1.4rem;
+        font-size: var(--size-xl);
         margin: 2rem 0 0.6rem;
         line-height: 1.25;
         font-variation-settings: 'opsz' 36, 'SOFT' 80;
         font-weight: 600;
     }
     .markdown-body :global(h3) {
-        font-size: 1.25rem;
+        font-size: var(--size-lg);
         margin: 1.5rem 0 0.5rem;
         /* Bump opsz up to 36 so the serif details Fraunces was
            designed for show at this scale. The original opsz 18
@@ -396,10 +398,10 @@
         white-space: pre-wrap;
         word-break: break-word;
         overflow-x: hidden;
-        border-radius: 6px;
+        border-radius: var(--round-sm);
     }
     .markdown-body :global(pre code) {
-        font-size: 0.88rem;
+        font-size: var(--size-md);
         line-height: 1.55;
     }
     /* Inline code in docs prose also wants slightly more breathing
@@ -417,7 +419,7 @@
         width: 100%;
         border-collapse: collapse;
         margin: 1rem 0;
-        font-size: 0.92rem;
+        font-size: var(--size-md);
         line-height: 1.45;
     }
     .markdown-body :global(th),
@@ -493,10 +495,10 @@
         /* Slightly smaller headings on narrow viewports so they
            don't dominate the column at phone widths. */
         .markdown-body :global(h1) {
-            font-size: 1.5rem;
+            font-size: var(--size-xl);
         }
         .markdown-body :global(h2) {
-            font-size: 1.15rem;
+            font-size: var(--size-lg);
         }
     }
 </style>

@@ -60,23 +60,23 @@
         display: flex;
         flex-direction: column;
         gap: 0.9rem;
-        max-width: 38rem;
+        max-width: 44rem;
         align-self: center;
         width: 100%;
     }
     h1 {
         font-family: var(--font-display);
-        font-size: 2rem;
-        font-weight: 500;
+        font-size: var(--size-xl);
+        font-weight: 400;
     }
     h2 {
         font-family: var(--font-display);
-        font-size: 1.4rem;
-        font-weight: 500;
+        font-size: var(--size-xl);
+        font-weight: 400;
         text-align: center;
     }
     .lead {
-        font-size: 1.05rem;
+        font-size: var(--size-base);
         line-height: 1.5;
     }
     ul {
@@ -99,17 +99,17 @@
         margin-top: 0.3rem;
     }
     .primary {
-        background: var(--accent);
-        color: white;
+        background: var(--text);
+        color: var(--bg);
         border: none;
-        border-radius: 8px;
+        border-radius: var(--round-md);
         padding: 0.55rem 1.1rem;
         font: inherit;
         font-weight: 600;
         cursor: pointer;
     }
     .primary:hover {
-        background: var(--accent-hover);
+        background: var(--ink-hover);
     }
     .examples {
         display: grid;
@@ -117,26 +117,26 @@
         gap: 0.5rem;
     }
     .examples button {
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        color: var(--text);
+        background: transparent;
+        border: 1px solid var(--line);
+        border-radius: var(--round-md);
+        color: var(--text-muted);
         cursor: pointer;
         font: inherit;
-        font-size: 0.88rem;
+        font-size: var(--size-md);
         line-height: 1.4;
         padding: 0.7rem 0.85rem;
         text-align: left;
     }
     .examples button:hover {
-        border-color: var(--text-muted);
-        background: var(--surface-hover);
+        color: var(--text);
+        background: var(--tint);
     }
     .muted {
         color: var(--text-muted);
     }
     .small {
-        font-size: 0.82rem;
+        font-size: var(--size-sm);
         text-align: center;
     }
     a {

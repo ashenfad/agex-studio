@@ -98,7 +98,7 @@
 <style>
     .lead {
         color: var(--text-muted);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     .status {
         display: flex;
@@ -107,8 +107,8 @@
         gap: 0.5rem;
         padding: 0.5rem 0.7rem;
         border: 1px solid var(--border);
-        border-radius: 6px;
-        font-size: 0.85rem;
+        border-radius: var(--round-sm);
+        font-size: var(--size-md);
     }
     .status span {
         flex: 1;
@@ -127,15 +127,15 @@
         padding: 0.5rem 0.7rem;
         background: var(--bg);
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
     }
     dt {
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         color: var(--text-muted);
     }
     dd {
         margin: 0.15rem 0 0;
-        font-size: 1.15rem;
+        font-size: var(--size-lg);
         font-variant-numeric: tabular-nums;
         display: flex;
         align-items: baseline;
@@ -143,11 +143,11 @@
         gap: 0.4rem;
     }
     .sub {
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         color: var(--text-muted);
     }
     h3 {
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         margin: 0.3rem 0 0;
     }
     .recent {
@@ -157,7 +157,7 @@
         display: flex;
         flex-direction: column;
         gap: 0.3rem;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     .recent li {
         display: flex;
@@ -178,11 +178,11 @@
         display: flex;
         align-items: center;
         gap: 0.5rem;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     .hint {
         margin-top: -0.4rem;
-        font-size: 0.78rem;
+        font-size: var(--size-sm);
         color: var(--text-muted);
     }
 </style>

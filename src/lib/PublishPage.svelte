@@ -79,7 +79,7 @@
 <style>
     summary {
         cursor: pointer;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     .links {
         display: flex;
@@ -92,7 +92,7 @@
         flex-wrap: wrap;
         align-items: center;
         gap: 0.4rem;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     .link span {
         width: 100%;
@@ -105,13 +105,13 @@
         white-space: nowrap;
         background: var(--input-bg);
         padding: 0.3rem 0.4rem;
-        border-radius: 4px;
+        border-radius: var(--round-sm);
     }
     .acknowledgment {
         display: flex;
         align-items: flex-start;
         gap: 0.5rem;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         cursor: pointer;
     }
     .acknowledgment input {
@@ -122,10 +122,10 @@
         background: var(--bg);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         padding: 0.3rem 0.7rem;
         font: inherit;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         cursor: pointer;
     }
     button:hover {

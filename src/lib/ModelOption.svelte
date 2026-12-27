@@ -38,7 +38,7 @@
         text-align: left;
         background: none;
         border: none;
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         color: var(--text);
         font: inherit;
         padding: 0.35rem 0.5rem;
@@ -48,7 +48,7 @@
         background: var(--surface-hover);
     }
     .name {
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -59,13 +59,13 @@
     .facts {
         display: flex;
         gap: 0.45rem;
-        font-size: 0.72rem;
+        font-size: var(--size-xs);
         color: var(--text-muted);
         white-space: nowrap;
         font-variant-numeric: tabular-nums;
     }
     .id {
-        font-size: 0.72rem;
+        font-size: var(--size-xs);
         color: var(--text-muted);
         overflow: hidden;
         text-overflow: ellipsis;
@@ -73,10 +73,10 @@
     }
     .tag {
         border: 1px solid var(--border);
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         padding: 0 0.3rem;
     }
     .tag.warn {
-        color: var(--caution, #d9a441);
+        color: var(--caution);
     }
 </style>

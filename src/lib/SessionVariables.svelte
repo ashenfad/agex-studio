@@ -95,7 +95,7 @@
 <style>
     details {
         border-top: 1px solid var(--border);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     summary {
         padding: 0.55rem 0.25rem 0;
@@ -109,7 +109,7 @@
     }
     .hint code {
         font-family: var(--font-mono);
-        font-size: 0.78rem;
+        font-size: var(--size-sm);
     }
     .variables {
         list-style: none;
@@ -127,7 +127,7 @@
     }
     .variables .name {
         font-family: var(--font-mono);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         min-width: 7rem;
         overflow-wrap: anywhere;
     }
@@ -140,7 +140,7 @@
         flex: 1;
         min-width: 10rem;
         padding: 0.3rem 0.55rem;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     .input.small.name {
         flex: 0 1 9rem;
@@ -151,10 +151,10 @@
         background: var(--bg);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         padding: 0.3rem 0.7rem;
         font: inherit;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         cursor: pointer;
     }
     button:hover:not(:disabled) {
@@ -166,7 +166,7 @@
     }
     .failed {
         color: var(--error);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         margin: 0.4rem 0 0;
         padding-left: 1rem;
     }

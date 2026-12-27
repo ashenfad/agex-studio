@@ -99,10 +99,9 @@
     .high {
         color: var(--error);
     }
-    /* shows against the composer's own blue (which --border shares), so
-       it reads as a gauge when nearly empty */
+    /* reads as a gauge when nearly empty */
     .track {
-        stroke: rgba(255, 255, 255, 0.16);
+        stroke: var(--line);
     }
     .fill {
         stroke: currentColor;
@@ -129,13 +128,13 @@
     p {
         margin: 0;
         color: var(--text-muted);
-        font-size: 0.78rem;
+        font-size: var(--size-sm);
     }
     .fold {
-        background: var(--accent);
-        color: white;
+        background: var(--text);
+        color: var(--bg);
         border: none;
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         padding: 0.3rem 0.7rem;
         font: inherit;
         font-weight: 600;

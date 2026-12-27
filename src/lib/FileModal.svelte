@@ -13,6 +13,7 @@
     import { untrack } from 'svelte'
     import { fileLinkTarget, renderMarkdown } from './markdown.js'
     import { renderMermaidBlocks } from './mermaid.js'
+    import { theme } from './theme.svelte.js'
 
     /** @type {{ session: import('./session-view.js').SessionView, path: string, onClose: () => void }} */
     let { session, path, onClose } = $props()
@@ -49,6 +50,7 @@
     // the diagrams in each Markdown file shown, once it's on the page
     $effect(() => {
         void content
+        void theme.dark
         if (rendered != null) void renderMermaidBlocks(rendered)
     })
     let confirmingDelete = $state(false)
@@ -161,17 +163,17 @@
         text-overflow: ellipsis;
         white-space: nowrap;
         font-family: var(--font-mono);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         color: var(--text-muted);
     }
     .act {
         background: var(--bg);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         padding: 0.2rem 0.6rem;
         font: inherit;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         cursor: pointer;
     }
     .act:disabled {
@@ -184,7 +186,7 @@
     }
     pre {
         font-family: var(--font-mono);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         white-space: pre-wrap;
         word-break: break-word;
         margin: 0;
@@ -194,7 +196,7 @@
     }
     .problem {
         color: var(--error);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         margin: 0 0 0.6rem;
     }
     .empty {

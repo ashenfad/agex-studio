@@ -43,7 +43,7 @@
         gap: 0.15rem;
     }
     .sync-section {
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         color: var(--text-muted);
     }
     .sync-section:first-of-type {

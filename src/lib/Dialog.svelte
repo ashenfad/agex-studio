@@ -116,8 +116,8 @@
         background: var(--surface);
         color: var(--text);
         border: 1px solid var(--border);
-        border-radius: 10px;
-        box-shadow: 0 10px 40px rgb(0 0 0 / 50%);
+        border-radius: var(--round-md);
+        box-shadow: var(--lift-high);
         overflow: hidden;
         outline: none;
     }
@@ -126,7 +126,7 @@
         max-height: calc(100dvh - 3rem);
     }
     dialog::backdrop {
-        background: rgb(0 0 0 / 50%);
+        background: var(--scrim);
     }
     /* header and buttons fixed, the body scrolling between */
     .frame {
@@ -154,7 +154,7 @@
     h2 {
         flex: 1;
         min-width: 0;
-        font-size: 1.2rem;
+        font-size: var(--size-lg);
         overflow-wrap: anywhere;
     }
     .close {
@@ -164,9 +164,9 @@
         border: none;
         color: var(--text-muted);
         cursor: pointer;
-        font-size: 1rem;
+        font-size: var(--size-base);
         padding: 0.2rem 0.4rem;
-        border-radius: 6px;
+        border-radius: var(--round-sm);
     }
     .close:hover {
         color: var(--text);

@@ -166,7 +166,8 @@
         padding: 0 0.6rem;
         min-height: 2.4rem;
         border-bottom: 1px solid var(--border);
-        font-size: 0.85rem;
+        background: var(--surface);
+        font-size: var(--size-md);
     }
     .gap {
         flex: 1;
@@ -190,10 +191,11 @@
     }
     .tab.on {
         color: var(--text);
-        border-bottom-color: var(--accent);
+        border-bottom-color: var(--text);
+        font-weight: 550;
     }
     .count {
-        font-size: 0.7rem;
+        font-size: var(--size-xs);
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 999px;
@@ -202,7 +204,7 @@
     }
     .muted {
         color: var(--text-muted);
-        font-size: 0.78rem;
+        font-size: var(--size-sm);
     }
     .act {
         display: flex;
@@ -211,7 +213,7 @@
         border: none;
         color: var(--text-muted);
         cursor: pointer;
-        font-size: 1rem;
+        font-size: var(--size-base);
         padding: 0.2rem;
     }
     .act:hover:not(:disabled) {
@@ -223,7 +225,7 @@
     }
     .meter {
         gap: 0.25rem;
-        font-size: 0.78rem;
+        font-size: var(--size-sm);
     }
     .meter.held {
         color: var(--warning);
@@ -237,9 +239,9 @@
         background: var(--surface);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         padding: 0.15rem 0.6rem;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         cursor: pointer;
     }
     .add:disabled {

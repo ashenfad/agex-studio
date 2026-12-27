@@ -23,9 +23,9 @@
         background: var(--surface);
         border: 1px solid var(--border);
         border-left: 3px solid var(--accent);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         margin: 0.3rem 0;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     .waiting {
         border-style: dashed;
@@ -55,7 +55,7 @@
     .when {
         margin-left: auto;
         color: var(--text-muted);
-        font-size: 0.78rem;
+        font-size: var(--size-sm);
         flex-shrink: 0;
     }
     .text {

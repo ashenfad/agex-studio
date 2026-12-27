@@ -71,7 +71,7 @@
         gap: 0.3rem;
     }
     .head {
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         color: var(--text-muted);
     }
     .cards {
@@ -87,9 +87,9 @@
         background: var(--surface);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         padding: 0.35rem 0.5rem;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     .name {
         font-weight: 600;
@@ -99,14 +99,14 @@
     }
     .time {
         color: var(--text-muted);
-        font-size: 0.7rem;
+        font-size: var(--size-xs);
     }
     .stop {
         background: none;
         border: 1px solid var(--border);
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         color: var(--text-muted);
-        font-size: 0.7rem;
+        font-size: var(--size-xs);
         padding: 0.05rem 0.35rem;
         cursor: pointer;
     }
@@ -122,7 +122,7 @@
         grid-column: 2 / 5;
         color: var(--text-muted);
         font-family: var(--font-mono);
-        font-size: 0.72rem;
+        font-size: var(--size-xs);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;

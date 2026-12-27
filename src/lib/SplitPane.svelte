@@ -219,8 +219,8 @@
         flex-direction: column;
         background: var(--bg);
         border: 1px solid var(--border);
-        border-radius: 14px;
-        box-shadow: 0 10px 40px rgb(0 0 0 / 50%);
+        border-radius: var(--round-lg);
+        box-shadow: var(--lift-high);
     }
     .split.over.left .chat {
         inset: 0.75rem auto 0.75rem 0.75rem;
@@ -233,7 +233,7 @@
         padding: 0.35rem 0.6rem;
         border-bottom: 1px solid var(--border);
         background: var(--surface);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     .divider {
         width: 1px;
@@ -263,7 +263,7 @@
         position: absolute;
         width: 8px;
         height: 40px;
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         background: var(--surface);
         border: 1px solid var(--border);
         pointer-events: none;
@@ -329,7 +329,7 @@
             width: auto;
             height: 65%;
             border-width: 1px 0 0;
-            border-radius: 14px 14px 0 0;
+            border-radius: var(--round-lg) var(--round-lg) 0 0;
         }
     }
 </style>

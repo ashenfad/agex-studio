@@ -96,7 +96,7 @@
         grid-template-columns: 6.5rem 1fr;
         align-items: center;
         gap: 0.6rem;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         color: var(--text-muted);
     }
     .row > :global(*:last-child) {
@@ -119,12 +119,12 @@
         }
     }
     .hint {
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         color: var(--text-muted);
         margin: 0;
     }
     .warn-text {
-        color: var(--caution, #d9a441);
+        color: var(--caution);
     }
     .pair {
         display: flex;
@@ -140,7 +140,7 @@
         border: none;
         padding: 0;
         font: inherit;
-        color: var(--accent, inherit);
+        color: var(--accent);
         text-decoration: underline;
         cursor: pointer;
     }

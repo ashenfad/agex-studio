@@ -30,7 +30,7 @@
 <style>
     .think {
         color: var(--text-muted);
-        font-size: 0.82rem;
+        font-size: var(--size-sm);
         line-height: 1.5;
     }
 </style>

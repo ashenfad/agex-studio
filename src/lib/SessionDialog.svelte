@@ -415,7 +415,7 @@
     }
     details {
         border-top: 1px solid var(--border);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     summary {
         padding: 0.55rem 0.25rem 0;
@@ -426,7 +426,7 @@
     }
     .sync-warning {
         color: var(--caution);
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         margin-left: 0.35rem;
     }
     .row {
@@ -438,10 +438,10 @@
         background: var(--bg);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         padding: 0.3rem 0.7rem;
         font: inherit;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         cursor: pointer;
     }
     button:hover:not(:disabled) {
@@ -453,12 +453,12 @@
     }
     .attention {
         border: 1px solid var(--caution);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         padding: 0.5rem 0.75rem;
         margin-block: 0.5rem;
     }
     .attention p {
         margin: 0 0 0.5rem;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
 </style>

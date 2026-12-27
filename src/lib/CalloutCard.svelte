@@ -52,7 +52,7 @@
     .callout-card {
         background: var(--surface-hover);
         border: 1px solid var(--border);
-        border-radius: 10px;
+        border-radius: var(--round-md);
         padding: 0.85rem 0.9rem;
         display: flex;
         flex-direction: column;
@@ -74,7 +74,7 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        color: #7cb7ff; /* info default */
+        color: var(--accent); /* info default */
         flex-shrink: 0;
     }
 
@@ -82,7 +82,7 @@
     .callout-card.tone-warning .callout-icon { color: var(--warning); }
 
     .callout-title {
-        font-size: 0.92rem;
+        font-size: var(--size-md);
         font-weight: 600;
         color: var(--text);
         margin: 0;
@@ -93,7 +93,7 @@
        from app.css's `.markdown` rules. Overrides only the rhythm;
        inline styling (code, bold, links) inherits the shared rules. */
     .callout-body {
-        font-size: 0.82rem;
+        font-size: var(--size-sm);
         color: var(--text);
         line-height: 1.45;
     }

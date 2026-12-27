@@ -36,7 +36,7 @@
         padding: 0;
         background: transparent;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         color: var(--text);
         cursor: pointer;
     }

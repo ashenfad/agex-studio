@@ -169,10 +169,10 @@
         padding: 0 0.5rem;
         background: none;
         border: none;
-        border-radius: 1rem;
+        border-radius: var(--round-lg);
         color: var(--text-muted);
         font: inherit;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         cursor: pointer;
     }
     .model span {
@@ -227,26 +227,26 @@
     }
     h3 {
         font: inherit;
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         color: var(--text-muted);
         padding: 0.4rem 0.5rem 0.15rem;
     }
     p {
         color: var(--text-muted);
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         padding: 0 0.5rem;
         overflow-wrap: anywhere;
     }
     .warn {
         color: var(--caution);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     .typed {
         display: block;
         width: 100%;
         background: none;
         border: none;
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         color: var(--text);
         font: inherit;
         text-align: left;

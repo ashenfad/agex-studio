@@ -97,10 +97,10 @@
     }
     .block {
         font-family: var(--font-mono);
-        font-size: 0.74rem;
+        font-size: var(--size-xs);
         line-height: 1.45;
-        background: rgba(255, 255, 255, 0.05);
-        border-radius: 6px;
+        background: var(--tint);
+        border-radius: var(--round-sm);
         padding: 0.4rem 0.6rem;
         margin: 0.25rem 0 0;
         max-height: 260px;
@@ -109,14 +109,13 @@
         white-space: pre;
     }
     .terminal {
-        background: rgba(0, 0, 0, 0.35);
-        color: #9ece9e;
+        color: var(--code-tag);
     }
     .del {
-        color: #e88;
+        color: var(--error);
     }
     .add {
-        color: #8c8;
+        color: var(--success);
     }
     .result {
         color: var(--text-muted);
@@ -153,6 +152,6 @@
         max-height: 240px;
         margin-top: 0.3rem;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
     }
 </style>

@@ -72,7 +72,7 @@
     }
     .note {
         color: var(--text-muted);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         font-style: italic;
         margin: 0.3rem 0;
     }
@@ -80,7 +80,7 @@
         border-top: 1px dashed var(--border);
         border-bottom: 1px dashed var(--border);
         color: var(--text-muted);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         margin: 0.6rem 0;
         padding: 0.3rem 0;
     }

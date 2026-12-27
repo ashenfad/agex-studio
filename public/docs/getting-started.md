@@ -93,9 +93,9 @@ Under **Advanced**:
   music, which run on OpenRouter whatever the model. It goes only to
   OpenRouter, never to your endpoint.
 
-**Notifications**: **Notify me when a turn ends while I'm away**, a
-desktop notification when the agent finishes (or fails) while you're
-in another session, tab or app. Turning it on asks your browser's
+**General**: the **Theme**, dark, light, or **Auto** to follow your
+device; and **Notify me when a turn ends while I'm away**, a desktop notification when the agent finishes (or fails) while you're in another
+session, tab or app. Turning it on asks your browser's
 permission. See [Sessions](#sessions).
 
 **Sync & sharing**: **Sync** keeps your sessions in a GitHub repo of

@@ -48,7 +48,7 @@
         gap: 0.7rem;
     }
     h3 {
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         margin-top: 0.4rem;
     }
     .row {
@@ -66,7 +66,7 @@
     .row,
     .check,
     summary {
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     .check,
     summary {
@@ -74,7 +74,7 @@
     }
     .hint {
         color: var(--text-muted);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     a {
         color: var(--accent);

@@ -1,18 +1,20 @@
 <script>
     /**
-     * A Plotly figure (`{data, layout}`), drawn in the studio's dark
-     * look: its layout's own settings win over the transparent ground,
+     * A Plotly figure (`{data, layout}`), drawn in the studio's
+     * theme: its layout's own settings win over the transparent ground,
      * muted text and faint grid given here. Plotly loads from the CDN
      * once, on the first chart, for every chart that asks; a chart says
      * so quietly when it can't load.
      */
     import { tick } from 'svelte'
     import { loadScript, PLOTLY_URL } from './cdn.js'
+    import { theme } from './theme.svelte.js'
 
     /** @type {{ figure: any }} */
     let { figure } = $props()
 
-    const GRID = 'rgba(255, 255, 255, 0.1)'
+    const ink = $derived(theme.dark ? '#b4b7c0' : '#4a4d57')
+    const grid = $derived(theme.dark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(20, 20, 30, 0.12)')
 
     /** @type {HTMLDivElement | null} */
     let container = $state(null)
@@ -23,6 +25,7 @@
     $effect(() => {
         if (!container || !figure) return
         const el = container
+        const colors = { ink, grid }
         let cancelled = false
         failed = false
 
@@ -35,9 +38,9 @@
                     ...figLayout,
                     paper_bgcolor: 'transparent',
                     plot_bgcolor: 'transparent',
-                    font: { color: '#b0b0b0', size: 12, ...figLayout.font },
-                    xaxis: { automargin: true, gridcolor: GRID, zerolinecolor: GRID, ...figLayout.xaxis },
-                    yaxis: { automargin: true, gridcolor: GRID, zerolinecolor: GRID, ...figLayout.yaxis },
+                    font: { color: colors.ink, size: 12, ...figLayout.font },
+                    xaxis: { automargin: true, gridcolor: colors.grid, zerolinecolor: colors.grid, ...figLayout.xaxis },
+                    yaxis: { automargin: true, gridcolor: colors.grid, zerolinecolor: colors.grid, ...figLayout.yaxis },
                     autosize: true,
                 }
                 Plotly.newPlot(el, figure.data || [], layout, {
@@ -86,7 +89,7 @@
 <style>
     .plotly-wrapper {
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         overflow: hidden;
         min-height: 300px;
     }
@@ -99,6 +102,6 @@
         padding: 2rem;
         text-align: center;
         color: var(--text-muted);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
 </style>

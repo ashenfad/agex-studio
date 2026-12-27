@@ -59,15 +59,15 @@
         display: flow-root;
     }
     .holding {
-        border-radius: 8px;
-        background: rgb(255 255 255 / 3%);
+        border-radius: var(--round-md);
+        background: var(--tint);
     }
     .holding > :global(*) {
         margin-inline: 0.6rem;
     }
     .waiting {
         color: var(--text-muted);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         padding-top: 0.3rem;
     }
 </style>

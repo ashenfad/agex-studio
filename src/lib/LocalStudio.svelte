@@ -242,7 +242,7 @@
         border: 1px solid var(--border);
         border-radius: 999px;
         padding: 0.3rem 0.8rem;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         cursor: pointer;
         z-index: 40;
     }

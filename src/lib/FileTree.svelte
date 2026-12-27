@@ -54,11 +54,11 @@
         width: 100%;
         background: none;
         border: none;
-        border-radius: 4px;
+        border-radius: var(--round-sm);
         color: var(--text);
         cursor: pointer;
         font: inherit;
-        font-size: 0.88rem;
+        font-size: var(--size-md);
         text-align: left;
         overflow-wrap: anywhere;
         padding: 0.18rem 0.4rem;
@@ -72,7 +72,7 @@
     .chev {
         display: inline-block;
         width: 0.8rem;
-        font-size: 0.7rem;
+        font-size: var(--size-xs);
         transition: transform 0.15s ease;
     }
     .chev.shut {

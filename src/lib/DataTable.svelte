@@ -119,22 +119,20 @@
            `font-variant-numeric: tabular-nums` keeps numbers in
            visually-aligned columns without the debug aesthetic.
          - Sentence-case headers (was UPPERCASE + letter-spaced).
-         - Soft surface-hover background on the wrapper, matching
-           the StatCard / CalloutCard treatment.
+         - No ground of its own, so it sits in the reply.
          - 10px border-radius matching cards (was 6px).
          - Zebra striping dropped — at sans-serif weight, row
            borders give plenty of separation without the
            horizontal-band busyness.
          - Cell padding bumped for breathing room. */
     .table-wrapper {
-        background: var(--surface-hover);
         border: 1px solid var(--border);
-        border-radius: 10px;
+        border-radius: var(--round-md);
         overflow: hidden;
     }
 
     .row-count {
-        font-size: 0.72rem;
+        font-size: var(--size-xs);
         color: var(--text-muted);
         padding: 0.45rem 0.85rem;
         border-bottom: 1px solid var(--border);
@@ -149,7 +147,7 @@
     table {
         width: 100%;
         border-collapse: collapse;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         font-variant-numeric: tabular-nums;
         color: var(--text);
     }
@@ -164,7 +162,7 @@
         background: var(--surface);
         color: var(--text-muted);
         font-weight: 600;
-        font-size: 0.78rem;
+        font-size: var(--size-sm);
         padding: 0.55rem 0.85rem;
         border-bottom: 1px solid var(--border);
         cursor: pointer;
@@ -182,7 +180,7 @@
     }
 
     .sort-arrow {
-        font-size: 0.6rem;
+        font-size: var(--size-xs);
         margin-left: 0.25rem;
         color: var(--accent);
     }

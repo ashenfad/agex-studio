@@ -14,6 +14,7 @@
     import { useNearby } from './lazy.js'
     import { fileLinkTarget, renderMarkdown } from './markdown.js'
     import { redrawKnown, renderMermaidBlocks } from './mermaid.js'
+    import { theme } from './theme.svelte.js'
 
     /** @type {{ session: import('./session-view.js').SessionView, text: string, at?: string | null, live?: boolean }} */
     let { session, text, at = null, live = false } = $props()
@@ -26,6 +27,7 @@
 
     $effect(() => {
         void parts
+        void theme.dark
         if (live || el == null) return
         // a diagram already drawn (this reply was the live turn's) is in
         // place before the page paints, and isn't drawn again

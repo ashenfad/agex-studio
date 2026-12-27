@@ -100,7 +100,7 @@
 <style>
     .note {
         color: var(--text-muted);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         font-style: italic;
         margin: 0.3rem 0;
     }
@@ -113,10 +113,10 @@
         border: 1px solid var(--border);
         border-left: 3px solid var(--accent);
         color: var(--text);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         padding: 0.4rem 0.6rem;
         margin: 0.3rem 0;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         cursor: pointer;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -132,7 +132,7 @@
     }
     .answer .open {
         color: var(--text-muted);
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
     }
     .user-row {
         display: flex;
@@ -164,7 +164,7 @@
         align-items: center;
         background: none;
         border: none;
-        border-radius: 5px;
+        border-radius: var(--round-sm);
         color: var(--text-muted);
         cursor: pointer;
         padding: 0.3rem;
@@ -176,8 +176,9 @@
     .user {
         max-width: 80%;
         background: var(--user-bubble);
-        padding: 0.5rem 0.8rem;
-        border-radius: 10px;
+        padding: 0.6rem 0.95rem;
+        border-radius: var(--round-lg) var(--round-lg) var(--round-sm);
+        line-height: 1.5;
         white-space: pre-wrap;
     }
 </style>

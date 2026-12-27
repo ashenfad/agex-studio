@@ -76,8 +76,9 @@
     .bubble {
         max-width: 80%;
         background: var(--user-bubble);
-        padding: 0.5rem 0.8rem;
-        border-radius: 10px;
+        padding: 0.6rem 0.95rem;
+        border-radius: var(--round-lg) var(--round-lg) var(--round-sm);
+        line-height: 1.5;
     }
     .faded {
         opacity: 0.7;
@@ -95,14 +96,14 @@
         overflow-wrap: anywhere;
     }
     .spoken .voice {
-        font-size: 0.82rem;
+        font-size: var(--size-sm);
         color: var(--text-muted);
     }
     .label {
         display: flex;
         align-items: center;
         gap: 0.4rem;
-        font-size: 0.68rem;
+        font-size: var(--size-xs);
         font-weight: 600;
         letter-spacing: 0.06em;
         text-transform: uppercase;
@@ -122,7 +123,7 @@
         font-weight: 500;
         letter-spacing: normal;
         text-transform: none;
-        font-size: 0.72rem;
+        font-size: var(--size-xs);
         cursor: pointer;
     }
     .fold:hover {
@@ -157,11 +158,11 @@
         margin-bottom: 0.3rem;
     }
     .chip {
-        background: rgb(255 255 255 / 8%);
+        background: var(--tint-strong);
         border: 1px solid var(--border);
         border-radius: 999px;
         color: var(--text);
-        font-size: 0.72rem;
+        font-size: var(--size-xs);
         padding: 0.1rem 0.55rem;
         max-width: 14rem;
         overflow: hidden;

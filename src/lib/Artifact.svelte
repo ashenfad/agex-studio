@@ -12,6 +12,7 @@
     import DataTable from './DataTable.svelte'
     import Deferred from './Deferred.svelte'
     import PlotlyChart from './PlotlyChart.svelte'
+    import { theme } from './theme.svelte.js'
     import { Replaced } from './artifacts.js'
 
     /** @type {{ session: import('./session-view.js').SessionView, path: string, name?: string, at?: string | null }} */
@@ -95,8 +96,8 @@
             : null,
     )
 
-    // a theme for HTML that brings none, so it isn't dark on dark
-    const PRELUDE = '<style>:root{color-scheme:dark}body{font-family:system-ui,sans-serif;margin:0.5rem;color:#ddd;background:transparent}</style>'
+    // the studio's theme, for HTML that brings none
+    const prelude = $derived(`<style>:root{color-scheme:${theme.dark ? 'dark' : 'light'}}body{font-family:system-ui,sans-serif;margin:0.5rem;color:${theme.dark ? '#ddd' : '#1d1e23'};background:transparent}</style>`)
 </script>
 
 <div class="artifact">
@@ -117,7 +118,7 @@
         {:else if kind === 'cards' && Array.isArray(parsed?.items)}
             <CardRow items={parsed.items} />
         {:else if kind === 'html'}
-            <iframe title={label} sandbox="allow-scripts" srcdoc={PRELUDE + file.text}></iframe>
+            <iframe title={label} sandbox="allow-scripts" srcdoc={prelude + file.text}></iframe>
         {:else if file.text !== undefined && kind !== 'binary'}
             <details open>
                 <summary>{label}</summary>
@@ -136,32 +137,32 @@
     img {
         display: block;
         max-width: 100%;
-        border-radius: 8px;
+        border-radius: var(--round-md);
         border: 1px solid var(--border);
     }
     iframe {
         width: 100%;
         height: 320px;
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: var(--round-md);
     }
     details summary {
         cursor: pointer;
         color: var(--text-muted);
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
     }
     pre {
         max-height: 260px;
         overflow: auto;
-        background: rgba(255, 255, 255, 0.06);
-        border-radius: 6px;
+        background: var(--tint);
+        border-radius: var(--round-sm);
         padding: 0.5rem 0.7rem;
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         white-space: pre-wrap;
     }
     .muted {
         color: var(--text-muted);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         margin-top: 0.3rem;
     }
 </style>

@@ -109,7 +109,7 @@
     }
     .status {
         color: var(--text-muted);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         font-style: italic;
         margin: 0.3rem 0;
     }

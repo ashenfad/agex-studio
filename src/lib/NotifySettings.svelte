@@ -41,12 +41,12 @@
         display: flex;
         align-items: center;
         gap: 0.5rem;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         cursor: pointer;
     }
     p {
         color: var(--text-muted);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         line-height: 1.5;
     }
     .warn {

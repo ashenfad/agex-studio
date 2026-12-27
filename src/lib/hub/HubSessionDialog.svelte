@@ -186,7 +186,7 @@
 <style>
     .failed {
         color: var(--error);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         margin: 0;
     }
 </style>

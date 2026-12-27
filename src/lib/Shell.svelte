@@ -136,12 +136,14 @@
         display: flex;
         align-items: center;
         gap: 0.6rem;
-        padding: 0.5rem 1rem;
+        padding: 0.4rem 0.75rem;
         border-bottom: 1px solid var(--border);
+        background: var(--surface);
     }
     .brand {
+        color: var(--text-muted);
         font-family: var(--font-display);
-        font-size: 1.2rem;
+        font-size: var(--size-lg);
         white-space: nowrap;
     }
     /* a phone's header has the session's name in place of the studio's,
@@ -158,7 +160,18 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        color: var(--text-muted);
+        font-size: var(--size-md);
+        font-weight: 550;
+    }
+    /* the session is in the studio; a phone's header has no studio */
+    @media (min-width: 769px) {
+        .title:not(:empty)::before {
+            content: '/';
+            margin-right: 0.6rem;
+            font-weight: 400;
+            color: var(--text-muted);
+            opacity: 0.6;
+        }
     }
     .icon {
         display: flex;
@@ -168,9 +181,9 @@
         height: 2rem;
         background: none;
         border: none;
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         color: var(--text-muted);
-        font-size: 1.05rem;
+        font-size: var(--size-base);
         cursor: pointer;
     }
     .icon:disabled {
@@ -228,7 +241,7 @@
         left: 0;
         z-index: 25;
         width: min(18rem, 85vw);
-        box-shadow: 4px 0 20px rgb(0 0 0 / 40%);
+        box-shadow: var(--lift-high);
     }
     .scrim {
         position: absolute;
@@ -236,7 +249,7 @@
         z-index: 24;
         border: none;
         padding: 0;
-        background: rgb(0 0 0 / 45%);
+        background: var(--scrim);
         cursor: pointer;
     }
     main {
@@ -258,6 +271,6 @@
     main > :global(.note) {
         padding: 0.4rem 1rem;
         border-bottom: 1px solid var(--border);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
 </style>

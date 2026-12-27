@@ -12,11 +12,13 @@
 
 /** @typedef {import("./status.js").Status} Status */
 
-/** The dots' colors: app.css's --accent, --caution and --success. */
+/** The dots' colors: app.css's --accent, --caution and
+ *  --success, in the dark theme. The accent is a paler violet than the
+ *  icon's own. */
 export const STATUS_COLORS = /** @type {const} */ ({
-    working: "#e94560",
-    attention: "#d9a441",
-    unseen: "#4caf50",
+    working: "#b9b7ff",
+    attention: "#e0ad4b",
+    unseen: "#5cc08b",
 });
 
 /** The shipped icon's markup, fetched once; a failed fetch is tried

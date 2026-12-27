@@ -117,7 +117,7 @@
     h2 {
         flex: 1;
         min-width: 0;
-        font-size: 1.2rem;
+        font-size: var(--size-lg);
         overflow-wrap: anywhere;
     }
     h2:focus {
@@ -132,15 +132,15 @@
         display: flex;
         flex-direction: column;
         gap: 0.3rem;
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         color: var(--text-muted);
     }
     .field .input {
         padding: 0.45rem 0.6rem;
-        font-size: 0.95rem;
+        font-size: var(--size-base);
     }
     .view :global(.hint) {
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         color: var(--text-muted);
         margin: 0;
     }
@@ -172,10 +172,10 @@
         background: var(--bg);
         border: 1px solid var(--border);
         color: var(--text);
-        border-radius: 6px;
+        border-radius: var(--round-sm);
         padding: 0.3rem 0.7rem;
         font: inherit;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         cursor: pointer;
     }
     button:hover:not(:disabled) {
@@ -186,17 +186,17 @@
         cursor: default;
     }
     .primary {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: white;
+        background: var(--text);
+        border-color: var(--text);
+        color: var(--bg);
         padding: 0.4rem 0.75rem;
     }
     .primary:hover:not(:disabled) {
-        background: var(--accent-hover);
-        border-color: var(--accent-hover);
+        background: var(--ink-hover);
+        border-color: var(--ink-hover);
     }
     .failed {
         color: var(--error);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
 </style>

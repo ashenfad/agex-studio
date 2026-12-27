@@ -8,6 +8,7 @@
     import HelpLink from './HelpLink.svelte'
     import DialogTabs from './DialogTabs.svelte'
     import CallSettings from './CallSettings.svelte'
+    import ThemeSetting from './ThemeSetting.svelte'
     import ModelSettings from './ModelSettings.svelte'
     import { getSettings, updateSettings } from './settings.js'
     import { offline } from './offline-shell.svelte.js'
@@ -33,7 +34,7 @@
 
     const tabs = /** @type {const} */ ([
         ['model', 'Model'],
-        ['notify', 'Notifications'],
+        ['notify', 'General'],
         ['sync', 'Sync & sharing'],
         ['calls', 'Calls'],
         ['browser', 'Browser'],
@@ -195,6 +196,7 @@
                 </section>
             {/if}
         {:else if tab === 'notify'}
+            <ThemeSetting />
             <NotifySettings bind:on={s.notifyOnFinish} bind:requesting={requestingNotifications} />
         {:else if tab === 'calls'}
             <CallSettings bind:settings={s} />
@@ -390,7 +392,7 @@
         display: inline-flex;
         align-items: center;
         gap: 0.5rem;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         color: var(--text-muted);
     }
     .minutes {
@@ -398,7 +400,7 @@
     }
     h3 {
         font-family: var(--font-body);
-        font-size: 0.75rem;
+        font-size: var(--size-xs);
         text-transform: uppercase;
         letter-spacing: 0.06em;
         color: var(--text-muted);
@@ -410,7 +412,7 @@
         grid-template-columns: 6.5rem 1fr;
         align-items: center;
         gap: 0.6rem;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         color: var(--text-muted);
     }
     .row > :global(*:last-child) {
@@ -437,7 +439,7 @@
         }
     }
     .hint {
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         color: var(--text-muted);
         margin: 0;
     }
@@ -449,7 +451,7 @@
     }
     a {
         color: var(--accent);
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     .warn {
         color: var(--error);
@@ -462,7 +464,7 @@
     }
     .btn.small {
         padding: 0.2rem 0.6rem;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         white-space: nowrap;
     }
     .users {
@@ -472,7 +474,7 @@
     }
     details {
         border-top: 1px solid var(--border);
-        font-size: 0.85rem;
+        font-size: var(--size-md);
     }
     summary {
         padding-top: 0.55rem;
@@ -492,7 +494,7 @@
         align-items: center;
         justify-content: space-between;
         gap: 0.6rem;
-        font-size: 0.85rem;
+        font-size: var(--size-md);
         overflow-wrap: anywhere;
     }
     code {
@@ -507,7 +509,7 @@
         display: inline-flex;
         align-items: center;
         gap: 0.2rem;
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
     }
     .users .shared-tab {
         flex-wrap: wrap;

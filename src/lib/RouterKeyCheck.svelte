@@ -76,7 +76,7 @@
 
 <style>
     .key-check {
-        font-size: 0.8rem;
+        font-size: var(--size-sm);
         color: var(--text-muted);
         margin: 0;
     }
@@ -94,6 +94,6 @@
         text-underline-offset: 2px;
     }
     .rejected {
-        color: var(--caution, #d9a441);
+        color: var(--caution);
     }
 </style>
