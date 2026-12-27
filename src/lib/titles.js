@@ -141,23 +141,26 @@ export function cleanTitle(text) {
  * Naming needs little thought: the person's thinking setting, at most
  * low. (Not none whatever the setting: some models must reason, and
  * refuse a request that turns it off; the person's turns work, so
- * their setting does.)
+ * their setting does.) Null says nothing of it, as a Hub's turns do.
  *
  * @param {any} model an AI SDK language model (the provider spec)
  * @param {string} transcript
- * @param {{ thinking?: boolean | string }} [opts] the person's thinking setting
+ * @param {{ thinking?: boolean | string | null, signal?: AbortSignal }} [opts] the person's thinking setting
  */
-export async function generateTitle(model, transcript, { thinking = false } = {}) {
+export async function generateTitle(model, transcript, { thinking = false, signal } = {}) {
     const effort = thinking === false ? false : "low";
     const out = await model.doGenerate({
         prompt: [
             { role: "system", content: TITLE_PROMPT },
             { role: "user", content: [{ type: "text", text: transcript }] },
         ],
-        reasoning: effort === false ? "none" : effort,
-        providerOptions: thinkingOptions(String(model.provider ?? "").split(".")[0] ?? "", effort),
+        ...(thinking !== null && {
+            reasoning: effort === false ? "none" : effort,
+            providerOptions: thinkingOptions(String(model.provider ?? "").split(".")[0] ?? "", effort),
+        }),
         // room for the thinking before the few words
         maxOutputTokens: 2000,
+        abortSignal: signal,
     });
     const text = (out.content ?? [])
         .filter((/** @type {any} */ p) => p.type === "text")
