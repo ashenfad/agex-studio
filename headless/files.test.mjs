@@ -64,6 +64,51 @@ it("names a session for its first message's first line, cut short with an ellips
     expect((await f.studio.hub.listSessions())[0].title).toBe("Make a tracker for my seedling trays: what I sowed and ho…");
 });
 
+it("has the model name it beside the turn, and not again once its owner did", async () => {
+    const titler = vi.fn(async (_name, transcript) => transcript.includes("tram") ? "Tram spotting" : "Something else");
+    const gate = Promise.withResolvers();
+    const f = await open([async () => { await gate.promise; return step("Done"); }, ...Array.from({ length: 6 }, () => step("Done"))], { titler });
+    const title = async () => (await f.studio.hub.listSessions())[0].title;
+    const first = await f.send("Help me log the trams I see");
+    await vi.waitFor(async () => expect(await title()).toBe("Tram spotting"));
+    gate.resolve();
+    await first.ended;
+    // Nothing of it is left for after the turn, whose end an undo starts from.
+    const head = f.chat.ws.head;
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(f.chat.ws.head).toBe(head);
+    expect(await title()).toBe("Tram spotting");
+    for (let i = 0; i < 4; i++) await (await f.send("More")).ended;
+    expect(titler).toHaveBeenCalledTimes(1);
+    await f.studio.rename("home", "Mine");
+    await (await f.send("More")).ended;
+    expect(titler).toHaveBeenCalledTimes(1);
+    expect(await title()).toBe("Mine");
+});
+
+it("doesn't name it for a turn undone meanwhile", async () => {
+    const named = Promise.withResolvers();
+    const f = await open([step("Done")], { titler: () => named.promise });
+    const { result, ended } = await f.send("Chart these");
+    await ended;
+    const { runId } = (await f.studio.hub.getRuns("home"))[0];
+    await f.chat.undo(runId, async () => {});
+    const { head } = f.chat.ws;
+    named.resolve("Charts");
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(result.type).toBe("started");
+    expect(f.chat.ws.head).toBe(head);
+    expect((await f.studio.hub.listSessions())[0].title).not.toBe("Charts");
+});
+
+it("keeps the name from its first words when the model gives none", async () => {
+    const f = await open([step("Done")], { titler: async () => { throw new Error("no model"); } });
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warned.mockRestore());
+    await (await f.send("Chart these")).ended;
+    expect((await f.studio.hub.listSessions())[0].title).toBe("Chart these");
+});
+
 it("names the files of messages that waited before all their words", async () => {
     const f = await open([step("Done")]);
     await f.chat.session.inbox.put("First");

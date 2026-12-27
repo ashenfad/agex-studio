@@ -12,6 +12,7 @@ import { HubPreviews } from "./apps/previews.mjs";
 import { SiteApprovals } from "./approvals.mjs";
 import { HubClock } from "./clock.mjs";
 import { Allowance } from "../src/lib/allowance.js";
+import { generateTitle } from "../src/lib/titles.js";
 import { scheduledRunner } from "./delegates.mjs";
 import { ScheduleHolds, scheduleControls } from "./schedule-controls.mjs";
 import { manageSessions } from "./manage.mjs";
@@ -83,7 +84,10 @@ export async function openRuntime(options) {
         });
         const calls = new HubCalls({ phonicKey: options.phonicKey, openaiKey: options.openaiKey, nuanceKey: options.nuanceKey, fetch: options.fetch });
         const live = new LivePreviews();
-        const studio = await openSessions({ ...options, calls, live, network, router: options.registry?.router ?? options.router, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash });
+        // On the session's own model, as its turns are.
+        const titler = modelFor && ((/** @type {string} */ name, /** @type {string} */ transcript, /** @type {AbortSignal} */ signal) =>
+            generateTitle(modelFor(name, `${name}:title`), transcript, { signal, thinking: null }));
+        const studio = await openSessions({ ...options, calls, live, network, router: options.registry?.router ?? options.router, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash, titler });
         resources.defer(() => studio.close());
         resources.defer(() => approvals.close());
         const previews = new HubPreviews({ apps, agent, studio, store: options.store, identity: options.identity });

@@ -217,8 +217,9 @@ They share agex-ts's `Agent` and `Session`, the delegate runner
 allowance (`allowance.js`), the primer's text (`primer-text.js`) and
 `abilities.js`. What differs on the Hub:
 
-- **Names.** A session is named after its first prompt. Local Studio has
-  the model name it (`titles.js`).
+- **Names.** The session's own model names it as in local Studio
+  (`titles.js`), but beside the turn, not after it, so the name is in the
+  turn's commits and an undo right after finds the head it expects.
 - **Model settings.** There is no thinking level, every model is taken to
   see images, and one fold budget, `HUB_FOLD_BUDGET`, covers the whole
   Hub.

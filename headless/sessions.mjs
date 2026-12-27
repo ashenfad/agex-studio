@@ -6,6 +6,7 @@ import { DelegateAnswers } from "../src/lib/delegate-answers.js";
 import { DELEGATE_TOOL_CALLS, WAKES, delegationOptions } from "../src/lib/delegates.js";
 import { sessionSummary } from "../src/lib/hub/contract.js";
 import { titleFrom } from "../src/lib/hub/title.js";
+import { personTurns, titleDue, transcriptText } from "../src/lib/titles.js";
 import { peerNotes, peerOptions, wakesFromPeer } from "../src/lib/peers.js";
 import { asOne, wordsOf } from "../src/lib/notes.js";
 import { appendPart } from "../src/lib/live-parts.js";
@@ -60,6 +61,8 @@ import { Delegates, codeTasks } from "./delegation.mjs";
  *   hold: import("@agex-ts/world").ScheduleHold,
  *   paused: () => boolean,
  * }} Background */
+/** Names a session from its transcript, or gives null.
+ * @typedef {(name: string, transcript: string, signal: AbortSignal) => Promise<string | null>} Titler */
 /** @typedef {Awaited<ReturnType<typeof openSessions>>} HubSessions */
 /**
  * What the Hub's sessions run on. `modelFor` in place of `model`, where
@@ -84,6 +87,7 @@ import { Delegates, codeTasks } from "./delegation.mjs";
  *   background?: Background,
  *   trash?: import("./trash.mjs").Trash,
  *   calls?: import("./calls.mjs").HubCalls,
+ *   titler?: Titler,
  * }} SessionsOptions
  */
 
@@ -125,6 +129,10 @@ class Chat {
     #active;
     #blocked = false;
     #closing = false;
+    /** @type {Titler | undefined} */
+    #titler;
+    /** Ends a name being written as the session closes. */
+    #naming = new AbortController();
 
     /** @type {Promise<SendResult | undefined> | null | undefined} */
     #checking;
@@ -167,9 +175,11 @@ class Chat {
      *   readVariables: () => Promise<void>,
      *   setVariables: (changes: Record<string, unknown>) => Promise<string[]>,
      *   approvals?: SessionsOptions["approvals"],
+     *   titler?: Titler,
      * }} options
      */
-    constructor(ws, session, calls, ledger, background, { bindModel, modelReady, delegates, answers, readVariables, setVariables, approvals }) {
+    constructor(ws, session, calls, ledger, background, { bindModel, modelReady, delegates, answers, readVariables, setVariables, approvals, titler }) {
+        this.#titler = titler;
         this.#approvals = approvals;
         this.delegates = delegates;
         this.answers = answers;
@@ -382,18 +392,42 @@ class Chat {
 
     stopFold() { this.#active?.fold?.abort(); }
 
+    /** The model names it while the person's turn goes, from `runs` before
+     *  it and what they said now: once at first, then as the work moves on
+     *  (`titleDue`). Beside the turn, whose commits take the name in, so an
+     *  undo right after it finds the head it expects.
+     *  @param {import("agex-ts").Run[]} runs @param {string} prompt */
+    async #name(runs, prompt) {
+        const plane = this.ws.plane(PLANE);
+        const turns = personTurns(runs) + 1;
+        if (!titleDue(await plane.get("meta"), turns)) return;
+        const said = { runId: "", status: null, messages: [{ role: "user", parts: [{ kind: "text", text: prompt }] }] };
+        const title = await this.#titler(this.ws.session, transcriptText([...runs, /** @type {any} */ (said)]), this.#naming.signal);
+        while (this.#active?.held) await this.#active.done?.catch(() => {});
+        // Undone meanwhile, the turn has nothing to name.
+        if (!this.#active && personTurns(await this.session.runs()) < turns) return;
+        if (!title || this.#closing || this.#blocked) return;
+        // Read again: the owner may have renamed it meanwhile.
+        const meta = await plane.get("meta");
+        if (titleDue(meta, turns)) await this.#setMeta({ .../** @type {object} */ (meta), title, titledAt: turns }, "studio.title");
+    }
+
+    /** @param {Record<string, any>} next @param {string} tool */
+    async #setMeta(next, tool) {
+        // The turn starting now writes the record it read before this one.
+        if (this.#active) this.#active.meta = next;
+        this.ws.plane(PLANE).set("meta", next);
+        await this.ws.autoCommit({ tool });
+    }
+
     // Beside a turn, whose commits take it in too. Not beside an undo,
     // which moves the workspace under it.
     /** @param {string} title */
     async rename(title) {
         while (this.#active?.held) await this.#active.done?.catch(() => {});
         if (this.#closing || this.#blocked) throw new Error("Session unavailable");
-        const plane = this.ws.plane(PLANE);
-        const next = { .../** @type {object} */ (await plane.get("meta")), title, named: true, updatedAt: Date.now() };
-        // The turn starting now writes the record it read before this one.
-        if (this.#active) this.#active.meta = next;
-        plane.set("meta", next);
-        await this.ws.autoCommit({ tool: "studio.rename" });
+        const meta = /** @type {object} */ (await this.ws.plane(PLANE).get("meta"));
+        await this.#setMeta({ ...meta, title, named: true, updatedAt: Date.now() }, "studio.rename");
     }
 
     /** Beside a turn too, as a rename is. Its agent has them from its next
@@ -653,6 +687,9 @@ class Chat {
                     plane.set("meta", { ...meta, updatedAt: now, createdAt: meta.createdAt || now,
                         title: meta.title || (words && titleFrom(words)) });
                 }
+                if (event.kind === "RunStarted" && resumeId === undefined && !woken && this.#titler) {
+                    this.#name(runs, prompt).catch(error => { if (!this.#closing) console.warn("Naming the session failed", this.ws.session, error); });
+                }
                 turn.live.events.push(event);
                 const { opening } = turn;
                 turn.opening = undefined;
@@ -687,6 +724,7 @@ class Chat {
 
     async close() {
         this.#closing = true;
+        this.#naming.abort();
         this.session.cancel();
         await this.#checking?.catch(() => {});
         await this.#active?.done?.catch(() => {});
@@ -699,7 +737,7 @@ class Chat {
 }
 
 /** @param {SessionsOptions} options */
-export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, live, approvals, background, trash, calls: voice }) {
+export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, live, approvals, background, trash, calls: voice, titler }) {
     if (typeof Session.prototype.recover !== "function") throw new Error("Session recovery requires agex-ts 0.15.2 or newer");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
@@ -805,7 +843,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             };
             /** @type {Chat} */
             const chat = new Chat(ws, agent.session(ws, options), calls, ledger, background, {
-                bindModel, modelReady: modelReady && (() => modelReady(name)), delegates, answers, readVariables, setVariables, approvals,
+                bindModel, modelReady: modelReady && (() => modelReady(name)), delegates, answers, readVariables, setVariables, approvals, titler,
             });
             chats.set(name, chat);
             return chat;

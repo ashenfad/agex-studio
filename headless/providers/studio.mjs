@@ -13,11 +13,19 @@ import { chromium } from "playwright";
 import { preview } from "vite";
 
 async function endpoint(t, path, models, chunks) {
-    const calls = [];
+    const calls = [], named = [];
     const server = createServer(async (req, res) => {
         if (req.url.startsWith("/v1/models")) return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ data: models }));
         if (req.url !== path) return res.writeHead(404).end();
         const body = JSON.parse(Buffer.concat(await Array.fromAsync(req)));
+        // What names the session, beside its turn.
+        if (!body.stream) {
+            named.push(body);
+            return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+                id: "name", object: "chat.completion", created: 0, model: body.model,
+                choices: [{ index: 0, message: { role: "assistant", content: "Things to remember" }, finish_reason: "stop" }],
+            }));
+        }
         calls.push({ body, headers: req.headers });
         res.writeHead(200, { "Content-Type": "text/event-stream" });
         for (const chunk of chunks) {
@@ -29,7 +37,7 @@ async function endpoint(t, path, models, chunks) {
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     t.after(() => server.close());
-    return { url: "http://127.0.0.1:" + server.address().port, calls };
+    return { url: "http://127.0.0.1:" + server.address().port, calls, named };
 }
 
 test("a second Studio sees a model switch and continues the same conversation", { timeout: 90000 }, async t => {
@@ -109,6 +117,8 @@ test("a second Studio sees a model switch and continues the same conversation", 
         const meter = page => page.getByRole("button", { name: /^Context: [\d.]+k? of 150k tokens$/ });
         assert.equal(await meter(desktop).count(), 0);
         await turn(desktop, "Remember this", "First answer");
+        // Its model names the session too.
+        await desktop.locator("nav li.current", { hasText: "Things to remember" }).waitFor();
         await meter(desktop).click();
         const foldNow = page => page.getByRole("button", { name: "Fold now" });
         assert.equal(await foldNow(desktop).isEnabled(), true);
@@ -147,6 +157,7 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await picker(phone).waitFor({ state: "detached" });
         await turn(phone, "Continue", "Second answer");
         assert.equal(first.calls.length, 1);
+        assert.deepEqual([first.named.length, second.named.length], [1, 0]);
         assert.equal(first.calls[0].body.model, "local");
         assert.equal(first.calls[0].headers.authorization, "Bearer test-first-key");
         assert.equal(second.calls.length, 1);
