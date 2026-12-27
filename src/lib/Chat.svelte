@@ -11,7 +11,7 @@
      * The session may be a connected Hub's, read from its copy here. It
      * brings its own view of the turn, and `asks`, its agent's questions.
      */
-    import { untrack } from 'svelte'
+    import { tick, untrack } from 'svelte'
     import { Spoke } from './hub/spoke.svelte.js'
     import { errorText, linkedParts } from './errors.js'
     import Composer from './Composer.svelte'
@@ -27,11 +27,13 @@
     import GoOnRequest from './GoOnRequest.svelte'
     import SharedTabCard from './SharedTabCard.svelte'
     import ToEnd from './ToEnd.svelte'
+    import { liveItems } from './turn-items.js'
     import { browserAsks } from './browser-asks.svelte.js'
     import { siteRequests } from './site-requests.svelte.js'
     import LiveTurn from './LiveTurn.svelte'
     import PeerNote from './PeerNote.svelte'
     import RunView from './RunView.svelte'
+    import { endOf, furthest, newSince, readSeen, writeSeen } from './seen.js'
     import { isConfigured, settingsStore } from './settings.js'
     import { ChatSession } from './session.svelte.js'
     import { studio } from './studio.svelte.js'
@@ -58,6 +60,9 @@
         void session.historyStamp
         void spoke?.refresh()
     })
+    /** The running turn's items, while it's drawn: once its run is read
+     *  back that is, in its place. */
+    const live = $derived(turn.busy && (spoke !== null || !local?.settling) ? liveItems(turn.live) : null)
 
     /** Undo a turn and put what the person wrote back in the message
      *  box, files attached again, to change and send anew.
@@ -143,10 +148,108 @@
         noteReading()
     }
 
-    /** Back to the end, to follow it: asked for, or a message sent. */
+    /** Back to the end, to follow it. */
     function toEnd() {
         following = true
         if (list != null) list.scrollTop = list.scrollHeight
+    }
+
+    // Where the person left the chat, and what came since (`seen.js`).
+    const seenKey = untrack(() => (session.replica ? 'hub/' : '') + session.name)
+    let seen = readSeen(seenKey)
+    /** Where the line before what's new is, from when it's shown until
+     *  they send a message. @type {import('./seen.js').Seen | null} */
+    let line = $state.raw(null)
+    /** Whether the chat has been shown yet, and the turns that were in it. */
+    let opened = false
+    const met = new Set()
+    /** Whether a turn was running when last looked at, and whether what
+     *  comes next is the answer to a message just sent. */
+    let ran = false
+    let sent = false
+
+    /** The chat's end when it was last in sight. */
+    let shown = ''
+
+    const inView = () => !document.hidden && list != null && list.clientHeight > 0
+
+    /** The last turn shown to its end, while they read above the chat's.
+     *  @param {HTMLElement} el */
+    function lastShown(el) {
+        const bottom = el.getBoundingClientRect().bottom
+        for (const node of [.../** @type {NodeListOf<HTMLElement>} */ (el.querySelectorAll('[data-run]'))].reverse()) {
+            if (node.getBoundingClientRect().bottom <= bottom) return node.dataset.run
+        }
+    }
+
+    /** Keep how far they've seen, if it's further than before. */
+    function noteSeen() {
+        if (!opened || list == null || !inView()) return
+        let now = endOf(turn.runs, live)
+        shown = JSON.stringify(now)
+        if (!following) {
+            const place = (/** @type {string | undefined} */ id) => turn.runs.findIndex((run) => run.runId === id)
+            if (seen === null || seen.after === turn.runs.at(-1)?.runId) return
+            const after = lastShown(list)
+            if (after === undefined || place(after) <= place(seen.after)) return
+            now = { after, part: null }
+        }
+        const next = furthest(seen, now)
+        if (next.after === seen?.after && next.part === seen.part) return
+        seen = next
+        writeSeen(seenKey, next)
+    }
+
+    /** Draw the line before what came since they last looked, and start
+     *  there when it's more than fits, unless they were reading further up. */
+    async function showNew() {
+        const next = newSince(seen, turn.runs, live)
+        if (next === null) return noteSeen()
+        line = next
+        await tick()
+        const el = list
+        const top = el?.querySelector('[data-new]')?.getBoundingClientRect().top
+        if (el != null && top !== undefined && following) {
+            const above = top - el.getBoundingClientRect().top
+            if (el.scrollHeight - el.scrollTop - above > el.clientHeight) {
+                following = false
+                // a little of what they had read, to go on from
+                el.scrollTop += above - Math.min(72, el.clientHeight / 6)
+            }
+        }
+        noteSeen()
+    }
+
+    /** They sent a message: what's above it is read. */
+    function onSent() {
+        sent = true
+        line = null
+        toEnd()
+        noteSeen()
+    }
+
+    // What's new is what was there on opening, and what comes later all at
+    // once, from elsewhere: turns read from a Hub or a sync, or one found
+    // half done. A turn followed from its start is seen as it goes.
+    $effect(() => {
+        if (list == null || (spoke !== null && !spoke.ready)) return
+        const { runs, busy } = turn
+        const came = runs.some((run) => !met.has(run.runId)) && !busy
+        const midway = busy && (live?.length ?? 0) > 0
+        for (const run of runs) met.add(run.runId)
+        untrack(() => {
+            const arrived = !opened || (!ran && !sent && (came || midway))
+            if (ran && !busy) sent = false
+            opened = true
+            ran = busy
+            if (arrived) void showNew()
+            else noteSeen()
+        })
+    })
+
+    /** The page or the chat is in sight again. */
+    function onReturn() {
+        if (opened && inView() && shown !== JSON.stringify(endOf(turn.runs, live))) void showNew()
     }
 
     /** What's at the top of the view, noted as the person scrolls and
@@ -171,6 +274,7 @@
         noting = requestAnimationFrame(() => {
             noting = 0
             if (list == null) return
+            noteSeen()
             if (!reflowing()) {
                 reading = readingAt(list)
                 return
@@ -252,10 +356,12 @@
         width = el.clientWidth
         const observer = new ResizeObserver(() => {
             const rewrapped = el.clientWidth !== width
+            const back = width === 0
             width = el.clientWidth
             if (rewrapped) reflowedAt = performance.now()
             if (following) el.scrollTop = el.scrollHeight
             else if (rewrapped && reading !== null) keepReading(el, reading)
+            if (back) onReturn()
         })
         observer.observe(el)
         return () => {
@@ -279,6 +385,8 @@
     })
 </script>
 
+<svelte:document onvisibilitychange={onReturn} />
+
 <!-- svelte-ignore a11y_no_static_element_interactions (a drop target; the composer's + does the same) -->
 <div
     class="chat"
@@ -300,6 +408,7 @@
                 folds={session.folds}
                 onUndo={editable ? () => act(() => session.undo(run.runId)) : undefined}
                 onEdit={editable ? () => edit(run) : undefined}
+                fresh={line !== null && line.after === (turn.runs[i - 1]?.runId ?? '') ? line.part : undefined}
             />
         {/each}
         {#if spoke?.ready && turn.runs.length === 0 && !turn.busy && !session.queued.length && !local?.pending.length && !session.readonly}
@@ -313,8 +422,7 @@
             </div>
         {/if}
         {#if turn.busy}
-            <!-- once the turn's run is read back it's drawn above, in this one's place -->
-            {#if spoke || !local?.settling}<LiveTurn session={local} view={session} prompt={turn.prompt} parts={turn.live} />{/if}
+            {#if live !== null}<LiveTurn session={local} view={session} prompt={turn.prompt} items={live} fresh={line !== null && line.after === (turn.runs.at(-1)?.runId ?? '') ? line.part : undefined} />{/if}
             {#if local !== null}
             <!-- the one card the session's agent asks with now, by its kind -->
             {@const askedSites = siteRequests.open(session.name)}
@@ -385,7 +493,7 @@
         <span>A delegate: {turn.busy ? 'working' : 'its transcript'}, read-only</span>
     </div>
     {:else if spoke}
-    <div class="composer"><Composer bind:this={composer} {session} {spoke} {extras} onSent={toEnd} /></div>
+    <div class="composer"><Composer bind:this={composer} {session} {spoke} {extras} {onSent} /></div>
     {/if}
 </div>
 

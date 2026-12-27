@@ -154,6 +154,14 @@ stored alike) is shown as the person's, except:
 - a delegate's first message, its brief, shows as "Task from
   <parent>: …" (`delegateTask`).
 
+A chat follows its end until the person scrolls up, when a button leads
+back to it (`ToEnd.svelte`). How far they've seen in each session is kept
+in `localStorage`, on this device (`seen.js`): the last turn wholly seen,
+and how many steps of the one after. When more has come by the time they
+look again, a "New" line goes before it, inside a turn if they left
+partway, and the chat opens there if it's more than fits. It goes when
+they send a message.
+
 The live turn opens as the stored one will. A woken turn's opening is
 the answers' delivery, which the inbox reports as it happens
 (`onDelivered`); a delegate's runner tells the view open on it each
