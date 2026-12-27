@@ -86,6 +86,7 @@ test("a new session, its name, and a repeated request", async t => {
     const client = await hub.connect();
     const name = await client.createSession("once");
     assert.equal(await client.createSession("once"), name);
+    assert.match(name, /^[a-z]+(-[a-z]+){1,2}$/);
     assert.deepEqual(await listed(client), ["home", "other", name].sort());
     await client.renameSession(name, "  Trip plans ");
     assert.equal((await client.openSession(name)).title, "Trip plans");
@@ -315,6 +316,8 @@ test("emptying deletes what was shown, for good, and keeps shared data", async t
     assert.deepEqual((await again.trash()).gone, [own]);
     assert.deepEqual(await listed(again), ["home", "other"]);
     await again.openSession("home");
+    // Its name stays taken, for what still mentions it.
+    assert.ok(await hub.storage.store.repo.store.has("studio/named/" + own));
 });
 
 test("a Hub that stops on the way to the trash finishes there", async t => {

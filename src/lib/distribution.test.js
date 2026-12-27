@@ -13,7 +13,7 @@ vi.mock("./bundle.js", () => ({
 }));
 vi.mock("./gist.js", () => ({ fetchGistBundle: async () => {}, latestRevision: async () => {}, parseGistParam: () => null, publishGist: async () => {} }));
 vi.mock("./snapshot.js", () => ({ snapshotBranch: async () => {} }));
-vi.mock("./store.js", () => ({ PLANE: "studio", metaOf: async () => ({}), newName: () => "s-new", openStore: async () => ({}) }));
+vi.mock("./store.js", () => ({ PLANE: "studio", metaOf: async () => ({}), openStore: async () => ({}) }));
 vi.mock("./studio.svelte.js", async () => {
     const { appKeyOf } = await import("./grants.svelte.js");
     return {

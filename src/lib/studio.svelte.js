@@ -54,7 +54,7 @@ let failureIds = 0;
  * @returns {Promise<T | null>}
  */
 async function forkSharing(from, make, { ownDb = false } = {}) {
-    const name = newName();
+    const name = await newName(await openStore());
     let copied = false;
     // with nothing to copy, the fork names a database of its own on first use
     if (ownDb) copied = await appDbs.copyTo(from, name);
@@ -443,7 +443,7 @@ export class Studio {
     /** A new, empty session, looked at. */
     async create() {
         const store = await openStore();
-        const name = newName();
+        const name = await newName(store);
         const ws = await store.open(name, { profile: profileFor(name) });
         const now = Date.now();
         ws.plane(PLANE).set("meta", { title: "", createdAt: now, updatedAt: now });
@@ -506,19 +506,19 @@ export class Studio {
     /**
      * A new session made from branch `branch` (a bundle's commits, or a
      * snapshot): a full fork of it, so the conversation is the new
-     * session's own, with `meta` its record, named `name`. `branch` goes.
-     * Its name.
+     * session's own, with `meta` its record, named `name`, or a new name.
+     * `branch` goes. Its name.
      *
      * @param {string} branch @param {Record<string, unknown>} meta
      * @param {string} [name]
      */
-    async adopt(branch, meta, name = newName()) {
+    async adopt(branch, meta, name) {
         const store = await openStore();
         const from = await store.open(branch, { profile: PROFILE });
         /** @type {Workspace} */
         let child;
         try {
-            child = await from.fork(name, { inherit: "full" });
+            child = await from.fork(name ?? await newName(store), { inherit: "full" });
         } finally {
             await from.close();
             await store.repo.branches.delete(branch);

@@ -925,7 +925,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
     }
 
     async function start() {
-        const name = newName();
+        const name = await newName(store);
         const ws = await store.open(name);
         try {
             const now = Date.now();
@@ -1003,7 +1003,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
         await known(name);
         const suffix = /** @type {Record<string, string>} */ ({ full: "fork", compact: "compact", fresh: "files" })[inherit];
         if (!suffix) throw new Error("Unknown kind of fork");
-        const to = newName();
+        const to = await newName(store);
         const chat = await open(name);
         await chat.hold(async () => {
             const { ws } = chat;
