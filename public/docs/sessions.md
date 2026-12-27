@@ -121,6 +121,9 @@ is folded into a summary for the model, so it keeps working within
 its context. The chat still shows everything; a band marks where the
 fold is.
 
+On a Hub, screenshots in the folded part become thumbnails, so a long
+session downloads faster. Undoing past the fold brings them back in full.
+
 ## Bundles: export and import
 
 Choose **Export…** in **Session details**, select what to include, then

@@ -184,6 +184,14 @@ out, since covering them would mean reading the whole session after each
 turn. A copy that fails the check is fetched whole. Undo, fork and
 anything else that needs the history run on the Hub.
 
+**Screenshots a fold covers become thumbnails** (`headless/thumbnails.mjs`),
+since the model is no longer sent them and they were most of a long
+session's download. The Hub makes them after the turn or the fold, in a
+commit of their own. The full pictures stay in the commits before it, so
+undoing past the fold brings them back, and compacting the store lets them
+go. A page that hasn't heard of that commit yet can still undo. A session
+folded before this gets its thumbnails when its next turn ends.
+
 A fork made here starts from this device's copy of its parent: that
 revision is in the fork's history, so the Hub sends only the difference,
 and the two copies share what they store. A **current state** fork has no
