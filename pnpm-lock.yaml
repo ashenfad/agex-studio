@@ -18,8 +18,8 @@ importers:
         specifier: ^0.10.0
         version: 0.10.0
       '@agex-ts/world':
-        specifier: ^0.15.0
-        version: 0.15.0
+        specifier: ^0.16.0
+        version: 0.16.0
       '@ai-sdk/anthropic':
         specifier: 4.0.79
         version: 4.0.79(zod@4.6.5)
@@ -36,8 +36,8 @@ importers:
         specifier: 3.1.0
         version: 3.1.0(ai@7.0.138(zod@4.6.5))(zod@4.6.5)
       agex-ts:
-        specifier: ^0.20.0
-        version: 0.20.0
+        specifier: ^0.21.0
+        version: 0.21.0
       dompurify:
         specifier: ^3.4.12
         version: 3.4.17
@@ -108,8 +108,8 @@ packages:
     resolution: {integrity: sha512-5NvXdgqq1cvxzoqKIwoscIxB/qEUPd7BBod4O6RcO9GxteUh89rbU2ELCE28j973gCq5FituoA+oRdd6G5gLew==}
     engines: {node: '>=22'}
 
-  '@agex-ts/world@0.15.0':
-    resolution: {integrity: sha512-ZJuJ1cPdDIs7/MV7piqvBk3pUZFuGz3hbsE+MTfkWevN77+6jpkO+3uYW8ZtIOBseyjvrUuc7gJyRwRJnikafA==}
+  '@agex-ts/world@0.16.0':
+    resolution: {integrity: sha512-ClY6uVDsrAuQ8XJs5yVPSB1v50hUBql5xZSkflK8Y/UEc5Layd0eSOfb26AXDla35SuBddVqvrPVTgXp8wPPNw==}
     engines: {node: '>=22'}
 
   '@ai-sdk/anthropic@4.0.79':
@@ -722,8 +722,8 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
-  agex-ts@0.20.0:
-    resolution: {integrity: sha512-T2okXLodM+3/O8FsavpTNohSnHtOrXXZJiSFg9bG/K3YCw2uJYwZewKeoa2pxHKH4ZlTZOzGF/+/Ffe0q2X0aA==}
+  agex-ts@0.21.0:
+    resolution: {integrity: sha512-j97MG1ofSMaQBQNEvAQwa+cQk+baxciLlUeZU8fYfDQiscXqIl633wnGzSTSf9Oj+VjZgDlaCPSHJHeNsPCuTg==}
     engines: {node: '>=22'}
 
   ai@7.0.138:
@@ -1293,7 +1293,7 @@ snapshots:
       fflate: 0.8.3
       superjson: 2.2.6
 
-  '@agex-ts/world@0.15.0':
+  '@agex-ts/world@0.16.0':
     dependencies:
       '@agex-ts/kvgit': 0.5.3
       '@agex-ts/termish': 0.10.0
@@ -1744,10 +1744,10 @@ snapshots:
 
   acorn@8.19.0: {}
 
-  agex-ts@0.20.0:
+  agex-ts@0.21.0:
     dependencies:
       '@agex-ts/kvgit': 0.5.3
-      '@agex-ts/world': 0.15.0
+      '@agex-ts/world': 0.16.0
       '@ai-sdk/provider': 4.0.27
       '@standard-schema/spec': 1.1.0
 
