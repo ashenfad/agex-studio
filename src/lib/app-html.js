@@ -365,6 +365,24 @@ window.notify = function(title, body) {
     });
 };
 
+// Esc leaves full screen, whose page can't hear the keys typed here. Not
+// when the app has a use for it: a dialog open, a field being typed in, or
+// a handler that calls preventDefault.
+(function() {
+    var used = false;
+    window.addEventListener('keydown', function(event) {
+        if (event.key !== 'Escape') return;
+        var at = document.activeElement;
+        used = !!document.fullscreenElement || !!document.querySelector('dialog[open], [aria-modal="true"]')
+            || Array.prototype.some.call(document.querySelectorAll('[popover]'), function(el) { return el.getClientRects().length > 0; })
+            || !!at && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName));
+    }, true);
+    window.addEventListener('keydown', function(event) {
+        if (event.key !== 'Escape' || event.repeat || used || event.defaultPrevented) return;
+        try { window.__agexPost({ type: 'agex-escape' }); } catch (e) { /* parent gone */ }
+    });
+})();
+
 // agex.busy(promise) — mark work in flight that a reload would cut off
 // (an agent's turn, an import). While any is, a sync that brings another
 // device's changes to agex.db offers the person a reload instead of

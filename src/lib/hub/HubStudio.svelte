@@ -196,7 +196,7 @@
     </div>
 {/if}
 
-{#snippet browserPane()}{#if session}<HubBrowser view={browser} {session} onShared={() => { if (layout.narrow) layout.show('chat') }} />{/if}{/snippet}
+{#snippet browserPane()}{#if session}<HubBrowser view={browser} {session} onShared={() => { if (layout.fullscreen) layout.chatOver = true; else if (layout.narrow) layout.show('chat') }} />{/if}{/snippet}
 {#snippet callChip()}<CallChip bar view={call.holder} />{/snippet}
 {#snippet extras()}{#if session}<ModelButton source={session.model} bind:open={choosing} />{/if}<CallButton view={call} source={calls} />{/snippet}
 

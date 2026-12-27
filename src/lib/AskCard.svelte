@@ -5,10 +5,19 @@
      * the card asks for, what follows from answering, and its buttons.
      */
 
+    import { untrack } from 'svelte'
+    import { layout } from './layout.svelte.js'
+
     /** @type {{ title: import('svelte').Snippet, why: string, children?: import('svelte').Snippet, note?: import('svelte').Snippet, errors?: string[], actions: import('svelte').Snippet }} */
     let { title, why, children, note, errors = [], actions } = $props()
 
     const uid = $props.id()
+
+    // said over a full-screen app, which hides the card
+    $effect(() => {
+        untrack(() => (layout.asks += 1))
+        return () => (layout.asks -= 1)
+    })
 </script>
 
 <section class="ask" aria-labelledby="{uid}-title">

@@ -13,7 +13,7 @@ import { viewToolOver } from "./view-words.js";
 const SHOWS = {
     chat: "the chat alone",
     split: "the app beside the chat",
-    app: "the app alone, full screen (Esc, or the button in the corner, brings the chat back)",
+    app: "the app alone, full screen (the button floating over it opens the chat, and Esc leaves full screen)",
 };
 
 /**

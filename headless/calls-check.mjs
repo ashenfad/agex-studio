@@ -240,6 +240,18 @@ await withStudio({ model, hub, args: ["--disable-audio-output"] }, async ({ orig
 
     await page.setViewportSize({ width: 390, height: 780 });
     await shot("phone");
+    // Full screen has its controls beside the chat's button, then in the chat's bar.
+    await button("Show the app, files and schedules").click();
+    await button("Full screen").click();
+    const beside = page.locator(".dock");
+    await beside.getByRole("button", { name: "Hang up" }).waitFor();
+    await shot("phone-full");
+    await beside.getByRole("button", { name: /^Show the chat/ }).click();
+    await page.locator(".head").getByRole("button", { name: "Hang up" }).waitFor();
+    assert.equal(await button("Hang up").count(), 1);
+    await shot("phone-full-chat");
+    await button("Exit full screen").click();
+    await button("Show the chat").click();
     await page.setViewportSize({ width: 1200, height: 800 });
     const sent = voice.audio;
     assert.ok(sent > 0, "the microphone was never sent");

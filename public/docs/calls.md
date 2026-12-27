@@ -8,8 +8,9 @@ it chooses the service and the voice.
 
 Use **Minimize call** to move the call controls into the header.
 **Expand call** brings back the voice or video panel and captions.
-When the app is full screen or open on its own on a phone, the app bar
-shows compact controls by default. You can expand the call there while
+When the app is open on its own on a phone, the app bar shows compact
+controls by default, and when it's full screen they sit beside the chat
+button. You can expand the call there while
 keeping the app open.
 
 | Service | What it needs | Billed |

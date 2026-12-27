@@ -52,6 +52,20 @@ describe("the page's layout", () => {
         expect([layout.view, layout.fullscreen, layout.mobileView]).toEqual(["chat", false, "chat"]);
     });
 
+    it("closes the chat over a full-screen app first on Esc, and with full screen", () => {
+        const layout = new Layout();
+        layout.fullscreen = true;
+        layout.chatOver = true;
+        layout.escape();
+        expect([layout.fullscreen, layout.chatOver]).toEqual([true, false]);
+        layout.chatOver = true;
+        layout.show("chat");
+        expect([layout.fullscreen, layout.chatOver]).toEqual([false, false]);
+        layout.fullscreen = true;
+        layout.escape();
+        expect(layout.fullscreen).toBe(false);
+    });
+
     it("has the app's pane alone full screen, and on a narrow screen as the pane shown", () => {
         const layout = new Layout();
         layout.show("split");
