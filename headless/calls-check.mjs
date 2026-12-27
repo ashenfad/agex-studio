@@ -243,7 +243,8 @@ await withStudio({ model, hub, args: ["--disable-audio-output"] }, async ({ orig
     await page.locator("nav li.current").getByRole("img", { name: "On a call with Grant" }).waitFor();
     ask("Draw a tram");
     await page.getByText("Answer to Voice: I'll get the builder on it.").waitFor();
-    await told("generate_reply", "Answer to");
+    // Not the answer the first session's turn gave.
+    await told("generate_reply", "Answer to Voice");
 
     // This browser's own sessions show the Hub's call on hold, and the way
     // back to it. Only one on the Hub can take it.

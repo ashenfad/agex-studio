@@ -439,15 +439,19 @@ class Chat {
         if (errors.length) throw new Error(errors.join("; "));
     }
 
-    /** Keep a voice call about it, for the next one's recap. A turn running
-     *  commits it with its own. @param {CallRecord} record */
+    /** Keep a voice call about it, for the next one's recap. In turn with
+     *  the workspace's other calls: a commit under way would drop what's set
+     *  beside it, and a turn past its last one makes no other.
+     *  @param {CallRecord} record */
     async recordCall(record) {
         while (this.#active?.held) await this.#active.done?.catch(() => {});
         if (this.#closing || this.#blocked) throw new Error("Session unavailable");
-        const plane = this.ws.plane(PLANE);
-        plane.set("calls/" + record.id, record);
-        plane.set("calls/last", record.id);
-        if (!this.#active) await this.ws.autoCommit({ tool: "studio.call" });
+        await this.ws.exclusive(async () => {
+            const plane = this.ws.plane(PLANE);
+            plane.set("calls/" + record.id, record);
+            plane.set("calls/last", record.id);
+            await this.ws.autoCommit({ tool: "studio.call" });
+        });
     }
 
     /** Beside a turn too, as a rename is.
@@ -708,6 +712,7 @@ class Chat {
         } catch (error) {
             admitted.reject(error);
             if (turn.live) {
+                console.error("A turn failed", this.ws.session, error);
                 // Don't advance past a possibly uncommitted result.
                 this.#blocked = true;
                 this.#emit({ type: "ended", status: "failed", reply: "", error: "Turn failed. Restart to reconcile." });

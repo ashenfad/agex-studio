@@ -52,7 +52,7 @@ async function hub(steps, { keys, ...options } = {}) {
         leave();
         return (await remote.getRuns("home")).at(-1);
     }
-    return { studio, model, connect, turn };
+    return { store, studio, model, connect, turn };
 }
 
 /** A device on a call: what it was asked, and its port. */
@@ -263,4 +263,29 @@ it("keeps a call in its session, and tells the next one where things stand", asy
     for (const bad of [{ id: "../x" }, { extra: 1 }, { lines: [{ who: "you", text: 1 }] }, { ended: 3 }]) {
         await expect(remote.recordCall("home", { ...record("call-abc-x1", "x"), ...bad })).rejects.toThrow("invalid call record");
     }
+});
+
+it.each([
+    // What it writes goes through one batch, then its checkpoint is taken away.
+    ["as a turn commits for the last time", "casMany"],
+    ["just after a turn has", "remove"],
+])("keeps a call that ends %s", async (_, method) => {
+    const f = await hub([step({ text: "Done" })]);
+    const remote = await f.connect();
+    const chat = f.studio.opened("home");
+    let said = false, kept;
+    remote.watch("home", ({ event }) => { said ||= event?.kind === "TextDelta"; });
+    const { kv } = chat;
+    const ask = kv[method].bind(kv);
+    vi.spyOn(kv, method).mockImplementation((...args) => {
+        if (said && (method === "casMany" || args[0] === chat.key)) kept ??= chat.recordCall(record("call-abc-x1", "Make it blue next"));
+        return ask(...args);
+    });
+    await f.turn(remote, "Make a clock");
+    expect(kept).toBeDefined();
+    await kept;
+    const saved = await f.store.resolve("home");
+    expect(await saved.plane("studio").get("calls/last")).toBe("call-abc-x1");
+    expect((await saved.conversation.index()).runs).toHaveLength(1);
+    await saved.close();
 });
