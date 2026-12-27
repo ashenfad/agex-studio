@@ -25,6 +25,7 @@ class Sync {
     bring = vi.fn(() => this.refresh());
     library = {
         runs: vi.fn(async () => [run("r1")]),
+        folds: vi.fn(async () => []),
         files: vi.fn(async () => ["skills/x.md", "notes.md"]),
         readFile: vi.fn(async () => new TextEncoder().encode("* * * * * echo hi")),
     };
@@ -568,6 +569,46 @@ it("keeps the draft and what's attached when an upload is cut off", async () => 
     stop();
 });
 
+it("folds on a Hub that can, says so while it does, and stops it", async () => {
+    const older = await online(remoteHub({ capabilities: EDITS, context: async () => ({ tokens: 900, budget: 0, folds: 0 }) }));
+    await settle();
+    expect([older.session.can.fold, older.session.foldable]).toEqual([false, false]);
+    older.stop();
+
+    let foldable = true, folding = false, done = Promise.withResolvers();
+    const foldNow = vi.fn(() => done.promise), stopFold = vi.fn(async () => {});
+    const { sync, session, view, stop } = await online(remoteHub({
+        capabilities: [...EDITS, "activity", "fold"], foldNow, stopFold,
+        activity: async () => ({ delegates: [], background: [], queued: [], folding }),
+        context: async () => ({ tokens: foldable ? 9000 : 300, budget: 150000, folds: 0, foldable }),
+    }));
+    await settle();
+    expect([session.can.fold, session.foldable, session.folding]).toEqual([true, true, false]);
+    const folded = session.foldNow();
+    void session.foldNow();
+    expect([session.folding, session.working]).toEqual([true, true]);
+    await view.stop();
+    expect(stopFold).toHaveBeenCalledExactlyOnceWith("one");
+    foldable = false;
+    sync.library.folds.mockResolvedValue([{ through: "m1", summary: "Before" }]);
+    done.resolve();
+    await folded;
+    expect(foldNow).toHaveBeenCalledExactlyOnceWith("one");
+    expect([session.folding, session.foldable, session.context, session.folds.length]).toEqual([false, false, 300, 1]);
+
+    // What went wrong is said, and another device's fold shows here.
+    foldable = true;
+    await session.readContext();
+    done = Promise.withResolvers();
+    done.reject(new Error("the model wrote no summary"));
+    await session.foldNow();
+    expect(session.error).toBe("couldn’t fold: the model wrote no summary");
+    folding = true;
+    await session.readActivity();
+    expect(session.folding).toBe(true);
+    stop();
+});
+
 it("puts a refused message's files back as files", () => {
     const { session, stop } = open();
     session.draft = "next";
@@ -582,7 +623,7 @@ it("reads how full the context is between turns, and from the turn while one run
     let report = { tokens: 1000, budget: 150000, folds: 1 };
     const { sync, session, remote, stop } = await online(remoteHub({ capabilities: EDITS, context: vi.fn(async () => report) }));
     await settle();
-    expect([session.context, session.foldBudget, session.folded]).toEqual([1000, 150000, 1]);
+    expect([session.context, session.foldBudget]).toEqual([1000, 150000]);
     report = { tokens: null, budget: 150000, folds: 1 };
     remote.emit({ type: "started", prompt: "go" });
     await settle();

@@ -105,15 +105,20 @@ test("a second Studio sees a model switch and continues the same conversation", 
             await page.getByRole("button", { name: "Send", exact: true }).waitFor();
         };
 
-        const [desktop, phone] = await Promise.all([open(1150), open(390)]);
-        const meter = page => page.getByRole("button", { name: /^Context: about [\d.]+k? tokens of 150k$/ });
+        const [desktop, phone] = await Promise.all([open(1400), open(390)]);
+        const meter = page => page.getByRole("button", { name: /^Context: [\d.]+k? of 150k tokens$/ });
         assert.equal(await meter(desktop).count(), 0);
         await turn(desktop, "Remember this", "First answer");
         await meter(desktop).click();
-        await desktop.getByText("Past 150k, earlier turns fold into a summary on their own.").waitFor();
-        assert.equal(await desktop.getByRole("button", { name: "Fold now" }).count(), 0);
-        if (process.env.SHOT) await shot(desktop, "meter");
-        await meter(desktop).click();
+        const foldNow = page => page.getByRole("button", { name: "Fold now" });
+        assert.equal(await foldNow(desktop).isEnabled(), true);
+        await shot(desktop, "meter");
+        await desktop.keyboard.press("Escape");
+        await foldNow(desktop).waitFor({ state: "detached" });
+        await meter(phone).click();
+        await foldNow(phone).waitFor();
+        await shot(phone, "meter-phone");
+        await phone.keyboard.press("Escape");
         // Each provider's own list, after what the Hub's owner suggests.
         await modelOf(desktop, "local").click();
         await option(desktop, /Claude One/).getByText("1M").waitFor();
@@ -172,6 +177,15 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await modelOf(desktop, "local").waitFor();
         await desktop.getByRole("button", { name: "Choose", exact: true }).waitFor({ state: "detached" });
         assert.equal(first.calls.length, 1);
+
+        // Folded on request by the model chosen now, and marked in the chat.
+        await meter(desktop).click();
+        await foldNow(desktop).click();
+        await desktop.getByText("The conversation up to here is folded into a summary for the model").waitFor();
+        assert.equal(first.calls.length, 2);
+        await meter(desktop).click();
+        assert.equal(await foldNow(desktop).isDisabled(), true);
+        await shot(desktop, "folded");
         assert.doesNotMatch(received.join(""), /test-(first|second)-key/);
     } finally {
         await browser?.close();

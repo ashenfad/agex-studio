@@ -8,6 +8,7 @@ import { sessionSummary } from "../src/lib/hub/contract.js";
 import { peerNotes, peerOptions, wakesFromPeer } from "../src/lib/peers.js";
 import { asOne, wordsOf } from "../src/lib/notes.js";
 import { appendPart } from "../src/lib/live-parts.js";
+import { hasUnfolded } from "../src/lib/runs.js";
 import { heardByVoice } from "../src/lib/persona-bridge.js";
 import { recapFor } from "../src/lib/call-recap.js";
 import { importFiles } from "../src/lib/ws-paths.js";
@@ -48,8 +49,9 @@ import { Delegates, codeTasks } from "./delegation.mjs";
  *   done?: Promise<unknown>,
  * }} Turn
  */
-/** What has the session: a turn, or other work in its place (`held`).
- * @typedef {Partial<Turn> & { held?: true }} Active */
+/** What has the session: a turn, a fold on request (`fold` stops it), or
+ * other work in its place (`held`).
+ * @typedef {Partial<Turn> & { held?: true, fold?: AbortController }} Active */
 /** Background work's allowances, and what holds it back.
  * @typedef {{
  *   allowance: (name: string) => import("../src/lib/allowance.js").Allowance,
@@ -267,12 +269,10 @@ class Chat {
     get attended() { return !!this.#active?.requestId && !this.#active.woken; }
 
     // Take the turn's place, so none starts meanwhile.
-    /** @template T @param {() => Promise<T>} work @returns {Promise<T>} */
-    async hold(work) {
+    /** @template T @param {() => Promise<T>} work @param {Active} [action] @returns {Promise<T>} */
+    async hold(work, action = { held: true }) {
         if (this.#closing || this.#blocked) throw new Error("Session unavailable");
         if (this.#active) throw new Error("A turn is running in this session. Stop it or wait for it to finish.");
-        /** @type {Active} */
-        const action = { held: true };
         this.#active = action;
         this.#generation++;
         try {
@@ -349,13 +349,37 @@ class Chat {
      *  requests say their size as they go.
      *  @returns {Promise<import("../src/lib/hub/port-host.js").ContextReport>} */
     async context() {
-        const measured = !this.#active && (await this.session.runs()).length > 0;
+        const idle = !this.#active;
+        const [runs, folds] = await Promise.all([this.session.runs(), this.ws.compaction.folds()]);
         return {
-            tokens: measured ? (await this.session.context()).tokens : null,
+            tokens: idle && runs.length > 0 ? (await this.session.context()).tokens : null,
             budget: this.session.agent.compaction?.budget ?? 0,
-            folds: (await this.ws.compaction.folds()).length,
+            folds: folds.length,
+            foldable: hasUnfolded(runs, folds),
         };
     }
+
+    /** Fold the conversation so far into a summary, between turns and
+     *  whatever the budget. A message sent meanwhile waits for it, as for
+     *  a turn, and opens the next. */
+    async foldNow() {
+        const fold = new AbortController();
+        try {
+            await this.hold(async () => {
+                // The model chosen now writes it.
+                this.session = this.#bindModel({ heard: heardByVoice(await this.session.runs()) });
+                const made = await this.session.fold({ signal: fold.signal });
+                if (!made) throw new Error("the model wrote no summary");
+            }, { fold });
+        } catch (error) {
+            // Stopped, it folds nothing.
+            if (!fold.signal.aborted) throw error;
+        } finally {
+            this.#recheck();
+        }
+    }
+
+    stopFold() { this.#active?.fold?.abort(); }
 
     // Beside a turn, whose commits take it in too. Not beside an undo,
     // which moves the workspace under it.
@@ -531,6 +555,7 @@ class Chat {
             background: background.map(({ id, tool, summary, started }) => ({ id, tool, summary, started })),
             queued: pending.filter(note => note.kind === "principal").map(({ id, text }) => ({ id, text })),
             notes: peerNotes(pending),
+            folding: !!this.#active?.fold,
         };
     }
 
@@ -834,6 +859,8 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
         resume: (name, runId, id) => chat(name).start(id, "(resuming)", runId),
         abandon: (name, runId) => chat(name).abandon(runId),
         context: name => chat(name).context(),
+        foldNow: name => chat(name).foldNow(),
+        stopFold: name => chat(name).stopFold(),
         stop(name) {
             chat(name).session.cancel();
             approvals.cancel(name);

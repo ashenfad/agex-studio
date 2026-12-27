@@ -289,7 +289,7 @@
                 view={session}
                 {run}
                 at={local ? local.endOf(i) : run.runId}
-                folds={local?.folds}
+                folds={session.folds}
                 onUndo={editable ? () => act(() => session.undo(run.runId)) : undefined}
                 onEdit={editable ? () => edit(run) : undefined}
             />

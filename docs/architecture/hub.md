@@ -221,7 +221,7 @@ allowance (`allowance.js`), the primer's text (`primer-text.js`) and
   the model name it (`titles.js`).
 - **Model settings.** There is no thinking level, every model is taken to
   see images, and one fold budget, `HUB_FOLD_BUDGET`, covers the whole
-  Hub. There is no folding on request.
+  Hub.
 - **Recovery.** Checkpoints and a ledger, below. A page that closes loses
   its delegates.
 - **Browser tabs** are in the Hub's own browser, signed in only where the

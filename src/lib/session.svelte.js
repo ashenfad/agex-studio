@@ -25,7 +25,7 @@ import { primer } from "./primer.js";
 import { profileFor, toolOptionsNow } from "./profile.js";
 import { browserExtension } from "./browser-extension.svelte.js";
 import { appendPart, contextFrom } from "./live-parts.js";
-import { keepUnchanged } from "./runs.js";
+import { hasUnfolded, keepUnchanged } from "./runs.js";
 import { SessionClock, scheduleHold } from "./schedules.js";
 import { EVERYTHING } from "./session-view.js";
 import { scriptedNow } from "./scripted.js";
@@ -700,10 +700,10 @@ export class ChatSession {
         }
     }
 
-    /** Whether there's a turn since the last fold: something to fold. */
+    /** Whether there's something to fold: a turn since the last one, and
+     *  none cut short. */
     get foldable() {
-        const last = this.runs.at(-1)?.messages.at(-1)?.id;
-        return last !== undefined && this.folds.at(-1)?.through !== last;
+        return hasUnfolded(this.runs, this.folds);
     }
 
     /**
@@ -713,7 +713,7 @@ export class ChatSession {
      * message sent meanwhile waits for it.
      */
     async foldNow() {
-        const taken = await this.#gate.take("fold", ["turn", "fold"], () => this.ws !== null && !this.interrupted && this.foldable);
+        const taken = await this.#gate.take("fold", ["turn", "fold"], () => this.ws !== null && this.foldable);
         const ws = this.ws;
         if (taken === null || ws === null) return taken?.();
         const turnHeld = await turnLock(this.name);
@@ -732,7 +732,7 @@ export class ChatSession {
         this.#turn = session;
         const run = (async () => {
             try {
-                await session.fold();
+                if (!(await session.fold()) && !this.#foldStopped) throw new Error("the model wrote no summary");
             } catch (e) {
                 if (!this.#foldStopped) this.error = `couldn't fold: ${errorText(e)}`;
             } finally {

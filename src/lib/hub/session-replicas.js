@@ -251,6 +251,8 @@ export async function openReplicas(id) {
         /** @param {string} name */
         runs: name => read(name, readRuns),
         /** @param {string} name */
+        folds: name => read(name, view => view.compaction.folds()),
+        /** @param {string} name */
         files: name => read(name, view => view.files.list("/workspace", { recursive: true })),
         /** Its app's files, and the variables the app is given.
          *  @param {string} name */

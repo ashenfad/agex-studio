@@ -17,7 +17,10 @@ import { MERMAID_URL } from "../src/lib/cdn.js";
 const LINKED = "See [the trams](/workspace/uploads/trams.csv).\n\n```mermaid\nflowchart LR; Rossio-->Alfama\n```";
 /** What the agent was asked last. */
 let asked = "";
+/** Whether the model leaves what it's asked unanswered. */
+let silent = false;
 const model = new ScriptedProvider(sent => {
+    if (silent) return new Promise(() => {});
     asked = sent.at(-1)[1];
     return step({ text: asked === "Draw the route" ? LINKED : "Answer to " + asked.replace(/^\[attached: .*\]\n/, "") });
 });
@@ -262,8 +265,20 @@ await withStudio({ model, serve, args: apps.args, hub: { fetch: github.fetch, gi
     await a.dialog.getByText("line,stops").waitFor();
     await a.shot("link-open");
     await a.page.keyboard.press("Escape");
-    // How full the context is needs the size it folds at, which this Hub has none of.
-    assert.equal(await a.page.getByRole("button", { name: /^Context/ }).count(), 0);
+    // This Hub folds only when asked. Stopped, that folds nothing.
+    const context = a.page.getByRole("button", { name: /^Context: [\d.]+k? tokens$/ });
+    await context.click();
+    await a.page.getByText("Automatic folding is off.").waitFor();
+    silent = true;
+    await a.button("Fold now").click();
+    await a.page.getByRole("img", { name: "Folding…" }).waitFor();
+    await a.shot("folding");
+    await a.button("Stop").click();
+    await context.click();
+    assert.ok(await a.button("Fold now").isEnabled());
+    assert.equal(await a.page.getByText("is folded into a summary").count(), 0);
+    silent = false;
+    await a.page.keyboard.press("Escape");
 
     // Too large is refused before it's sent, and the draft stays.
     await a.message.fill("And this film");

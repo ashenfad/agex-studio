@@ -52,14 +52,15 @@ import { workspaceActions } from "./workspace.js";
  *  @typedef {{ join(port: MessagePort, name: string): void }} Live */
 /** What goes on in a session beside its turn: its delegates, the calls
  * running on in the background, and the messages and other sessions' notes
- * waiting. A `scheduled` delegate is a schedule's own. An older Hub says
- * nothing of notes.
+ * waiting. A `scheduled` delegate is a schedule's own. `folding`: it's being
+ * folded on request. An older Hub says nothing of notes or folding.
  * @typedef {{ name: string, task: string, status: import("@agex-ts/world").Job["status"], started: number, unread: boolean, doing: string | null, scheduled?: boolean }} DelegateRow
  * @typedef {{
  *   delegates: DelegateRow[],
  *   background: { id: string, tool: string, summary: string, started: number }[],
  *   queued: { id: string, text: string }[],
- *   notes?: import("../peers.js").PeerNote[]
+ *   notes?: import("../peers.js").PeerNote[],
+ *   folding?: boolean
  * }} ActivityReport
  * @typedef {{
  *   activity(name: string): Promise<ActivityReport>,
@@ -99,8 +100,9 @@ import { workspaceActions } from "./workspace.js";
  * @typedef {{ view(port: MessagePort, device: string): void }} HubBrowser */
 /** The size of the next request in tokens, or null while a turn runs or
  * before the first. Past `budget`, earlier turns fold into a summary (0:
- * they never do). `folds` counts those so far.
- * @typedef {{ tokens: number | null, budget: number, folds: number }} ContextReport */
+ * they never do). `folds` counts those so far, and `foldable` says whether
+ * there's anything new to fold.
+ * @typedef {{ tokens: number | null, budget: number, folds: number, foldable?: boolean }} ContextReport */
 /**
  * The runtime must check the expected interrupted run under the session
  * lock when admitting resume or abandon. The port only checks the wire
@@ -111,7 +113,9 @@ import { workspaceActions } from "./workspace.js";
  *    sendTracked(name: string, prompt: string, requestId: string): SendResult | Promise<SendResult>,
  *    resume?(name: string, runId: string, requestId: string): SendResult | Promise<SendResult>,
  *    abandon?(name: string, runId: string, requestId: string): Promise<void>,
- *    context?(name: string): Promise<ContextReport>
+ *    context?(name: string): Promise<ContextReport>,
+ *    foldNow?(name: string): Promise<void>,
+ *    stopFold?(name: string): void
  * }} PortHub
  * @typedef {import("./workspace.js").OpenStudio & {hub: PortHub}} HostStudio
  */

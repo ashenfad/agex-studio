@@ -16,7 +16,7 @@
     // A Hub replica has no local ChatSession. Render only what the record
     // and its own copy contain, never resolve a matching filename or media
     // ID locally. `view` is the session shown, wherever it runs.
-    /** @type {{ session: import('./session.svelte.js').ChatSession | null, view: import('./session-view.js').SessionView, run: import('agex-ts').Run, folds?: import('@agex-ts/world').Fold[], onUndo?: () => void, onEdit?: () => void, at?: string | null }} */
+    /** @type {{ session: import('./session.svelte.js').ChatSession | null, view: import('./session-view.js').SessionView, run: import('agex-ts').Run, folds?: readonly import('@agex-ts/world').Fold[], onUndo?: () => void, onEdit?: () => void, at?: string | null }} */
     let { session, view, run, folds = [], onUndo, onEdit, at = null } = $props()
 
     /** The folds whose last message is this one: the band goes after it. */
