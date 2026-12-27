@@ -136,6 +136,9 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await desktop.keyboard.press("Enter");
         await modelOf(desktop, "custom").waitFor();
         await picker(desktop).waitFor({ state: "detached" });
+        // A narrow composer has room for an icon, a wide one for the name.
+        const named = page => page.getByRole("button", { name: /^Model: / }).locator("span").isVisible();
+        assert.deepEqual([await named(desktop), await named(phone)], [true, false]);
         await modelOf(phone, "local").click();
         await modelOf(phone, "custom").waitFor();
         await option(phone, /Claude One/).waitFor();

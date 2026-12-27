@@ -139,7 +139,7 @@ studio's. See [app-preview.md](app-preview.md).
   into `uploads/`.
 - **The composer's row**: attach, the context meter, the model in use
   (`ModelButton`: a search over every provider's models, from the
-  providers' own lists, `model-catalog.js`), the call button
+  providers' own lists, `model-catalog.js`; an icon in a narrow composer), the call button
   (`CallButton`) and Send. Both menus open over the row (`Flyout`) and
   take a source: this device (`local-model.svelte.js`,
   `local-calls.svelte.js`) or a Hub's session

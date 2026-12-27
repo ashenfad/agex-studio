@@ -195,6 +195,8 @@
 
 <style>
     .card {
+        /* what the page adds to its row fits itself to the width */
+        container: composer / inline-size;
         background: var(--input-bg);
         border: 1px solid var(--border);
         border-radius: 14px;
