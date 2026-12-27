@@ -34,6 +34,7 @@ const checks = {
     offline: [["scripts/check-offline.mjs"]],
     calls: [["headless/calls-check.mjs"]],
     live: [["headless/live-check.mjs"]],
+    fullscreen: [["headless/fullscreen-check.mjs"]],
     places: [["headless/places-check.mjs"]],
     replicas: [["headless/replicas-check.mjs"]],
     models: [test("headless/providers/studio.mjs")],

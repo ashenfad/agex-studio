@@ -62,7 +62,9 @@ link: click it to read the file as it is now.
 The agent writes an app as files under `app/`: an `index.html`, with
 its scripts and styles beside it. The **App** tab beside the
 chat shows it live, and rebuilds when its files change; its ⤢ shows the
-app alone, full screen (Esc to come back). The agent checks
+app alone, full screen. A small button stays over it, which you can drag
+out of the way: it shows when the agent is working or has finished, and
+opens the chat over the app. Esc leaves full screen. The agent checks
 its own work with a hidden copy of the app, clicking and reading it,
 and with screenshots when the model takes images.
 

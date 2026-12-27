@@ -21,12 +21,29 @@ export class Layout {
     showApp = $state(readLocal("agex-workbench") !== "0");
     /** On a narrow screen, which pane shows. @type {'chat' | 'app'} */
     mobileView = $state(/** @type {'chat' | 'app'} */ ("chat"));
-    /** The app alone, filling the window. */
-    fullscreen = $state(false);
+    #fullscreen = $state(false);
+    /** Over the full-screen app: the chat. */
+    chatOver = $state(false);
+    /** How many cards in the chat wait on the person's answer. */
+    asks = $state(0);
     /** How many of the agent's calls act on the app's preview now. One out
      *  of sight is laid out as it would show while they do: without a size
      *  it has nothing to click or picture. */
     previewUses = $state(0);
+
+    /** The app alone, filling the window: nothing of the studio's but a
+     *  button that floats over it (`ChatButton`). */
+    get fullscreen() { return this.#fullscreen; }
+    set fullscreen(on) {
+        this.#fullscreen = on;
+        this.chatOver = false;
+    }
+
+    /** Esc: the chat over the app first, then full screen. */
+    escape() {
+        if (this.chatOver) this.chatOver = false;
+        else this.fullscreen = false;
+    }
 
     /** Shows the workbench beside the chat, or not, and keeps it.
      *  @param {boolean} on */
@@ -43,9 +60,9 @@ export class Layout {
     }
 
     /** The app's pane on its own, with the studio's header stepped
-     *  aside: full screen, or a narrow screen's app pane. Its bar then
-     *  holds what the header and the call's band would: the call's
-     *  chip, and on a narrow screen the way back to the chat. */
+     *  aside: full screen, or a narrow screen's app pane. The call's chip
+     *  is then with the button over the app, or in the pane's bar, which
+     *  has the way back to the chat. */
     get appAlone() {
         return this.fullscreen || (this.narrow && this.mobileView === "app");
     }

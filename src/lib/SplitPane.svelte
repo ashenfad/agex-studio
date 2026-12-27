@@ -4,7 +4,8 @@
      * drags the divider (kept between visits). Dragging it past the left
      * edge folds the chat away, the app taking the width; a strip on the
      * left edge brings it back. `appOnly` shows the workbench alone (full
-     * screen), and `single` the chat alone (the workbench hidden).
+     * screen), the chat over it while `over`, under a bar with `head`; and
+     * `single` the chat alone (the workbench hidden).
      *
      * On a narrow screen one pane shows at a time, `mobileView`'s: the
      * chat's header and the app's bar each have the way to the other.
@@ -16,12 +17,15 @@
     /** @type {{
      *   single?: boolean,
      *   appOnly?: boolean,
+     *   over?: boolean,
+     *   edge?: 'left' | 'right',
+     *   head?: import('svelte').Snippet,
      *   mobileView?: 'chat' | 'app',
      *   laidOut?: boolean,
      *   children: import('svelte').Snippet,
      *   side: import('svelte').Snippet,
      * }} */
-    let { single = false, appOnly = false, mobileView = 'chat', laidOut = false, children, side } = $props()
+    let { single = false, appOnly = false, over = false, edge = 'right', head, mobileView = 'chat', laidOut = false, children, side } = $props()
 
     const RATIO_KEY = 'agex-split'
     const FOLDED_KEY = 'agex-chat-folded'
@@ -112,13 +116,22 @@
         relayout()
     }
 
-    const chatHidden = $derived(!single && (appOnly || folded))
+    const chatHidden = $derived(!single && (appOnly ? !over : folded))
+
+    // ready to write in, but where that would bring up a phone's keyboard
+    $effect(() => {
+        if (!appOnly || !over) return
+        relayout()
+        if (matchMedia('(pointer: fine)').matches) /** @type {HTMLElement | null | undefined} */ (container?.querySelector('.chat textarea'))?.focus()
+    })
 </script>
 
 <div
     class="split"
     class:dragging
     class:single
+    class:over={appOnly && over}
+    class:left={edge === 'left'}
     class:chat-hidden={chatHidden}
     class:mobile-app={!single && mobileView === 'app'}
     class:laid-out={laidOut}
@@ -129,10 +142,11 @@
         <div class="drag-cover"></div>
     {/if}
     <div class="pane chat" style:flex-basis={single ? '100%' : `${ratio * 100}%`}>
+        {#if appOnly && head}<div class="head">{@render head()}</div>{/if}
         {@render children()}
     </div>
     {#if !single}
-        {#if !chatHidden}
+        {#if !chatHidden && !appOnly}
             <!-- a focusable separator is ARIA's window splitter: the arrow keys move it -->
             <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
             <div
@@ -193,6 +207,33 @@
     }
     .chat-hidden .chat {
         display: none;
+    }
+    /* the chat over the full-screen app: beside its middle, or from the
+       bottom on a phone, where the app shows above it */
+    .split.over .chat {
+        position: absolute;
+        z-index: 20;
+        inset: 0.75rem 0.75rem 0.75rem auto;
+        width: min(26rem, calc(100% - 1.5rem));
+        display: flex;
+        flex-direction: column;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        box-shadow: 0 10px 40px rgb(0 0 0 / 50%);
+    }
+    .split.over.left .chat {
+        inset: 0.75rem auto 0.75rem 0.75rem;
+    }
+    .head {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex-shrink: 0;
+        padding: 0.35rem 0.6rem;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+        font-size: 0.85rem;
     }
     .divider {
         width: 1px;
@@ -280,6 +321,15 @@
         }
         .split.mobile-app .side {
             display: flex;
+        }
+        .split.over .chat,
+        .split.over.left .chat {
+            display: flex;
+            inset: auto 0 0;
+            width: auto;
+            height: 65%;
+            border-width: 1px 0 0;
+            border-radius: 14px 14px 0 0;
         }
     }
 </style>

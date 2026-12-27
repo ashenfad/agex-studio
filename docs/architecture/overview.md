@@ -129,12 +129,20 @@ studio's. See [app-preview.md](app-preview.md).
   narrow screen); the chat and the workbench split where the person
   drags the divider, kept between visits, and dragging it past the left
   edge hides the chat; on a narrow screen one pane shows at a time: the
-  chat under the studio's header, whose app button brings the app's
-  pane, or the app's pane alone, the header stepping aside as it does
-  for full screen, its bar starting with the way back to the chat.
+  chat under the studio's header, whose app button (its last, at the edge
+  the pane opens from) brings the app's pane, or the app's pane alone,
+  its bar starting with the way back to the chat.
+- **Full screen**: the app (or a Hub's browser) fills the window, with
+  nothing of the studio's over it but a button (`ChatButton`) at one
+  edge. It dims when left alone, drags to either side, says how the turn
+  goes, and has a call's controls beside it. It opens the chat over the
+  app, a panel on that side or a sheet from the bottom on a narrow
+  screen, whose bar has the way out, the agent meter and rebuilding.
+  Esc closes the chat, then full screen. The app's frame has the keys
+  once it's clicked in, so its bridge passes on an Esc the app has no
+  use for (`agex-escape`).
 - **Workbench**: beside the chat, two tabs under one bar. App: the
-  preview, rebuilt on request, its agent meter, and full screen (Esc
-  or the same button back). Files: the session's files as a tree, each opening in a modal
+  preview, rebuilt on request, its agent meter, and full screen. Files: the session's files as a tree, each opening in a modal
   to read, download or delete; upload from the device or Google Drive
   into `uploads/`.
 - **The composer's row**: attach, the context meter, the model in use

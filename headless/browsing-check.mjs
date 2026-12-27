@@ -87,6 +87,18 @@ try {
         await desk.mouse.wheel(0, 600);
         await d.titled("Scrolled").waitFor();
 
+        // It fills the window too, under the chat's button. The page keeps Esc.
+        const stage = desk.locator(".browser .stage");
+        await d.button("Full screen").click();
+        await until(async () => (await stage.boundingBox()).width === 1200, "the browser never filled the window");
+        await desk.mouse.click(600, 500);
+        await desk.keyboard.press("Escape");
+        await d.button("Show the chat").click();
+        await d.message.waitFor();
+        await shot(desk, "full-screen");
+        await d.button("Exit full screen").click();
+        await until(async () => Math.round((await stage.boundingBox()).width) === wide, "the browser never went back");
+
         // Ask about the page.
         await d.button("Share").click();
         await shot(desk, "share");

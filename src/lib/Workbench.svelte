@@ -5,7 +5,7 @@
      * shown can do: rebuilding the app, its agent meter, full screen; or
      * adding files. The app stays loaded while the files are shown. A
      * compact call leads the bar's actions when the app pane is on its
-     * own. On
+     * own. Full screen has no bar: `tools` are what it would hold. On
      * a narrow screen, where the studio's header steps aside for it, the
      * bar starts with the way back to the chat; on a phone, adding files
      * is two icons.
@@ -20,8 +20,8 @@
     import SchedulesPanel from './SchedulesPanel.svelte'
     import { ChatSession } from './session.svelte.js'
 
-    /** @type {{ session: import('./session-view.js').SessionView, fullscreen?: boolean, onFullscreen?: (on: boolean) => void, onChat?: () => void, call?: import('svelte').Snippet, browser?: import('./session-view.js').BrowserPane }} */
-    let { session, fullscreen = false, onFullscreen, onChat, call, browser } = $props()
+    /** @type {{ session: import('./session-view.js').SessionView, fullscreen?: boolean, onFullscreen?: () => void, tools?: import('svelte').Snippet, onChat?: () => void, call?: import('svelte').Snippet, browser?: import('./session-view.js').BrowserPane }} */
+    let { session, fullscreen = false, onFullscreen, onChat, call, browser, tools = $bindable() } = $props()
 
     /** @type {'app' | 'files' | 'schedules' | 'browser'} */
     let chosen = $state('app')
@@ -67,9 +67,34 @@
     /** Whether the limiter holds the app's calls: paused, or stopped. */
     const held = $derived(local !== null && (appAgent.paused[local.name] !== undefined || appAgent.stopped[local.name] === true))
     let meterOpen = $state(false)
+    // full screen has no bar: they go with the chat over the app
+    $effect(() => {
+        tools = appTools
+        return () => { tools = undefined }
+    })
 </script>
 
+{#snippet appTools()}
+    {#if tab === 'app'}
+        {#if loading}<span class="muted">loading…</span>{/if}
+        {#if meter || held}
+            <button
+                class="act meter"
+                class:held
+                onclick={() => (meterOpen = true)}
+                title={held ? "The app's agent calls are paused" : "The app's agent calls, on your model"}
+                aria-label="App agent meter: {meter?.calls ?? 0} calls{held ? ', paused' : ''}"
+            >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="2"></rect><path d="M12 8V4M9 13h.01M15 13h.01M9 17h6"></path></svg>
+                <span class="calls">{held ? 'paused' : (meter?.calls ?? 0)}</span>
+            </button>
+        {/if}
+        <button class="act" onclick={() => preview?.rebuild()} disabled={empty} title="Rebuild the app from its files" aria-label="Rebuild the app">↻</button>
+    {/if}
+{/snippet}
+
 <div class="bench">
+    {#if !fullscreen}
     <div class="bar" class:calling={call !== undefined} role="tablist">
         {#if onChat}
             <!-- first, where a phone's way back sits, so a full bar can't push it off -->
@@ -77,44 +102,23 @@
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
             </button>
         {/if}
-        {#if !fullscreen}
             <button role="tab" class="tab" class:on={tab === 'app'} aria-selected={tab === 'app'} onclick={() => (chosen = 'app')}>App</button>
             <button role="tab" class="tab" class:on={tab === 'files'} aria-selected={tab === 'files'} onclick={() => (chosen = 'files')}>
                 Files{#if fileCount}<span class="count">{fileCount}</span>{/if}
             </button>
             <button role="tab" class="tab" class:on={tab === 'schedules'} aria-selected={tab === 'schedules'} onclick={() => (chosen = 'schedules')}>Schedules</button>
             {#if browser}<button role="tab" class="tab" class:on={tab === 'browser'} aria-selected={tab === 'browser'} onclick={() => (chosen = 'browser')} title="The Hub’s own browser">Browser</button>{/if}
-        {/if}
         <span class="gap"></span>
         {#if call}{@render call()}{/if}
-        {#if tab === 'app'}
-            {#if loading}<span class="muted">loading…</span>{/if}
-            {#if meter || held}
-                <button
-                    class="act meter"
-                    class:held
-                    onclick={() => (meterOpen = true)}
-                    title={held ? "The app's agent calls are paused" : "The app's agent calls, on your model"}
-                    aria-label="App agent meter: {meter?.calls ?? 0} calls{held ? ', paused' : ''}"
-                >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="2"></rect><path d="M12 8V4M9 13h.01M15 13h.01M9 17h6"></path></svg>
-                    <span class="calls">{held ? 'paused' : (meter?.calls ?? 0)}</span>
-                </button>
-            {/if}
-            <button class="act" onclick={() => preview?.rebuild()} disabled={empty} title="Rebuild the app from its files" aria-label="Rebuild the app">↻</button>
-        {/if}
+        {@render appTools()}
         {#if tab === 'app' || tab === 'browser'}
             <button
                 class="act full"
-                onclick={() => onFullscreen?.(!fullscreen)}
-                title={fullscreen ? 'Back to the studio (Esc)' : tab === 'browser' ? 'The browser alone, full screen' : 'The app alone, full screen'}
-                aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
+                onclick={() => onFullscreen?.()}
+                title={tab === 'browser' ? 'The browser alone, full screen' : 'The app alone, full screen'}
+                aria-label="Full screen"
             >
-                {#if fullscreen}
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"></path></svg>
-                {:else}
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>
-                {/if}
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>
             </button>
         {:else if tab === 'files' && session.can.attach}
             <button class="add" onclick={() => files?.upload()} disabled={session.busy} title={session.busy ? 'A turn is running' : 'Add files from this device to uploads/'} aria-label="Upload">
@@ -129,6 +133,7 @@
             {/if}
         {/if}
     </div>
+    {/if}
     <div class="panel" class:laid-out={layout.previewUses > 0} hidden={tab !== 'app'}>
         <AppPreview bind:this={preview} bind:loading bind:empty bind:asking {session} />
     </div>
@@ -254,11 +259,6 @@
     }
     .add .glyph {
         display: none;
-    }
-    @media (max-width: 768px) {
-        .full {
-            display: none;
-        }
     }
     /* a phone: a call's chip, the agent meter and adding files all fit
        beside the tabs, the words giving way first */

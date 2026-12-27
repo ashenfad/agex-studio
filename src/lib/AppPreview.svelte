@@ -47,6 +47,7 @@
     import { cancelFetch, cancelFetches, relayFetch } from './app-fetch.js'
     import { RATE } from './app-meter.js'
     import { APPS_ORIGIN, BOOT_PATH, isFromAppFrame, replyToApp } from './apps-origin.js'
+    import { layout } from './layout.svelte.js'
     import { LocalApp } from './local-app.svelte.js'
     import { ChatSession } from './session.svelte.js'
 
@@ -479,6 +480,10 @@
         if (data.type === 'agex-notify') {
             const { shown, reason } = host.notify(data)
             replyToApp(iframe, { type: 'agex-notify-result', id: data.id, shown, error: reason })
+            return
+        }
+        if (data.type === 'agex-escape') {
+            layout.escape()
             return
         }
         if (data.type === 'agex-busy') {
