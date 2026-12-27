@@ -222,8 +222,10 @@
     /** @type {ReturnType<typeof setTimeout> | null} */
     let timer = null
     $effect(() => {
-        host.watch()
+        const wait = host.watch()
         if (timer !== null) clearTimeout(timer)
+        timer = null
+        if (wait) return settleCheck()
         timer = setTimeout(() => {
             timer = null
             void load()
