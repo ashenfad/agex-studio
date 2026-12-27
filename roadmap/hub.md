@@ -42,12 +42,27 @@ should be explicit, per workspace, with local Studio still usable alone.
    leaves out app data, so carry the app's stored preferences and a
    consistent copy of its database, with their IDs. Leave schedules
    paused.
-3. Compare heads, media and database contents. Turn off GitHub sync for
-   that workspace on each device before the Hub becomes the owner. Keep
-   the original read-only. Start schedules only once the old clocks are
-   off.
+3. Compare heads, media and database contents. Keep the original
+   read-only. Start schedules only once the old clocks are off.
 4. Until the switch, going back means dropping the copy. After new
    writes, reconcile them first. Never run both clocks.
+
+## Moving sessions between Hubs
+
+Later, a person should be able to move sessions easily to a Hub on another
+computer. Today the only way is to copy the whole Hub's folder while it's
+stopped.
+
+- **Carry everything a session has:** its history, media, app database,
+  model choice and schedules. Keys and pairings stay behind.
+- **One owner at a time.** The first Hub's copy becomes read-only and its
+  schedules stop before the second one starts them.
+- **Names can clash,** since each Hub checks only its own. Tags, notes and
+  library records use the name, so a session that has to change it needs
+  those to keep working. An empty Hub has no such problem.
+
+This is close to [moving a Studio to a Hub](#moving-a-studio-to-a-hub), and
+both should share one format.
 
 ## Backup
 
