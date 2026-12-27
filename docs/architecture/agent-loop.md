@@ -240,14 +240,15 @@ here is folded into a summary for the model"), from `ws.compaction
 .folds()`, and a `Compacted` event in the live view.
 
 The composer's context meter (`ContextMeter.svelte`) shows
-`session.context`: the next request's size in tokens against the
-budget, muted, then amber past 60% and red past 90%. Between turns it
+`session.context` as a ring: the next request's size in tokens against
+the budget (with folding off, the model's window), muted, then amber
+past 60% and red past 90%. Between turns it
 comes from agex-ts's `Session.context()`, measured as the policy
 measures it (so the meter and the fold agree), read again after every
 reload and once a turn ends; during a turn, from each `Usage` event
 (the request just sent), and a `Compacted` event's after-size.
 
-Its popover offers **Fold now** (`ChatSession.foldNow`, agex-ts's
+Its popover has the numbers and **Fold now** (`ChatSession.foldNow`, agex-ts's
 `Session.fold()`): the fold the budget would make, made between turns
 whatever the budget, and committed on its own. It's disabled while a
 turn runs, after an interrupted turn, and with nothing new since the
@@ -372,7 +373,10 @@ differences:
   the Hub (`HubDelegate`). It isn't copied to the device, and its files
   and app aren't shown.
 - **The context meter** reads the Hub's own measure and fold budget,
-  behind the `context` capability.
+  behind the `context` capability. **Fold now** is the `fold` one
+  (`Chat.foldNow`): the session's chosen model writes the summary, a
+  message sent meanwhile opens the next turn, and `activity` tells every
+  device it's folding. The chat's bands come from the device's copy.
 - **Retention** is fixed at the `retentionHours` default. Sessions in
   the trash keep theirs.
 - **`agex.task` in code** is refused in a schedule's own command, which

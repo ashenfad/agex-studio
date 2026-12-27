@@ -4,12 +4,14 @@ import { join } from "node:path";
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store } from "@agex-ts/world";
 import { Policy, ScriptedProvider } from "agex-ts";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { noWorker, step as reply, use } from "./check/scripted.mjs";
 import { DurableRequestLedger } from "./ledger.mjs";
 import { openSessions } from "./sessions.mjs";
 
 const step = text => reply({ text, input_tokens: 900 });
+/** What wakes a session draws on. */
+const background = { paused: () => false, allowance: () => ({ status: () => ({ left: 1 }), take: () => true, heard() {} }) };
 const file = name => ({ name, bytes: new TextEncoder().encode(name) });
 
 async function open(steps, options) {
@@ -65,13 +67,50 @@ it("names the files of messages that waited before all their words", async () =>
 
 it("measures the next request once a turn has run, and says when it folds", async () => {
     const f = await open([step("Done")], { compaction: new Policy(20_000) });
-    expect(await f.studio.hub.context("home")).toEqual({ tokens: null, budget: 20_000, folds: 0 });
+    expect(await f.studio.hub.context("home")).toEqual({ tokens: null, budget: 20_000, folds: 0, foldable: false });
     await (await f.send("Hello")).ended;
     const { tokens } = await f.studio.hub.context("home");
     expect(tokens).toBeGreaterThan(0);
 
     const unknown = await open([step("Done")]);
     expect(await unknown.studio.hub.context("home")).toMatchObject({ budget: 0 });
+});
+
+it("folds when asked, with the model chosen, and opens the next turn with what was sent meanwhile", async () => {
+    const written = Promise.withResolvers();
+    const f = await open([step("Done"), written.promise, step("Carrying on")], { background });
+    const { hub, activity } = f.studio;
+    const { chat } = f;
+    await expect(hub.foldNow("home")).rejects.toThrow("no summary");
+    await (await f.send("Hello")).ended;
+    expect(await hub.context("home")).toMatchObject({ folds: 0, foldable: true });
+
+    const folded = hub.foldNow("home");
+    await vi.waitFor(() => expect(f.model.seen).toHaveLength(2));
+    expect(await activity.activity("home")).toMatchObject({ folding: true });
+    await expect(hub.foldNow("home")).rejects.toThrow("A turn is running");
+    const next = Promise.withResolvers();
+    chat.watch(update => { if (update.type === "ended") next.resolve(); });
+    expect(await hub.sendTracked("home", "And now?", "meanwhile")).toMatchObject({ type: "queued" });
+    written.resolve(step("They said hello."));
+    await folded;
+    expect((await chat.ws.compaction.folds()).map(fold => fold.summary)).toEqual(["They said hello."]);
+    await next.promise;
+    expect((await chat.session.runs()).at(-1).messages[0].parts[0].text).toBe("And now?");
+    expect(await activity.activity("home")).toMatchObject({ folding: false });
+});
+
+it("folds nothing when the fold is stopped", async () => {
+    const f = await open([step("Done"), new Promise(() => {})]);
+    await (await f.send("Hello")).ended;
+    const head = f.chat.ws.head;
+    const folded = f.studio.hub.foldNow("home");
+    await vi.waitFor(() => expect(f.model.seen).toHaveLength(2));
+    f.studio.hub.stopFold("home");
+    await folded;
+    expect(await f.chat.ws.compaction.folds()).toEqual([]);
+    expect(f.chat.ws.head).toBe(head);
+    expect(f.chat.busy).toBe(false);
 });
 
 it("keeps a smaller copy of an image a tool returns, and the agent's file as it was", async () => {

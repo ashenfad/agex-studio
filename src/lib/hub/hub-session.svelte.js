@@ -18,19 +18,18 @@ import { uploadProblem } from "./uploads.js";
 
 /** What a Hub that doesn't say otherwise can't do for a device.
  *  @type {Readonly<import("../session-view.js").Abilities>} */
-const CAN = Object.freeze({ undo: false, attach: false, queue: false, deleteFiles: false });
+const CAN = Object.freeze({ undo: false, attach: false, queue: false, deleteFiles: false, fold: false });
 /** How often a session's activity is read: while something goes on, and
  *  for what may start. */
 const ACTIVE_MS = 1000;
 const QUIET_MS = 10_000;
-/** @type {import("./port-host.js").ActivityReport} */
 /** @type {import("./port-host.js").ActivityReport} */
 const NO_ACTIVITY = { delegates: [], background: [], queued: [] };
 
 /** `now`, or `before` while they say the same, so nothing redraws.
  *  @param {Readonly<import("../session-view.js").Abilities>} before @param {import("../session-view.js").Abilities} now */
 function sameAbilities(before, now) {
-    return before.undo === now.undo && before.queue === now.queue && before.attach === now.attach ? before : Object.freeze(now);
+    return before.undo === now.undo && before.queue === now.queue && before.attach === now.attach && before.fold === now.fold ? before : Object.freeze(now);
 }
 
 /**
@@ -44,7 +43,6 @@ export class HubSession {
     name;
     replica = true;
     readonly = false;
-    folding = false;
     historyStamp = 0;
     appStamp = 0;
     interruption = "The last turn was interrupted. Things it did outside the session may have gone through, so check before resuming.";
@@ -59,6 +57,8 @@ export class HubSession {
     sharedTabs = $state([]);
     /** @type {readonly import("./contract.js").StoredRun[]} */
     runs = $state.raw([]);
+    /** @type {readonly import("@agex-ts/world").Fold[]} */
+    folds = $state.raw([]);
     /** @type {string[]} */
     files = $state.raw([]);
     /** Whether the saved history has been read. */
@@ -83,6 +83,8 @@ export class HubSession {
      *  @type {import("./port-host.js").ContextReport & { live: number | null } | null} */
     #context = $state.raw(null);
     #measuring = 0;
+    /** Asked to fold from here, and not yet done. */
+    #folding = $state(false);
     /** The delegate looked at in its place. @type {HubDelegate | null} */
     delegate = $state.raw(null);
 
@@ -132,7 +134,7 @@ export class HubSession {
         const { remote } = this;
         const has = remote?.capabilities ?? [];
         return this.#can = sameAbilities(this.#can, { ...CAN, undo: has.includes("undo") && has.includes("manage"), queue: has.includes("activity"),
-            attach: has.includes("edits"), deleteFiles: has.includes("edits") });
+            attach: has.includes("edits"), deleteFiles: has.includes("edits"), fold: has.includes("fold") });
     }
 
     /** An undo from here that nothing has followed yet. */
@@ -143,7 +145,7 @@ export class HubSession {
      *  while the Hub's list knows better than what is followed here. */
     get working() {
         if (!this.following?.heard) return null;
-        return this.busy || (this.#current ? leftRunning(this) : null);
+        return this.busy || this.folding || (this.#current ? leftRunning(this) : null);
     }
     get configured() { return this.model.available; }
     get draft() { return this.#draft.text; }
@@ -158,7 +160,9 @@ export class HubSession {
         return live !== null && (this.busy || live !== this.#context.live) ? live : this.#context.tokens;
     }
     get foldBudget() { return this.#context?.budget ?? 0; }
-    get folded() { return this.#context?.folds ?? 0; }
+    get foldable() { return this.#context?.foldable ?? false; }
+    /** Whether it's being folded, from here or another device. */
+    get folding() { return this.remote !== null && (this.#folding || (this.#activity.folding ?? false)); }
 
     get jobs() { return this.#activity.delegates; }
     get unread() { return this.jobs.filter((job) => job.unread).map((job) => job.name); }
@@ -218,6 +222,26 @@ export class HubSession {
             // The next turn's end tries again.
         }
     }
+
+    /** Fold the conversation so far into a summary, on the Hub. */
+    async foldNow() {
+        const { remote } = this;
+        if (!remote || this.folding || this.busy || !this.foldable) return;
+        this.#folding = true;
+        this.error = null;
+        try {
+            await remote.foldNow(this.name);
+            await this.refresh();
+        } catch (error) {
+            // Cut off, it goes on there, and shows once this is back.
+            if (remote === this.remote) this.error = `couldn’t fold: ${errorText(error)}`;
+        } finally {
+            await Promise.all([this.readActivity(), this.readContext()]);
+            this.#folding = false;
+        }
+    }
+
+    stopFold() { return this.#onHub((remote) => remote.stopFold(this.name)); }
 
     /** A message queued from here, shown at once. @param {string} id @param {string} text */
     showQueued(id, text) {
@@ -282,7 +306,7 @@ export class HubSession {
             return () => { active = false; };
         });
         const watched = $derived(this.remote);
-        const lively = $derived(this.busy || this.queued.length > 0 || this.background.length > 0 || this.jobs.some((job) => job.status === "running"));
+        const lively = $derived(this.busy || this.folding || this.queued.length > 0 || this.background.length > 0 || this.jobs.some((job) => job.status === "running"));
         $effect(() => {
             void watched;
             const every = lively ? ACTIVE_MS : QUIET_MS;
@@ -304,9 +328,10 @@ export class HubSession {
         if (!library) return;
         const read = ++this.#read;
         try {
-            const [runs, files] = await Promise.all([library.runs(this.name), library.files(this.name)]);
+            const [runs, folds, files] = await Promise.all([library.runs(this.name), library.folds(this.name), library.files(this.name)]);
             if (read !== this.#read) return;
             this.runs = runs;
+            this.folds = folds;
             this.files = files.filter((path) => path !== "skills" && !path.startsWith("skills/"));
             this.loaded = true;
         } catch (error) {
@@ -588,6 +613,7 @@ export class HubView {
     }
 
     async stop() {
+        if (this.#session.folding && !this.busy) return this.#session.stopFold();
         await this.#spoke?.stop();
     }
 }

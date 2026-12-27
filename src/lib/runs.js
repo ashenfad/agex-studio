@@ -22,3 +22,12 @@ export function keepUnchanged(before, fresh) {
         return same ? old : r;
     });
 }
+
+/** Whether a conversation has something to fold: a turn since the last
+ *  fold, and none cut short.
+ *  @param {readonly import("agex-ts").Run[]} runs @param {readonly import("@agex-ts/world").Fold[]} folds */
+export function hasUnfolded(runs, folds) {
+    const run = runs.at(-1);
+    const last = run?.messages.at(-1)?.id;
+    return last !== undefined && run?.status !== "interrupted" && folds.at(-1)?.through !== last;
+}

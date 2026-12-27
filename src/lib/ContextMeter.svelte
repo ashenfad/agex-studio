@@ -1,13 +1,13 @@
 <script>
     /**
-     * How much the next request carries: the session's context, against
-     * the size past which earlier turns fold into a summary. A click
-     * says what it means and offers to fold now.
+     * How full the session's context is, as a ring: the next request's
+     * size against the size past which earlier turns fold into a summary.
+     * It opens the numbers, and **Fold now**.
      *
-     * A Hub's session folds at the Hub's size, not this browser's, and
-     * only by itself. Nothing shows when the Hub doesn't say what that is.
+     * A Hub's session folds at the Hub's size, not this browser's.
      */
     import { planCatalogStore } from './chatgpt-plan.js'
+    import Flyout from './Flyout.svelte'
     import { contextOf, foldBudgetOf } from './model.js'
     import { catalogStore } from './openrouter-models.js'
     import { ChatSession } from './session.svelte.js'
@@ -16,170 +16,127 @@
     /** @type {{ session: import('./session-view.js').SessionView }} */
     let { session } = $props()
 
-    /** The session when this page runs it. */
-    const local = $derived(session instanceof ChatSession ? session : null)
-
     let open = $state(false)
 
+    /** Whether this page runs the session. */
+    const local = $derived(session instanceof ChatSession)
     // both read OpenRouter's catalog or the plan's model list: again when one arrives
     const budget = $derived((void $catalogStore, void $planCatalogStore, local ? foldBudgetOf($settingsStore) : session.foldBudget ?? 0))
-    /** The model's context window, when its service's list says. */
-    const window = $derived((void $catalogStore, void $planCatalogStore, local && contextOf($settingsStore)))
-    const tokens = $derived(local || budget > 0 ? session.context ?? null : null)
-    const folds = $derived(local?.folds.length ?? session.folded ?? 0)
-    /** Where the size it folds at is set. */
-    const where = $derived(local ? ' (Settings)' : '')
-    const share = $derived(budget > 0 && tokens !== null ? Math.min(1, tokens / budget) : 0)
+    /** What it fills: without folding, the model's window when its service's list says. */
+    const limit = $derived(budget || ((void $catalogStore, void $planCatalogStore, local && contextOf($settingsStore)) || 0))
+    const tokens = $derived(budget > 0 || session.can.fold ? session.context ?? null : null)
+    const share = $derived(limit > 0 && tokens !== null ? Math.min(1, tokens / limit) : 0)
     const level = $derived(share >= 0.9 ? 'high' : share >= 0.6 ? 'mid' : 'low')
 
     /** @param {number} n */
     const k = (n) => (n < 1000 ? String(n) : `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`)
+    const size = $derived(tokens === null ? '' : limit > 0 ? `${k(tokens)} of ${k(limit)} tokens` : `${k(tokens)} tokens`)
 
-    const label = $derived(tokens === null ? '' : budget > 0 ? `${k(tokens)} / ${k(budget)}` : k(tokens))
-
-    async function foldNow() {
+    function foldNow() {
         open = false
-        await local?.foldNow()
+        void session.foldNow?.()
     }
 </script>
 
-<svelte:window onclick={() => (open = false)} />
+{#snippet ring(/** @type {number} */ filled)}
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke-width="2.5" aria-hidden="true">
+        <circle class="track" cx="9" cy="9" r="7" />
+        <circle class="fill" cx="9" cy="9" r="7" pathLength="100" stroke-dasharray="{filled} 100" transform="rotate(-90 9 9)" />
+    </svg>
+{/snippet}
 
 {#if session.folding}
-    <span class="meter folding" title="Folding the conversation into a summary…">folding…</span>
+    <span class="gauge folding" role="img" aria-label="Folding…" title="Folding…">{@render ring(25)}</span>
 {:else if tokens !== null}
-    <span class="wrap">
-        <button
-            class="meter {level}"
-            onclick={(e) => {
-                e.stopPropagation()
-                open = !open
-            }}
-            title="Context: about {k(tokens)} tokens with the next request"
-            aria-label="Context: about {k(tokens)} tokens{budget > 0 ? ` of ${k(budget)}` : ''}"
-            aria-expanded={open}
-        >
-            <span class="bar" aria-hidden="true"><span class="fill" style="width: {Math.round(share * 100)}%"></span></span>
-            {label}
-        </button>
-        {#if open}
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-            <div class="pop" onclick={(e) => e.stopPropagation()}>
-                <p>
-                    <b>About {k(tokens)} tokens</b> go with the next request: the conversation so far, the agent's
-                    instructions and its tools.
-                </p>
-                <p class="muted">
-                    {#if budget > 0 && tokens >= budget}
-                        That's past {k(budget)}, so the next turn folds earlier turns into a summary first{where}.
-                    {:else if budget > 0}
-                        Past {k(budget)}, earlier turns fold into a summary on their own{where}.
-                    {:else}
-                        Folding is off (Settings): the conversation grows until the model's limit.
-                    {/if}
-                    {#if window !== null}The model's window holds {k(window)}.{/if}
-                    {#if folds}Folded {folds === 1 ? 'once' : `${folds} times`} so far.{/if}
-                </p>
-                {#if local}
-                    <button class="fold" onclick={foldNow} disabled={local.busy || !local.foldable || local.interrupted}>Fold now</button>
-                    <p class="muted small">
-                        {#if local.busy}
-                            Once the turn running ends.
-                        {:else if !local.foldable}
-                            Nothing new to fold since the last fold.
-                        {:else}
-                            The agent's model summarizes everything so far, and the next request starts from the summary. It
-                            keeps the gist, not every detail.
-                        {/if}
-                    </p>
-                {/if}
-            </div>
-        {/if}
-    </span>
+    <Flyout label="Context" bind:open>
+        {#snippet button(props)}
+            <button {...props} class="gauge {level}" aria-label="Context: {size}" title="Context: {size}">{@render ring(share * 100)}</button>
+        {/snippet}
+        <div class="about">
+            <b>{size}</b>
+            {#if session.can.fold}
+                <button
+                    class="fold"
+                    onclick={foldNow}
+                    disabled={session.busy || !session.foldable}
+                    title={session.busy ? 'Once the turn ends' : session.foldable ? 'Summarize the conversation so far for the model' : 'Nothing new to fold'}
+                >Fold now</button>
+            {/if}
+        </div>
+        <p>
+            {#if budget === 0}
+                Automatic folding is off.
+            {:else if tokens >= budget}
+                Earlier turns fold into a summary next turn.
+            {:else}
+                When full, earlier turns fold into a summary.
+            {/if}
+        </p>
+    </Flyout>
 {/if}
 
 <style>
-    .wrap {
-        position: relative;
-    }
-    .meter {
-        display: inline-flex;
+    .gauge {
+        display: flex;
         align-items: center;
-        gap: 0.4rem;
+        justify-content: center;
+        width: 1.9rem;
+        height: 1.9rem;
+        flex-shrink: 0;
+        padding: 0;
         background: none;
         border: none;
-        border-radius: 6px;
+        border-radius: 50%;
         color: var(--text-muted);
-        font: inherit;
-        font-size: 0.75rem;
-        font-variant-numeric: tabular-nums;
-        padding: 0.2rem 0.4rem;
         cursor: pointer;
     }
-    .meter:hover {
+    .gauge:hover {
         background: var(--surface-hover);
-        color: var(--text);
     }
-    .meter.folding {
-        cursor: default;
-    }
-    /* the empty track shows against the composer's own blue (which
-       --border shares), so the bar reads as a meter when nearly empty */
-    .bar {
-        width: 2.6rem;
-        height: 5px;
-        border-radius: 3px;
-        background: rgba(255, 255, 255, 0.16);
-        overflow: hidden;
-    }
-    .fill {
-        display: block;
-        height: 100%;
-        background: var(--text-muted);
-    }
-    .mid .fill {
-        background: var(--caution);
-    }
-    .high .fill {
-        background: var(--error);
+    .mid {
+        color: var(--caution);
     }
     .high {
         color: var(--error);
     }
-    .pop {
-        position: absolute;
-        right: 0;
-        bottom: calc(100% + 0.4rem);
-        z-index: 20;
-        width: min(19rem, 80vw);
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        padding: 0.7rem 0.8rem;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-        font-size: 0.82rem;
-        line-height: 1.45;
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
+    /* shows against the composer's own blue (which --border shares), so
+       it reads as a gauge when nearly empty */
+    .track {
+        stroke: rgba(255, 255, 255, 0.16);
+    }
+    .fill {
+        stroke: currentColor;
+    }
+    .folding {
+        background: none;
         cursor: default;
     }
-    .pop p {
+    .folding svg {
+        animation: spin 1.2s linear infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .folding svg {
+            animation: none;
+        }
+    }
+    .about {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        font-variant-numeric: tabular-nums;
+    }
+    p {
         margin: 0;
-    }
-    .muted {
         color: var(--text-muted);
-    }
-    .small {
-        font-size: 0.75rem;
+        font-size: 0.78rem;
     }
     .fold {
-        align-self: flex-start;
         background: var(--accent);
         color: white;
         border: none;
         border-radius: 6px;
-        padding: 0.35rem 0.8rem;
+        padding: 0.3rem 0.7rem;
         font: inherit;
         font-weight: 600;
         cursor: pointer;

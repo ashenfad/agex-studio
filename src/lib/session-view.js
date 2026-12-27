@@ -14,6 +14,7 @@
  * @property {boolean} attach      add files to it
  * @property {boolean} queue       send a note to the turn running
  * @property {boolean} deleteFiles
+ * @property {boolean} fold        fold the conversation into a summary now
  */
 
 /** A Hub's own browser beside the chat. `asked` counts the times it was
@@ -21,7 +22,7 @@
  *  @typedef {{ asked: number, view: import("svelte").Snippet }} BrowserPane */
 
 /** A session this page runs. @type {Readonly<Abilities>} */
-export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true, deleteFiles: true });
+export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true, deleteFiles: true, fold: true });
 
 /** @typedef {import("@agex-ts/world").ScheduleStatusSnapshot} Snapshot */
 /** @typedef {Snapshot["schedules"] extends ReadonlyMap<string, infer Row> ? Row : never} LocalRow */
@@ -61,9 +62,10 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  * What only a Hub's session has: `view` follows its turns, `replica` says
  * its record is a copy to render passively, `configured` whether its
  * model can be used, `interruption` what a turn cut short means there,
- * `refuses` why files can't be added to it, or empty, `foldBudget` and `folded` what its context meter reads against,
+ * `refuses` why files can't be added to it, or empty, `foldBudget` what its context meter reads against,
  * `app` what its app's preview runs on, `offline` why the Hub can't be asked for anything, or empty,
  * `doing` what each delegate at work is doing, `openDelegate` shows one, `titleOf` gives another session's title, and `back` leaves a delegate's.
+ * `context`, `foldNow` and `foldable` its meter, and `folds` those the chat marks, both have, but not a delegate's.
  * The rest of what goes on beside a turn (delegates, background calls, messages waiting) both have.
  *
  * @typedef {Pick<import("./session.svelte.js").ChatSession,
@@ -87,7 +89,9 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  *   offline?: string,
  *   context?: number | null,
  *   foldBudget?: number,
- *   folded?: number,
+ *   folds?: readonly import("@agex-ts/world").Fold[],
+ *   foldable?: boolean,
+ *   foldNow?(): Promise<void>,
  *   refuses?(files: readonly { name: string, size: number }[]): string,
  *   app?(): import("./app-host.js").AppHost,
  *   controlSchedule(spec: ScheduleSpec, action: "pause" | "resume" | "run"): Promise<{ error?: string } | null | undefined>,

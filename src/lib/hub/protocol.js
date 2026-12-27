@@ -25,6 +25,7 @@ export const capabilities = {
     catalog: { needs: "models" },
     manage: { needs: "sessions" },
     context: { needs: "sessions" },
+    fold: { needs: "context" },
     activity: { needs: "turns" },
     calls: { needs: "turns" },
     voices: { needs: "calls" },
@@ -145,6 +146,8 @@ export const operations = /** @type {const} @satisfies {Record<string, Operation
     resume: { capability: "recovery", service: "hub", about: "open", takes: [id("interrupted run ID")], changes: true, tracked: true },
     abandon: { capability: "recovery", service: "hub", about: "open", takes: [id("interrupted run ID")], changes: true, tracked: true },
     context: { capability: "context", service: "hub", about: "open", takes: [] },
+    foldNow: { capability: "fold", service: "hub", about: "open", takes: [], changes: true },
+    stopFold: { capability: "fold", service: "hub", about: "open", takes: [], changes: true },
 
     files: { capability: "files", service: "workspace", about: "open", takes: [] },
     readFile: { capability: "files", service: "workspace", about: "open", takes: [text] },
