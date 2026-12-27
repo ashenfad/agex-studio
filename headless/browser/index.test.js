@@ -147,6 +147,8 @@ describe.runIf(process.env.CHROME)("real pages", () => {
     const reached = [];
     let site, canary, hub, port, options;
     let sites = ["example.org"];
+    /** Held until a page is to leave. */
+    const leave = Promise.withResolvers();
     const pages = {
         "example.org/": () => `<title>Scores</title><link rel="stylesheet" href="https://cdn.test/site.css"><div id="app">Loading</div><script src="https://cdn.test/site.js"></script>`,
         "example.org/probe": () => `<title>Probe</title><div id="out"></div><script>
@@ -157,7 +159,8 @@ describe.runIf(process.env.CHROME)("real pages", () => {
             Promise.all(tries).then((all) => { out.textContent = "tried " + all.join(" "); });</script>`,
         "example.org/away": () => ({ location: "https://other.test/secret" }),
         "example.org/hops": () => ({ location: "https://example.org/away" }),
-        "example.org/leaves": () => `<title>Leaves</title>Still here<script>setTimeout(() => { location = "https://other.test/scripted"; }, 50);</script>`,
+        "example.org/leaves": () => `<title>Leaves</title>Still here<script>fetch("/leave").then(() => { location = "https://other.test/scripted"; });</script>`,
+        "example.org/leave": () => leave.promise,
         "example.org/popup": () => `<title>Popup</title>Opener<script>open("https://other.test/popup"); open("/popped");</script>`,
         "example.org/member": () => `<title>Member</title><p id="out"></p><script>
             const met = document.cookie.includes("member=1") ? "yes" : "no";
@@ -252,7 +255,12 @@ describe.runIf(process.env.CHROME)("real pages", () => {
             expect(result.isError).toBe(true);
             expect(result.text).toMatch(/went on to other\.test, .*request_sites/);
         }
-        const left = await visit(browser, "/leaves", { read: true });
+        // One that leaves once it's open.
+        const there = await visit(browser, "/leaves");
+        expect(there.isError, there.text).toBe(false);
+        leave.resolve("Now");
+        await vi.waitFor(async () => expect((await browser.call({ actions: [{ tabs: true }] })).text).toContain("stopped a load of https://other.test/scripted"), { timeout: 10000, interval: 100 });
+        const left = await browser.call({ tab: idIn(there), actions: [{ read: true }] });
         expect(left.text).toContain("stopped this load: https://other.test/scripted");
         expect((await browser.call({ tab: idIn(left), actions: [{ goto: "https://other.test/" }] })).text).toContain("no grant for other.test");
         await visit(browser, "/popup", { read: true });
