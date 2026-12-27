@@ -104,7 +104,12 @@ export class HubApp {
         return () => void this.#db.close().catch((error) => console.warn("closing the app's data failed:", error));
     }
 
-    watch() { void this.#head; }
+    /** A turn begun since holds back what the last one changed too: the
+     *  copy here has its files as it writes them. */
+    watch() {
+        void this.#head;
+        return this.#session.busy && this.#read !== "";
+    }
 
     async read() {
         const library = this.#library();

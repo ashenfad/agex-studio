@@ -34,6 +34,7 @@ export class LocalApp {
     watch() {
         void this.#session.appStamp;
         void this.#session.variables;
+        return false;
     }
 
     async read() {

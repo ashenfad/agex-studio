@@ -16,10 +16,12 @@ const look = use("test_app", { live: true, actions: [
     { read: "#name", prop: "value" }, { eval: "innerWidth + 'x' + innerHeight", label: "size" }, { screenshot: true },
 ] });
 const done = step({ text: "Seen" });
+/** Held until the agent is to look. */
+const looks = Promise.withResolvers();
 const model = new ScriptedProvider([
     use("test_app", { live: true, actions: [{ read: "#name", prop: "value" }, { click: "button" }, { read: "h1" }, { eval: "innerWidth + 'x' + innerHeight", label: "size" }, { screenshot: true }] }), done,
     look, done, look, done,
-    use("file_write", { path: "app/index.html", content: app("After") }), look, done,
+    use("file_write", { path: "app/index.html", content: app("After") }), looks.promise, done,
     look, done,
 ]);
 async function seed(store) {
@@ -31,6 +33,20 @@ async function seed(store) {
 let origin = "";
 const site = await serveAppsSite(path => appsFile(path, origin));
 const browser = createManagedBrowser({ executablePath: chrome });
+
+/** In the page: while `holding`, what a finished turn has the preview do
+ *  in a moment waits for `letGo`. */
+function heldReloads() {
+    const { setTimeout: later, clearTimeout: clear } = window;
+    const due = new Map();
+    window.setTimeout = (fn, ms, ...rest) => {
+        const id = later(window.holding && ms === 300 ? () => {} : fn, ms, ...rest);
+        if (window.holding && ms === 300) due.set(id, fn);
+        return id;
+    };
+    window.clearTimeout = (id) => { due.delete(id); clear(id); };
+    window.letGo = () => { window.holding = false; for (const fn of due.values()) fn(); due.clear(); };
+}
 
 await withStudio({ model, seed, hub: { browser }, args: site.args }, async ({ runtime, newPage, open, origin: at }) => {
     origin = at;
@@ -52,6 +68,7 @@ await withStudio({ model, seed, hub: { browser }, args: site.args }, async ({ ru
     }
     async function device(viewport) {
         const page = await newPage({ viewport, allow: "https://apps.agex.studio" });
+        await page.addInitScript(heldReloads);
         await open(page);
         await download(page, "home");
         const frame = page.frameLocator('iframe[title="App preview"]');
@@ -91,6 +108,7 @@ await withStudio({ model, seed, hub: { browser }, args: site.args }, async ({ ru
     assert.ok(await iframe.isHidden());
 
     // On a phone, from the chat, where only one of them shows.
+    await desk.page.evaluate(() => { window.holding = true; });
     const phone = await device({ width: 390, height: 844 });
     await phone.page.getByLabel("Message", { exact: true }).waitFor();
     await phone.page.getByRole("button", { name: "Show the app, files and schedules" }).click();
@@ -105,8 +123,16 @@ await withStudio({ model, seed, hub: { browser }, args: site.args }, async ({ ru
     await shot(phone.page, "live-phone");
     await phone.page.context().close();
 
-    // What the turn itself changed isn't there yet, and the agent is told.
+    // What the turn itself changed isn't there yet, and the agent is told:
+    // not even when it's in the copy here (coming back to the page syncs),
+    // and the preview was still to go on with the turn before.
     await desk.ask();
+    await desk.page.getByText("Wrote").waitFor();
+    await desk.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await desk.page.waitForTimeout(1000);
+    await desk.page.evaluate(() => window.letGo());
+    await desk.page.waitForTimeout(500);
+    looks.resolve(look);
     const [, stale] = await results(4);
     assert.match(stale.content, /read #name → Ada/);
     assert.match(stale.content, /doesn't have your latest changes/);
