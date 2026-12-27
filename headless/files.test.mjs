@@ -56,6 +56,14 @@ it("changes files between turns, never beside one", async () => {
     expect(await f.files()).toContain("uploads/b.csv");
 });
 
+it("names a session for its first message's first line, cut short with an ellipsis", async () => {
+    const f = await open([step("Done"), step("Done")]);
+    await (await f.send("[attached: [\"/workspace/uploads/a.csv\"]]\n")).ended;
+    expect((await f.studio.hub.listSessions())[0].title).toBeFalsy();
+    await (await f.send("Make a tracker for my seedling trays: what I sowed and how tall they are\nThanks")).ended;
+    expect((await f.studio.hub.listSessions())[0].title).toBe("Make a tracker for my seedling trays: what I sowed and ho…");
+});
+
 it("names the files of messages that waited before all their words", async () => {
     const f = await open([step("Done")]);
     await f.chat.session.inbox.put("First");

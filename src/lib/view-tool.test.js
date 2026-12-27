@@ -68,6 +68,7 @@ describe("the page's layout", () => {
 
     it("has the app's pane alone full screen, and on a narrow screen as the pane shown", () => {
         const layout = new Layout();
+        layout.panes = 1;
         layout.show("split");
         expect(layout.appAlone).toBe(false);
         layout.show("app");
@@ -79,6 +80,9 @@ describe("the page's layout", () => {
         expect(layout.appAlone).toBe(true);
         layout.show("app");
         expect(layout.appAlone).toBe(true);
+        // no session, no pane: the page keeps its header
+        layout.panes = 0;
+        expect(layout.appAlone).toBe(false);
     });
 });
 

@@ -93,6 +93,12 @@ h1, h2, h3, h4, h5, h6 {
     font-variation-settings: 'opsz' 36, 'SOFT' 60;
 }
 
+/* Browsers give these their own font (Arial, mostly), not the page's. */
+button, input, select, textarea {
+    font-family: inherit;
+    letter-spacing: inherit;
+}
+
 /* Default to system mono for any code outside the explicit
    .markdown styling. The var enforces consistency everywhere a
    code voice surfaces. */
