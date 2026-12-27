@@ -110,6 +110,8 @@ export async function withStudio({ model, worker = false, hub = {}, seed, serve,
     const resources = new AsyncDisposableStack();
     const pages = [];
     const errors = [];
+    /** What the pages warned of, told when the check fails. */
+    const warnings = [];
     try {
         const root = await mkdtemp(join(tmpdir(), "studio-check-"));
         resources.defer(() => rm(root, { recursive: true, force: true }));
@@ -147,7 +149,10 @@ export async function withStudio({ model, worker = false, hub = {}, seed, serve,
                 const page = await context.newPage();
                 page.setDefaultTimeout(15000);
                 page.on("pageerror", error => errors.push(error.message));
-                if (process.env.VERBOSE) page.on("console", line => console.log("·", line.text()));
+                page.on("console", line => {
+                    if (process.env.VERBOSE) console.log("·", line.text());
+                    else if (line.type() === "warning") warnings.push(line.text());
+                });
                 pages.push(page);
                 return page;
             },
@@ -167,6 +172,7 @@ export async function withStudio({ model, worker = false, hub = {}, seed, serve,
             await shot(page, "failed-" + pages.indexOf(page)).catch(() => {});
         }
         if (errors.length) console.error("page errors", errors);
+        if (warnings.length) console.error("page warnings", warnings.slice(-20));
         throw error;
     } finally {
         await resources.disposeAsync();
