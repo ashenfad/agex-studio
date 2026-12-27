@@ -15,9 +15,11 @@ real history.
 
 ## New sessions and names
 
-**+ New session** starts an empty one. Its first message names it at
-first; then the model names it from the conversation, after the first
-exchange and again every few turns, so the name follows the work. Name
+**+ New session** starts an empty one: the chat alone, until there's an
+app to show beside it (the panel button at the top right opens that side
+any time). Its first message names it at first; then the model names it
+from the conversation, once at the start and again every few turns, so
+the name follows the work. Name
 it yourself (double-click its name in the list, or in its **⋯**
 dialog) and that name stays.
 
@@ -192,9 +194,8 @@ before they synced, its row says so, with two choices:
 
 ### Sessions in the repo, and the trash
 
-- Expand **Cloud** to see sessions available to download.
-  **Download** appears when you hover over a session or tab to its
-  button. On touch screens, the button is always visible.
+- Expand **Cloud** to see the sessions that aren't on this device.
+  Click one to download and open it.
 - **Trash** lists sessions deleted everywhere: **Restore** brings one
   back; **Empty the trash…** deletes them for good, on every device.
 - A session moved to the trash on another device leaves this one

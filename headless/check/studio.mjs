@@ -53,11 +53,19 @@ export async function goTo(page, name) {
     await page.getByRole("dialog", { name: "Where sessions run" }).getByRole("button", { name }).click();
 }
 
+/** Shows what sits beside the chat, which starts alone in a session with
+ *  no app. @param {import("playwright").Page} page */
+export async function showSide(page) {
+    await page.getByLabel("Message", { exact: true }).waitFor();
+    // Whether it has one is known once its copy is read.
+    await page.waitForTimeout(300);
+    const show = page.getByRole("button", { name: "Show the app, files and schedules" });
+    if (await show.count()) await show.click();
+}
+
 /** @param {import("playwright").Page} page @param {string} title */
 export async function download(page, title) {
     await openHubList(page);
-    // A row's tools show, and take clicks, once the pointer is over it.
-    await page.locator("li", { hasText: title }).hover();
     await page.getByRole("button", { name: "Download " + title, exact: true }).click();
 }
 

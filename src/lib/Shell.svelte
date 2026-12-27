@@ -12,19 +12,21 @@
     /**
      * `mark` shows only when something needs the person: a click runs its
      * `act`, or shows the sessions. `actions` go before the settings.
+     * `home`: no session is open, so on a narrow screen the list is all
+     * there is.
      *
      * @type {{
      *   title: string,
      *   mark?: { glyph: string, title: string, act?: () => void } | null,
-     *   calling?: boolean,
      *   onSettings: () => void,
      *   settingsTitle: string,
      *   drawer?: boolean,
+     *   home?: boolean,
      *   list: import('svelte').Snippet<[onPicked: () => void]>,
      *   actions?: import('svelte').Snippet,
      *   children: import('svelte').Snippet,
      * }} */
-    let { title, mark = null, calling = false, onSettings, settingsTitle, drawer = $bindable(false), list, actions, children } = $props()
+    let { title, mark = null, onSettings, settingsTitle, drawer = $bindable(false), home = false, list, actions, children } = $props()
 
     /** A narrow screen: the session list a drawer, one pane at a time. */
     const narrowQuery = matchMedia('(max-width: 768px)')
@@ -35,6 +37,7 @@
     /** The session list beside the chat, on a wide screen (kept). */
     let railOpen = $state(readLocal('agex-rail') !== '0')
     const listOpen = $derived(narrow ? drawer : railOpen)
+    const listAlone = $derived(narrow && home)
 
     /** @param {boolean} open */
     function showSessions(open) {
@@ -73,10 +76,10 @@
     })
 </script>
 
-<div class="shell" class:fullscreen class:app-alone={layout.appAlone}>
-    <header class:calling>
+<div class="shell" class:fullscreen class:app-alone={layout.appAlone} class:list-alone={listAlone}>
+    <header>
         <button
-            class="icon"
+            class="icon sessions"
             class:on={listOpen}
             onclick={() => showSessions(!listOpen)}
             aria-label={listOpen ? 'Hide the sessions' : 'Show the sessions'}
@@ -89,7 +92,7 @@
         {#if mark}
             <button class="icon sync-mark" title={mark.title} aria-label={mark.title} onclick={() => (mark.act ? mark.act() : showSessions(true))}>{mark.glyph}</button>
         {/if}
-        <a class="icon" href="/docs/" target="_blank" rel="noreferrer" aria-label="Help: the docs" title="Help: how the studio works (opens the docs)">
+        <a class="icon help" href="/docs/" target="_blank" rel="noreferrer" aria-label="Help: the docs" title="Help: how the studio works (opens the docs)">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
         </a>
         {@render actions?.()}
@@ -98,7 +101,7 @@
         </button>
         <!-- at the edge its pane opens from, as the sessions' is at theirs -->
         <button
-            class="icon"
+            class="icon app"
             class:on={!narrow && showApp}
             disabled={layout.panes === 0}
             onclick={toggleApp}
@@ -109,10 +112,10 @@
         </button>
     </header>
     <div class="body">
-        {#if narrow && drawer}
+        {#if narrow && drawer && !listAlone}
             <button class="scrim" onclick={() => (drawer = false)} aria-label="Close the sessions"></button>
         {/if}
-        <aside class:rail={!narrow && railOpen} class:drawer={narrow && drawer}>
+        <aside class:rail={!narrow && railOpen} class:drawer={narrow && drawer && !listAlone}>
             {@render list(() => (drawer = false))}
         </aside>
         <main>
@@ -141,10 +144,11 @@
         font-size: 1.2rem;
         white-space: nowrap;
     }
-    /* a phone's header with the call's chip has no room for the studio's
-       name too: the session's title keeps what's left */
-    @media (max-width: 700px) {
-        header.calling .brand {
+    /* a phone's header has the session's name in place of the studio's,
+       and Settings have the help */
+    @media (max-width: 768px) {
+        .shell:not(.list-alone) .brand,
+        .icon.help {
             display: none;
         }
     }
@@ -199,6 +203,22 @@
     }
     aside.rail {
         display: block;
+    }
+    /* a phone with no session open: the list is the page */
+    .shell.list-alone aside {
+        display: block;
+        width: 100%;
+        border-right: none;
+        background: none;
+    }
+    .shell.list-alone main,
+    .shell.list-alone .title,
+    .shell.list-alone .icon.sessions,
+    .shell.list-alone .icon.app {
+        display: none;
+    }
+    .shell.list-alone .brand {
+        flex: 1;
     }
     aside.drawer {
         display: block;

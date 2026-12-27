@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { ScriptedProvider } from "agex-ts";
 import { createManagedBrowser } from "./browser/index.js";
 import { step, use } from "./check/scripted.mjs";
-import { chrome, download, shot, until, withStudio } from "./check/studio.mjs";
+import { chrome, download, shot, showSide, until, withStudio } from "./check/studio.mjs";
 
 const SECRET = "correct-horse-battery";
 const style = "<meta name='viewport' content='width=device-width'><style>body { margin: 0; font: 16px sans-serif; background: #eef } input, button, select, a { position: absolute; left: 20px; width: 220px; height: 36px } p { position: absolute; top: 300px; left: 20px }</style>";
@@ -69,6 +69,9 @@ try {
         });
         const d = on(desk);
 
+        // With no app yet the chat is alone, and the rest a click away.
+        assert.equal(await desk.getByRole("tab", { name: "Browser" }).count(), 0);
+        await showSide(desk);
         // Browse there.
         await desk.getByRole("tab", { name: "Browser" }).click();
         await desk.getByRole("heading", { name: "The Hub’s browser" }).waitFor();
@@ -150,6 +153,7 @@ try {
         const strip = desk.locator(".browser .tabs .tab");
         await d.button("+ New session").click();
         await desk.getByText("What shall we make?").waitFor();
+        await showSide(desk);
         await desk.getByRole("tab", { name: "Browser" }).click();
         await desk.getByRole("heading", { name: "The Hub’s browser" }).waitFor();
         assert.equal(await strip.count(), 0);

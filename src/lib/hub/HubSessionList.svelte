@@ -107,7 +107,7 @@
             disabled={!hub.sync.remote}
             doing={(name) => hub.progress(name)}
             done={(name) => hub.sync.downloading[name]}
-            onDownload={download}
+            onOpen={download}
         >
             {#if !hub.sync.remote}<p class="hint">Reconnect to download these.</p>{/if}
         </CloudSessions>

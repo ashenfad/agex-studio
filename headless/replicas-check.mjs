@@ -9,7 +9,7 @@ import { chromium } from "playwright";
 import { preview } from "vite";
 import { ScriptedProvider } from "agex-ts";
 import { noWorker, step } from "./check/scripted.mjs";
-import { goTo } from "./check/studio.mjs";
+import { goTo, showSide } from "./check/studio.mjs";
 import { listenHub } from "./transport/server.mjs";
 import { openHubStore } from "./store.mjs";
 import { openRuntime } from "./runtime.mjs";
@@ -96,11 +96,10 @@ async function settled() {
     await page.getByRole("dialog", { name: "Settings" }).getByText("Connected", { exact: true }).waitFor();
     await page.keyboard.press("Escape");
 }
-// A row's tools show, and take clicks, once the pointer is over it.
 async function download(title) {
-    await page.locator("li", { hasText: title }).hover();
     await button("Download " + title).click();
 }
+// A row's tools show, and take clicks, once the pointer is over it.
 async function remove(title) {
     await page.locator("li", { hasText: title }).hover();
     await button("More for " + title).click();
@@ -109,7 +108,7 @@ async function remove(title) {
     await button("Remove from this device").click();
 }
 async function file(word) {
-    if (narrow()) await button("Show the app, files and schedules").click();
+    await showSide(page);
     await page.getByRole("tab", { name: /^Files/ }).click();
     await button("greeting.txt").click();
     const dialog = page.getByRole("dialog", { name: "greeting.txt" });

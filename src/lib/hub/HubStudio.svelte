@@ -106,11 +106,6 @@
         places.restart()
     }
 
-    // a phone with no session open has only the list to show
-    $effect(() => {
-        if (shown && ready && layout.narrow && sync.roster && !session) drawer = true
-    })
-
     onMount(() => {
         let stop = () => {}
         let closed = false
@@ -156,7 +151,7 @@
 {#if !shown}
     <!-- this browser's sessions are -->
 {:else if ready && sync.roster}
-    <Shell title={session?.title ?? hub.name} {mark} calling={call.inHeader} onSettings={() => (places.settings = 'hub')} settingsTitle="Settings: the Hub, notifications and this browser" bind:drawer>
+    <Shell title={session?.title ?? hub.name} {mark} onSettings={() => (places.settings = 'hub')} settingsTitle="Settings: the Hub, notifications and this browser" bind:drawer home={!session && !problem && !call.expanded}>
         {#snippet list(onPicked)}<HubSessionList {hub} {call} {onPicked} />{/snippet}
         {#snippet actions()}{#if call.inHeader}<CallChip view={call.holder} />{/if}{/snippet}
         {#if call.expanded}<PersonaPane view={call} />{/if}

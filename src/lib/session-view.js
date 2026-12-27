@@ -60,7 +60,7 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
 
 /**
  * What only a Hub's session has: `view` follows its turns, `replica` says
- * its record is a copy to render passively, `configured` whether its
+ * its record is a copy to render passively, `loaded` whether that has been read, `configured` whether its
  * model can be used, `interruption` what a turn cut short means there,
  * `refuses` why files can't be added to it, or empty, `foldBudget` what its context meter reads against,
  * `app` what its app's preview runs on, `offline` why the Hub can't be asked for anything, or empty,
@@ -84,6 +84,7 @@ export const EVERYTHING = Object.freeze({ undo: true, attach: true, queue: true,
  *   undo(runId: string): Promise<unknown>,
  *   view?(): ChatView,
  *   replica?: boolean,
+ *   loaded?: boolean,
  *   configured?: boolean,
  *   interruption?: string,
  *   offline?: string,
