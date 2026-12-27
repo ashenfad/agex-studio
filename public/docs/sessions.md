@@ -41,6 +41,10 @@ The dot goes once you look at that session. The studio's tab icon shows
 a dot too, of the most pressing color, so you can see from another tab
 when something is running, done, or needs you.
 
+The chat opens at a **New** line, before what came since you last looked
+at it on this device. The arrow over the message box goes to the end; its
+ring turns while the agent works.
+
 To hear about it without looking, turn on **Notify me when a turn ends
 while I'm away** in Settings (your browser asks for permission). A turn
 that ends while you're elsewhere then shows a desktop notification: the

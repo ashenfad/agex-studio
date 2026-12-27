@@ -162,6 +162,10 @@ look again, a "New" line goes before it, inside a turn if they left
 partway, and the chat opens there if it's more than fits. It goes when
 they send a message.
 
+A long chat opens with its newest turns drawn, back to that line if it's
+further, and draws the rest over them while the page is idle, or as the
+person scrolls to them. They stay drawn, so the browser's Find has them.
+
 The live turn opens as the stored one will. A woken turn's opening is
 the answers' delivery, which the inbox reports as it happens
 (`onDelivered`); a delegate's runner tells the view open on it each
