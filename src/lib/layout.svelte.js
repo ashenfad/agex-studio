@@ -26,6 +26,9 @@ export class Layout {
     chatOver = $state(false);
     /** How many cards in the chat wait on the person's answer. */
     asks = $state(0);
+    /** How many sessions' panes are on the page: none on a welcome page or
+     *  a delegate's chat, which have no app's pane to show. */
+    panes = $state(0);
     /** How many of the agent's calls act on the app's preview now. One out
      *  of sight is laid out as it would show while they do: without a size
      *  it has nothing to click or picture. */
@@ -64,7 +67,7 @@ export class Layout {
      *  is then with the button over the app, or in the pane's bar, which
      *  has the way back to the chat. */
     get appAlone() {
-        return this.fullscreen || (this.narrow && this.mobileView === "app");
+        return this.panes > 0 && (this.fullscreen || (this.narrow && this.mobileView === "app"));
     }
 
     /**

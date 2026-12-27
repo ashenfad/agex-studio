@@ -4,7 +4,7 @@
      * person drags it, as the page's layout has them. Full screen is the
      * app's alone, with a button that opens the chat over it.
      */
-    import { onDestroy } from 'svelte'
+    import { onMount } from 'svelte'
     import Chat from './Chat.svelte'
     import ChatButton from './ChatButton.svelte'
     import { layout } from './layout.svelte.js'
@@ -22,7 +22,13 @@
     let tools = $state.raw()
     // The way out is on its chat, so full screen ends when it goes, as when
     // the session is deleted from another device.
-    onDestroy(() => (layout.fullscreen = false))
+    onMount(() => {
+        layout.panes += 1
+        return () => {
+            layout.panes -= 1
+            layout.fullscreen = false
+        }
+    })
 </script>
 
 {#snippet head()}

@@ -5,3 +5,10 @@
 export function titleOf({ name, title }) {
     return title || (/^s-[a-z0-9]+-[a-z0-9]+$/.test(name) ? "New session" : name);
 }
+
+/** A title from a session's first prompt: its first line, cut short.
+ *  @param {string} prompt */
+export function titleFrom(prompt) {
+    const line = prompt.trim().split("\n")[0] ?? "";
+    return line.length > 60 ? `${line.slice(0, 57)}…` : line || "Untitled";
+}

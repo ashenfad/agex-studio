@@ -27,6 +27,10 @@ await withStudio({ model, seed, args: site.args }, async ({ newPage, open, origi
     async function device(name, viewport, turn) {
         const page = await newPage({ viewport, allow: "https://apps.agex.studio" });
         await open(page);
+        // with no session there's no app to show, nor a header to lose
+        const drawer = page.locator("header button").last();
+        await page.getByRole("heading", { name: "Desk" }).waitFor({ state: "attached" });
+        assert.ok(await drawer.isDisabled());
         await download(page, "home");
         const narrow = viewport.width <= 768;
         const button = label => page.getByRole("button", { name: label });
@@ -107,6 +111,26 @@ await withStudio({ model, seed, args: site.args }, async ({ newPage, open, origi
         await button("Exit full screen").click();
         await button("Full screen").waitFor();
         await page.locator(narrow ? ".bar" : "header").waitFor();
+        // the studio's own font everywhere, buttons too
+        const fonts = await page.locator("button:visible, input:visible, textarea:visible").evaluateAll(all => [...new Set(all.map(e => getComputedStyle(e).fontFamily.split(",")[0]))]);
+        assert.deepEqual(fonts, ['"Public Sans"']);
+        // on a phone the app's pane is alone now: its session going brings the header back
+        if (narrow) {
+            assert.ok(await page.locator("header").isHidden());
+            const other = await newPage({ allow: "https://apps.agex.studio" });
+            await open(other);
+            await download(other, "home");
+            const press = name => other.getByRole("button", { name }).click();
+            await other.locator("nav li.current").hover();
+            await press("More for home");
+            await press("Delete…");
+            await other.getByText("All devices").click();
+            await press("Move to trash");
+            await other.getByText("Trash (1)").waitFor();
+            await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+            await page.locator("header").waitFor();
+            await page.getByText("“home” was deleted from another device.").waitFor();
+        }
         await page.context().close();
     }
     await device("desk", { width: 1280, height: 800 }, turns[0]);

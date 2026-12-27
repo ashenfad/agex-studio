@@ -35,7 +35,7 @@ import { Gate, SessionBusy, turnLock, withoutTurns } from "./gate.js";
 import { PLANE, metaOf, openStore } from "./store.js";
 import { agentTools, delegateTools } from "./agent-tools.js";
 import { generateTitle, personTurns, titleDue, transcriptText } from "./titles.js";
-import { titleOf } from "./hub/title.js";
+import { titleFrom, titleOf } from "./hub/title.js";
 import { errorText } from "./errors.js";
 import { VARIABLES_KEY, applyVariables, namesTaken, putLiveVariables, variablesOf } from "./variables.js";
 import { importFiles } from "./ws-paths.js";
@@ -1777,11 +1777,4 @@ export class ChatSession {
                 break;
         }
     }
-}
-
-/** A title from a session's first prompt: its first line, cut short.
- *  @param {string} prompt */
-function titleFrom(prompt) {
-    const line = prompt.trim().split("\n")[0] ?? "";
-    return line.length > 60 ? `${line.slice(0, 57)}…` : line || "Untitled";
 }

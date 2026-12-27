@@ -5,6 +5,7 @@ import { AGEX_GUIDE, Agent, RunStream, ScriptedProvider, Session, readRuns } fro
 import { DelegateAnswers } from "../src/lib/delegate-answers.js";
 import { DELEGATE_TOOL_CALLS, WAKES, delegationOptions } from "../src/lib/delegates.js";
 import { sessionSummary } from "../src/lib/hub/contract.js";
+import { titleFrom } from "../src/lib/hub/title.js";
 import { peerNotes, peerOptions, wakesFromPeer } from "../src/lib/peers.js";
 import { asOne, wordsOf } from "../src/lib/notes.js";
 import { appendPart } from "../src/lib/live-parts.js";
@@ -647,9 +648,10 @@ class Chat {
                     const plane = this.ws.plane(PLANE);
                     const now = Date.now();
                     const { meta } = turn;
+                    const words = wordsOf(prompt).trim();
                     plane.set("turns/" + event.runId, { before: this.ws.head, at: now });
                     plane.set("meta", { ...meta, updatedAt: now, createdAt: meta.createdAt || now,
-                        title: meta.title || wordsOf(prompt).trim().slice(0, 80) });
+                        title: meta.title || (words && titleFrom(words)) });
                 }
                 turn.live.events.push(event);
                 const { opening } = turn;

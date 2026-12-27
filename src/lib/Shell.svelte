@@ -100,6 +100,7 @@
         <button
             class="icon"
             class:on={!narrow && showApp}
+            disabled={layout.panes === 0}
             onclick={toggleApp}
             aria-label={!narrow && showApp ? 'Hide the app, files and schedules' : 'Show the app, files and schedules'}
             title={!narrow && showApp ? 'Hide the app, files and schedules' : 'Show the app, files and schedules'}
@@ -168,7 +169,11 @@
         font-size: 1.05rem;
         cursor: pointer;
     }
-    .icon:hover {
+    .icon:disabled {
+        opacity: 0.4;
+        cursor: default;
+    }
+    .icon:hover:not(:disabled) {
         color: var(--text);
         background: var(--surface-hover);
     }
