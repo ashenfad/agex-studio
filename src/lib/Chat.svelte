@@ -26,6 +26,7 @@
     import HandoffRequest from './HandoffRequest.svelte'
     import GoOnRequest from './GoOnRequest.svelte'
     import SharedTabCard from './SharedTabCard.svelte'
+    import ToEnd from './ToEnd.svelte'
     import { browserAsks } from './browser-asks.svelte.js'
     import { siteRequests } from './site-requests.svelte.js'
     import LiveTurn from './LiveTurn.svelte'
@@ -133,12 +134,19 @@
 
     /** Whether the view follows the newest content: while the person
      *  is at the bottom, and not once they scroll up to read. */
-    let following = true
+    let following = $state.raw(true)
 
     function onScroll() {
-        if (list == null) return
+        // out of sight it has no size, and keeps what it had
+        if (list == null || list.clientHeight === 0) return
         following = list.scrollHeight - list.scrollTop - list.clientHeight < 80
         noteReading()
+    }
+
+    /** Back to the end, to follow it: asked for, or a message sent. */
+    function toEnd() {
+        following = true
+        if (list != null) list.scrollTop = list.scrollHeight
     }
 
     /** What's at the top of the view, noted as the person scrolls and
@@ -351,6 +359,7 @@
             <div class="error">{#each linkedParts(session.error) as part, i (i)}{#if part.url}<a href={part.url} target="_blank" rel="noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}</div>
         {/if}
     </div>
+    <div class="over">{#if !following}<ToEnd working={turn.busy} onclick={toEnd} />{/if}</div>
     {#if session.redoHead !== null || session.notice || (!configured && turn.runs.length > 0)}
         <div class="pills">
             {#if !configured && turn.runs.length > 0}
@@ -376,7 +385,7 @@
         <span>A delegate: {turn.busy ? 'working' : 'its transcript'}, read-only</span>
     </div>
     {:else if spoke}
-    <div class="composer"><Composer bind:this={composer} {session} {spoke} {extras} /></div>
+    <div class="composer"><Composer bind:this={composer} {session} {spoke} {extras} onSent={toEnd} /></div>
     {/if}
 </div>
 
@@ -419,6 +428,10 @@
         flex-direction: column;
         gap: 0.85rem;
         padding: 1.4rem var(--gutter) 1rem;
+    }
+    /* no height of its own: what's in it lies over the messages' end */
+    .over {
+        position: relative;
     }
     .error {
         color: var(--error);
