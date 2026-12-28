@@ -18,8 +18,8 @@ importers:
         specifier: ^0.10.0
         version: 0.10.0
       '@agex-ts/world':
-        specifier: ^0.18.0
-        version: 0.18.0
+        specifier: ^0.19.0
+        version: 0.19.0
       '@ai-sdk/anthropic':
         specifier: 4.0.79
         version: 4.0.79(zod@4.6.5)
@@ -36,8 +36,8 @@ importers:
         specifier: 3.1.0
         version: 3.1.0(ai@7.0.138(zod@4.6.5))(zod@4.6.5)
       agex-ts:
-        specifier: ^0.23.0
-        version: 0.23.0
+        specifier: ^0.24.0
+        version: 0.24.0
       dompurify:
         specifier: ^3.4.12
         version: 3.4.17
@@ -108,8 +108,8 @@ packages:
     resolution: {integrity: sha512-5NvXdgqq1cvxzoqKIwoscIxB/qEUPd7BBod4O6RcO9GxteUh89rbU2ELCE28j973gCq5FituoA+oRdd6G5gLew==}
     engines: {node: '>=22'}
 
-  '@agex-ts/world@0.18.0':
-    resolution: {integrity: sha512-iP442JwrT2Mlgh1jBkWa4+f39HUOYLn0jydj0YtJ96NWUGERJ5zOCMFMChehV1GzVlGJyG5+SeLbNPoSVuR5UA==}
+  '@agex-ts/world@0.19.0':
+    resolution: {integrity: sha512-7H1XlUTMlrvalq/OReN9lY2NOHFsbkLedoXqt8xpfMn4866E9mbBrtsoL2N1mEwoGLUrRpdvkIs16+wC81Sf8g==}
     engines: {node: '>=22'}
 
   '@ai-sdk/anthropic@4.0.79':
@@ -722,8 +722,8 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
-  agex-ts@0.23.0:
-    resolution: {integrity: sha512-DrA78YxmPIYav672rOhAjmcQH4vXbCS1TF5HicHSuwZDmE/0GzwVH5AXQ2cv7Ao3+lszhSGF59WUdAd/XqCCkw==}
+  agex-ts@0.24.0:
+    resolution: {integrity: sha512-a3FOuosKTyMQQs+Id/HDQsVBZP5MtbuV6FUTs8HR8sCeTzstBOk9k60w09nyUruw7JiEmxjbgk38tE0fAg7nwQ==}
     engines: {node: '>=22'}
 
   ai@7.0.138:
@@ -1049,6 +1049,10 @@ packages:
   siginfo@2.0.0:
     resolution: {integrity: sha512-ybx0WO1/8bSBLEWXZvEd7gMW3Sn3JFlW3TvX1nREbDLRNQNaeNN8WK0meBwPdAaOI7TtRRRJn/Es1zhrrCHu7g==}
 
+  smol-toml@1.9.1:
+    resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
+    engines: {node: '>= 18'}
+
   source-map-js@1.2.2:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
     engines: {node: '>=0.10.0'}
@@ -1293,11 +1297,12 @@ snapshots:
       fflate: 0.8.3
       superjson: 2.2.6
 
-  '@agex-ts/world@0.18.0':
+  '@agex-ts/world@0.19.0':
     dependencies:
       '@agex-ts/kvgit': 0.5.3
       '@agex-ts/termish': 0.10.0
       '@standard-schema/spec': 1.1.0
+      smol-toml: 1.9.1
       ts-blank-space: 0.6.2
 
   '@ai-sdk/anthropic@4.0.79(zod@4.6.5)':
@@ -1744,10 +1749,10 @@ snapshots:
 
   acorn@8.19.0: {}
 
-  agex-ts@0.23.0:
+  agex-ts@0.24.0:
     dependencies:
       '@agex-ts/kvgit': 0.5.3
-      '@agex-ts/world': 0.18.0
+      '@agex-ts/world': 0.19.0
       '@ai-sdk/provider': 4.0.27
       '@standard-schema/spec': 1.1.0
 
@@ -2104,6 +2109,8 @@ snapshots:
   semver@7.8.5: {}
 
   siginfo@2.0.0: {}
+
+  smol-toml@1.9.1: {}
 
   source-map-js@1.2.2: {}
 
