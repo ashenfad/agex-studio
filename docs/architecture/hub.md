@@ -277,6 +277,11 @@ takes back what the turn asked of delegates and hands back the answers it
 read. The Spoke passes the head it shows, and the Hub refuses if the
 session has moved on. Redo is held in memory, so a restart loses it.
 
+Files in a folder named `tmp` are kept in memory while the Hub has the
+session open (`scratch` in `@agex-ts/world`), and no commit holds them, so
+neither undo, a fork nor a device's copy has them. They go when the Hub
+stops.
+
 A delegate is a forked session with a dotted name. It makes at most 60
 tool calls a turn, has tabs of its own and can't ask the owner anything.
 A device reads its transcript from the Hub and keeps no copy.
