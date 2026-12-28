@@ -23,6 +23,7 @@ import { hubPrimer, hubProfile, hubTools } from "./agent.mjs";
 import { browserOf } from "./browser/tabs.js";
 import { createPublicFetch } from "./browser/public-fetch.js";
 import { Delegates, codeTasks } from "./delegation.mjs";
+import { serviceOptions } from "./services.mjs";
 import { thumbnailFolded } from "./thumbnails.mjs";
 
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
@@ -883,7 +884,10 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
                 inbox, tools, media, sessions: delegates.helper,
                 // Once the owner writes, a long call runs on in the background,
                 // and its end, a note, wakes the session as an answer does.
-                toolOptions: { ...toolOptions, ...peerOptions(() => hub.listSessions(), async name => (await open(name)).wakeForPeer()), detach: true, wakes: true },
+                toolOptions: {
+                    ...toolOptions, ...peerOptions(() => hub.listSessions(), async name => (await open(name)).wakeForPeer()),
+                    ...serviceOptions({ store, sessions: names, code: profile.code, apps }), detach: true, wakes: true,
+                },
                 checkpoint: snapshot => chat.checkpoint(snapshot),
             };
             const agentFor = (/** @type {Model} */ model) => new Agent({ model, settings: { maxTokens: 16000 }, primer: primer({ voice: voice?.voice(name) ?? null }), compaction });

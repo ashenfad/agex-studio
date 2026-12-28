@@ -45,6 +45,7 @@ const checks = {
     shell: [["scripts/check-shell.mjs"]],
     manage: [test("headless/manage-check.mjs")],
     apps: [test("headless/apps/test.mjs")],
+    services: [test("headless/services-check.mjs")],
     schedule: [test("headless/schedule-check.mjs")],
     "schedule-recovery": [test("headless/schedule-recovery/check.mjs")],
     providers: [test("headless/providers/runtime-check.mjs")],
