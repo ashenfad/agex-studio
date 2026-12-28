@@ -416,6 +416,11 @@ On a Hub it can also ask another session's app (`headless/services.mjs`):
   committed code answers in a Chromium worker, with that session's `db` and
   nothing else of the Hub's. No agent wakes. `ws-sessions directory` lists the
   routes. Why a call failed goes to the Hub's log, not to the caller.
+- **`ws-env run --copy-live COMMAND`** tries one command on a throwaway copy of
+  the session and of its database. Services it calls answer on copies of theirs,
+  and it can call its own. Without `--copy-live` the databases start empty.
+  A run has `db`, `run-ts`, `esbuild` and `ws-service`, and none of the hosts
+  that spend, browse or send. Everything it changed is deleted when it ends.
 
 **Waking is limited.** Each start another session causes is one of the
 recipient's ten (`allowance.js`), the count its schedules use: one returns

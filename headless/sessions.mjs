@@ -886,7 +886,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
                 // and its end, a note, wakes the session as an answer does.
                 toolOptions: {
                     ...toolOptions, ...peerOptions(() => hub.listSessions(), async name => (await open(name)).wakeForPeer()),
-                    ...serviceOptions({ store, sessions: names, code: profile.code, apps }), detach: true, wakes: true,
+                    ...serviceOptions({ store, sessions: names, profile, apps }), detach: true, wakes: true,
                 },
                 checkpoint: snapshot => chat.checkpoint(snapshot),
             };
