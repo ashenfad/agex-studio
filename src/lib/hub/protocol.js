@@ -36,6 +36,7 @@ export const capabilities = {
     browser: { needs: "approvals" },
     publish: { needs: "sessions" },
     publishApp: { needs: "publish" },
+    sizes: { needs: "manage" },
 };
 export const CAPABILITIES = Object.freeze(Object.keys(capabilities));
 
@@ -163,6 +164,7 @@ export const operations = /** @type {const} @satisfies {Record<string, Operation
     trash: { capability: "manage", service: "manage", about: "hub", takes: [] },
     trashSession: { capability: "manage", service: "manage", about: "session", takes: [], changes: true },
     restoreSession: { capability: "manage", service: "manage", about: "session", takes: [], changes: true },
+    sessionSize: { capability: "sizes", service: "manage", about: "session", takes: [] },
     emptyTrash: { capability: "manage", service: "manage", about: "hub", takes: [sessionNames], changes: true },
 
     activity: { capability: "activity", service: "activity", about: "open", takes: [] },

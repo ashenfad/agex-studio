@@ -4,6 +4,7 @@
 import { SWEEP_EVERY, sweepStore } from "../src/lib/retention.js";
 import { DEFAULTS } from "../src/lib/settings.js";
 import { Sweeper } from "../src/lib/store-sweep.js";
+import { sessionSize } from "./sizes.mjs";
 
 /**
  * The port host's `Manage`, and `close`, which waits for what's under way.
@@ -63,6 +64,10 @@ export function manageSessions({ store, studio, trash, apps, previews, holds, ap
                 await discard();
             };
         }),
+        async sessionSize(name) {
+            await studio.known(name);
+            return sessionSize(store, name);
+        },
         redo: (name, head) => {
             const chat = studio.opened(name);
             if (!chat) throw new Error("Session unavailable");

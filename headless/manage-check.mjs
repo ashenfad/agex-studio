@@ -166,6 +166,8 @@ test("forks keep what they're asked to, with app data and a model of their own",
     await db.query("CREATE TABLE notes (body TEXT PRIMARY KEY NOT NULL)");
     await db.query("INSERT INTO notes VALUES ('shared past')");
 
+    const size = await client.sessionSize("home");
+    assert.ok(size.current > 0 && size.history > 0 && size.freed > 0, "a session's size");
     const names = {};
     for (const inherit of ["full", "compact", "fresh"]) names[inherit] = await client.forkSession("home", inherit);
     await assert.rejects(client.forkSession("home", "all"), /Unknown kind/);
@@ -234,7 +236,7 @@ test("the trash stops a session everywhere and gives it back whole", async t => 
     assert.equal((await other.send("home", "Hello?")).type, "error");
     for (const attempt of [
         () => other.openSession("home"), () => other.getRuns("home"), () => lister.trashSession("home"),
-        () => lister.renameSession("home", "x"), () => lister.forkSession("home", "full"),
+        () => lister.renameSession("home", "x"), () => lister.sessionSize("home"), () => lister.forkSession("home", "full"),
         () => hub.runtime.apps.serve(new MessageChannel().port1, grant),
         () => Array.fromAsync(lister.replicaChanges("home", "a".repeat(40))),
     ]) await assert.rejects(attempt());
