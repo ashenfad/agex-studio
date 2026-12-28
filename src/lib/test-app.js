@@ -15,7 +15,7 @@ import { appAgent } from "./app-tasks.svelte.js";
 import { actOnPreview } from "./live-app.js";
 import { HIDDEN_NOTE, watchHidden } from "./page-hidden.js";
 import { testApp } from "./test-app-run.js";
-import { NO_STAND_INS, testAppSpec } from "./test-app-spec.js";
+import { listOf, notLive, testAppSpec } from "./test-app-spec.js";
 import { liveVariables } from "./variables.js";
 
 /**
@@ -55,13 +55,12 @@ async function runTest(session, args, signal = null) {
     const ws = session.ws;
     if (ws === null) return { text: "the session isn't open", images: [], isError: true };
     if (args.live === true) {
-        if (Array.isArray(args.standIns) && args.standIns.length > 0) {
-            return { text: NO_STAND_INS, images: [], isError: true };
-        }
+        const refused = notLive(args);
+        if (refused !== null) return { text: refused, images: [], isError: true };
         if (session.delegate) {
             return { text: "live: true acts on the preview the person is looking at, which shows the session that asked you, not your app: test without live", images: [], isError: true };
         }
-        return actOnPreview(session.name, Array.isArray(args.actions) ? args.actions : [], signal);
+        return actOnPreview(session.name, listOf(args.actions), signal);
     }
     const app = await readApp(ws);
     /** Who the app is, for asking: in a hidden test, nobody is asked. */

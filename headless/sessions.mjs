@@ -837,6 +837,8 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
              *  @returns {import("./browser/test-app.mjs").Reach} */
             const reach = (ws, own) => ({
                 database: options => apps.testCopy(name, options),
+                data: () => apps.testVersion(name),
+                running: () => (own ? chats.get(name)?.busy : chats.get(name)?.delegates.busy) ?? false,
                 task: (call, options) => appAgent.task(name, call, { ...options, prompt: false }),
                 model: (call, options) => appAgent.model(name, call, { ...options, prompt: false }),
                 variables: () => variables,

@@ -11,6 +11,7 @@ import { errorText } from "./errors.js";
 import { GRID_MAX, tileGrid } from "./grid.js";
 import { compactImage } from "./image-compact.js";
 import { parseStandIns } from "./stand-ins.js";
+import { listOf } from "./test-app-spec.js";
 
 /** What the model reads of a value: JSON, cut at `max` characters. */
 const shown = (/** @type {unknown} */ value, max = 4000) => {
@@ -50,9 +51,10 @@ export async function resultOf(run, signal = null) {
  * @param {Record<string, unknown>} args the call's
  * @param {import("./app-files.js").AppFiles} app
  * @param {Pick<Parameters<typeof runTestApp>[0], "appStorageSeed" | "cacheHandler" | "taskHandler" | "modelHandler" | "grantFor" | "fetchHandler" | "dbHandler" | "signal">
- *   & { variables: () => Record<string, string> }} reach what the app is given
+ *   & { variables: () => Record<string, string>, actions?: () => Promise<any[]> }} reach what the app is given,
+ *   and the call's actions, where they come later than its setup
  */
-export async function testApp(args, app, { variables, ...reach }) {
+export async function testApp(args, app, { variables, actions, ...reach }) {
     const { standIns, errors } = parseStandIns(args.standIns);
     if (errors.length > 0) return failed(errors.join("\n"));
     if (!hasApp(app)) return failed("there is no app yet: write /workspace/app/index.html (or app/main.js) first");
@@ -60,7 +62,8 @@ export async function testApp(args, app, { variables, ...reach }) {
         ...reach,
         appFiles: app.files,
         appBinaries: app.binaries,
-        actions: Array.isArray(args.actions) ? args.actions : [],
+        setup: listOf(args.setup),
+        actions: actions ?? listOf(args.actions),
         // the page has its session's variables as window.env
         buildAppPage: (/** @type {Record<string, string>} */ files, /** @type {any} */ opts) => buildAppPage(files, { ...opts, variables: variables() }),
         reseedAppPage,

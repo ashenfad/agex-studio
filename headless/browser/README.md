@@ -6,7 +6,8 @@ Two browsers, for sites and for app tests. The agent's code runs in
 
 - **The Hub's own browser** (`own-browser.js`), where agents visit sites.
 - **`test_app`'s** (`index.js`), which keeps nothing from one call to the
-  next.
+  next. It may have the next call's page
+  [set up ahead](../../docs/architecture/app-preview.md#a-page-set-up-ahead).
 
 Each opens on first use. Install the pinned Playwright Chromium with
 `pnpm exec playwright install chromium`, or point `executablePath` at

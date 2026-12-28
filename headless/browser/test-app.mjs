@@ -8,7 +8,9 @@ import { build } from "vite";
 import { fileURLToPath } from "node:url";
 import { dataModule, ecosystemPackages } from "../../scripts/ecosystem.mjs";
 import { hasApp, readApp } from "../../src/lib/app-files.js";
-import { NO_STAND_INS, testAppSpec } from "../../src/lib/test-app-spec.js";
+import { listOf, notLive, testAppSpec } from "../../src/lib/test-app-spec.js";
+import { Ahead, Pages } from "./ahead.mjs";
+import { heldClock, pausePage } from "./pause.mjs";
 
 // The apps page takes an app only from a Studio it knows. Nothing here
 // reaches the real one: the page is served from this file.
@@ -22,13 +24,17 @@ const ACTIONS_MAX = 200;
 /**
  * What an app under test may reach: a copy of its database, its agent
  * calls and its session's variables. `live` acts on the preview the person
- * has open instead, in a turn they started (`attended`).
+ * has open instead, in a turn they started (`attended`). `data` says where the
+ * database stands, and `running` whether the agent is at work: only then is a
+ * page set up ahead for its next test.
  *
  * @typedef {{
  *   database(options: { empty: boolean }): Promise<import("../apps/databases.mjs").TestDatabase>,
  *   task(call: any, options: { signal: AbortSignal }): Promise<unknown>,
  *   model(call: any, options: { signal: AbortSignal, onEvent: (event: unknown) => void }): Promise<unknown>,
  *   variables(): Record<string, string> | Promise<Record<string, string>>,
+ *   data?(): Promise<unknown>,
+ *   running?(): boolean,
  *   live?(actions: unknown[], options: { signal?: AbortSignal }): Promise<import("@agex-ts/world").ToolOutput>,
  *   attended?(): boolean,
  * }} Reach
@@ -108,97 +114,223 @@ function watchWebGL() {
 const drawnBy = (renderer) => `WebGL was drawn by ${renderer}` + (/swiftshader|llvmpipe|software/i.test(renderer)
     ? ": in software, so how fast it ran says nothing of a device with a graphics chip" : "");
 
+/** Requests that only read. Any other may change something out there. */
+const READS = ["GET", "HEAD", "OPTIONS"];
+
+/** @returns {import("@agex-ts/world").ToolOutput} */
+const failed = (/** @type {string} */ text) => ({ text, images: [], isError: true });
+
 /**
- * @param {{ newContext: () => Promise<BrowserContext>, ws: Workspace, reach?: Partial<Reach>, serveApps?: (context: BrowserContext) => Promise<void> }} options
+ * One test on a page of its own: it loads the app, runs the setup, and waits
+ * there for the call's actions. One started `ahead` is paused meanwhile, and
+ * ends rather than reach the app's agent before a call has it.
+ *
+ * @typedef {ReturnType<typeof startTest>} Test
+ * @param {{ newContext: () => Promise<BrowserContext>, serveApps?: (context: BrowserContext) => Promise<void>, ws: Workspace, reach: Partial<Reach>, ahead?: boolean }} host
+ * @param {Record<string, unknown>} args the call's, but for its actions
+ * @param {import("./ahead.mjs").Given} given
+ */
+function startTest({ newContext, serveApps, ws, reach, ahead = false }, args, { app, variables }) {
+    const began = performance.now();
+    const ended = new AbortController();
+    /** @type {PromiseWithResolvers<unknown[]>} */
+    const actions = Promise.withResolvers();
+    /** Whether the page is set up, once that's known. @type {PromiseWithResolvers<boolean>} */
+    const settled = Promise.withResolvers();
+    /** @type {Map<number, AbortController>} */
+    const running = new Map();
+    /** @type {ReturnType<Reach["database"]> | undefined} */
+    let copy;
+    /** @type {Promise<BrowserContext> | undefined} */
+    let context;
+    /** What lets it go on. @type {Promise<(() => Promise<void>) | undefined> | undefined} */
+    let paused;
+    let renderer = "";
+    const test = {
+        settled: settled.promise,
+        /** How long the page took to be set up. @type {number | null} */
+        took: null,
+        /** What its setup did that shouldn't be done unasked. */
+        acted: "",
+        /** Whether it read the session's cache. */
+        cached: false,
+        /** Where the database stood when it was copied. @type {Promise<unknown> | undefined} */
+        data: undefined,
+        get closed() { return ended.signal.aborted; },
+        run, close,
+    };
+    const acts = () => {
+        if (test.took !== null) return;
+        test.acted = "asks the app's agent";
+        if (ahead) {
+            void close();
+            throw new Error("Not before the test is asked for");
+        }
+    };
+
+    /** By kind, each taking what the page sent, which it checks.
+     *  @type {Record<string, (args: any, options: { signal: AbortSignal, onEvent: (event: unknown) => void }) => unknown>} */
+    const answers = {
+        actions: () => {
+            test.took = performance.now() - began;
+            // The page waits on this answer alone.
+            if (ahead) paused = pages.then(pausePage).catch(() => undefined);
+            settled.resolve(true);
+            return actions.promise;
+        },
+        db: async ({ op, args: given }) => {
+            if (!["query", "transaction", "call"].includes(op)) throw new Error("Unknown database call");
+            if (!copy) {
+                const empty = args.fresh === true;
+                if (!empty) await (test.data ??= Promise.resolve(reach.data?.()));
+                copy ??= reach.database({ empty });
+            }
+            return (await copy)[/** @type {"query"} one of the three */ (op)](.../** @type {[any]} */ (given));
+        },
+        cache: (key) => {
+            test.cached = true;
+            return ws.cache.get(String(key));
+        },
+        task: (spec, options) => { acts(); return reach.task(spec, options); },
+        model: (spec, options) => { acts(); return reach.model(spec, options); },
+        fetch: () => Promise.reject(new Error(NO_HUB_KEYS)),
+    };
+
+    async function open() {
+        context = newContext();
+        const its = await context;
+        ended.signal.throwIfAborted();
+        await serve(its);
+        await serveApps?.(its);
+        const page = await its.newPage();
+        // Seen as it goes, so it's for the next time.
+        its.on("request", (request) => { if (!READS.includes(request.method()) && test.took === null) test.acted ||= `sends a ${request.method()} request`; });
+        page.on("websocket", () => { if (test.took === null) test.acted ||= "opens a WebSocket"; });
+        // Room for the largest preset, so all of it is in view.
+        await page.setViewportSize({ width: 1440, height: 1100 });
+        await page.exposeBinding("hubCall", async ({ frame }, /** @type {any} */ { id, kind, args: given } = {}) => {
+            // The app's own frame says this. It's only for the agent to read.
+            if (kind === "webgl") return void (renderer = String(given).slice(0, 200));
+            if (frame !== page.mainFrame() || frame.url() !== PAGE) return { error: { name: "Error", message: "Refused" } };
+            if (kind === "cancel") return void running.get(id)?.abort();
+            if (!Object.hasOwn(answers, kind)) return { error: { name: "Error", message: "Unknown call" } };
+            const cancel = new AbortController();
+            running.set(id, cancel);
+            try {
+                // In order: each is on its way before the next, and before the answer.
+                /** @type {Promise<unknown>} */
+                let told = Promise.resolve();
+                const onEvent = (/** @type {unknown} */ event) => {
+                    told = told.then(() => page.evaluate(([id, event]) => window.hubEvent(id, event), /** @type {[number, unknown]} */ ([id, event])));
+                    told.catch(() => {});
+                };
+                const value = await answers[kind](given, { signal: AbortSignal.any([ended.signal, cancel.signal]), onEvent });
+                await told;
+                return { value };
+            } catch (error) {
+                return { error: plain(error) };
+            } finally {
+                running.delete(id);
+            }
+        });
+        await its.addInitScript(watchWebGL);
+        if (ahead) await its.addInitScript(heldClock);
+        await page.goto(PAGE, { waitUntil: "load" });
+        return page;
+    }
+    const pages = open();
+    const result = pages.then((page) => page.evaluate((call) => window.testApp(call), { args, app, variables }));
+    // Ended before it asked for its actions, so it never will.
+    result.then(() => settled.resolve(false), () => settled.resolve(false));
+
+    /** The rest of the test, and what came of all of it. @param {unknown[]} steps @param {AbortSignal} [signal] */
+    async function run(steps, signal) {
+        const asked = performance.now();
+        ahead = false;
+        const timeout = AbortSignal.timeout(CALL_MS);
+        const stop = AbortSignal.any([timeout, ...(signal ? [signal] : [])]);
+        const halt = () => void close();
+        stop.addEventListener("abort", halt, { once: true });
+        if (stop.aborted) halt();
+        try {
+            await (await paused)?.();
+            actions.resolve(steps);
+            /** @type {import("@agex-ts/world").ToolOutput} */
+            const out = await result;
+            const lines = [out.text];
+            if (listOf(args.setup).length && test.took !== null) {
+                const before = Math.min(test.took, asked - began);
+                lines.push(`setup took ${seconds(test.took)}${before >= 100 ? `, ${seconds(before)} of it before this call` : ""}`);
+            }
+            if (renderer) lines.push(drawnBy(renderer));
+            return { ...out, text: lines.join("\n") };
+        } catch (error) {
+            signal?.throwIfAborted();
+            if (timeout.aborted) return failed(`the test took over ${CALL_MS / 60_000} minutes and was stopped`);
+            return failed(`the test couldn't run: ${String(error?.message ?? error).slice(0, 500)}`);
+        } finally {
+            stop.removeEventListener("abort", halt);
+            await close();
+        }
+    }
+
+    /** @type {Promise<void> | undefined} */
+    let closing;
+    function close() {
+        return closing ??= (async () => {
+            ended.abort(new Error("The test ended"));
+            await context?.then((its) => its.close()).catch(() => {});
+            await copy?.then((db) => db.close()).catch((error) => console.warn("Hub: deleting a test's database failed", error));
+        })();
+    }
+    // No setup runs for longer than a call may.
+    if (ahead) {
+        const late = setTimeout(() => { if (test.took === null) void close(); }, CALL_MS);
+        late.unref();
+        void settled.promise.then(() => clearTimeout(late));
+    }
+    return test;
+}
+
+const seconds = (/** @type {number} */ ms) => `${(ms / 1000).toFixed(1)}s`;
+
+/**
+ * @param {{ newContext: () => Promise<BrowserContext>, ws: Workspace, reach?: Partial<Reach>, serveApps?: (context: BrowserContext) => Promise<void>, pages?: Pages, lookMs?: number }} options
  * @returns {import("@agex-ts/world").Tool}
  */
-export function testAppTool({ newContext, ws, reach = {}, serveApps }) {
+export function testAppTool({ newContext, ws, reach = {}, serveApps, pages = new Pages(), lookMs }) {
+    const host = { newContext, serveApps, ws, reach };
+    // The head first: a change made while the rest is read is then seen later.
+    const read = async () => ({ head: ws.head, app: await readApp(ws), variables: await reach.variables?.() ?? {} });
+    const ahead = new Ahead({
+        start: (wanted, given) => startTest({ ...host, ahead: true }, wanted, given),
+        read, running: () => reach.running?.() ?? false, head: () => ws.head, data: async () => reach.data?.(),
+    }, pages, { lookMs });
     return {
         ...testAppSpec({ hub: true }),
         async call(args, { signal } = {}) {
             signal?.throwIfAborted();
-            const failed = (/** @type {string} */ text) => ({ text, images: [], isError: true });
-            if (!Array.isArray(args.actions) || args.actions.length > ACTIONS_MAX) return failed(`actions: a list of up to ${ACTIONS_MAX}`);
+            for (const name of ["actions", "setup"]) {
+                const steps = args[name];
+                if ((steps !== undefined || name === "actions") && (!Array.isArray(steps) || steps.length > ACTIONS_MAX)) return failed(`${name}: a list of up to ${ACTIONS_MAX}`);
+            }
+            const actions = listOf(args.actions);
             if (args.live) {
                 if (!reach.live) return failed("live acts on the preview of the session that asked you, not on your app: test without live");
                 if (!reach.attended?.()) return failed("live: the person didn't start this turn, and may be using the app: test without live");
-                if (Array.isArray(args.standIns) && args.standIns.length) return failed(NO_STAND_INS);
-                return reach.live(args.actions, { signal });
+                const refused = notLive(args);
+                return refused ? failed(refused) : reach.live(actions, { signal });
             }
-            const app = await readApp(ws);
-            if (!hasApp(app)) return failed("there is no app yet: write /workspace/app/index.html (or app/main.js) first");
-            const variables = await reach.variables?.() ?? {};
-
-            const ended = new AbortController();
-            const timeout = AbortSignal.timeout(CALL_MS);
-            const stop = AbortSignal.any([ended.signal, timeout, ...(signal ? [signal] : [])]);
-            /** @type {Map<number, AbortController>} */
-            const running = new Map();
-            /** @type {ReturnType<Reach["database"]> | undefined} */
-            let copy;
-            /** By kind, each taking what the page sent, which it checks.
-             *  @type {Record<string, (args: any, options: { signal: AbortSignal, onEvent: (event: unknown) => void }) => unknown>} */
-            const answers = {
-                db: async ({ op, args: given }) => {
-                    if (!["query", "transaction", "call"].includes(op)) throw new Error("Unknown database call");
-                    copy ??= reach.database({ empty: args.fresh === true });
-                    return (await copy)[/** @type {"query"} one of the three */ (op)](.../** @type {[any]} */ (given));
-                },
-                cache: (key) => ws.cache.get(String(key)),
-                task: (spec, options) => reach.task(spec, options),
-                model: (spec, options) => reach.model(spec, options),
-                fetch: () => Promise.reject(new Error(NO_HUB_KEYS)),
-            };
-            const context = await newContext();
-            let renderer = "";
-            const halt = () => void context.close().catch(() => {});
-            stop.addEventListener("abort", halt, { once: true });
-            try {
-                stop.throwIfAborted();
-                await serve(context);
-                await serveApps?.(context);
-                const page = await context.newPage();
-                // Room for the largest preset, so all of it is in view.
-                await page.setViewportSize({ width: 1440, height: 1100 });
-                await page.exposeBinding("hubCall", async ({ frame }, /** @type {any} */ { id, kind, args: given } = {}) => {
-                    // The app's own frame says this. It's only for the agent to read.
-                    if (kind === "webgl") return void (renderer = String(given).slice(0, 200));
-                    if (frame !== page.mainFrame() || frame.url() !== PAGE) return { error: { name: "Error", message: "Refused" } };
-                    if (kind === "cancel") return void running.get(id)?.abort();
-                    if (!Object.hasOwn(answers, kind)) return { error: { name: "Error", message: "Unknown call" } };
-                    const cancel = new AbortController();
-                    running.set(id, cancel);
-                    try {
-                        // In order: each is on its way before the next, and before the answer.
-                        /** @type {Promise<unknown>} */
-                        let told = Promise.resolve();
-                        const onEvent = (/** @type {unknown} */ event) => {
-                            told = told.then(() => page.evaluate(([id, event]) => window.hubEvent(id, event), /** @type {[number, unknown]} */ ([id, event])));
-                            told.catch(() => {});
-                        };
-                        const value = await answers[kind](given, { signal: AbortSignal.any([stop, cancel.signal]), onEvent });
-                        await told;
-                        return { value };
-                    } catch (error) {
-                        return { error: plain(error) };
-                    } finally {
-                        running.delete(id);
-                    }
-                });
-                await context.addInitScript(watchWebGL);
-                await page.goto(PAGE, { waitUntil: "load" });
-                const result = await page.evaluate((call) => window.testApp(call), { args, app, variables });
-                return renderer ? { ...result, text: `${result.text}\n${drawnBy(renderer)}` } : result;
-            } catch (error) {
-                signal?.throwIfAborted();
-                if (timeout.aborted) return failed(`the test took over ${CALL_MS / 60_000} minutes and was stopped`);
-                return failed(`the test couldn't run: ${String(error?.message ?? error).slice(0, 500)}`);
-            } finally {
-                stop.removeEventListener("abort", halt);
-                ended.abort(new Error("The test ended"));
-                await context.close().catch(() => {});
-                await copy?.then((db) => db.close()).catch((error) => console.warn("Hub: deleting a test's database failed", error));
-            }
+            const given = await read();
+            if (!hasApp(given.app)) return failed("there is no app yet: write /workspace/app/index.html (or app/main.js) first");
+            const { setup, viewport, fresh, standIns } = args;
+            const wanted = { setup, viewport, fresh, standIns };
+            const test = await ahead.take(wanted, given) ?? startTest(host, wanted, given);
+            const out = await test.run(actions, signal);
+            if (!listOf(setup).length || test.took === null) return out;
+            if (test.acted) return { ...out, text: `${out.text}\nThe next test's page isn't set up ahead, since getting there ${test.acted}` };
+            ahead.prepare(wanted, given);
+            return out;
         },
     };
 }

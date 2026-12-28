@@ -8,6 +8,7 @@ import { Browser } from "../../src/lib/browser-tabs.js";
 import { OwnBrowser } from "./own-browser.js";
 import { openProxy } from "./proxy.js";
 import { SessionTabs } from "./tabs.js";
+import { Pages } from "./ahead.mjs";
 import { testAppTool } from "./test-app.mjs";
 import { BrowserViews } from "./views.js";
 
@@ -47,18 +48,20 @@ function browsing(name, tabs, asks, views) {
 
 /** `directory` is the Hub's, where its browser's profile is kept, and
  * `window` whether that has a window for a person to sign in to sites in.
- * `dial`, `resolve`, `args`, `source`, `idle`, `away` and `serveApps` are for tests.
+ * `dial`, `resolve`, `args`, `source`, `idle`, `away`, `lookMs` and `serveApps` are for tests.
  * @param {{
  *   away?: number,
+ *   lookMs?: number,
  *   serveApps?: Parameters<typeof testAppTool>[0]["serveApps"],
  * } & ConstructorParameters<typeof OwnBrowser>[0] & ConstructorParameters<typeof SessionTabs>[3]} [options] */
-export function createManagedBrowser({ directory, window, executablePath, adRules, dial, args = [], source, serveApps, away, ...options } = {}) {
+export function createManagedBrowser({ directory, window, executablePath, adRules, dial, args = [], source, serveApps, away, lookMs, ...options } = {}) {
     const own = new OwnBrowser({ directory, window, executablePath, adRules, dial, args, source });
     /** Whose each agent's tabs are, by their key in the browser. @type {Map<string, string>} */
     const names = new Map();
     /** Each session's own tabs, a delegate's aside. @type {Map<string, SessionTabs>} */
     const sessions = new Map();
     const views = new BrowserViews(own, { sessions, nameOf: (key) => names.get(key), away });
+    const pages = new Pages();
     /** @type {Promise<import("playwright").Browser> | null | undefined} */
     let boot;
     /** @type {Awaited<ReturnType<typeof openProxy>> | undefined} */
@@ -113,7 +116,7 @@ export function createManagedBrowser({ directory, window, executablePath, adRule
             names.set(mine.key, name);
             if (asks) sessions.set(name, mine);
             tabs?.set(name, mine);
-            return [testAppTool({ newContext, ws, reach, serveApps }), browsing(name, mine, asks, views)];
+            return [testAppTool({ newContext, ws, reach, serveApps, pages, lookMs }), browsing(name, mine, asks, views)];
         },
         /** The owner's view of the browser, from a device.
          *  @param {MessagePort} port @param {string} device */

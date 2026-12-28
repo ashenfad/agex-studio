@@ -415,6 +415,11 @@ Its description is in `test-app-spec.js` and the test itself in
   nothing to picture. A delegate's `live` is refused: the preview shows the
   session that asked it.
 
+A call's `setup` is actions that only bring the app to where the test
+starts. They run before `actions`, on the same fresh page, and the result
+tells only what went wrong in them. In a browser tab that's all. A Hub
+also sets the next page up ahead ([below](#a-page-set-up-ahead)).
+
 Before the first action, the call waits for the app's first load
 (`settleFirstLoad`): the page's document `load` (its module scripts
 with their static imports, its images and styles), which the control
@@ -510,6 +515,35 @@ Results flow into the model's context, so they are capped: 50 KB for
 an `eval` value or a `read` (`iframe-bridge.js`), 50 KB per console
 message (`CONSOLE_INTERCEPTOR`), and 256 KB in all (`collectResults`
 drops the earliest entries, logs first, and says so).
+
+### A page set up ahead
+
+Agents test the same place in an app many times over, and getting there can
+take most of the call. So after a call with `setup`, the Hub starts the page
+the next call would (`headless/browser/ahead.mjs`): the app loads, the setup
+runs, and the page asks for its actions and waits. A call with the same
+setup, viewport, stand-ins and `fresh` takes it, even halfway through its
+setup.
+
+It changes how long a call takes, never what it means. The page is dropped,
+and the call starts its own, unless the app's files, the session's variables,
+its database and (if the setup read it) its cache are as they were. Each page
+serves one call.
+
+- **It follows the agent's work:** a second after the last change, the page
+  is set up again on what's there now. It goes when the turn ends, or after
+  5 minutes. There's one per session, and two on the Hub.
+- **It only reads:** a setup that called the app's agent, sent a request
+  other than a `GET`, or opened a WebSocket isn't run ahead, and the result
+  says so: a page waiting there could be a player in someone's game. One that would
+  call the agent only when run ahead is stopped before it does.
+- **It's held still** (`pause.mjs`): the page's script is stopped as a
+  debugger stops it, so nothing moves or is drawn, and the page isn't told.
+  `performance.now()` and animation frames then go on from where they
+  stopped. `Date`, workers and CSS animations don't.
+
+The result says how long the setup took, and how much of that came before
+the call.
 
 ## Play mode
 

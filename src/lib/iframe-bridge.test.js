@@ -95,6 +95,14 @@ describe("dispatchAction — how long an action waits", () => {
         expect(actionWaitMs({ waitFor: "#a", timeout: 10_000_000 })).toBe(60_000);
         expect(actionWaitMs({ waitFor: "#a", timeout: "soon" })).toBe(5000);
         expect(actionWaitMs({ read: "#a", timeout: 9000 })).toBe(0);
+        expect(actionWaitMs({ eval: "x" })).toBe(0);
+        expect(actionWaitMs({ eval: "x", timeout: 45_000 })).toBe(45_000);
+    });
+
+    it("gives up on an eval's Promise at its timeout, and says so", async () => {
+        const late = await dispatchAction(document, { eval: "new Promise(() => {})", timeout: 50, label: "slow" });
+        expect(late).toMatchObject({ type: "eval", value: null, error: expect.stringContaining("hadn't settled after 50ms (in: slow)") });
+        expect(await dispatchAction(document, { eval: "Promise.resolve(3)", timeout: 50 })).toMatchObject({ value: "3" });
     });
 });
 

@@ -542,6 +542,17 @@ throws is reported and the actions go on.
   (or `{waitUntil: "!document.querySelector('#buy').disabled"}`) before
   reading or clicking what it renders; a fixed `{wait: 200}` passes alone
   and fails in a long run.
+- **Put a long way in `setup`:** when the app takes a while to get to
+  what you're testing (a map to load, a level to reach), give those steps
+  as `setup`, the same each call, and only what you look at in `actions`:
+  `{"setup": [{"eval": "game.start('level-3')", "timeout": 60000}], "actions": [{"screenshot": true}]}`.
+  Every call still starts on a fresh page.
+<!--hub-->
+  The next call's page is set up ahead while you work, so it's often
+  ready at once. The result says how long the setup took.
+<!--/hub-->
+- **Await slow work:** `{eval: "load()", timeout: 60000}` waits for the
+  Promise. Don't start it with `void` and poll for a flag.
 - **The app's clock keeps running between actions:** a value driven by
   a timer moves while the test reads it. Assert with a tolerance
   (`Math.abs(heat() - 5) < 0.5`), or expose a hook to pause or step it
