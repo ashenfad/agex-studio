@@ -251,6 +251,10 @@ await agex.db.transaction([
 stored, with the same `query` and `transaction`. Use it to look at the
 data, debug, and seed or migrate it when the person asks; the app
 shows a change the next time it reads.
+<!--hub-->
+Other sessions can't read it, but the app can offer them some of it (the
+app-services skill).
+<!--/hub-->
 
 **Checkpoints** are points to bring the data back to. The database
 takes one itself before every schema change (from the app or from

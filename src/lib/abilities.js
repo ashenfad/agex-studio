@@ -5,8 +5,8 @@
  * Each puts together what its own machine offers, so an ability added to
  * one is easily missed on the other. `abilities.test.js` holds both to
  * this file: local Studio has all of `LOCAL`, and the Hub has all of it
- * but `HUB_LACKS`. To add an ability, add it to `LOCAL`, then give it to
- * the Hub or say here that it lacks it.
+ * but `HUB_LACKS`, and `HUB_ONLY` besides. To add an ability, add it to
+ * `LOCAL`, then give it to the Hub or say here that it lacks it.
  */
 
 /** Seconds of its own time a `run_ts` call has before it is stopped.
@@ -33,3 +33,7 @@ export const LOCAL = {
  * @type {readonly { kind: keyof typeof LOCAL, name: string, say?: string }[]}
  */
 export const HUB_LACKS = [];
+
+/** What the Hub's agent has and local Studio's doesn't.
+ *  @type {readonly { kind: keyof typeof LOCAL, name: string }[]} */
+export const HUB_ONLY = [{ kind: "skills", name: "app-services" }];
