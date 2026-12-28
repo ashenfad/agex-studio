@@ -42,6 +42,8 @@ const db = /** @type {any} */ (Object.fromEntries(["query", "transaction", "call
 
 page.testApp = (/** @type {any} */ { args, app, variables }) => testApp(args, app, {
     variables: () => variables,
+    // asked for once the page is set up, which can be before the call
+    actions: () => call("actions", null),
     cacheHandler: (key) => call("cache", key),
     taskHandler: (spec, { signal }) => call("task", spec, { signal }),
     modelHandler: async (spec, opts) => void await call("model", spec, opts),

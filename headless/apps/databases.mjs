@@ -201,6 +201,15 @@ export class HubDatabases {
         });
     }
 
+    /** Changes whenever a new test copy of `session`'s data would.
+     *  @param {string} session @returns {Promise<string>} */
+    testVersion(session) {
+        return this.#start(async () => {
+            const ref = await this.#registered(() => dbOf(this.#store, session));
+            return ref ? `${ref.id}:${(await (await this.#resolve(session)).client.info()).seq}` : "";
+        });
+    }
+
     // Only grant the database of the explicit session and its delegates.
     // Restore stays unavailable until there's an owner approval path.
     /** @param {string} session */

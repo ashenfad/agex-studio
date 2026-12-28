@@ -823,13 +823,21 @@ function unlessStopped(work, signal) {
     });
 }
 
+/** What a test says of its setup: what went wrong. The values its steps
+ *  read, and its pictures, are left out. @param {any} result */
+const _setupTold = (result) => !["read", "screenshot", "reload"].includes(result?.type) && !(result?.type === "eval" && !result.error);
+
 /**
  * Run a headless app test in a hidden iframe.
  *
  * Builds the iframe's page via the caller-provided `buildAppPage`, wires
- * the cache/task bridges, waits for the app's first load, runs
- * `actions`, collects console + action results, returns the lot.
- * Always tears the iframe down on resolve or reject.
+ * the cache/task bridges, waits for the app's first load, runs `setup`
+ * and then `actions`, collects console + action results, returns the
+ * lot. Always tears the iframe down on resolve or reject.
+ *
+ * `setup` is actions that only bring the app to where the test starts.
+ * `actions` can be a function, called once that's done: a Hub sets a page
+ * up before it's known what to do there.
  *
  * The page's storage is the test's own: seeded from `appStorageSeed`,
  * never written back. A `{ reload: true }` action rebuilds the page
@@ -852,7 +860,8 @@ function unlessStopped(work, signal) {
  * @param {{
  *   appFiles: Record<string, string>,
  *   appBinaries?: Record<string, Uint8Array>,
- *   actions?: Array<object>,
+ *   setup?: Array<object>,
+ *   actions?: Array<object> | (() => Promise<Array<object>>),
  *   appStorageSeed?: Record<string, string>,
  *   buildAppPage: (files: Record<string, string>, opts?: any) => Promise<import("./app-html.js").AppPage>,
  *   reseedAppPage?: ((page: import("./app-html.js").AppPage, storage: any) => import("./app-html.js").AppPage) | null,
@@ -872,6 +881,7 @@ export async function runTestApp(opts) {
     const {
         appFiles,
         appBinaries = {},
+        setup = [],
         actions = [],
         appStorageSeed = {},
         buildAppPage,
@@ -1017,11 +1027,19 @@ export async function runTestApp(opts) {
 
             // testApp owns a hidden iframe, so mid-run `{ viewport }` resizes
             // are safe — they let one boot capture several breakpoints.
-            const actionResults = await executeActions(frame, actions, {
-                allowViewport: true,
-                reload,
-                signal,
-            });
+            const how = { allowViewport: true, reload, signal };
+            let told;
+            try {
+                told = (await executeActions(frame, setup, how)).filter(_setupTold);
+            } catch (e) {
+                if (!_endsTheCall(e)) throw e;
+                throw Object.assign(new Error(`setup: ${e.message}`), { results: e.results.filter(_setupTold) });
+            }
+            const steps = typeof actions === "function" ? await actions() : actions;
+            const actionResults = [...told, ...await executeActions(frame, steps, how).catch((e) => {
+                if (_endsTheCall(e)) e.results = [...told, ...e.results];
+                throw e;
+            })];
 
             // Drain any handler promises spawned by actions but not yet
             // resolved (e.g. a long-running chunk generation kicked off

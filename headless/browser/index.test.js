@@ -138,6 +138,68 @@ describe.runIf(process.env.CHROME)("test_app", () => {
         setTimeout(() => stop.abort(new Error("stopped by the person")), 1500);
         await expect(stopped).rejects.toThrow("stopped by the person");
     }, 40000);
+
+    describe("with setup steps", () => {
+        /** Counts its frames, and moves by the time that passes. */
+        const app = () => ({ "index.html": `<p id="at">out</p><script>
+            window.loads = Number(localStorage.loads = Number(localStorage.loads || 0) + 1); window.frames_ = 0; window.leap = 0;
+            let last = performance.now();
+            const step = (t) => { frames_++; leap = Math.max(leap, t - last, performance.now() - last); last = t; requestAnimationFrame(step); };
+            requestAnimationFrame(step);
+            window.arrive = () => new Promise((done) => setTimeout(() => { at.textContent = "town"; done("there"); }, 1500));</script>` });
+        const setup = [{ eval: "arrive()", timeout: 20000, label: "way" }];
+        const look = [{ read: "#at" }, { eval: "at.textContent = 'left'", label: "leaves" }];
+        /** A session at work, and its tool. */
+        function session(files, more = {}) {
+            const ws = Object.assign(appOf(files), { head: 1 });
+            const mine = createManagedBrowser({ executablePath: process.env.CHROME, serveApps, lookMs: 100 });
+            const tool = mine.tools({ ws, reach: { ...reach, running: () => true, ...more } })[0];
+            /** How much of the setup was done before the call. */
+            const early = ({ text }) => Number(/ ([\d.]+)s of it before this call/.exec(text)?.[1] ?? 0);
+            return { early, close: () => mine.close(), test: (args) => tool.call({ setup, actions: look, ...args }) };
+        }
+        const nap = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+        it("runs them first, tells only what went wrong, and sets the next page up ahead, fresh and held still", async () => {
+            const one = session(app());
+            try {
+                const first = await one.test();
+                expect(first.isError, first.text).toBe(false);
+                expect(first.text).toMatch(/^read #at → town/m);
+                expect(first.text).not.toContain("[way]");
+                expect(one.early(first)).toBe(0);
+                await nap(7000);
+                const second = await one.test({ actions: [{ eval: "[loads, leap < 2000].join()", label: "state" }, ...look] });
+                expect(second.text).toContain('[state] → "1,true"');
+                expect(second.text).toMatch(/^read #at → town/m);
+                expect(one.early(second)).toBeGreaterThan(1.5);
+                // still going once it's let go
+                await nap(3000);
+                expect((await one.test({ actions: [{ eval: "window.was = frames_", label: "was" }, { waitUntil: "frames_ > was + 10" }, { click: "#at" }] })).isError).toBe(false);
+            } finally { await one.close(); }
+        }, 60000);
+
+        it("doesn't ask the app's agent unasked, and says when setup fails", async () => {
+            const task = vi.fn(async () => ({ said: "hi" }));
+            const one = session(app(), { task });
+            const asks = [{ eval: "agex.task({ name: 'echo', description: 'Echo', inputs: { word: 'string' }, output: { said: 'string' } })({ word: 'hi' })" }];
+            try {
+                const asked = await one.test({ setup: asks });
+                expect(asked.isError).toBe(false);
+                expect(asked.text).toMatch(/isn't set up ahead, since getting there asks the app's agent$/);
+                await nap(3000);
+                expect(task).toHaveBeenCalledTimes(1);
+                expect(one.early(await one.test({ setup: asks }))).toBe(0);
+                expect((await one.test({ setup: [{ eval: "fetch('https://example.org/', { method: 'POST' }).catch(() => 0)" }] })).text).toMatch(/since getting there sends a POST request$/);
+                expect((await one.test({ setup: [{ eval: "void new WebSocket('wss://example.org/')" }, { wait: 300 }] })).text).toMatch(/since getting there opens a WebSocket$/);
+                const failed = await one.test({ setup: [{ eval: "1 + 1" }, { eval: "nope()" }, { waitFor: "#never", timeout: 100 }] });
+                expect(failed.isError).toBe(true);
+                expect(failed.text).toMatch(/nope\(\)[\s\S]*setup: ActionError: waitFor "#never"/);
+                expect(failed.text).not.toContain("1 + 1");
+                expect((await one.test({ setup: "arrive" })).text).toMatch(/^setup: a list/);
+            } finally { await one.close(); }
+        }, 60000);
+    });
 });
 
 describe.runIf(process.env.CHROME)("real pages", () => {

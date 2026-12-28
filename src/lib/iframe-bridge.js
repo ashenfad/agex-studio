@@ -231,8 +231,9 @@ const ACTION_ERROR = 'ActionError:';
 
 /**
  * How long `action` may wait in the page, in ms: its `timeout`, or the
- * default for its kind (0 for an action that doesn't wait). The studio
- * gives the bridge that much longer to answer.
+ * default for its kind (0 for an action that doesn't wait, and for an
+ * `eval` without a `timeout`, whose Promise gets as long as the bridge
+ * has to answer). The studio gives the bridge that much longer.
  *
  * @param {object} action
  * @returns {number}
@@ -243,7 +244,7 @@ export function actionWaitMs(action) {
         : action.click !== undefined || action.type !== undefined || action.select !== undefined
             ? TARGET_WAIT_MS
             : 0;
-    if (fallback === 0) return 0;
+    if (fallback === 0 && action.eval === undefined) return 0;
     const t = Number(action.timeout);
     return Number.isFinite(t) && t >= 0 ? Math.min(t, MAX_WAIT_MS) : fallback;
 }
@@ -334,11 +335,20 @@ function _click(el, doc) {
     el.dispatchEvent(new Mouse('click', { ...at, buttons: 0, detail: 1 }));
 }
 
-/** Evaluate `expr` in `scope`, awaiting a Promise it gives. */
-async function _evalAwaited(scope, expr) {
-    let val = scope.eval(expr);
-    if (val && typeof val.then === 'function') val = await val;
-    return val;
+/** Evaluate `expr` in `scope`, awaiting a Promise it gives, for `ms` at
+ *  most unless that's 0. */
+async function _evalAwaited(scope, expr, ms = 0) {
+    const val = scope.eval(expr);
+    if (!val || typeof val.then !== 'function') return val;
+    if (ms === 0) return await val;
+    let timer;
+    try {
+        return await Promise.race([val, new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`its Promise hadn't settled after ${ms}ms`)), ms);
+        })]);
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 /**
@@ -443,7 +453,7 @@ export async function dispatchAction(doc, action, global) {
             // takes as long as the Promise takes, and the result is
             // the resolved value. Multi-call parallel works the same
             // way via `Promise.all([..., ..., ...])`.
-            const val = await _evalAwaited(scope, action.eval);
+            const val = await _evalAwaited(scope, action.eval, actionWaitMs(action));
             return {
                 type: 'eval',
                 expr: action.eval,
