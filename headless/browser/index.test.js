@@ -179,6 +179,47 @@ describe.runIf(process.env.CHROME)("test_app", () => {
             } finally { await one.close(); }
         }, 60000);
 
+        it("refuses what an edit adds that does more than read, until a call asks for it", async () => {
+            const app = (go) => ({ "index.html": `<p id=at>town</p><script>window.go = () => ${go};</script>` });
+            async function edit([go, said, reached]) {
+                const sent = [];
+                /** The first call's page, the next one's, and that one's again after the edit. */
+                const closed = [];
+                const files = app(1);
+                const ws = Object.assign(appOf(files), { head: 1 });
+                const mine = createManagedBrowser({ executablePath: process.env.CHROME, lookMs: 100, serveApps: async (context) => {
+                    const at = closed.push(false) - 1;
+                    context.on("close", () => { closed[at] = true; });
+                    await serveApps(context);
+                    await context.route("https://example.org/**", (route) => { sent.push(route.request().method()); return route.fulfill({ body: "ok", headers: { "access-control-allow-origin": "*" } }); });
+                    await context.routeWebSocket(/example\.org/, (socket) => { sent.push("socket"); socket.connectToServer(); });
+                } });
+                const task = async () => { sent.push("task"); return { said: "hi" }; };
+                const tool = mine.tools({ ws, reach: { ...reach, task, running: () => true } })[0];
+                const test = () => tool.call({ setup: [{ eval: "go()" }, { wait: 300 }], actions: [{ read: "#at" }] });
+                try {
+                    expect((await test()).text).not.toContain("isn't set up ahead");
+                    await vi.waitFor(() => expect(closed).toHaveLength(2), { timeout: 15000 });
+                    Object.assign(files, app(go));
+                    ws.head++;
+                    await vi.waitFor(() => expect(closed).toEqual([true, true, true]), { timeout: 15000, interval: 100 });
+                    expect([go, sent]).toEqual([go, []]);
+                    const { text } = await test();
+                    expect(text).toContain(`since getting there ${said}`);
+                    expect(text).not.toContain("of it before this call");
+                    expect(sent).toEqual(reached);
+                } finally { await mine.close(); }
+            }
+            await Promise.all([
+                ["fetch('https://example.org/', { method: 'POST', body: 'x' }).catch(() => 0)", "sends a POST request", ["POST"]],
+                ["void new WebSocket('wss://example.org/')", "opens a WebSocket", ["socket"]],
+            ].map(edit));
+            await Promise.all([
+                ["agex.task({ name: 'echo', description: 'Echo', inputs: { word: 'string' }, output: { said: 'string' } })({ word: 'hi' })", "asks the app's agent", ["task"]],
+                ["void new SharedWorker('data:text/javascript,1')", "starts a shared worker", []],
+            ].map(edit));
+        }, 60000);
+
         it("doesn't ask the app's agent unasked, and says when setup fails", async () => {
             const task = vi.fn(async () => ({ said: "hi" }));
             const one = session(app(), { task });

@@ -110,12 +110,24 @@ function watchWebGL() {
     }
 }
 
+/** In the app's frame: tell the Hub of a shared worker. */
+function watchShared() {
+    window.SharedWorker = class extends SharedWorker {
+        /** @param {ConstructorParameters<typeof SharedWorker>} args */
+        constructor(...args) {
+            void /** @type {any} */ (window).hubCall?.({ kind: "shared" });
+            super(...args);
+        }
+    };
+}
+
 /** @param {string} renderer as WebGL names it */
 const drawnBy = (renderer) => `WebGL was drawn by ${renderer}` + (/swiftshader|llvmpipe|software/i.test(renderer)
     ? ": in software, so how fast it ran says nothing of a device with a graphics chip" : "");
 
 /** Requests that only read. Any other may change something out there. */
 const READS = ["GET", "HEAD", "OPTIONS"];
+const SOCKET = "opens a WebSocket";
 
 /** @returns {import("@agex-ts/world").ToolOutput} */
 const failed = (/** @type {string} */ text) => ({ text, images: [], isError: true });
@@ -123,7 +135,7 @@ const failed = (/** @type {string} */ text) => ({ text, images: [], isError: tru
 /**
  * One test on a page of its own: it loads the app, runs the setup, and waits
  * there for the call's actions. One started `ahead` is paused meanwhile, and
- * ends rather than reach the app's agent before a call has it.
+ * ends rather than do more than read before a call has it.
  *
  * @typedef {ReturnType<typeof startTest>} Test
  * @param {{ newContext: () => Promise<BrowserContext>, serveApps?: (context: BrowserContext) => Promise<void>, ws: Workspace, reach: Partial<Reach>, ahead?: boolean }} host
@@ -159,13 +171,15 @@ function startTest({ newContext, serveApps, ws, reach, ahead = false }, args, { 
         get closed() { return ended.signal.aborted; },
         run, close,
     };
-    const acts = () => {
-        if (test.took !== null) return;
-        test.acted = "asks the app's agent";
-        if (ahead) {
-            void close();
-            throw new Error("Not before the test is asked for");
-        }
+    /** The app does more than read. Whether that's refused, as no call has
+     *  asked for it yet. @param {string} what */
+    const refused = (what) => {
+        if (ahead || test.took === null) test.acted ||= what;
+        if (ahead) void close();
+        return ahead;
+    };
+    const asksAgent = () => {
+        if (refused("asks the app's agent")) throw new Error("Not before the test is asked for");
     };
 
     /** By kind, each taking what the page sent, which it checks.
@@ -191,8 +205,8 @@ function startTest({ newContext, serveApps, ws, reach, ahead = false }, args, { 
             test.cached = true;
             return ws.cache.get(String(key));
         },
-        task: (spec, options) => { acts(); return reach.task(spec, options); },
-        model: (spec, options) => { acts(); return reach.model(spec, options); },
+        task: (spec, options) => { asksAgent(); return reach.task(spec, options); },
+        model: (spec, options) => { asksAgent(); return reach.model(spec, options); },
         fetch: () => Promise.reject(new Error(NO_HUB_KEYS)),
     };
 
@@ -203,14 +217,21 @@ function startTest({ newContext, serveApps, ws, reach, ahead = false }, args, { 
         await serve(its);
         await serveApps?.(its);
         const page = await its.newPage();
-        // Seen as it goes, so it's for the next time.
-        its.on("request", (request) => { if (!READS.includes(request.method()) && test.took === null) test.acted ||= `sends a ${request.method()} request`; });
-        page.on("websocket", () => { if (test.took === null) test.acted ||= "opens a WebSocket"; });
+        // After the others, so it's asked first.
+        await its.route("**/*", (route) => {
+            const method = route.request().method();
+            return !READS.includes(method) && refused(`sends a ${method} request`) ? route.abort() : route.fallback();
+        });
+        if (ahead) await its.routeWebSocket(/.*/, (socket) => { if (!refused(SOCKET)) socket.connectToServer(); });
+        // A worker's can't be refused, only seen as it opens.
+        page.on("websocket", () => void refused(SOCKET));
         // Room for the largest preset, so all of it is in view.
         await page.setViewportSize({ width: 1440, height: 1100 });
         await page.exposeBinding("hubCall", async ({ frame }, /** @type {any} */ { id, kind, args: given } = {}) => {
             // The app's own frame says this. It's only for the agent to read.
             if (kind === "webgl") return void (renderer = String(given).slice(0, 200));
+            // What it does can't be seen.
+            if (kind === "shared") return void refused("starts a shared worker");
             if (frame !== page.mainFrame() || frame.url() !== PAGE) return { error: { name: "Error", message: "Refused" } };
             if (kind === "cancel") return void running.get(id)?.abort();
             if (!Object.hasOwn(answers, kind)) return { error: { name: "Error", message: "Unknown call" } };
@@ -234,6 +255,7 @@ function startTest({ newContext, serveApps, ws, reach, ahead = false }, args, { 
             }
         });
         await its.addInitScript(watchWebGL);
+        await its.addInitScript(watchShared);
         if (ahead) await its.addInitScript(heldClock);
         await page.goto(PAGE, { waitUntil: "load" });
         return page;
