@@ -36,18 +36,24 @@ it("releases, finds, copies and updates a library with the shared-libraries skil
         await lib.files.write(`${folder}/hero.js`, "export const hero = 1\n");
         await lib.files.write(`${folder}/hero.png`, new Uint8Array([137, 80, 0, 255]));
         await lib.files.write(`${folder}/ABOUT.md`, "# Characters 1.1\n");
+        const entry = /```md\n([\s\S]+?)```/.exec(guide)[1].replaceAll("NAME", "characters");
+        await lib.files.write("shared/characters/ABOUT.md", entry);
         await run(lib, release);
 
         await game.files.write("app/index.js", "import { hero } from './lib/characters/index.js'\n");
         await game.files.write("app/lib/SOURCES.md", "characters\n");
         const terminal = new Toolset(game, peerOptions(sessions)).tools.find((tool) => tool.name === "terminal");
-        expect((await terminal.call({ command: find.join("\n") })).text).toMatch(/^cast@\w+ "Character library"$/m);
+        const listed = async () => (await terminal.call({ command: find.join("\n") })).text;
+        const offered = /^game@\w+ \[this session\] "Fox game"\ncast@\w+ "Character library"\n {2}cast:shared\/characters "Posable cartoon characters [^"]+"$/m;
+        expect(await listed()).toMatch(offered);
         const seen = await run(game, look);
         expect(seen).toContain("characters/index.js");
         expect(seen).toContain("# Characters 1.1");
         const first = await newest();
         expect(first).toBe("1.1");
         await run(game, copy, first);
+        // The copy, guide and all, isn't an offer of the game's.
+        expect(await listed()).toMatch(offered);
         const app = await readApp(game);
         expect(app.files[`${folder}/hero.js`]).toBe("export const hero = 1\n");
         expect(app.binaries[`${folder}/hero.png`]).toEqual(new Uint8Array([137, 80, 0, 255]));

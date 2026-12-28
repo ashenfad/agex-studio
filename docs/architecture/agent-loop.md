@@ -399,7 +399,9 @@ differences:
 A session the person made can find the others and leave one a note
 (`peers.js`, on the world's `sessionDirectory`, `sendTo` and `wakePeer`):
 
-- **`ws-sessions directory`** lists the top-level sessions, newest first.
+- **`ws-sessions directory`** lists the top-level sessions, newest first,
+  and under each what it offers: its committed folders `shared/NAME/` with
+  an `ABOUT.md`. The `shared-libraries` skill has a library add one.
 - **`ws-sessions send`** leaves a note in another's inbox. A turn running
   there reads it with its next tool result. An idle session starts a turn
   for it. The sender is told whether a turn is running, starting or has to wait.
