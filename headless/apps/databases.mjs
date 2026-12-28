@@ -220,6 +220,16 @@ export class HubDatabases {
         })), dbMethods);
     }
 
+    /** The same on a test's copy, which has no log to take checkpoints of.
+     *  @param {Promise<TestDatabase>} copy */
+    testHost(copy) {
+        return typedHost(new DatabaseTools(async () => ({
+            ...await copy,
+            checkpoint: async () => { throw new Error("A test copy of the database can't take checkpoints"); },
+            checkpoints: async () => [],
+        })), dbMethods);
+    }
+
     /** @param {MessagePort} port @param {Grant & { session: string }} grant @returns {Promise<() => void>} */
     serve(port, { hubId, session, databaseId }) {
         let lost = false;

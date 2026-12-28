@@ -1,27 +1,37 @@
 // How one session's agent calls another's app here (the world's
 // `ws-service`): the app's committed handlers answer in the Hub's Chromium
 // with that session's database, and nothing else of the Hub's. No agent wakes.
+// And how it tries a command first (`ws-env run`), on databases of its own.
 
 /**
  * @param {{
  *   store: import("@agex-ts/world").Store,
  *   sessions: () => Promise<string[]>,
- *   code: import("@agex-ts/world").CodeSettings,
- *   apps?: Pick<import("./apps/databases.mjs").HubDatabases, "dbHost">,
+ *   profile: ReturnType<typeof import("./agent.mjs").hubProfile>,
+ *   apps?: Pick<import("./apps/databases.mjs").HubDatabases, "dbHost" | "testCopy" | "testHost">,
  * }} options `sessions` are those whose apps answer, as they are at each
- *    call. `code` is how their agents' code runs.
- * @returns {{ services: import("@agex-ts/world").ServiceOptions }}
+ *    call. `profile` is the asking session's.
+ * @returns {Pick<import("@agex-ts/world").ToolOptions, "services" | "environment">}
  */
-export function serviceOptions({ store, sessions, code, apps }) {
-    return { services: {
+export function serviceOptions({ store, sessions, profile, apps }) {
+    const { code, commands: { esbuild }, skills, variables } = profile;
+    return { ...(apps && { environment: {
+        // The databases are copies. What else its agent has would spend, browse
+        // or send for real, so a test run goes without.
+        profile({ scope, target, route }) {
+            const copy = scope.resource(target, () => apps.testCopy(target, { empty: !scope.copyLive }), db => db.close());
+            const hostObjects = { db: apps.testHost(copy) };
+            return route ? { code, hostObjects } : { code, hostObjects, commands: { esbuild }, skills, ...(variables && { variables }) };
+        },
+    } }), services: {
         sessions,
         open(ref) {
             const db = apps?.dbHost(ref.split("@")[0]);
             return store.resolve(ref, { profile: { code, hostObjects: db ? { db } : {} } });
         },
         // Its agent is told only that it failed.
-        onCall({ caller, source, route, outcome, error }) {
-            if (outcome !== "ok") console.warn(`${caller} called ${route} of ${source}: ${outcome}`, error);
+        onCall({ caller, source, route, outcome, error, test }) {
+            if (outcome !== "ok" && !test) console.warn(`${caller} called ${route} of ${source}: ${outcome}`, error);
         },
     } };
 }
