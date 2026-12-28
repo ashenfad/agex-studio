@@ -409,6 +409,14 @@ A session the person made can find the others and leave one a note
   opens its next turn, before the person's message. So does one that had to
   wait.
 
+On a Hub it can also ask another session's app (`headless/services.mjs`):
+
+- **`ws-service call SESSION:shared/NAME GET /api/PATH`** runs a handler the
+  app keeps in `app/api/` and lists in `shared/NAME/service.toml`. The
+  committed code answers in a Chromium worker, with that session's `db` and
+  nothing else of the Hub's. No agent wakes. `ws-sessions directory` lists the
+  routes. Why a call failed goes to the Hub's log, not to the caller.
+
 **Waking is limited.** Each start another session causes is one of the
 recipient's ten (`allowance.js`), the count its schedules use: one returns
 each hour, and a message from the person restores all ten. That is what

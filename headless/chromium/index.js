@@ -75,7 +75,10 @@ const envelope = z.discriminatedUnion("type", [
             z.object({ type: z.literal("image"), format: z.enum(["jpeg", "webp", "png"]), data: str }),
         ]),
     }),
-    z.object({ type: z.literal("done"), runId: id, value: str.nullable(), error: error.nullable(), ui: ui.optional() }),
+    z.object({
+        type: z.literal("done"), runId: id, value: str.nullable(), error: error.nullable(), ui: ui.optional(),
+        response: z.object({ status: id, type: str, body: z.instanceof(Uint8Array) }).optional(),
+    }),
 ]);
 
 // This is the only script in the trusted page. Never evaluate a worker
