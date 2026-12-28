@@ -535,8 +535,10 @@ serves one call.
   5 minutes. There's one per session, and two on the Hub.
 - **It only reads:** a setup that called the app's agent, sent a request
   other than a `GET`, or opened a WebSocket isn't run ahead, and the result
-  says so: a page waiting there could be a player in someone's game. One that would
-  call the agent only when run ahead is stopped before it does.
+  says so: a page waiting there could be a player in someone's game. When an
+  edit adds one of these, the page set up ahead is refused it, and dropped.
+  Two can't be refused, only seen as they start, which drops the page: a
+  WebSocket opened inside a worker, and a shared worker.
 - **It's held still** (`pause.mjs`): the page's script is stopped as a
   debugger stops it, so nothing moves or is drawn, and the page isn't told.
   `performance.now()` and animation frames then go on from where they
