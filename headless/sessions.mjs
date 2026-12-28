@@ -812,7 +812,8 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             bundle: runner.bundle, browser: browser && browserOf(tabs), router,
             variables: () => variables,
         });
-        const ws = await store.open(name, { profile });
+        // What's only needed for now stays out of the history.
+        const ws = await store.open(name, { profile, scratch: ["tmp/"] });
         const readVariables = async () => { variables = variablesOf(await ws.plane(PLANE).get(VARIABLES_KEY)); };
         /** Make `changes` to them: what's wrong with those, or nothing.
          *  @param {Record<string, unknown>} changes @returns {Promise<string[]>} */

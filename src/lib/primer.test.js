@@ -64,6 +64,11 @@ describe("primer", () => {
         expect(text).toContain("```mermaid block in your reply");
     });
 
+    it("tells only a Hub's agent that tmp folders aren't saved", () => {
+        expect(primerFor({ hub: true, hosts: [], tools: [] })).toContain("folder named tmp");
+        expect(primerFor({ hosts: [], tools: [] })).not.toContain("folder named tmp");
+    });
+
     it("says web and media can't run without a key, and what to do without vision", () => {
         const text = primer({ ...DEFAULTS, accessMode: "custom", endpointKey: "k", vision: false });
         expect(text).not.toContain("await web.search");

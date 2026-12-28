@@ -10,6 +10,8 @@ import { HUB_LACKS } from "./abilities.js";
 
 const ON_HUB = `It runs on the person's own Hub, a computer of theirs: the work goes on when they close Studio, and they follow it from any of their devices.`;
 
+const TMP = `Put what you only need for now (a test build, a download to unpack) in a folder named tmp, such as /tmp or /workspace/tmp. Files there are never saved: an undo, a delegate and the person's devices don't have them, and they go when the Hub restarts. So nothing the person or an app needs belongs there.`;
+
 /** @param {boolean} hub */
 const STUDIO = (hub) => `You are the agent in agex studio, a browser app where a person works with you in a workspace of their own: files under /workspace, a shell, and TypeScript you run in a sandboxed worker. Everything you change there is versioned, so the person can rewind it. ${hub ? `${ON_HUB} ` : ""}Files the person adds (uploaded, or from Google Drive) land in /workspace/uploads.
 
@@ -99,6 +101,7 @@ const LACKS = `The skills are written for Studio wherever it runs. Here you don'
 /** @param {Has} has */
 export function primerFor({ hub = false, hosts, tools, router = false, browser = false, restore = !hub, delegates = false, peers = false, schedules = false, vision = true, heard = false, voice = null }) {
     const parts = [STUDIO(hub)];
+    if (hub) parts.push(TMP);
     if (hosts.length > 0) parts.push(HOSTS);
     if (heard || voice !== null) parts.push(HEARD);
     if (voice !== null) parts.push(ON_CALL(voice));
