@@ -224,6 +224,10 @@ agent reads when the skill points to them.
 - **scheduling** covers [reminders and recurring checks](agent-loop.md#schedules),
   including a TypeScript example that wakes the agent only when an item
   comes into stock, safe previews and diagnosing failed runs.
+- **app-services** (on a Hub only): calling the routes another session's
+  app offers, from the terminal and from code, trying that on test data,
+  and offering routes of one's own. `headless/services-check.mjs` runs the
+  skill's own commands and files between two sessions.
 - **shared-libraries**: finding a library another session keeps, copying
   one release of it to the same path under `app/lib/`, and laying a
   session out as a library, with its `ABOUT.md` and releases. Its test

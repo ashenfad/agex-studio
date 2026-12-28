@@ -21,6 +21,9 @@ describe("the studio's skills", () => {
         expect(at("tab")["SKILL.md"]).toBe("Both.\nIn a tab.\nRun here.");
         expect(at("hub")["SKILL.md"]).toBe("Both.\nOn a Hub.\nRun.");
         expect(at("hub")["x.html"]).toBe("<!--tab-->x<!--/tab-->");
+        const only = { "./b/SKILL.md": "<!--hub-->\n---\nname: b\n---\n<!--/hub-->\n", "./b/more.md": "More" };
+        expect(skillsFrom(only, "tab")).toEqual([]);
+        expect(skillsFrom(only, "hub")[0].files["SKILL.md"]).toBe("---\nname: b\n---\n");
         for (const skill of SKILLS) expect(skill.files["SKILL.md"]).not.toMatch(/<!--\/?(tab|hub)-->/);
     });
 

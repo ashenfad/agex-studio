@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { hubPrimer, hubProfile, hubTools } from "../../headless/agent.mjs";
 import { SiteApprovals } from "../../headless/approvals.mjs";
 import { createManagedBrowser } from "../../headless/browser/index.js";
-import { HUB_LACKS, LOCAL } from "./abilities.js";
+import { HUB_LACKS, HUB_ONLY, LOCAL } from "./abilities.js";
 import { agentTools } from "./agent-tools.js";
 import { browserExtension } from "./browser-extension.svelte.js";
 import { PROFILE } from "./profile.js";
@@ -25,10 +25,11 @@ it("local Studio's agent has everything listed", () => {
     expect(listed(PROFILE, agentTools(/** @type {any} */ ({ name: "home", ws: null })))).toEqual(sorted(LOCAL));
 });
 
-it("the Hub's agent has all of that but what it's listed as lacking", () => {
+it("the Hub's agent has all of that but what it's listed as lacking, and what only it has", () => {
     for (const { kind, name } of HUB_LACKS) expect(LOCAL[kind]).toContain(name);
     const lacks = (kind, name) => HUB_LACKS.some((lack) => lack.kind === kind && lack.name === name);
     const expected = Object.fromEntries(Object.entries(LOCAL).map(([kind, names]) => [kind, names.filter((name) => !lacks(kind, name))]));
+    for (const { kind, name } of HUB_ONLY) expected[kind].push(name);
     expect(listed(profile, tools)).toEqual(sorted(expected));
 });
 
@@ -38,6 +39,7 @@ it("the Hub's agent is told of what it has, and of nothing it lacks but as lacki
     expect(text).toContain("await db.query(sql, params?)");
     expect(text).toContain("They run on this Hub");
     expect(text).toContain("ws-sessions ask --name scout");
+    expect(text).toContain("read the app-services skill");
     expect(text).toContain("await http.fetch(url");
     expect(text).toContain("pdf.pages(path)");
     expect(text).toContain("OPENROUTER_API_KEY");

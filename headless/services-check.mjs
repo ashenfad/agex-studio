@@ -1,7 +1,7 @@
 // One session's agent asks another's app, whose handlers run in a real
 // Chromium worker with that session's database.
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -40,13 +40,13 @@ const kept = await db.checkpoint('before').catch((error) => error.message)
 await POST(new Request('http://app/api/events', { method: 'POST', body: '{"title":"Code","day":"x"}' }))
 console.log((await db.query('SELECT title FROM events')).rows.map((row) => row.title).join(), kept, Object.keys(host).sort().join())`;
 
-test("an agent asks another session's app", { timeout: 60000 }, async (t) => {
-    await using resources = new AsyncDisposableStack();
+/** A Hub with these sessions' files, and what their terminals answer. */
+async function openHub(resources, sessions) {
     const root = await mkdtemp(join(tmpdir(), "services-"));
     resources.defer(() => rm(root, { recursive: true, force: true }));
     const storage = await openHubStore(join(root, "hub"), { init: true });
     resources.defer(() => storage.close());
-    for (const [name, files] of Object.entries({ cal: FILES, home: { ...FILES, "check.ts": CHECK } })) {
+    for (const [name, files] of Object.entries(sessions)) {
         const ws = await storage.store.open(name);
         for (const [path, text] of Object.entries(files)) await ws.files.write(path, text);
         await ws.close();
@@ -58,26 +58,31 @@ test("an agent asks another session's app", { timeout: 60000 }, async (t) => {
     const runtime = await openRuntime({ ...storage, model, runner });
     resources.defer(() => runtime.close());
     const { hub } = runtime.studio;
-    await hub.openSession("home");
+    /** What the terminal answers a session's agent. */
+    async function run(command, session = "home") {
+        await hub.openSession(session);
+        calls = [use("terminal", { command })];
+        const ended = Promise.withResolvers();
+        const { runId } = await runtime.send(session, "Go", crypto.randomUUID());
+        const stop = hub.watch(session, (update) => { if (update.type === "ended" || (update.type === "snapshot" && !update.live)) ended.resolve(); });
+        await ended.promise;
+        stop();
+        const { messages } = (await hub.getRuns(session)).find((run) => run.runId === runId);
+        return messages.flatMap(({ parts }) => parts).find(({ kind }) => kind === "tool_result").content;
+    }
+    return { root, storage, runtime, hub, run };
+}
+
+test("an agent asks another session's app", { timeout: 60000 }, async () => {
+    await using resources = new AsyncDisposableStack();
+    const { root, storage, runtime, hub, run } = await openHub(resources, { cal: FILES, home: { ...FILES, "check.ts": CHECK } });
     const db = await runtime.apps.database("cal");
     await db.query("CREATE TABLE events (id INTEGER PRIMARY KEY NOT NULL, title TEXT NOT NULL, day TEXT NOT NULL)");
     await db.query("INSERT INTO events (title, day) VALUES ('Dentist', '2026-04-02')");
 
-    /** What the terminal answers the agent. */
-    async function run(command) {
-        calls = [use("terminal", { command })];
-        const ended = Promise.withResolvers();
-        const { runId } = await runtime.send("home", "Go", crypto.randomUUID());
-        const stop = hub.watch("home", (update) => { if (update.type === "ended" || (update.type === "snapshot" && !update.live)) ended.resolve(); });
-        await ended.promise;
-        stop();
-        const { messages } = (await hub.getRuns("home")).find((run) => run.runId === runId);
-        return messages.flatMap(({ parts }) => parts).find(({ kind }) => kind === "tool_result").content;
-    }
-
     assert.match(await run("ws-sessions directory"), /cal:shared\/calendar "The family calendar\." GET \/api\/events, POST \/api\/events/);
     // It reaches its own database, and none of the hosts the agent there has.
-    assert.match(await run("ws-service call cal:shared/calendar GET '/api/events?day=2026-04-02'"), /\{"titles":\["Dentist"\],"reaches":\["cache","db","env","fs"\]\}/);
+    assert.match(await run("ws-service call cal:shared/calendar GET '/api/events?day=2026-04-02'"), /\{"titles":\["Dentist"\],"reaches":\["cache","db","env","fs","services"\]\}/);
     assert.match(await run(`ws-service call cal:shared/calendar POST /api/events --json '{"title":"Swimming","day":"2026-04-02"}'`), /\{"added":"Swimming"\}/);
     assert.deepEqual((await db.query("SELECT title FROM events ORDER BY id")).rows.map(({ title }) => title), ["Dentist", "Swimming"]);
 
@@ -90,7 +95,7 @@ test("an agent asks another session's app", { timeout: 60000 }, async (t) => {
     assert.match(await run(`ws-service call home:shared/calendar ${add}`), /Try it on a copy of its data: ws-env run --copy-live/);
     assert.match(await run(`ws-env run --copy-live ws-service call home:shared/calendar ${add}`), /\{"added":"Rehearsal"\}/);
     assert.match(await run(`ws-env run ws-service call home:shared/calendar ${add}`), /no such table[^]*empty test data/);
-    assert.match(await run("ws-env run --copy-live run-ts check.ts"), /Mine,Code A test copy of the database can't take checkpoints cache,db,env,fs/);
+    assert.match(await run("ws-env run --copy-live run-ts check.ts"), /Mine,Code A test copy of the database can't take checkpoints cache,db,env,fs,services/);
     assert.deepEqual((await own.query("SELECT title FROM events")).rows.map(({ title }) => title), ["Mine"]);
     assert.deepEqual((await db.query("SELECT title FROM events ORDER BY id")).rows.map(({ title }) => title), ["Dentist", "Swimming"]);
     assert.deepEqual((await storage.store.sessions()).sort(), ["cal", "home"]);
@@ -111,4 +116,45 @@ test("an agent asks another session's app", { timeout: 60000 }, async (t) => {
     await spoke.connect(port2);
     await spoke.trashSession("cal");
     assert.match(await run("ws-service call cal:shared/calendar GET /api/events"), /service unavailable/);
+});
+
+test("the app-services skill's own files and commands work", { timeout: 60000 }, async () => {
+    const guide = (await readFile(new URL("../src/lib/skills/app-services/SKILL.md", import.meta.url), "utf8"))
+        .replaceAll("SESSION", "cal").replaceAll("NAME", "calendar");
+    const [using, offering] = guide.split("## Offer a service");
+    const blocks = (text, lang) => [...text.matchAll(new RegExp(`^( *)\`\`\`${lang}\\n([^]*?)^\\1\`\`\`$`, "gm"))]
+        .map(([, indent, body]) => body.replaceAll(new RegExp(`^${indent}`, "gm"), ""));
+    const files = (text) => Object.fromEntries(blocks(text, "js").map((body) => [/^\/\/ (\S+)/.exec(body)[1], body]));
+    const commands = (text) => blocks(text, "sh").flatMap((body) => body.trim().split("\n"));
+
+    await using resources = new AsyncDisposableStack();
+    const { runtime, run } = await openHub(resources, {
+        cal: {
+            "app/index.html": "<h1>Calendar</h1>",
+            ...files(offering),
+            "shared/calendar/service.toml": blocks(offering, "toml")[0],
+            "shared/calendar/ABOUT.md": blocks(offering, "md")[0],
+        },
+        home: files(using),
+    });
+    const [check, get, post, commit, ...more] = commands(offering);
+    assert.deepEqual(more, []);
+    assert.match(await run(check, "cal"), /GET \/api\/events/);
+    assert.match(await run(get, "cal"), /\{"events":\[\]\}/);
+    assert.match(await run(post, "cal"), /\{"added":"Dinner"\}/);
+    assert.doesNotMatch(await run(commit, "cal"), /exit code|error/i);
+
+    const [find, read, call, link, trial, ...others] = commands(using);
+    assert.deepEqual(others, []);
+    assert.match(await run(find), /cal:shared\/calendar "The family calendar: what everyone has on, by day\." GET/);
+    assert.match(await run(read), /422 means/);
+    assert.match(await run(call), /\{"events":\[\]\}/);
+    assert.match(await run(trial), /No service is linked as 'calendar'[^]*ws-service use cal:shared\/calendar/);
+    assert.match(await run(link), /Linked calendar/);
+    assert.match(await run(trial), /before true\nafter false/);
+    // The trial booked nothing. The same script, run for real, does.
+    assert.match(await run(call.replace("04-02", "04-09")), /\{"events":\[\]\}/);
+    assert.match(await run("run-ts check.js"), /before true\nafter false/);
+    const db = await runtime.apps.database("cal");
+    assert.deepEqual((await db.query("SELECT title, day FROM events")).rows.map((row) => ({ ...row })), [{ title: "Dinner", day: "2026-04-09" }]);
 });

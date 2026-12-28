@@ -35,7 +35,8 @@ const textFor = (text, place) =>
 
 /**
  * Skills from files by path (`./<name>/<rel>`), one per directory, in
- * name order, their guidance as `place` has it.
+ * name order, their guidance as `place` has it. One with none for `place`
+ * is left out: its whole `SKILL.md` is marked for the other.
  *
  * @param {Record<string, string>} sources
  * @param {Place} [place]
@@ -52,5 +53,5 @@ export function skillsFrom(sources, place = "tab") {
         files[rest.join("/")] = rest.length === 1 && rest[0] === "SKILL.md" ? textFor(text, place) : text;
         byName.set(name, files);
     }
-    return [...byName].map(([name, files]) => ({ name, files }));
+    return [...byName].filter(([, files]) => files["SKILL.md"] !== "").map(([name, files]) => ({ name, files }));
 }
