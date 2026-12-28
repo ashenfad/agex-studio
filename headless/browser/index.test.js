@@ -139,6 +139,26 @@ describe.runIf(process.env.CHROME)("test_app", () => {
         await expect(stopped).rejects.toThrow("stopped by the person");
     }, 40000);
 
+    it("ends however soon it's stopped, as its page is still being made", async () => {
+        const mine = createManagedBrowser({ executablePath: process.env.CHROME, serveApps });
+        const tool = mine.tools({ ws: appOf({ "index.html": "<p>hi</p>" }), reach })[0];
+        const uncaught = vi.fn();
+        process.on("uncaughtException", uncaught);
+        const stopped = async (ms) => {
+            const stop = new AbortController();
+            setTimeout(() => stop.abort(new Error("stopped")), ms);
+            await expect(tool.call({ actions: [{ wait: 5000 }] }, { signal: stop.signal })).rejects.toThrow("stopped");
+        };
+        try {
+            await tool.call({ actions: [{ read: "p" }] });
+            for (const from of [0, 5, 10]) await Promise.all([0, 15, 30, 45].map((ms) => stopped(from + ms)));
+            expect(uncaught).not.toHaveBeenCalled();
+        } finally {
+            process.off("uncaughtException", uncaught);
+            await mine.close();
+        }
+    }, 40000);
+
     describe("with setup steps", () => {
         /** Counts its frames, and moves by the time that passes. */
         const app = () => ({ "index.html": `<p id="at">out</p><script>

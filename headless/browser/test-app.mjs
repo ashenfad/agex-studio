@@ -128,6 +128,8 @@ const drawnBy = (renderer) => `WebGL was drawn by ${renderer}` + (/swiftshader|l
 /** Requests that only read. Any other may change something out there. */
 const READS = ["GET", "HEAD", "OPTIONS"];
 const SOCKET = "opens a WebSocket";
+/** How long a page that's closing has to finish being paused. */
+const PAUSE_MS = 2000;
 
 /** @returns {import("@agex-ts/world").ToolOutput} */
 const failed = (/** @type {string} */ text) => ({ text, images: [], isError: true });
@@ -210,7 +212,8 @@ function startTest({ newContext, serveApps, ws, reach, ahead = false }, args, { 
         fetch: () => Promise.reject(new Error(NO_HUB_KEYS)),
     };
 
-    async function open() {
+    /** Its page, with nothing in it yet. */
+    async function make() {
         context = newContext();
         const its = await context;
         ended.signal.throwIfAborted();
@@ -257,10 +260,14 @@ function startTest({ newContext, serveApps, ws, reach, ahead = false }, args, { 
         await its.addInitScript(watchWebGL);
         await its.addInitScript(watchShared);
         if (ahead) await its.addInitScript(heldClock);
-        await page.goto(PAGE, { waitUntil: "load" });
         return page;
     }
-    const pages = open();
+    const made = make();
+    const pages = made.then(async (page) => {
+        ended.signal.throwIfAborted();
+        await page.goto(PAGE, { waitUntil: "load" });
+        return page;
+    });
     const result = pages.then((page) => page.evaluate((call) => window.testApp(call), { args, app, variables }));
     // Ended before it asked for its actions, so it never will.
     result.then(() => settled.resolve(false), () => settled.resolve(false));
@@ -301,6 +308,10 @@ function startTest({ newContext, serveApps, ws, reach, ahead = false }, args, { 
     function close() {
         return closing ??= (async () => {
             ended.abort(new Error("The test ended"));
+            // Closed while a page is being made or paused, Playwright can
+            // throw where nothing catches it, or never answer.
+            await made.catch(() => {});
+            await Promise.race([paused, new Promise((resolve) => setTimeout(resolve, PAUSE_MS).unref())]);
             await context?.then((its) => its.close()).catch(() => {});
             await copy?.then((db) => db.close()).catch((error) => console.warn("Hub: deleting a test's database failed", error));
         })();
