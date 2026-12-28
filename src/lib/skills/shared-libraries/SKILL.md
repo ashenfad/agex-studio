@@ -17,13 +17,16 @@ folder and `NAME-1.1` the tag of a release.
 
 ## Use a library
 
-1. Find its session by title. If none fits, or several do, ask the person.
+1. Find it. Each session is listed with what it offers under it, as
+   `LIB:shared/NAME "what it is"`. A library with no such line may still be
+   there: go by the session's title. If none fits, or several do, ask the
+   person.
 
    ```sh
    ws-sessions directory
    ```
 
-2. See what it offers, then read the guide before writing any code.
+2. See its files, then read the guide before writing any code.
 
    ```sh
    ws-git ls -r LIB app/lib
@@ -88,11 +91,11 @@ Repeat steps 4 and 5, make the edits it calls for, and test again.
   offers and imports `./lib/NAME/index.js`, as any app would.
 
 Suggest that the person titles this session for what it holds, such as
-"Character library". Other sessions find it by that.
+"Character library".
 
 ### `ABOUT.md`
 
-Put it in the folder. Write for an agent that has never seen this
+Put it in `app/lib/NAME/`, so it goes with each copy. Write for an agent that has never seen this
 session, in about a page:
 
 - the version, and what the library is for;
@@ -102,6 +105,22 @@ session, in about a page:
 - known limits;
 - **Changes**, newest first, with what an app must edit when something
   is renamed or removed.
+
+### The entry others find
+
+Commit a second, short file, `shared/NAME/ABOUT.md`. `ws-sessions directory`
+shows its first line to every session here, so make that line say what the
+library is and what it's for, in words someone would search with. Then say
+where it is. Keep versions and details in the guide, so this rarely changes:
+
+```md
+Posable cartoon characters for games: six animals that walk, jump and wave.
+
+Copy `app/lib/NAME`. Its guide is `app/lib/NAME/ABOUT.md`.
+```
+
+Only a session that keeps a library has an entry. If this one is a fork and
+the library stays with the original, delete the entry here.
 
 ### Release
 
