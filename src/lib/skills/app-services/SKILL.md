@@ -88,9 +88,14 @@ console.log('after', await isFree('2026-04-09'))
 ws-env run --copy-live run-ts check.js
 ```
 
-`ws-env run` covers one command, so keep the steps in one script: whatever
-follows `&&` or `|` runs on live data. Without `--copy-live` the databases
-start with no tables.
+Each run starts from a new copy, so do in one run what belongs together: a
+write, then a look at what it did. Several commands go to `sh`, as in step 5
+below. Whatever follows `&&` or `|` outside the run is on live data. Without
+`--copy-live` the databases start with no tables.
+
+A script's arguments are in `argv`: `run-ts check.js 2026-04-09` makes `argv[0]`
+the day. For a script the person will run later, a good habit is to change
+nothing unless it is given a word such as `--book`.
 
 ### What can't call one
 
@@ -175,14 +180,23 @@ person before you offer one that writes.
    - 422 means `day` isn't `YYYY-MM-DD`, or `title` is missing.
    ```
 
-5. **Check it, then try each route on a copy of the data.** A failed call to
-   your own service shows the handler's error.
+5. **Check it, then try the routes on a copy of the data,** all in one run, so
+   that a read shows what a write did. A failed call to your own service shows
+   the handler's error.
 
    ```sh
    ws-service check NAME
-   ws-env run --copy-live ws-service call SESSION:shared/NAME GET '/api/events?day=2026-04-02'
-   ws-env run --copy-live ws-service call SESSION:shared/NAME POST /api/events --json '{"title":"Dinner","day":"2026-04-02"}'
    ```
+
+   ```sh
+   ws-env run --copy-live sh <<'END'
+   ws-service call SESSION:shared/NAME POST /api/events --json '{"title":"Dinner","day":"2026-04-02"}'
+   ws-service call SESSION:shared/NAME GET '/api/events?day=2026-04-02'
+   END
+   ```
+
+   Code in a test run reaches it too, as `services.get('NAME', …)`. Your own
+   service needs no link.
 
 6. **Commit,** or other sessions can't read the guide.
 

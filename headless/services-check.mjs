@@ -108,6 +108,8 @@ test("an agent asks another session's app", { timeout: 60000 }, async () => {
     // Its agent never woke.
     await hub.openSession("cal");
     assert.deepEqual(await hub.getRuns("cal"), []);
+    // What Studio tells agents of /tmp is so in a new session.
+    assert.match(await run("cat > /tmp/note <<'END'\nkept for now\nEND\ncat /tmp/note"), /kept for now/);
 
     const { port1, port2 } = new MessageChannel();
     runtime.serve(port1);
@@ -125,7 +127,7 @@ test("the app-services skill's own files and commands work", { timeout: 60000 },
     const blocks = (text, lang) => [...text.matchAll(new RegExp(`^( *)\`\`\`${lang}\\n([^]*?)^\\1\`\`\`$`, "gm"))]
         .map(([, indent, body]) => body.replaceAll(new RegExp(`^${indent}`, "gm"), ""));
     const files = (text) => Object.fromEntries(blocks(text, "js").map((body) => [/^\/\/ (\S+)/.exec(body)[1], body]));
-    const commands = (text) => blocks(text, "sh").flatMap((body) => body.trim().split("\n"));
+    const commands = (text) => blocks(text, "sh").flatMap((body) => body.includes("<<") ? [body] : body.trim().split("\n"));
 
     await using resources = new AsyncDisposableStack();
     const { runtime, run } = await openHub(resources, {
@@ -137,11 +139,10 @@ test("the app-services skill's own files and commands work", { timeout: 60000 },
         },
         home: files(using),
     });
-    const [check, get, post, commit, ...more] = commands(offering);
+    const [check, trying, commit, ...more] = commands(offering);
     assert.deepEqual(more, []);
     assert.match(await run(check, "cal"), /GET \/api\/events/);
-    assert.match(await run(get, "cal"), /\{"events":\[\]\}/);
-    assert.match(await run(post, "cal"), /\{"added":"Dinner"\}/);
+    assert.match(await run(trying, "cal"), /\{"added":"Dinner"\}\n\{"events":\[\{"id":1,"title":"Dinner","day":"2026-04-02"\}\]\}/);
     assert.doesNotMatch(await run(commit, "cal"), /exit code|error/i);
 
     const [find, read, call, link, trial, ...others] = commands(using);
