@@ -78,6 +78,11 @@ choose **Create fork**.
   smaller, and those from summarized turns become thumbnails.
 - **Files only** starts a fresh conversation with the same files.
 
+For a session on a Hub, **Session details** says what it takes up there,
+its history included. If a **Current state** fork would free space once
+you delete the original and empty the trash, that option says about how
+much.
+
 A fork gets its own copy of the app's database if there is one.
 Changes made in the fork's database stay in the fork.
 

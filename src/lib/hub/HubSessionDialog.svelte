@@ -1,6 +1,7 @@
 <script>
     /** The dialog behind a Hub session's ⋯. */
     import { tick } from 'svelte'
+    import { formatBytes } from '../bytes.js'
     import Choices from '../Choices.svelte'
     import { errorText } from '../errors.js'
     import { Publication } from '../publication.svelte.js'
@@ -31,6 +32,24 @@
         return () => { active = false }
     })
 
+    /** The Hub, if it can say what a session takes up. */
+    const sizer = $derived(kept && hub.sync.remote?.capabilities.includes('sizes') ? hub.sync.remote : null)
+    /** @type {import('./port-host.js').SessionSize | null} */
+    let size = $state.raw(null)
+
+    $effect(() => {
+        const [from, session] = [sizer, name]
+        size = null
+        if (!from) return
+        let active = true
+        // Only worth a line when it's there.
+        from.sessionSize(session).then((read) => { if (active) size = read }).catch(() => {})
+        return () => { active = false }
+    })
+
+    /** Less than this isn't worth a mention. */
+    const LITTLE = 1024 * 1024
+
     /** @param {Record<string, string | null>} changes */
     async function setVariables(changes) {
         if (!config) return null
@@ -58,11 +77,11 @@
     /** @type {string | null} */
     let failed = $state(null)
 
-    const contents = [
+    const contents = $derived([
         { value: 'full', label: 'With history', detail: 'Includes files, conversation, and the history needed to undo earlier turns.' },
-        { value: 'compact', label: 'Current state', detail: 'Keeps the files and conversation in a smaller copy. Earlier turns can no longer be undone.' },
+        { value: 'compact', label: 'Current state', detail: `Keeps the files and conversation in a smaller copy. Earlier turns can no longer be undone.${size && size.freed >= LITTLE ? ` Deleting the original frees about ${formatBytes(size.freed)}.` : ''}` },
         { value: 'fresh', label: 'Files only', detail: 'Start a fresh conversation with the same files.' },
-    ]
+    ])
     const scopes = $derived([
         { value: 'device', label: 'This device only', detail: `Frees the space here. It stays on ${hub.name}, and you can download it again.` },
         { value: 'all', label: 'All devices', detail: `Move it to the trash on ${hub.name}, with its app’s data. Its schedules stop. You can restore it until the trash is emptied.` },
@@ -177,6 +196,7 @@
         {#if variables}
             <SessionVariables variables={variables.values} disabled={!config} onChange={setVariables} />
         {/if}
+        {#if size}<p class="hint">Takes up {formatBytes(size.current)} on {hub.name}{#if size.history >= LITTLE}, plus {formatBytes(size.history)} of history{/if}.</p>{/if}
         {#if copy}<p class="hint">Last synced {new Date(copy.syncedAt).toLocaleString()}.</p>{/if}
         {#if !kept}<p class="failed">This session is no longer on {hub.name}.</p>
         {:else if !manage}<p class="hint">{hub.unmanaged}</p>{/if}

@@ -32,6 +32,10 @@ import { workspaceActions } from "./workspace.js";
  *   variables(name: string): Promise<{ values: Record<string, string> }>,
  *   setVariables(name: string, changes: Record<string, string | null>): Promise<void>
  * }} Config */
+/** What a session takes up, in bytes: as it is now, what only its earlier
+ *  commits have, and at least what the Hub gets back when a copy without
+ *  history takes its place.
+ *  @typedef {{ current: number, history: number, freed: number }} SessionSize */
 /** Whole sessions, open on this port or not.
  * @typedef {import("./contract.js").SessionSummary & { trashedAt: number }} Trashed
  * @typedef {{
@@ -42,6 +46,7 @@ import { workspaceActions } from "./workspace.js";
  *   trashSession(name: string): Promise<void>,
  *   restoreSession(name: string): Promise<void>,
  *   emptyTrash(names: string[]): Promise<void>,
+ *   sessionSize?(name: string): Promise<SessionSize>,
  *   redo(name: string, head: string): Promise<string>
  * }} Manage */
 /** What a session's app asks of the Hub, on a port of its own: its calls,
