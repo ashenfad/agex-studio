@@ -164,3 +164,19 @@ it("folds a long check within its run", async () => {
     expect(model.seen).toHaveLength(4);
     expect(model.seen[3].flatMap(m => m.parts).map(p => p.text ?? "").join("\n")).toContain("SUMMARY");
 });
+
+it("shows the workspaces of delegates at work", async () => {
+    const store = await Store.open(new Memory());
+    const home = await store.open("home", { profile: { code: { worker: { target: "browser", factory } } } });
+    onTestFinished(() => home.close());
+    const open = new Set();
+    let seen;
+    const model = new ScriptedProvider(() => {
+        seen = [...open].map(ws => ws.session);
+        return answer("Fine.");
+    });
+    const runner = scheduledRunner({ model, allowance: () => new Allowance(), open })(home, { name: "check" });
+    expect(await runner.run("home.first", "one", { signal: new AbortController().signal })).toBe("Fine.");
+    expect(seen).toEqual(["home.first"]);
+    expect(open.size).toBe(0);
+});
