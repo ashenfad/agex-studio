@@ -11,6 +11,7 @@ import { createPublicFetch } from "./browser/public-fetch.js";
 import { HubPreviews } from "./apps/previews.mjs";
 import { SiteApprovals } from "./approvals.mjs";
 import { HubClock } from "./clock.mjs";
+import { HistoryExpiry } from "./expiry.mjs";
 import { Allowance } from "../src/lib/allowance.js";
 import { generateTitle } from "../src/lib/titles.js";
 import { scheduledRunner } from "./delegates.mjs";
@@ -27,7 +28,8 @@ import { Trash } from "./trash.mjs";
 /**
  * An open Hub store, and what runs on it: `registry`'s models, or `model`
  * alone. `gistToken` is what sessions are published with, null when there is
- * none. `deferStart` leaves starting the clock to the caller. `network`,
+ * none. History more than `historyDays` old goes: 0, the default, keeps it.
+ * `deferStart` leaves starting the clock and that to the caller. `network`,
  * `router`, `fetch` and the rest of `scheduling` are for tests.
  *
  * @typedef {Pick<import("./store.mjs").HubStore, "directory" | "store" | "identity"> & {
@@ -38,6 +40,7 @@ import { Trash } from "./trash.mjs";
  *   openaiKey?: string,
  *   nuanceKey?: string,
  *   gistToken?: () => Promise<string | null>,
+ *   historyDays?: number,
  *   fetch?: typeof fetch,
  * } & Pick<import("./sessions.mjs").SessionsOptions, "runner" | "browser" | "allowedSites" | "network" | "router">} RuntimeOptions
  */
@@ -117,6 +120,11 @@ export async function openRuntime(options) {
             store: options.store, studio, trash, apps, previews, holds, approvals, clock, choices, budgets,
         });
         resources.defer(close);
+        const expiry = new HistoryExpiry({
+            store: options.store, days: options.historyDays ?? 0, keep: studio.redoable,
+            idle: () => !clock.busy && !studio.busy(),
+        });
+        resources.defer(() => expiry.close());
         const publishing = options.gistToken && publishSessions({
             store: options.store, studio, token: options.gistToken, shrinking: options.runner.shrinking, fetch: options.fetch,
         });
@@ -153,9 +161,13 @@ export async function openRuntime(options) {
         /** @template T @param {string} method @param {(name: string, arg: string, requestId: string) => T | Promise<T>} execute */
         const command = (method, execute) => (/** @type {string} */ name, /** @type {string} */ arg, /** @type {string} */ requestId) =>
             ledger.run(requestId, { name, method, args: [arg] }, () => execute(name, arg, requestId));
-        if (!scheduling.deferStart) clock.start();
+        const start = () => {
+            clock.start();
+            expiry.start();
+        };
+        if (!scheduling.deferStart) start();
         return {
-            studio, apps, clock, trash,
+            studio, apps, clock, trash, start,
             send: command("send", hub.sendTracked),
             resume: command("resume", hub.resume),
             abandon: command("abandon", hub.abandon),

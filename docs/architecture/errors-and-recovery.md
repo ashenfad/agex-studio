@@ -36,7 +36,8 @@ and its app.
 
 **Undo** (a message's ↶; its ✎ edit undoes too, and puts the message
 back in the box) checks out where the turn began, a forward commit, so
-it is itself undoable (**Redo**).
+it is itself undoable (**Redo**). On a Hub, a turn older than the history
+it keeps can't be undone.
 
 ## The app
 

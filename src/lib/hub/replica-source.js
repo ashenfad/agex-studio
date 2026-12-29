@@ -1,4 +1,4 @@
-import { ROOT_COMMIT, UnknownCommitError, cborCodec, isAncestor, walkDelta } from "@agex-ts/kvgit";
+import { ExpiredCommitError, ROOT_COMMIT, UnknownCommitError, cborCodec, isAncestor, walkDelta } from "@agex-ts/kvgit";
 import { encodePack } from "@agex-ts/kvgit/github";
 import { hasPeerNotes } from "../peers.js";
 import { kept } from "../snapshot.js";
@@ -62,14 +62,19 @@ export function replicaSource(store, identity, { hidden = () => false, busy = ()
         // and exact value bytes survive both structured clone and CBOR.
         let batch = [];
         let size = 0;
-        for await (const commit of walkDelta(kv, { want: head, have: have ? [have] : [] })) {
-            batch.push(commit);
-            for (const bytes of commit.updates.values()) size += bytes.length;
-            if (size >= PAGE_BYTES || batch.length >= 32) {
-                yield await encodePack(batch, { kernel: "ts", base: have || null });
-                batch = [];
-                size = 0;
+        try {
+            for await (const commit of walkDelta(kv, { want: head, have: have ? [have] : [] })) {
+                batch.push(commit);
+                for (const bytes of commit.updates.values()) size += bytes.length;
+                if (size >= PAGE_BYTES || batch.length >= 32) {
+                    yield await encodePack(batch, { kernel: "ts", base: have || null });
+                    batch = [];
+                    size = 0;
+                }
             }
+        } catch (error) {
+            if (error instanceof ExpiredCommitError) throw new Error("Reload Studio to download this session.");
+            throw error;
         }
         if (batch.length) yield await encodePack(batch, { kernel: "ts", base: have || null });
     }
@@ -81,7 +86,7 @@ export function replicaSource(store, identity, { hidden = () => false, busy = ()
     async function* changes(name, head, have) {
         await checkTip(name, head);
         const { repo } = store;
-        // An unknown or unrelated revision gets everything. Never compare
+        // An unknown, expired or unrelated revision gets everything. Never compare
         // with another branch's commit on behalf of a device.
         const base = have && await holds(have, head) ? have : null;
         const diff = await repo.diff(base ?? ROOT_COMMIT, head);
@@ -106,10 +111,12 @@ export function replicaSource(store, identity, { hidden = () => false, busy = ()
         if (batch.length) yield cborCodec.encode([...await raw.getMany(batch)]);
     }
 
-    /** @param {string} have @param {string} head */
+    /** Whether `head` can be compared with `have`, which came before it.
+     *  @param {string} have @param {string} head */
     async function holds(have, head) {
         try {
-            await store.repo.getCommit(have);
+            // Only what an old one held is gone, not that there was one.
+            if ((await store.repo.getCommit(have)).expired) return false;
         } catch (error) {
             if (error instanceof UnknownCommitError) return false;
             throw error;

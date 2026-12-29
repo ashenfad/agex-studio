@@ -184,6 +184,14 @@ out, since covering them would mean reading the whole session after each
 turn. A copy that fails the check is fetched whole. Undo, fork and
 anything else that needs the history run on the Hub.
 
+**Old history goes** (`headless/expiry.mjs`). Once a day, and ten minutes
+after it starts, the Hub lets go of what sessions held more than
+`HUB_HISTORY_DAYS` ago (7), with World's `store.expire`. The commits stay,
+without their contents. A turn that began in one can't be undone
+(`turn-start.js`), and a device whose copy is of one gets the session
+whole. The store can't see what a redo would go back to, so the Hub names
+that. After the first commit goes, kvgit before 0.6 can't open the store.
+
 **Screenshots a fold covers become thumbnails** (`headless/thumbnails.mjs`),
 since the model is no longer sent them and they were most of a long
 session's download. The Hub makes them after the turn or the fold, in a

@@ -42,6 +42,7 @@ export async function readConfig(directory) {
         phonicKey: env.PHONIC_API_KEY,
         nuanceKey: env.NUANCE_API_KEY,
         gistToken: env.HUB_GIST_TOKEN,
+        historyDays: env.HUB_HISTORY_DAYS,
         signalRepo: env.HUB_SIGNAL_REPO,
         signalToken: env.HUB_SIGNAL_TOKEN,
     };

@@ -76,3 +76,15 @@ it("leaves out what a fork, another session or a published app has too", async (
     expect(freed).toBeLessThan(46_000);
     expect(Math.abs(freed - await squashed(f, "home"))).toBeLessThan(500);
 });
+
+it("counts none of what an expired commit had", async () => {
+    const f = await open();
+    await f.ws.files.write("a.bin", bytes(8, 80_000));
+    const { history } = await sessionSize(f.store, "home");
+    expect(await f.store.expire({ olderThan: 0, minAge: 0 })).toBeGreaterThan(0);
+    const after = await sessionSize(f.store, "home");
+    expect(after.current).toBeGreaterThanOrEqual(80_000);
+    // The store keeps the state before the one now.
+    expect(after.history).toBeLessThan(history - 100_000);
+    expect(Math.abs(after.freed - await squashed(f, "home"))).toBeLessThan(500);
+});
