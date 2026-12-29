@@ -352,8 +352,12 @@ class Chat {
         return head;
     }
 
-    /** The commit a redo would go back to, if there's one. */
-    get redoable() { return this.#undone?.from; }
+    /** The commits this needs that no history shows it does: what a redo
+     *  goes back to, and those its agent has mounted. */
+    pointsAt() {
+        const mounts = Object.values(this.ws.files.attachments()).map(ref => ref.slice(ref.lastIndexOf("@") + 1));
+        return this.#undone ? [this.#undone.from, ...mounts] : mounts;
+    }
 
     /** Take back the undo that left the session at `head`. @param {string} head */
     async redo(head) {
@@ -1153,8 +1157,8 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
     return {
         hub, activity, workspaces, opened: (/** @type {string} */ name) => chats.get(name), beingDeleted: (/** @type {string} */ name) => !!trash?.has(name), close,
         busy: () => [...chats.values()].some(chat => chat.busy || chat.delegates.busy),
-        /** What redos would go back to, which no session's history has. */
-        redoable: () => [...chats.values()].flatMap(chat => chat.redoable ?? []),
+        /** The commits open sessions need that no history shows they do. */
+        pointsAt: () => [...chats.values()].flatMap(chat => chat.pointsAt()),
         /** Also counts calls running on in the background. */
         idle: async () => {
             if ([...chats.values()].some(chat => chat.busy)) return false;

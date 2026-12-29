@@ -103,7 +103,7 @@ describe("in a session", () => {
             await ended.promise;
         }
         const runs = async () => (await chat.session.runs()).map(run => run.runId);
-        return { store, studio, chat, runs, expire: () => store.expire({ olderThan: 0, minAge: 0, keep: studio.redoable() }) };
+        return { store, studio, chat, runs, expire: () => store.expire({ olderThan: 0, minAge: 0, keep: studio.pointsAt() }) };
     }
 
     it("says a turn whose start is gone is too old to undo, and changes nothing", async () => {
@@ -121,10 +121,21 @@ describe("in a session", () => {
         const all = await runs();
         const head = await chat.undo(all[1], async () => {});
         expect(await runs()).toEqual(all.slice(0, 1));
-        expect(studio.redoable()).toHaveLength(1);
+        expect(studio.pointsAt()).toHaveLength(1);
         expect(await expire()).toBeGreaterThan(0);
         await chat.redo(head);
         expect(await runs()).toEqual(all);
-        expect(studio.redoable()).toEqual([]);
+        expect(studio.pointsAt()).toEqual([]);
+    });
+
+    it("keeps an old version its agent has mounted", async () => {
+        const { store, chat, expire } = await open();
+        const other = await store.open("other");
+        await other.files.write("a.txt", "old");
+        await chat.ws.files.attach(`other@${other.head}`, "peer");
+        for (const text of ["newer", "newest", "now"]) await other.files.write("a.txt", text);
+        await other.close();
+        expect(await expire()).toBeGreaterThan(0);
+        expect(await chat.ws.files.readText("peer/a.txt")).toBe("old");
     });
 });

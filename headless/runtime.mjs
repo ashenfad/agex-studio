@@ -121,7 +121,7 @@ export async function openRuntime(options) {
         });
         resources.defer(close);
         const expiry = new HistoryExpiry({
-            store: options.store, days: options.historyDays ?? 0, keep: studio.redoable,
+            store: options.store, days: options.historyDays ?? 0, keep: studio.pointsAt,
             idle: () => !clock.busy && !studio.busy(),
         });
         resources.defer(() => expiry.close());
