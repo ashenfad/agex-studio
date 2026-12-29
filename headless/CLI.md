@@ -44,9 +44,15 @@ Chrome won't do: it doesn't load the extension agents browse through.
 
 ## Make the store smaller
 
-A session's history is every version its files and chat have had, and
-grows with each turn. To keep only what each session holds now, stop the
-Hub and run
+A session's history is every version its files and chat have had. The Hub
+keeps 7 days of it. Older versions go for good once a day, so turns from
+before then can't be undone. What each session holds now stays, and so do
+versions its agent tagged with `ws-git tag`, and app databases. Set
+`HUB_HISTORY_DAYS` in the Hub's `.env` to keep more, or 0 to keep it all.
+
+The store reuses the space, so its file stops growing but doesn't shrink.
+To shrink it, and keep only what each session holds now, stop the Hub and
+run
 
 ```sh
 node headless/cli.mjs compact

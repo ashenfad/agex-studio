@@ -15,6 +15,7 @@ import { heardByVoice } from "../src/lib/persona-bridge.js";
 import { recapFor } from "../src/lib/call-recap.js";
 import { importFiles } from "../src/lib/ws-paths.js";
 import { metaOf, newName, PLANE, settleFork } from "../src/lib/store.js";
+import { turnStart } from "../src/lib/turn-start.js";
 import { publishedTo, recordPublished } from "../src/lib/publishing.js";
 import { snapshotBranch } from "../src/lib/snapshot.js";
 import { VARIABLES_KEY, applyVariables, namesTaken, variablesOf } from "../src/lib/variables.js";
@@ -339,18 +340,20 @@ class Chat {
             const runs = await this.session.runs();
             const at = runs.findIndex(run => run.runId === runId);
             if (at < 0) throw new Error("Unknown run");
-            const turn = /** @type {{ before?: string } | null} */ (await this.ws.plane(PLANE).get("turns/" + runId));
-            if (!turn?.before) throw new Error("This turn’s starting point isn’t recorded, so it can’t be undone.");
+            const before = await turnStart(this.ws, runId);
             // Before the checkout, so nothing they started lands on what it puts back.
             await this.answers.unsay(runs.slice(at));
             const from = this.ws.head;
-            await this.#checkout(turn.before);
+            await this.#checkout(before);
             this.#undone = { from, at: this.ws.head };
             return this.ws.head;
         });
         this.#emit({ type: "ended", status: "cancelled", reply: "", error: null });
         return head;
     }
+
+    /** The commit a redo would go back to, if there's one. */
+    get redoable() { return this.#undone?.from; }
 
     /** Take back the undo that left the session at `head`. @param {string} head */
     async redo(head) {
@@ -1150,6 +1153,8 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
     return {
         hub, activity, workspaces, opened: (/** @type {string} */ name) => chats.get(name), beingDeleted: (/** @type {string} */ name) => !!trash?.has(name), close,
         busy: () => [...chats.values()].some(chat => chat.busy || chat.delegates.busy),
+        /** What redos would go back to, which no session's history has. */
+        redoable: () => [...chats.values()].flatMap(chat => chat.redoable ?? []),
         /** Also counts calls running on in the background. */
         idle: async () => {
             if ([...chats.values()].some(chat => chat.busy)) return false;

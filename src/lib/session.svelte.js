@@ -33,6 +33,7 @@ import { getSettings, isConfigured } from "./settings.js";
 import { leftRunning, looking } from "./status.js";
 import { Gate, SessionBusy, turnLock, withoutTurns } from "./gate.js";
 import { PLANE, metaOf, openStore } from "./store.js";
+import { turnStart } from "./turn-start.js";
 import { agentTools, delegateTools } from "./agent-tools.js";
 import { generateTitle, personTurns, titleDue, transcriptText } from "./titles.js";
 import { titleFrom, titleOf } from "./hub/title.js";
@@ -1590,13 +1591,12 @@ export class ChatSession {
             if (check) await check(ws);
             const at = this.runs.findIndex((run) => run.runId === runId);
             if (check && at < 0) throw new Error("Unknown run");
-            const turn = /** @type {{ before?: string } | null} */ (await ws.plane(PLANE).get(`turns/${runId}`));
-            if (!turn?.before) throw new Error("this turn's starting point isn't recorded, so it can't be undone");
+            const before = await turnStart(ws, runId);
             // the turns undone are unsaid before the checkout, so nothing they
             // started lands a change on the files it puts back
             await this.#answers.unsay(at < 0 ? [] : this.runs.slice(at));
             const head = ws.head;
-            await ws.checkout(turn.before);
+            await ws.checkout(before);
             this.redoHead = head;
             await this.reload();
             // what follows is the person's: they're editing the conversation,

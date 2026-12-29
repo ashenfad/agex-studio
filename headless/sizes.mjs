@@ -5,7 +5,8 @@
  * Read from kvgit's trees, which name each value by its content and
  * record its size, so no value is read. Content is stored once however
  * many commits and sessions have it: what another session or a published
- * app has too isn't given back when this one goes.
+ * app has too isn't given back when this one goes. What only expired
+ * commits had is gone, its nodes too, so none of it is counted.
  */
 
 import { STORAGE_VERSION, ancestryDelta } from "@agex-ts/kvgit";

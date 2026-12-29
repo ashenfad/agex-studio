@@ -14,6 +14,7 @@ import { adRules } from "./browser/ad-rules.js";
 import { hasScreen } from "./browser/own-browser.js";
 import { ghToken } from "./github.mjs";
 import { startPairing } from "./pairing/listener.mjs";
+import { historyDays } from "./expiry.mjs";
 import { listenHub } from "./transport/server.mjs";
 import { openRuntime } from "./runtime.mjs";
 import { openHubStore, readConfig } from "./store.mjs";
@@ -123,7 +124,7 @@ export async function main(argv) {
             return;
         }
         if (typeof AsyncDisposableStack === "undefined") throw new Error("Serve requires Node 24 or newer");
-        const { providers, phonicKey, nuanceKey, gistToken, ...config } = await readConfig(hub.directory);
+        const { providers, phonicKey, nuanceKey, gistToken, historyDays: days, ...config } = await readConfig(hub.directory);
         if (opts.shared.length && !config.signalRepo) throw new Error("--share-db requires HUB_SIGNAL_REPO");
         const executablePath = process.env.CHROME;
         // Serve requires Node 24. Release resources in reverse startup
@@ -154,7 +155,7 @@ export async function main(argv) {
             // A port or origin error must not launch unattended work.
             const runtime = await openRuntime({
                 ...hub, model, registry, runner, browser, phonicKey, nuanceKey, gistToken: async () => gistToken?.trim() || ghToken(),
-                openaiKey: opts.scripted ? undefined : openaiKey(providers), allowedSites: opts.allowedSites, scheduling: { deferStart: true },
+                historyDays: historyDays(days), openaiKey: opts.scripted ? undefined : openaiKey(providers), allowedSites: opts.allowedSites, scheduling: { deferStart: true },
             });
             resources.defer(() => runtime.close());
             const token = randomBytes(32).toString("base64url");
@@ -165,7 +166,7 @@ export async function main(argv) {
             if (config.signalRepo) {
                 resources.defer(await startPairing({ hub, config, runtime, sessions: opts.shared, executablePath }));
             }
-            runtime.clock.start();
+            runtime.start();
             console.log(JSON.stringify({ url: server.url, token }));
             await stop.promise;
         } finally {

@@ -115,6 +115,19 @@ it("sends a device the current state, then only what changed", async () => {
     await expect(client.replicaChanges("home.secret", childHead).next()).rejects.toThrow("invalid session name");
 });
 
+it("sends everything to a device whose revision has expired", async () => {
+    const { ws, connect } = await fixture();
+    const { client } = await connect();
+    const first = ws.head;
+    for (const text of ["one", "two", "three"]) await ws.files.write("note", text);
+    await ws.store.expire({ olderThan: 0, minAge: 0 });
+    expect((await ws.store.repo.getCommit(first)).expired).toBe(true);
+    const [header, ...blocks] = await Array.fromAsync(client.replicaChanges("home", ws.head, first));
+    expect(header).toMatchObject({ base: null, count: blocks.flat().length, removed: [] });
+    // One from before that asks for the whole history can't have it.
+    await expect(Array.fromAsync(client.replicaCommits("home", ws.head))).rejects.toThrow("Reload Studio");
+});
+
 it("releases a port's cursors when a consumer stops and refuses to continue after disconnect", async () => {
     const { ws, connect } = await fixture();
     const { client } = await connect();
