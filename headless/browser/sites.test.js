@@ -5,9 +5,11 @@ import { checkSite, publicAddresses } from "./sites.js";
 
 const names = { "example.org": ["93.184.216.34"], "inside.example.org": ["192.168.1.1"], "mixed.example.org": ["93.184.216.34", "127.0.0.1"], "metadata.example.org": ["169.254.169.254"] };
 vi.mock("node:dns/promises", () => ({
-    resolve4: async (host) => {
+    // Only the system's own lookup, which follows a change of network.
+    lookup: async (host, options) => {
+        expect(options).toEqual({ all: true, family: 4 });
         if (!Object.hasOwn(names, host)) throw new Error("ENOTFOUND");
-        return names[host];
+        return names[host].map((address) => ({ address, family: 4 }));
     },
 }));
 

@@ -1,7 +1,7 @@
 // Where the Hub's browser may go. A grant covers the pages a tab loads,
 // as the extension's does. What those pages load themselves isn't held to
 // it, but everything is held to the public internet (`proxy.js`).
-import { resolve4 } from "node:dns/promises";
+import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 import { granted, isDomain } from "../../src/lib/site-grants.js";
 
@@ -24,9 +24,11 @@ export function checkSite(url, domains) {
 }
 
 /** The public IPv4 addresses of `host`. One that also names a private
- *  address is refused whole. @param {string} host */
+ *  address is refused whole. The system looks it up: `resolve4` goes on
+ *  asking the DNS servers there were when the Hub started, after the
+ *  computer has moved to another network. @param {string} host */
 export async function publicAddresses(host) {
-    const found = local(host) ? [] : await resolve4(host);
+    const found = local(host) ? [] : (await lookup(host, { all: true, family: 4 })).map(({ address }) => address);
     if (!found.length || found.some((ip) => isIP(ip) !== 4 || special.check(ip))) throw new Error("site has no public IPv4 address");
     return found;
 }
