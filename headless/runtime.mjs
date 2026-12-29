@@ -11,7 +11,7 @@ import { createPublicFetch } from "./browser/public-fetch.js";
 import { HubPreviews } from "./apps/previews.mjs";
 import { SiteApprovals } from "./approvals.mjs";
 import { HubClock } from "./clock.mjs";
-import { HistoryExpiry } from "./expiry.mjs";
+import { HistoryExpiry, mounted } from "./expiry.mjs";
 import { Allowance } from "../src/lib/allowance.js";
 import { generateTitle } from "../src/lib/titles.js";
 import { scheduledRunner } from "./delegates.mjs";
@@ -98,13 +98,16 @@ export async function openRuntime(options) {
 
         /** @type {import("@agex-ts/world").Workspace[]} */
         let open = [];
+        /** The workspaces of schedules' delegates at work.
+         *  @type {Set<import("@agex-ts/world").Workspace>} */
+        const scheduled = new Set();
         const clock = new HubClock({
             now, interval, hold,
             async workspaces() {
                 open = await studio.workspaces();
                 return open;
             },
-            scheduledRunner: scheduledRunner({ model, modelFor, compaction, allowance, hold }),
+            scheduledRunner: scheduledRunner({ model, modelFor, compaction, allowance, hold, open: scheduled }),
             onWake: name => studio.opened(name)?.checkWake(),
             async afterTick() {
                 // Also look for alerts left by a previous process, a busy
@@ -121,7 +124,7 @@ export async function openRuntime(options) {
         });
         resources.defer(close);
         const expiry = new HistoryExpiry({
-            store: options.store, days: options.historyDays ?? 0, keep: studio.pointsAt,
+            store: options.store, days: options.historyDays ?? 0, keep: () => [...studio.pointsAt(), ...[...scheduled].flatMap(mounted)],
             idle: () => !clock.busy && !studio.busy(),
         });
         resources.defer(() => expiry.close());

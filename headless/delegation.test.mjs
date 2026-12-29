@@ -100,6 +100,32 @@ it("wakes the session with a delegate's answer, and shows both at work", async (
     await expect(f.chat.delegates.readFile("home.scout", "../x")).rejects.toThrow("relative");
 });
 
+it("names the old versions its delegates have mounted, theirs too, until they end", async () => {
+    const release = Promise.withResolvers();
+    const commits = {};
+    const f = await fixture(async sent => {
+        const text = textOf(sent);
+        if (!isDelegate(sent)) return text.includes("home.scout") ? step({ text: "Waiting." }) : shell("ws-sessions ask --name scout 'Compare'");
+        const [name, next] = text.includes("Look closer") ? ["finch"] : ["scout", "ws-sessions ask --wait --name finch 'Look closer'"];
+        const steps = sent.filter(([role]) => role === "tool").length;
+        if (steps === 0) return shell(`ws-git worktree add peer other@${commits[name]}`);
+        if (steps === 1 && next) return shell(next);
+        if (!next) await release.promise;
+        return step({ text: "Done." });
+    });
+    const other = await f.store.open("other");
+    for (const name of ["scout", "finch", "now"]) {
+        await other.files.write("a.txt", name);
+        commits[name] = other.head;
+    }
+    await other.close();
+    await f.send("How do they differ?");
+    await vi.waitFor(() => expect(f.studio.pointsAt()).toEqual([commits.scout, commits.finch]), 5000);
+    release.resolve();
+    await f.idle();
+    expect(f.studio.pointsAt()).toEqual([]);
+});
+
 it("stops the delegates a turn asked when that turn is stopped", async () => {
     const f = await fixture(sent => isDelegate(sent) ? new Promise(() => {}) : shell("ws-sessions ask --wait --name scout 'Count them'"));
     await f.send("How many?");

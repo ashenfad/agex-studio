@@ -6,6 +6,7 @@ import { AGEX_STUB, Agent, AgentTasks, aiSdk, isLanguageModel, readRuns } from "
 import { hostFactory, withCall, withStub } from "@agex-ts/world";
 import { CollectingSessions, DelegateRunner, cancelRunning, doingOf, keepEvent, listed, unreadOf } from "../src/lib/delegates.js";
 import { workspacePath } from "../src/lib/hub/workspace.js";
+import { mounted } from "./expiry.mjs";
 
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
 /** @typedef {import("../src/lib/hub/contract.js").Observation} Observation */
@@ -62,7 +63,9 @@ export class Delegates {
     #calls;
     #onAnswer;
     #closing = new AbortController();
-    #running = 0;
+    /** The workspaces of those at work, their own delegates' too.
+     *  @type {Set<Workspace>} */
+    #running = new Set();
     /** The run of each delegate at work: its turn so far, if one is on.
      *  @type {Map<string, DelegateTurn>} */
     #turns = new Map();
@@ -87,16 +90,19 @@ export class Delegates {
         const runner = new DelegateRunner(ws, {
             agent: ({ session }) => agent(session), tools, toolOptions: () => toolOptions, media: () => ({ media }),
             follow: name => this.#follow(name),
-            hold: () => {
-                this.#running++;
-                return () => { this.#running--; };
+            hold: child => {
+                this.#running.add(child);
+                return () => { this.#running.delete(child); };
             },
         });
         this.helper = new CollectingSessions(ws, runner, { inbox, calls });
         this.helper.onCollect = onCollect;
     }
 
-    get busy() { return this.#running > 0; }
+    get busy() { return this.#running.size > 0; }
+
+    /** The commits those at work have mounted. */
+    mounted() { return [...this.#running].flatMap(mounted); }
 
     /** @param {string} name @param {Observation} update */
     #emit(name, update) {

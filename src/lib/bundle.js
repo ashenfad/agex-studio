@@ -32,7 +32,7 @@
  * an earlier import of it made.
  */
 
-import { applyWire, walkDelta } from "@agex-ts/kvgit";
+import { ExpiredCommitError, applyWire, walkDelta } from "@agex-ts/kvgit";
 import { decodePack, encodePack } from "@agex-ts/kvgit/github";
 import { sha256Hex } from "@agex-ts/world";
 import { mediaInUse } from "agex-ts";
@@ -62,7 +62,12 @@ const SHA256 = /^[0-9a-f]{64}$/;
 export async function encodeBundle(kv, head, about, media = []) {
     /** @type {import("@agex-ts/kvgit").WireCommit[]} */
     const commits = [];
-    for await (const wc of walkDelta(kv, { want: head })) commits.push(wc);
+    try {
+        for await (const wc of walkDelta(kv, { want: head })) commits.push(wc);
+    } catch (e) {
+        if (e instanceof ExpiredCommitError) throw new Error("This session’s oldest history is gone. Choose “Current state” instead.");
+        throw e;
+    }
     const pack = await encodePack(commits, { kernel: "ts", base: null });
     /** @type {BundleHeader} */
     const header = { format: media.length > 0 ? 2 : 1, title: about.title, head, shape: about.shape, commits: commits.length, exportedAt: Date.now() };

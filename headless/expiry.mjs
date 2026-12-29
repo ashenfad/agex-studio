@@ -13,6 +13,10 @@ export function historyDays(value) {
     return days;
 }
 
+/** The commits `ws` has mounted, which the store can't see it needs.
+ *  @param {import("@agex-ts/world").Workspace} ws */
+export const mounted = ws => Object.values(ws.files.attachments()).map(ref => ref.slice(ref.lastIndexOf("@") + 1));
+
 /**
  * Lets go of history more than `days` old, a while after `start` and then
  * once a day. It waits until the Hub is `idle`, though not past `patience`:

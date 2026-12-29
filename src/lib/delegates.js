@@ -183,9 +183,9 @@ export async function cancelRunning(helper) {
 /**
  * What a runner needs from its host: the agent a delegate runs on, its
  * tools at a depth, who follows the run, how its tools' images are kept,
- * what a run holds while it goes (`hold`, its letting go returned), the
- * database a scheduled one gets in place of its session's, and the
- * allowance its start comes out of.
+ * what a run holds while its workspace is open (`hold`, its letting go
+ * returned), the database a scheduled one gets in place of its session's,
+ * and the allowance its start comes out of.
  *
  * @typedef {{
  *   agent: (opts: { delegate: boolean, session: string, scheduled?: boolean }) => Agent,
@@ -193,7 +193,7 @@ export async function cancelRunning(helper) {
  *   toolOptions: () => { vision: boolean } & Partial<import("@agex-ts/world").ToolOptions>,
  *   follow: (session: string) => Follower,
  *   media?: () => Pick<import("agex-ts").SessionOptions, "media">,
- *   hold?: () => () => void,
+ *   hold?: (child: import("@agex-ts/world").Workspace) => () => void,
  *   scheduledDb?: () => import("@agex-ts/world").HostObject,
  *   allowance?: import("./allowance.js").Allowance,
  * }} DelegateHost
@@ -274,7 +274,7 @@ export class DelegateRunner {
             if (helper) void cancelRunning(helper).then(() => helper.close());
         };
         signal.addEventListener("abort", stop, { once: true });
-        const letGo = this.host.hold?.() ?? (() => {});
+        const letGo = this.host.hold?.(child) ?? (() => {});
         try {
             if (signal.aborted) stop();
             const settled = await untilSettled(

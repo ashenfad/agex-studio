@@ -24,6 +24,7 @@ import { hubPrimer, hubProfile, hubTools } from "./agent.mjs";
 import { browserOf } from "./browser/tabs.js";
 import { createPublicFetch } from "./browser/public-fetch.js";
 import { Delegates, codeTasks } from "./delegation.mjs";
+import { mounted } from "./expiry.mjs";
 import { serviceOptions } from "./services.mjs";
 import { thumbnailFolded } from "./thumbnails.mjs";
 
@@ -353,10 +354,9 @@ class Chat {
     }
 
     /** The commits this needs that no history shows it does: what a redo
-     *  goes back to, and those its agent has mounted. */
+     *  goes back to, and those its agent and its delegates have mounted. */
     pointsAt() {
-        const mounts = Object.values(this.ws.files.attachments()).map(ref => ref.slice(ref.lastIndexOf("@") + 1));
-        return this.#undone ? [this.#undone.from, ...mounts] : mounts;
+        return [...this.#undone ? [this.#undone.from] : [], ...mounted(this.ws), ...this.delegates.mounted()];
     }
 
     /** Take back the undo that left the session at `head`. @param {string} head */

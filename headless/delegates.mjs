@@ -9,9 +9,11 @@ import { Agent } from "agex-ts";
  *   compaction?: import("agex-ts").Policy | null,
  *   allowance: (name: string) => import("../src/lib/allowance.js").Allowance,
  *   hold?: (name: string, spec: import("@agex-ts/world").ScheduleSpec) => string | null,
- * }} options `modelFor` in place of `model`, where sessions choose theirs
+ *   open?: Set<import("@agex-ts/world").Workspace>,
+ * }} options `modelFor` in place of `model`, where sessions choose theirs.
+ *   `open` holds the workspaces of those at work.
  * @returns {import("@agex-ts/world").ScheduledRunner} */
-export function scheduledRunner({ model, modelFor, compaction = null, allowance, hold }) {
+export function scheduledRunner({ model, modelFor, compaction = null, allowance, hold, open }) {
     const agentFor = (/** @type {Model} */ model) => new Agent({
         model, settings: { maxTokens: 16000 }, maxToolCalls: 60, compaction,
         primer: "You are running an unattended check. Report findings in your reply. File changes stay on your branch. Database writes are live. You have no browser, approval tools, scheduling or further delegation.",
@@ -42,6 +44,7 @@ export function scheduledRunner({ model, modelFor, compaction = null, allowance,
             /** @type {import("agex-ts").Session | undefined} */
             let delegate;
             const stop = () => delegate.cancel("stopped");
+            open?.add(child);
             try {
                 signal.throwIfAborted();
                 delegate = agent.session(child, { toolOptions: { vision: true, detach: false } });
@@ -51,6 +54,7 @@ export function scheduledRunner({ model, modelFor, compaction = null, allowance,
                 return { status: "failed", text: result.message ?? result.status };
             } finally {
                 signal.removeEventListener("abort", stop);
+                open?.delete(child);
                 try { await delegate?.close(); }
                 finally { await child.close(); }
             }
