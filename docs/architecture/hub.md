@@ -189,8 +189,8 @@ after it starts, the Hub lets go of what sessions held more than
 `HUB_HISTORY_DAYS` ago (7), with World's `store.expire`. The commits stay,
 without their contents. A turn that began in one can't be undone
 (`turn-start.js`), and a device whose copy is of one gets the session
-whole. The store can't see what a redo would go back to, so the Hub names
-that. After the first commit goes, kvgit before 0.6 can't open the store.
+whole. The store can't see what a redo would go back to, or which old
+versions agents have mounted, so the Hub names those. After the first commit goes, kvgit before 0.6 can't open the store.
 
 **Screenshots a fold covers become thumbnails** (`headless/thumbnails.mjs`),
 since the model is no longer sent them and they were most of a long
