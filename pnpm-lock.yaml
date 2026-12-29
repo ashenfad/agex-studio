@@ -9,17 +9,17 @@ importers:
   .:
     dependencies:
       '@agex-ts/kvgit':
-        specifier: ^0.5.3
-        version: 0.5.3
+        specifier: ^0.6.1
+        version: 0.6.1
       '@agex-ts/kvsql':
-        specifier: ^0.2.1
-        version: 0.2.1
+        specifier: ^0.3.0
+        version: 0.3.0
       '@agex-ts/termish':
         specifier: ^0.10.0
         version: 0.10.0
       '@agex-ts/world':
-        specifier: ^0.19.0
-        version: 0.19.0
+        specifier: ^0.20.0
+        version: 0.20.0
       '@ai-sdk/anthropic':
         specifier: 4.0.79
         version: 4.0.79(zod@4.6.5)
@@ -36,8 +36,8 @@ importers:
         specifier: 3.1.0
         version: 3.1.0(ai@7.0.138(zod@4.6.5))(zod@4.6.5)
       agex-ts:
-        specifier: ^0.24.0
-        version: 0.24.0
+        specifier: ^0.25.0
+        version: 0.25.0
       dompurify:
         specifier: ^3.4.12
         version: 3.4.17
@@ -96,20 +96,20 @@ importers:
 
 packages:
 
-  '@agex-ts/kvgit@0.5.3':
-    resolution: {integrity: sha512-KZWblPclF66OR6gCUD7IIr0yK0GEQYbXbGFhHOXYREkC0VNxmLlyh1wlCHXYNVu0ANs+dY9QkIdusQI29xHpUg==}
+  '@agex-ts/kvgit@0.6.1':
+    resolution: {integrity: sha512-EgvG9thbureaaT0Plx0PF3oiyIFykkwf17zzyOlVRNiyTcaw/BdMH6i5VZxwQ9czEGKIud12DYY9wf6VXvePwQ==}
     engines: {node: '>=22'}
 
-  '@agex-ts/kvsql@0.2.1':
-    resolution: {integrity: sha512-N41d2/o7Cg3ghRa9wm6X6i+Wh6/eAX2xH7l8Ne2Q9qlXkNoqRDR9feQ2TifPQ8TBJBu7ufFPYuQz0AmngarmOQ==}
+  '@agex-ts/kvsql@0.3.0':
+    resolution: {integrity: sha512-c6XI/rgWYuRl2lE3os1EGuN61xkFkSNwfBISeohzHekMlhv7xVkBBq3eUUbhA+A+sBMn+7F5EoqPwaZ13lKmsQ==}
     engines: {node: '>=22'}
 
   '@agex-ts/termish@0.10.0':
     resolution: {integrity: sha512-5NvXdgqq1cvxzoqKIwoscIxB/qEUPd7BBod4O6RcO9GxteUh89rbU2ELCE28j973gCq5FituoA+oRdd6G5gLew==}
     engines: {node: '>=22'}
 
-  '@agex-ts/world@0.19.0':
-    resolution: {integrity: sha512-7H1XlUTMlrvalq/OReN9lY2NOHFsbkLedoXqt8xpfMn4866E9mbBrtsoL2N1mEwoGLUrRpdvkIs16+wC81Sf8g==}
+  '@agex-ts/world@0.20.0':
+    resolution: {integrity: sha512-4bXAQCbFpBnX1XtOJ6xRIr/czlRXxop39ertzIVxhwG5En2rTyCeAXx5dN9UwyaOBjoQigg7iDTd+I4SL0Fjyw==}
     engines: {node: '>=22'}
 
   '@ai-sdk/anthropic@4.0.79':
@@ -722,8 +722,8 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
-  agex-ts@0.24.0:
-    resolution: {integrity: sha512-a3FOuosKTyMQQs+Id/HDQsVBZP5MtbuV6FUTs8HR8sCeTzstBOk9k60w09nyUruw7JiEmxjbgk38tE0fAg7nwQ==}
+  agex-ts@0.25.0:
+    resolution: {integrity: sha512-v36aec8KJ4z78KSUWZOHC15/zPZSdUtd023xd35yeHNLiYhDwonah9/1skr42VXThedgEebOrS5hyucCcznRSg==}
     engines: {node: '>=22'}
 
   ai@7.0.138:
@@ -1283,13 +1283,13 @@ packages:
 
 snapshots:
 
-  '@agex-ts/kvgit@0.5.3':
+  '@agex-ts/kvgit@0.6.1':
     dependencies:
       cbor-x: 1.6.7
 
-  '@agex-ts/kvsql@0.2.1':
+  '@agex-ts/kvsql@0.3.0':
     dependencies:
-      '@agex-ts/kvgit': 0.5.3
+      '@agex-ts/kvgit': 0.6.1
       '@sqlite.org/sqlite-wasm': 3.53.4-build1
 
   '@agex-ts/termish@0.10.0':
@@ -1297,9 +1297,9 @@ snapshots:
       fflate: 0.8.3
       superjson: 2.2.6
 
-  '@agex-ts/world@0.19.0':
+  '@agex-ts/world@0.20.0':
     dependencies:
-      '@agex-ts/kvgit': 0.5.3
+      '@agex-ts/kvgit': 0.6.1
       '@agex-ts/termish': 0.10.0
       '@standard-schema/spec': 1.1.0
       smol-toml: 1.9.1
@@ -1749,10 +1749,10 @@ snapshots:
 
   acorn@8.19.0: {}
 
-  agex-ts@0.24.0:
+  agex-ts@0.25.0:
     dependencies:
-      '@agex-ts/kvgit': 0.5.3
-      '@agex-ts/world': 0.19.0
+      '@agex-ts/kvgit': 0.6.1
+      '@agex-ts/world': 0.20.0
       '@ai-sdk/provider': 4.0.27
       '@standard-schema/spec': 1.1.0
 
