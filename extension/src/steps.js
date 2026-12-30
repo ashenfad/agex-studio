@@ -189,7 +189,7 @@ export async function scrollPage(page, to) {
     let at = await page.inWorld(scrolledTo, []);
     // turns of the wheel in a row that moved nothing with more below
     let missed = 0;
-    for (let i = 0; i < (to === "bottom" ? SCROLLS_MAX : 1); i++) {
+    for (let i = 0; i < (to === "bottom" ? SCROLLS_MAX : 2); i++) {
         // each turn puts off the tab's rest, as a scroll to the bottom can outlast it
         await page.work();
         await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.width / 2, y: at.height / 2, deltaX: 0, deltaY: Math.round(at.height * 0.85) });
@@ -203,11 +203,13 @@ export async function scrollPage(page, to) {
             if (now.length !== at.length || (now.below > 0 && now.top !== at.top)) break;
         }
         const stuck = now.top === at.top && now.length === at.length;
+        const inside = now.scrolls !== at.scrolls;
         at = now;
+        if (to === "down" && (!stuck || inside)) break;
         if (!stuck) missed = 0;
         // the bottom is where nothing is below: a turn that moved nothing short of it may
         // not have reached the page (a background tab drops one now and then), so once more
-        else if (to === "bottom" && (at.below <= 0 || ++missed > 1)) break;
+        else if (at.below <= 0 || ++missed > 1) break;
     }
     return { top: at.top, below: at.below };
 }
@@ -243,11 +245,18 @@ function textNow() {
     return `${document.title}|${text.length}|${h}`;
 }
 
-/** Where the page is scrolled to, how much of it is below, and its
- *  size. Runs in the page. */
+/** Where the page is scrolled to, how much of it is below, its size, and
+ *  how often it or anything in it has scrolled since this was first asked.
+ *  Runs in the page. */
 function scrolledTo() {
     const el = document.scrollingElement ?? document.documentElement;
+    const kept = /** @type {{ __agexScrolls?: { count: number } }} */ (globalThis);
+    if (!kept.__agexScrolls) {
+        const seen = kept.__agexScrolls = { count: 0 };
+        addEventListener("scroll", () => { seen.count++; }, true);
+    }
     return {
+        scrolls: kept.__agexScrolls.count,
         top: Math.round(el.scrollTop),
         below: Math.max(0, Math.round(el.scrollHeight - el.scrollTop - innerHeight)),
         length: el.scrollHeight,

@@ -482,9 +482,12 @@ const SCENARIOS = {
         const bottom = (await c.call("scroll", { ...at, to: "bottom" })).value;
         const all = (await c.call("read", at)).value;
         const badTo = await c.call("scroll", { ...at, to: "sideways" });
-        const swallow = (await c.call("open", { session: "loading", url: `${GRANTED}/test/page/swallow.html` })).value.tab;
-        await tabWhere(c, "loading", (t) => t.id === swallow && t.title === "A long page");
-        const swallowed = await c.call("scroll", { session: "loading", tab: swallow, to: "bottom" });
+        const swallowed = [];
+        for (const to of ["down", "bottom"]) {
+            const swallow = (await c.call("open", { session: "loading", url: `${GRANTED}/test/page/swallow.html` })).value.tab;
+            await tabWhere(c, "loading", (t) => t.id === swallow && t.title === "A long page");
+            swallowed.push(await c.call("scroll", { session: "loading", tab: swallow, to }));
+        }
         const slow = (await c.call("open", { session: "loading", url: `${GRANTED}/test/page/slow.html` })).value.tab;
         const early = (await c.call("read", { session: "loading", tab: slow })).value;
         const late = (await c.call("read", { session: "loading", tab: slow, settle: true })).value;
