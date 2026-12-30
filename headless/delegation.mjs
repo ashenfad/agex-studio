@@ -74,15 +74,17 @@ export class Delegates {
 
     /** `agent` and `tools` are what a delegate runs with, by its name and
      *  its workspace. `onCollect` hears of each answer the session reads
-     *  through `ws-sessions`, `onAnswer` that one may be waiting.
+     *  through `ws-sessions`, `onAnswer` that one may be waiting, `onBusy`
+     *  when `busy` may have changed.
      *  @param {{
      *    ws: Workspace, inbox: import("@agex-ts/world").Inbox, calls: import("@agex-ts/world").CallTable,
      *    agent: (name: string) => Agent, tools: (ws: Workspace) => import("@agex-ts/world").Tool[],
      *    toolOptions: ReturnType<import("../src/lib/delegates.js").DelegateHost["toolOptions"]>,
      *    media: import("agex-ts").MediaOptions,
      *    onCollect: CollectingSessions["onCollect"], onAnswer: () => unknown,
+     *    onBusy?: () => void,
      *  }} options */
-    constructor({ ws, inbox, calls, agent, tools, toolOptions, media, onCollect, onAnswer }) {
+    constructor({ ws, inbox, calls, agent, tools, toolOptions, media, onCollect, onAnswer, onBusy }) {
         this.#ws = ws;
         this.#inbox = inbox;
         this.#calls = calls;
@@ -92,7 +94,11 @@ export class Delegates {
             follow: name => this.#follow(name),
             hold: child => {
                 this.#running.add(child);
-                return () => { this.#running.delete(child); };
+                onBusy?.();
+                return () => {
+                    this.#running.delete(child);
+                    onBusy?.();
+                };
             },
         });
         this.helper = new CollectingSessions(ws, runner, { inbox, calls });

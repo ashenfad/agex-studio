@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { replicaSource } from "../src/lib/hub/replica-source.js";
+import { News } from "../src/lib/hub/news.js";
 import { PortHost } from "../src/lib/hub/port-host.js";
 import { DurableRequestLedger } from "./ledger.mjs";
 import { HubAppAgent } from "./apps/agent.mjs";
@@ -87,10 +88,12 @@ export async function openRuntime(options) {
         });
         const calls = new HubCalls({ phonicKey: options.phonicKey, openaiKey: options.openaiKey, nuanceKey: options.nuanceKey, fetch: options.fetch });
         const live = new LivePreviews();
+        const news = new News();
+        resources.defer(() => news.close());
         // On the session's own model, as its turns are.
         const titler = modelFor && ((/** @type {string} */ name, /** @type {string} */ transcript, /** @type {AbortSignal} */ signal) =>
             generateTitle(modelFor(name, `${name}:title`), transcript, { signal, thinking: null }));
-        const studio = await openSessions({ ...options, calls, live, network, router: options.registry?.router ?? options.router, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash, titler });
+        const studio = await openSessions({ ...options, calls, live, network, router: options.registry?.router ?? options.router, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash, titler, news });
         resources.defer(() => studio.close());
         resources.defer(() => approvals.close());
         const previews = new HubPreviews({ apps, agent, studio, store: options.store, identity: options.identity });
@@ -109,6 +112,7 @@ export async function openRuntime(options) {
             },
             scheduledRunner: scheduledRunner({ model, modelFor, compaction, allowance, hold, open: scheduled }),
             onWake: name => studio.opened(name)?.checkWake(),
+            onRan: () => news.changed(),
             async afterTick() {
                 // Also look for alerts left by a previous process, a busy
                 // session or an exhausted budget. Wait only for admission.
@@ -158,7 +162,7 @@ export async function openRuntime(options) {
         };
         /** @type {import("../src/lib/hub/port-host.js").Calls} */
         const voice = { ...calls.starts, join: (...line) => calls.join(...line), recap: studio.recap, recordCall: studio.recordCall };
-        const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, live, activity: studio.activity, config, calls: voice, browser: options.browser?.view && options.browser, publish: publishing?.service });
+        const host = new PortHost(studio, { ledger, controls, replicas, models, manage, apps: previews, live, activity: studio.activity, config, calls: voice, browser: options.browser?.view && options.browser, publish: publishing?.service, news });
         resources.defer(() => host.close());
         const { hub } = studio;
         /** @template T @param {string} method @param {(name: string, arg: string, requestId: string) => T | Promise<T>} execute */

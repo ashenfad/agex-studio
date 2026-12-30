@@ -6,7 +6,7 @@ import { Scheduler, inboxAlerts, runFire } from "@agex-ts/world";
 /** @typedef {import("@agex-ts/world").ScheduleSpec} ScheduleSpec */
 /**
  * `workspaces` gives the sessions whose schedules run, `onWake` hears of a
- * note for one, and `afterTick` follows each scan. `now` pins the time, in
+ * note for one, `onRan` that a run ended, and `afterTick` follows each scan. `now` pins the time, in
  * milliseconds, and an `interval` of 0 leaves the ticks to the host.
  *
  * @typedef {{
@@ -14,6 +14,7 @@ import { Scheduler, inboxAlerts, runFire } from "@agex-ts/world";
  *   hold?: import("@agex-ts/world").ScheduleHold,
  *   scheduledRunner?: import("@agex-ts/world").ScheduledRunner,
  *   onWake?: (name: string) => unknown,
+ *   onRan?: () => void,
  *   afterTick?: () => unknown,
  *   now?: () => number,
  *   interval?: number,
@@ -25,6 +26,7 @@ export class HubClock {
     #hold;
     #scheduledRunner;
     #onWake;
+    #onRan;
     #afterTick;
     #scheduler;
     #now;
@@ -42,11 +44,12 @@ export class HubClock {
     #closing;
 
     /** @param {ClockOptions} options */
-    constructor({ workspaces, hold = () => null, scheduledRunner, onWake, afterTick, now, interval = 3000 }) {
+    constructor({ workspaces, hold = () => null, scheduledRunner, onWake, onRan, afterTick, now, interval = 3000 }) {
         this.#workspaces = workspaces;
         this.#hold = hold;
         this.#scheduledRunner = scheduledRunner;
         this.#onWake = onWake;
+        this.#onRan = onRan;
         this.#afterTick = afterTick;
         this.#now = now;
         this.#interval = interval;
@@ -108,6 +111,7 @@ export class HubClock {
         void work.catch(() => {}).finally(() => {
             running.delete(work);
             if (!running.size && this.#running.get(session) === running) this.#running.delete(session);
+            this.#onRan?.();
         });
     }
 

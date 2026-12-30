@@ -120,14 +120,22 @@
             ready = true
             if (!closed) stop = link.start()
         })()
+        // out of sight, only to say when a turn ends
+        const watching = () => !document.hidden || getSettings().notifyOnFinish
+        sync.onNews = () => { if (watching()) void sync.refresh() }
         // Observe committed changes even for a different session or a
         // silent schedule. Live events request a refresh immediately.
         const poll = () => {
             hub.seen()
-            // out of sight, only to say when a turn ends
-            if ((!document.hidden || getSettings().notifyOnFinish) && !sync.syncing) void sync.refresh()
+            if (watching() && !sync.syncing) void sync.refresh()
         }
-        const timer = setInterval(poll, 10000)
+        // One that says so itself is asked less, in case a word was missed.
+        let quiet = 0
+        const timer = setInterval(() => {
+            quiet = sync.told ? (quiet + 1) % 6 : 0
+            if (quiet) hub.seen()
+            else poll()
+        }, 10000)
         const changed = () => {
             if (sync.roster && rememberedHub() !== sync.roster.id) places.restart()
         }

@@ -19,7 +19,7 @@ const textOf = sent => sent.filter(([role]) => role !== "system").map(([, text])
 const last = sent => sent.at(-1)[1];
 
 /** `respond` answers the session's requests and its delegates' alike. */
-async function fixture(respond, { store, left = 1, browser } = {}) {
+async function fixture(respond, { store, left = 1, browser, news } = {}) {
     const root = mkdtempSync(join(tmpdir(), "hub-delegates-"));
     const ledger = new DurableRequestLedger(join(root, "admissions.sqlite"));
     if (!store) {
@@ -33,7 +33,7 @@ async function fixture(respond, { store, left = 1, browser } = {}) {
         allowance: () => ({ status: () => ({ left }), take: () => left > 0 && !!left--, heard() {} }),
     };
     const approvals = { sites: () => [], begin() {}, heard() {}, cancel() {}, tool: () => ({ name: "request_sites", description: "", parameters: {}, call: async () => ({ text: "", images: [], isError: false }) }) };
-    const studio = await openSessions({ store, model, runner: noWorker, ledger, background, approvals, browser });
+    const studio = await openSessions({ store, model, runner: noWorker, ledger, background, approvals, browser, news });
     await studio.workspaces();
     const chat = studio.opened("home");
     let closed = false;
@@ -68,7 +68,9 @@ const asks = answer => async (sent, chat) => {
 
 it("wakes the session with a delegate's answer, and shows both at work", async () => {
     const blocked = Promise.withResolvers();
-    const f = await fixture(asks(() => blocked.promise));
+    /** Whether a delegate was at work, each time the Hub said something changed. */
+    const told = [];
+    const f = await fixture(asks(() => blocked.promise), { news: { changed: () => told.push(f.chat.delegates.busy) } });
     const seen = [];
     f.chat.watch(update => seen.push(update));
     await f.send("How many?");
@@ -86,6 +88,7 @@ it("wakes the session with a delegate's answer, and shows both at work", async (
     await f.idle();
     leave();
     expect(child.at(-1)).toMatchObject({ type: "ended", status: "completed", reply: "Three." });
+    expect(told.filter((busy, i) => busy !== told[i - 1])).toEqual([false, true, false]);
 
     // Pausing background work leaves what the owner asked for alone.
     expect(f.left()).toBe(1);

@@ -75,6 +75,8 @@ export class RemoteHub extends Asking {
     #runs = new Map();
     /** @type {ReturnType<typeof portChannels> | undefined} */
     #channels;
+    /** @type {(() => void) | undefined} */
+    #news;
 
     get hubId() { return this.#hubId; }
     get capabilities() { return this.#peer?.capabilities.slice() ?? []; }
@@ -95,6 +97,7 @@ export class RemoteHub extends Asking {
             if (data.type === "disconnect") return lost();
             if (data.type === "port") return channels.receive(data);
             if (data.type === "frame") return this.#deliver(data.id, data.frame);
+            if (data.type === "news") return this.#news?.();
             const id = data.id ?? "";
             const pending = this.#pending.get(id);
             if (!pending) return;
@@ -138,7 +141,7 @@ export class RemoteHub extends Asking {
     disconnect() {
         const port = this.#port;
         if (!port) return;
-        this.#port = this.#peer = undefined;
+        this.#port = this.#peer = this.#news = undefined;
         port.onmessage = port.onmessageerror = null;
         for (const pending of this.#pending.values()) pending.reject(new Error("Hub disconnected"));
         this.#pending.clear();
@@ -279,6 +282,13 @@ export class RemoteHub extends Asking {
                 await this.ask("replicaCancel", "", [cursor]).catch(() => {});
             }
         }
+    }
+
+    /** Hear when what the roster lists has changed, on this connection.
+     *  @param {() => void} listener */
+    async listen(listener) {
+        this.#news = listener;
+        await this.ask("listen", "");
     }
 
     /** Durable installation identity and committed top-level sessions.

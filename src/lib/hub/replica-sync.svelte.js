@@ -57,6 +57,10 @@ export class ReplicaSync {
     /** Told of each copy dropped because its session was deleted.
      *  @type {(rows: { name: string, title: string }[]) => void} */
     onDrop = () => {};
+    /** Whether the Hub says when what's here may be out of date. */
+    told = $state(false);
+    /** What to do then. */
+    onNews = () => void this.refresh();
     /** Sessions being downloaded, and how far each is from 0 to 1. Null
      *  while it waits its turn or for the Hub to prepare it.
      *  @type {Record<string, number | null>} */
@@ -134,6 +138,7 @@ export class ReplicaSync {
         return this.#queue(async () => {
             if (remote !== this.#connection) return;
             try {
+                await this.#listen(remote);
                 const roster = await this.#ask(remote);
                 if (remote !== this.#connection) return;
                 const prior = rememberedHub();
@@ -160,6 +165,17 @@ export class ReplicaSync {
                 throw error;
             }
         });
+    }
+
+    /** Before the first roster, so nothing after it goes unheard.
+     *  @param {Remote} remote */
+    async #listen(remote) {
+        if (!remote.capabilities.includes("news")) return;
+        await remote.listen(() => {
+            // Once what's under way is done, which may have read it already.
+            void this.#tail.then(() => { if (remote === this.remote) this.onNews(); });
+        });
+        if (remote === this.#connection) this.told = true;
     }
 
     /** Refresh immutable snapshots. An ended event arriving during a
@@ -344,6 +360,7 @@ export class ReplicaSync {
     disconnect() {
         const remote = this.#connection;
         this.#connection = this.remote = null;
+        this.told = false;
         this.#pending = null;
         this.trash = [];
         this.running = new Set();
