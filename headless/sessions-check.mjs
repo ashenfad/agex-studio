@@ -58,9 +58,14 @@ await withStudio({ model, serve, args: apps.args, hub: { fetch: github.fetch, gi
         await open(page);
         const button = name => page.getByRole("button", { name, exact: true });
         const row = title => page.locator("nav > ul > li").filter({ has: page.getByText(title, { exact: true }) });
+        // It shows while its row is under the pointer, which a session
+        // that comes in above moves away.
         const tool = async (title, name) => {
-            await row(title).hover();
-            await row(title).getByRole("button", { name }).click();
+            for (let tries = 0; ; tries++) {
+                await row(title).hover();
+                try { return await row(title).getByRole("button", { name }).click({ timeout: 2000 }); }
+                catch (error) { if (tries === 4) throw error; }
+            }
         };
         await button("+ New session").waitFor();
         return {
