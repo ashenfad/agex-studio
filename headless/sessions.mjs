@@ -21,6 +21,7 @@ import { snapshotBranch } from "../src/lib/snapshot.js";
 import { VARIABLES_KEY, applyVariables, namesTaken, variablesOf } from "../src/lib/variables.js";
 import { DEFAULTS } from "../src/lib/settings.js";
 import { hubPrimer, hubProfile, hubTools } from "./agent.mjs";
+import { pythonCommands } from "./python/command.mjs";
 import { browserOf } from "./browser/tabs.js";
 import { createPublicFetch } from "./browser/public-fetch.js";
 import { Delegates, codeTasks } from "./delegation.mjs";
@@ -93,6 +94,7 @@ import { thumbnailFolded } from "./thumbnails.mjs";
  *   trash?: import("./trash.mjs").Trash,
  *   calls?: import("./calls.mjs").HubCalls,
  *   titler?: Titler,
+ *   python?: import("./python/program.mjs").Python | null,
  * }} SessionsOptions
  */
 
@@ -795,7 +797,7 @@ class Chat {
 }
 
 /** @param {SessionsOptions} options */
-export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, live, approvals, background, trash, calls: voice, titler }) {
+export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, live, approvals, background, trash, calls: voice, titler, python }) {
     if (typeof Session.prototype.recover !== "function") throw new Error("Session recovery requires agex-ts 0.15.2 or newer");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
@@ -819,6 +821,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             worker, db: apps?.dbHost(name), agex, hold: background?.hold, network, openPdf: runner.openPdf, opus: runner.opus,
             bundle: runner.bundle, browser: browser && browserOf(tabs), router,
             variables: () => variables,
+            ...(python && { python: pythonCommands({ python, ...(apps && { db: ws => apps.tools(name, ws) }) }) }),
         });
         // What's only needed for now stays out of the history.
         const ws = await store.open(name, { profile, scratch: ["tmp/"] });
@@ -893,7 +896,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
                 // and its end, a note, wakes the session as an answer does.
                 toolOptions: {
                     ...toolOptions, ...peerOptions(() => hub.listSessions(), async name => (await open(name)).wakeForPeer()),
-                    ...serviceOptions({ store, sessions: names, profile, apps }), detach: true, wakes: true,
+                    ...serviceOptions({ store, sessions: names, profile, apps, python }), detach: true, wakes: true,
                 },
                 checkpoint: snapshot => chat.checkpoint(snapshot),
             };

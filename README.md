@@ -121,7 +121,9 @@ several checks at once. Name some to run only those (`pnpm hub:check app
 sessions`), and `--list` says which there are. CI shares them among three
 machines with `--part`. It needs Node 24 and the
 browser `pnpm exec playwright install chromium` installs, or the one
-`CHROME` names. With `SHOT` set to a folder, the checks keep pictures.
+`CHROME` names. With `SHOT` set to a folder, the checks keep pictures. The
+`python` check is skipped unless `PYTHON_HUB` names a Hub's folder
+[with Python](headless/CLI.md#let-agents-run-python).
 
 **Driving the studio** from a terminal: `scripts/drive.mjs` opens it in
 headless Chromium, sends each prompt as a turn through a dev-only hook
