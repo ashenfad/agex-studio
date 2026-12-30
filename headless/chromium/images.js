@@ -5,7 +5,7 @@ import { fitImage } from "../../src/lib/image-fit.js";
 import { lib, openPage } from "./page.js";
 
 /** @typedef {import("../../src/lib/image-fit.js").Img} Img */
-/** @typedef {() => Promise<import("playwright").Browser>} Launched */
+/** @typedef {() => Promise<import("../browser-pool.mjs").Contexts>} Launched */
 /** @typedef {Awaited<ReturnType<typeof openPage>>} Page */
 
 // The image goes in as a data: URL, which the page fetches.

@@ -1156,6 +1156,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
     }
     return {
         hub, activity, workspaces, opened: (/** @type {string} */ name) => chats.get(name), beingDeleted: (/** @type {string} */ name) => !!trash?.has(name), close,
+        size: () => chats.size,
         busy: () => [...chats.values()].some(chat => chat.busy || chat.delegates.busy),
         /** The commits open sessions need that no history shows they do. */
         pointsAt: () => [...chats.values()].flatMap(chat => chat.pointsAt()),

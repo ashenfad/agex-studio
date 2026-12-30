@@ -69,6 +69,20 @@ it was stays beside it as `workspace.before-compact.sqlite`. Delete that
 once you've seen the Hub is fine. To go back, stop the Hub and rename it
 to `workspace.sqlite`. What happened since is then lost.
 
+## See where its memory goes
+
+The Hub logs what it and its browsers hold: around each app test, and every
+minute while it's busy. This sums it up, with the Hub running or not:
+
+```sh
+node headless/cli.mjs memory
+```
+
+It names the sessions whose app tests added the most, and says what the
+browser held once they were closed. The log stays beside the store, in
+`memory.jsonl` and `memory.old.jsonl`, 4 MB each at most. It has sizes and
+sessions' names, and nothing from their chats or apps.
+
 ## Use real providers
 
 Stop the Hub. Copy the [empty template](providers/.env.example) once,

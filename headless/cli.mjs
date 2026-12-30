@@ -16,17 +16,20 @@ import { ghToken } from "./github.mjs";
 import { startPairing } from "./pairing/listener.mjs";
 import { historyDays } from "./expiry.mjs";
 import { listenHub } from "./transport/server.mjs";
+import { MemoryLog, readMemoryLog, summary, watchMemory } from "./memory.mjs";
 import { openRuntime } from "./runtime.mjs";
 import { openHubStore, readConfig } from "./store.mjs";
 
 const usage = `init NAME [--dir PATH]
 chatgpt login|status|logout [--dir PATH]
 compact [--dir PATH]
+memory [--dir PATH]
 serve --origin ORIGIN [--dir PATH] [--port PORT] [--site DOMAIN ...] [--share-db SESSION ...] [--no-window] [--no-ad-blocker] [--scripted]`;
 
 /**
  * @typedef {{ command: "init", directory: string, name: string }
  *   | { command: "chatgpt", directory: string, action: string, name?: undefined }
+ *   | { command: "memory", directory: string, name?: undefined }
  *   | { command: "compact", directory: string, name?: undefined }
  *   | { command: "serve", directory: string, origin: string, port: number, allowedSites: string[], shared: string[], window: boolean, adBlocker: boolean, scripted: boolean, name?: undefined }
  * } Options
@@ -47,7 +50,7 @@ export function options([command, ...args]) {
         if (!values.dir || positionals.length !== 1 || !["login", "status", "logout"].includes(action)) throw new Error(usage);
         return { command, directory: values.dir, action };
     }
-    if (command === "compact") {
+    if (command === "compact" || command === "memory") {
         const { values } = parseArgs({ args, options: { dir } });
         if (!values.dir) throw new Error(usage);
         return { command, directory: values.dir };
@@ -110,6 +113,8 @@ async function compact(directory) {
 export async function main(argv) {
     const opts = options(argv);
     if (opts.command === "compact") return compact(opts.directory);
+    // Only reads, so the Hub may be running.
+    if (opts.command === "memory") return console.log(summary(await readMemoryLog(opts.directory)));
     const hub = await openHubStore(opts.directory, { init: opts.command === "init", name: opts.name });
     try {
         if (opts.command === "init") {
@@ -134,7 +139,9 @@ export async function main(argv) {
         process.on("SIGINT", stop.resolve);
         process.on("SIGTERM", stop.resolve);
         try {
-            const runner = createChromiumRunner({ executablePath });
+            const log = new MemoryLog(hub.directory);
+            resources.defer(() => log.close());
+            const runner = createChromiumRunner({ executablePath, log });
             resources.defer(() => runner.close());
             /** @type {ScriptedProvider | undefined} */
             let model;
@@ -150,7 +157,7 @@ export async function main(argv) {
                 // The other providers still work, so start without it.
                 if (enabled && !plan) console.warn(CHATGPT_SIGN_IN);
             }
-            const browser = createManagedBrowser({ executablePath, directory: hub.directory, window: opts.window, adRules: opts.adBlocker ? adRules : undefined });
+            const browser = createManagedBrowser({ executablePath, log, directory: hub.directory, window: opts.window, adRules: opts.adBlocker ? adRules : undefined });
             resources.defer(() => browser.close());
             // A port or origin error must not launch unattended work.
             const runtime = await openRuntime({
@@ -167,6 +174,10 @@ export async function main(argv) {
                 resources.defer(await startPairing({ hub, config, runtime, sessions: opts.shared, executablePath }));
             }
             runtime.start();
+            resources.defer(watchMemory({
+                log, names: () => new Map([...runner.pids, ...browser.pids]),
+                state: () => ({ busy: runtime.studio.busy() || runtime.clock.busy, sessions: runtime.studio.size() }),
+            }));
             console.log(JSON.stringify({ url: server.url, token }));
             await stop.promise;
         } finally {

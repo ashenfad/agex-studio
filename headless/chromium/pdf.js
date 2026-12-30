@@ -5,7 +5,7 @@ import { lib, openPage } from "./page.js";
 
 const POLICY = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src blob: data:; font-src data:; style-src 'unsafe-inline'";
 
-/** @param {import("playwright").Browser} browser @param {import("./packages.js").Packages} packages
+/** @param {import("../browser-pool.mjs").Contexts} browser @param {import("./packages.js").Packages} packages
  *  @param {Uint8Array} data @param {number} [stepMs]
  *  @returns {Promise<import("../../src/lib/pdf-document.js").PdfDocument>} */
 export async function openPdf(browser, packages, data, stepMs) {

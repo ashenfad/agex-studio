@@ -15,7 +15,7 @@ export const lib = async (/** @type {string} */ name) => ({ status: 200, content
 
 /** `serve(at)`: what's at a path of the page's own, or at another site's
  *  URL, or nothing. `policy` is the page's, and its workers'.
- *  @param {import("playwright").Browser} browser
+ *  @param {import("../browser-pool.mjs").Contexts} browser
  *  @param {{ policy: string, serve: (at: string) => Promise<Served> | null | undefined, stepMs?: number }} options */
 export async function openPage(browser, { policy, serve, stepMs = STEP_MS }) {
     const headers = { "Content-Security-Policy": policy, "Access-Control-Allow-Origin": "*" };
