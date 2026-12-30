@@ -248,6 +248,7 @@ export function personWords(text) {
 /** What each tool is doing, said plainly. @type {Record<string, string>} */
 const DOING = {
     run_ts: "running code",
+    run_python: "running code",
     terminal: "running commands",
     test_app: "trying the app",
     view_image: "looking at an image",

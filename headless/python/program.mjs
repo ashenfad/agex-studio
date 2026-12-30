@@ -1,18 +1,22 @@
 // The Hub's one Python program (`program.py`), and what a script in it asks
-// for: its session's files and database, answered from the call that is
+// for: its session's files, cache and database, answered from the call that is
 // running. The two change together, so there are no versions between them.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { FsError } from "@agex-ts/termish";
 import { CODE_TIMEOUT } from "../../src/lib/abilities.js";
+import { fromWire, toWire } from "./values.mjs";
 
 /** @typedef {import("@agex-ts/termish").FileSystem} FileSystem */
 /** @typedef {Pick<import("../../src/lib/agent-db-core.js").DatabaseTools, "query" | "transaction" | "tables">} Database */
+/** @typedef {Pick<import("@agex-ts/world").WorkspaceCache, "get" | "has" | "keys" | "set" | "delete">} Cache */
 /** A script to run. `file` is where it is, when it's one of the session's.
- * @typedef {{ code: Uint8Array, stdin: Uint8Array, cwd: string, argv: readonly string[], file?: string }} Script */
+ * For the `tool`, its last line's value is printed, and long output is cut.
+ * @typedef {{ code: Uint8Array, stdin: Uint8Array, cwd: string, argv: readonly string[], file?: string, tool?: boolean }} Script */
 /** What it reaches while it runs.
- * @typedef {{ fs: FileSystem, db?: Database, signal: AbortSignal }} Reach */
-/** @typedef {{ exit: number, stdout: Uint8Array, stderr: string, notes: string }} Outcome `notes` is about its charts */
+ * @typedef {{ fs: FileSystem, db?: Database, cache?: Cache, signal: AbortSignal }} Reach */
+/** @typedef {{ exit: number, stdout: Uint8Array, stderr: string, error: string, notes: string, cut: boolean }} Outcome `error` is what
+ *  ended it, `notes` is about its charts, and `cut` says its output was */
 /** @typedef {Record<string, any>} Head */
 /** @typedef {Reach & { id: number, working: Promise<void>, quiet?: NodeJS.Timeout, ended: PromiseWithResolvers<Outcome> }} Call */
 
@@ -65,10 +69,29 @@ const DATABASE = {
     tables: async (db) => rowsOf(await db.tables()),
 };
 
+/** @type {Record<string, (cache: Cache, args: any[], body: Uint8Array) => Promise<unknown>>} */
+const CACHE = {
+    get: async (cache, [key]) => {
+        const value = await cache.get(key);
+        return value === undefined ? undefined : new Wired(toWire(value));
+    },
+    set: async (cache, [key, tree], body) => cache.set(key, fromWire(tree, body)),
+    has: (cache, [key]) => cache.has(key),
+    keys: (cache) => cache.keys(),
+    delete: (cache, [key]) => cache.delete(key),
+};
+
+/** A cache value for Python. */
+class Wired {
+    /** @param {ReturnType<typeof toWire>} value */
+    constructor({ tree, parts }) { this.tree = tree; this.parts = parts; }
+}
+
 /** @param {Reach} call @param {string} name @param {any[]} args @param {Uint8Array} body */
-async function answer({ fs, db }, name, args, body) {
+async function answer({ fs, db, cache }, name, args, body) {
     const [host, method] = name.split(".");
     if (host === "db" && db && Object.hasOwn(DATABASE, method)) return DATABASE[method](db, args);
+    if (host === "cache" && cache && Object.hasOwn(CACHE, method)) return CACHE[method](cache, args, body);
     if (host === "fs" && Object.hasOwn(FILES, method)) return FILES[method](fs, args, body);
     throw new Error(`Python can't ask for ${name}`);
 }
@@ -166,7 +189,7 @@ class Program {
         if (!call) return;
         clearTimeout(call.quiet);
         if (head.t === "ask") call.working = this.#answer(call, head, body);
-        else this.#end(call, { exit: head.exit, notes: head.notes ?? "", stdout: body.subarray(0, head.out), stderr: body.subarray(head.out).toString() });
+        else this.#end(call, { exit: head.exit, error: head.error ?? "", notes: head.notes ?? "", cut: !!head.cut, stdout: body.subarray(0, head.out), stderr: body.subarray(head.out).toString() });
     }
 
     /** @param {Call} call @param {Head} head @param {Buffer} body */
@@ -177,7 +200,8 @@ class Program {
             // A stopped script changes nothing more.
             call.signal.throwIfAborted();
             const value = await answer(call, ask, args, body);
-            reply = value instanceof Uint8Array ? [{ raw: true }, value] : [{ value }];
+            reply = value instanceof Uint8Array ? [{ raw: true }, value]
+                : value instanceof Wired ? [{ value: value.tree }, ...value.parts] : [{ value }];
         } catch (error) {
             reply = [{ error: error.message, ...(error instanceof FsError && { code: error.code }) }];
         }
@@ -207,14 +231,14 @@ class Program {
     /** Resolves once its worker is done, which is a little after a stop, and
      *  what it asked for last is over, even when the program ended.
      *  @param {number} id @param {Script} script @param {Reach} reach */
-    async run(id, { code, stdin, cwd, argv, file = null }, { fs, db, signal }) {
+    async run(id, { code, stdin, cwd, argv, file = null, tool = false }, { fs, db, cache, signal }) {
         /** @type {Call} */
-        const call = { id, fs, db, signal, working: Promise.resolve(), ended: Promise.withResolvers() };
+        const call = { id, fs, db, cache, signal, working: Promise.resolve(), ended: Promise.withResolvers() };
         this.calls.set(id, call);
         this.#asking.set(id, call);
         const stop = () => this.#send({ t: "stop", id });
         signal.addEventListener("abort", stop, { once: true });
-        this.#send({ t: "run", id, cwd, argv, file, db: !!db, code: code.byteLength }, code, stdin);
+        this.#send({ t: "run", id, cwd, argv, file, tool, db: !!db, cache: !!cache, code: code.byteLength }, code, stdin);
         this.#wait(call);
         try { return await call.ended.promise; } finally {
             signal.removeEventListener("abort", stop);

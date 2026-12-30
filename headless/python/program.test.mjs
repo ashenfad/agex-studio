@@ -4,10 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { FsError } from "@agex-ts/termish";
-import { Store } from "@agex-ts/world";
+import { Store, worldTools } from "@agex-ts/world";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { pythonCommands } from "./command.mjs";
 import { Python } from "./program.mjs";
+import { pythonTool } from "./tool.mjs";
+import { fromWire, toWire } from "./values.mjs";
 import { findPython, installPython } from "./setup.mjs";
 
 /** @type {string} */ let root;
@@ -41,8 +43,8 @@ const files = (over = {}) => /** @type {any} */ ({
 });
 
 /** @param {Python} python @param {unknown[][]} steps */
-async function run(python, steps, { fs = files(), db = undefined, signal = new AbortController().signal } = {}) {
-    const out = await python.run({ code: Buffer.from(JSON.stringify(steps)), stdin: Buffer.from("piped"), cwd: "/workspace/a", argv: ["x.py", "1"], file: "/workspace/a/x.py" }, { fs, db: /** @type {any} */ (db), signal });
+async function run(python, steps, { fs = files(), db = undefined, cache = undefined, signal = new AbortController().signal } = {}) {
+    const out = await python.run({ code: Buffer.from(JSON.stringify(steps)), stdin: Buffer.from("piped"), cwd: "/workspace/a", argv: ["x.py", "1"], file: "/workspace/a/x.py" }, { fs, db: /** @type {any} */ (db), cache: /** @type {any} */ (cache), signal });
     return Buffer.from(out.stdout).toString();
 }
 it("runs nothing for a script stopped as its turn comes", async () => {
@@ -104,6 +106,31 @@ it("carries what JSON can't to the database and back", async () => {
     const [row] = JSON.parse(await run(start(), [["ask", "db.query", ["SELECT", params]]], { db }));
     expect(asked).toHaveBeenCalledWith("SELECT", [new Uint8Array([0, 255]), 9007199254740993n, -Infinity]);
     expect(row).toEqual({ sql: "SELECT", blob: params[0], big: params[1], inf: params[2] });
+});
+
+it("reaches its session's cache", async () => {
+    const store = await Store.open(new Memory());
+    const { cache } = await store.open("home");
+    const python = start();
+    const ask = async (/** @type {string} */ name, /** @type {unknown[]} */ args = [], bytes = "") => run(python, [["ask", `cache.${name}`, args, bytes]], { cache: /** @type {any} */ (cache) });
+    await ask("set", ["a", { o: [["raw", { b: 2 }], ["n", 1]] }], "hi");
+    expect(await cache.get("a")).toEqual({ raw: new Uint8Array([104, 105]), n: 1 });
+    expect(await ask("get", ["a"])).toBe('{"o":[["raw",{"b":2}],["n",1]]}');
+    expect(await ask("keys")).toBe('["a"]');
+    expect([await ask("has", ["a"]), await ask("delete", ["a"]), await ask("has", ["a"])]).toEqual(["true", "true", "false"]);
+    // Not there, which isn't null.
+    expect(await ask("get", ["a"])).toBe("");
+    expect(await run(python, [["ask", "cache.keys", []]])).toMatch(/Python can't ask for/);
+});
+
+it("carries each kind of value to Python and back", () => {
+    const value = {
+        list: [1, "a", null, true, 1.5], big: 2n ** 80n, far: [NaN, Infinity], bytes: new Uint8Array([1, 2, 3]), floats: new Float64Array([1.5, 2]),
+        longs: new BigInt64Array([-1n]), map: new Map([[1, { o: new Set(["x"]) }]]), day: new Date(5), "": {},
+    };
+    const { tree, parts } = toWire(value);
+    expect(fromWire(JSON.parse(JSON.stringify(tree)), Buffer.concat([Buffer.from("x"), ...parts]).subarray(1))).toEqual(value);
+    expect(() => toWire({ a: /x/ })).toThrow("it has a RegExp, which Python has no match for");
 });
 
 it("stops one script at once, and lets it change nothing more", async () => {
@@ -175,7 +202,7 @@ async function session(run, options) {
 const text = (/** @type {Uint8Array} */ bytes) => Buffer.from(bytes).toString();
 
 it("takes a file, code or a program on stdin", async () => {
-    const ws = await session(({ code, stdin, ...script }) => ({ exit: 0, stderr: "", notes: "", stdout: Buffer.from(JSON.stringify({ ...script, code: text(code), stdin: text(stdin) })) }));
+    const ws = await session(({ code, stdin, ...script }) => ({ exit: 0, stderr: "", error: "", notes: "", stdout: Buffer.from(JSON.stringify({ ...script, code: text(code), stdin: text(stdin) })) }));
     const told = async (/** @type {string} */ command) => JSON.parse((await ws.terminal(command)).stdout);
     expect(await told("cd a; echo hi | python x.py 1 -v")).toEqual({ code: "code", stdin: "hi\n", cwd: "/workspace/a", argv: ["x.py", "1", "-v"], file: "/workspace/a/x.py" });
     expect(await told("echo hi | python3 -c 'print(1)' z")).toEqual({ code: "print(1)", stdin: "hi\n", cwd: "/workspace", argv: ["-c", "z"] });
@@ -189,7 +216,7 @@ it("takes a file, code or a program on stdin", async () => {
 it("names charts to the agent, and never in what reads its output", async () => {
     const note = "[ui artifacts: a -> /workspace/ui/a.plotly.json]\n[ui note: too big]";
     let printed = "1";
-    const outcome = () => ({ exit: 0, stderr: "careful\n", notes: note, stdout: Buffer.from(printed) });
+    const outcome = () => ({ exit: 0, stderr: "careful\n", error: "", notes: note, stdout: Buffer.from(printed) });
     const ws = await session(outcome);
     expect((await ws.terminal("python a/x.py")).stdout).toBe(`careful\n1\n${note}\n`);
     await ws.terminal("python a/x.py > out.txt");
@@ -206,10 +233,39 @@ it("names charts to the agent, and never in what reads its output", async () => 
 it("fails with what went wrong", async () => {
     const ws = await session(({ argv: [, how] }) => {
         if (how === "gone") throw new Error("Python stopped");
-        return { exit: 3, stderr: "Traceback", notes: "", stdout: Buffer.from("before") };
+        return { exit: 3, stderr: "", error: "Traceback", notes: "", stdout: Buffer.from("before") };
     });
     expect(await ws.terminal("python a/x.py")).toMatchObject({ exitCode: 3, stdout: "before", stderr: "python: Traceback" });
     expect(await ws.terminal("python a/x.py gone")).toMatchObject({ exitCode: 1, stderr: "python: Python stopped" });
+});
+
+it("is a tool too, which works on the session as run_ts does", async () => {
+    /** @type {any} */ let outcome = {};
+    /** @type {any[]} */ const given = [];
+    const store = await Store.open(new Memory());
+    const ws = await store.open("home");
+    await ws.files.write("a/x.txt", "x");
+    const tool = pythonTool({ db: (on) => /** @type {any} */ (on.session), python: { run: async (script, reach) => {
+        given.push({ ...script, code: text(script.code), db: reach.db });
+        if (outcome instanceof Error) throw outcome;
+        await reach.fs.write("/workspace/out.txt", script.code);
+        reach.cache?.set("n", 1);
+        return { exit: 0, stderr: "", error: "", notes: "", cut: false, ...outcome, stdout: Buffer.from(outcome.stdout ?? "") };
+    } } });
+    const [run] = worldTools(ws, { calls: "fork", extra: [tool] }).slice(-1);
+    const answer = async (/** @type {any} */ next, args = {}) => { outcome = next; const { text, isError } = await run.call({ code: "1", ...args }); return [text, isError]; };
+
+    expect(await answer({ stdout: "1\n\n" }, { cwd: "a" })).toEqual(["1", false]);
+    expect(given[0]).toMatchObject({ code: "1", cwd: "/workspace/a", argv: [""], tool: true, db: expect.stringMatching(/^home\.call-/) });
+    expect([await ws.files.readText("out.txt"), await ws.cache.get("n"), (await ws.log({ limit: 1 }))[0].info?.tool]).toEqual(["1", 1, "run_python"]);
+    const note = "[ui artifacts: a -> /workspace/ui/a.plotly.json]";
+    expect(await answer({ stdout: `${note}\n`, stderr: "careful\n", cut: true, notes: note })).toEqual([` ${note}\n[stderr]\ncareful\n[output truncated]\n${note}`, false]);
+    expect(await answer({ exit: 1, error: "ZeroDivisionError" })).toEqual(["[error]\nZeroDivisionError", true]);
+    expect(await answer({ exit: 3 })).toEqual(["[exit code 3]", true]);
+    expect(await answer({})).toEqual(["(no output; success)", false]);
+    expect(await answer(new Error("Python stopped"))).toEqual(["[error]\nPython stopped", true]);
+    expect(await answer({}, { cwd: "none" })).toEqual(["cwd: no such directory: none", true]);
+    expect(await answer({}, { code: 1 })).toEqual(["run_python needs `code`, as text", true]);
 });
 
 /** A stand-in for uv, which makes a Python that does nothing. @param {string} [extra] */

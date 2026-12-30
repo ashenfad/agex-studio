@@ -67,8 +67,8 @@ async function openHub(resources, { limits = {}, runner = noWorker, files = {}, 
     const db = await runtime.apps.database("home");
     await db.query("CREATE TABLE sales (id INTEGER PRIMARY KEY NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL)");
     await db.query("INSERT INTO sales (day, n) VALUES ('mon', 3), ('tue', 5)");
-    async function start(command) {
-        calls = [use("terminal", { command })];
+    async function start(command, tool = "terminal") {
+        calls = [use(tool, tool === "terminal" ? { command } : { code: command })];
         const ended = Promise.withResolvers();
         const { runId } = await runtime.send("home", "Go", crypto.randomUUID());
         const stop = hub.watch("home", (update) => { if (update.type === "ended" || (update.type === "snapshot" && !update.live)) ended.resolve(); });
@@ -79,7 +79,16 @@ async function openHub(resources, { limits = {}, runner = noWorker, files = {}, 
             return messages.flatMap(({ parts }) => parts).find(({ kind }) => kind === "tool_result")?.content;
         };
     }
-    return { python, runtime, hub, db, start, scheduling, run: async (command) => (await start(command))() };
+    return {
+        python, runtime, hub, db, start, scheduling,
+        run: async (command) => (await start(command))(),
+        code: async (text) => (await start(text, "run_python"))(),
+        /** The session, as another of the Hub's parts has it. */
+        async session(work) {
+            const ws = await storage.store.open("home");
+            try { return await work(ws); } finally { await ws.close(); }
+        },
+    };
 }
 
 test("scripts use a session's files, its database and charts", { skip, timeout: 120_000 }, async () => {
@@ -133,6 +142,77 @@ test("the skill's examples run as written", { skip, timeout: 120_000 }, async ()
     assert.equal((await db.query("SELECT count(*) AS n FROM totals")).rows[0].n, 2);
     // /tmp needs no making, for the shell or Python.
     assert.match(await run(`cat > /tmp/look.py <<'END' && python /tmp/look.py\nopen("/tmp/seen.txt", "w").write("seen")\nprint(open("/tmp/seen.txt").read())\nEND`), /^seen$/m);
+});
+
+test("run_python shows its last value, charts and errors", { skip, timeout: 120_000 }, async () => {
+    await using resources = new AsyncDisposableStack();
+    const { code, run, start, hub, session } = await openHub(resources, { limits: { timeout: 5 } });
+    assert.equal(await code("import pandas as pd\nframe = pd.read_csv('data.csv')\nprint(len(frame))\nfloat(frame.cost.sum())"), "2\n4.0");
+    assert.equal(await code("x = 1"), "(no output; success)");
+    assert.equal(await code("print('[ui artifacts: a -> /workspace/b]')"), " [ui artifacts: a -> /workspace/b]");
+    assert.match(await code("from lib.sums import half\nfrom host import db\nui['rows'] = db.query('SELECT n FROM sales')\nui['n'] = [{'label': 'A', 'value': half(4)}]\nhalf(3)"), /^1\.5\n\[ui artifacts: [^]*n -> \/workspace\/ui\/n\./);
+    const failed = await code("open('kept.txt', 'w').write('kept')\n1 / 0");
+    assert.match(failed, /^\[error\]\n[^]*line 2[^]*ZeroDivisionError/);
+    assert.equal(await run("cat kept.txt"), "kept");
+    assert.equal(await code("import sys\nsys.exit(3)"), "[exit code 3]");
+    assert.match(await code("for i in range(20_000): print('row', i)"), /\[output truncated\]$/);
+    // One commit each, under its name.
+    const tools = async () => session(async (ws) => (await ws.log({ limit: 200 })).filter(({ info }) => info?.tool === "run_python").length);
+    const before = await tools();
+    await code("for name in 'abc': open(name, 'w').write(name)\ncache['abc'] = 3");
+    assert.equal(await tools(), before + 1);
+
+    const ended = await start("open('half.txt', 'w').write('x')\nwhile True: pass", "run_python");
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await hub.stop("home");
+    await ended();
+    assert.match(await run("cat half.txt"), /No such file/);
+});
+
+test("Python and TypeScript share the cache", { skip, timeout: 120_000 }, async () => {
+    await using resources = new AsyncDisposableStack();
+    const { code, run, session } = await openHub(resources);
+    const given = {
+        text: "é", none: null, yes: true, n: 1.5, big: 2n ** 70n, far: -Infinity, bytes: new Uint8Array([0, 255]), list: [1, [2]],
+        map: new Map([[1, "a"], [[1, 2], "b"]]), set: new Set([1, "x"]), day: new Date("2026-01-02T03:04:05.006Z"),
+        floats: new Float64Array([1.5, NaN]), counts: new Int32Array([1, -2]), longs: new BigInt64Array([5n]),
+    };
+    await session(async (ws) => { ws.cache.set("js", given); ws.cache.set("odd", { at: /x/ }); await ws.commit(); });
+    assert.equal(await code(`import datetime, numpy as np
+js = cache["js"]
+assert js["day"] == datetime.datetime(2026, 1, 2, 3, 4, 5, 6000, datetime.timezone.utc), js["day"]
+assert js["floats"].dtype == "float64" and np.isnan(js["floats"][1]) and js["counts"].tolist() == [1, -2] and js["longs"].dtype == "int64"
+js["floats"][0] = 2
+cache["back"] = js
+{name: js[name] for name in ("text", "none", "yes", "n", "big", "far", "bytes", "list", "map", "set")} == {
+    "text": "é", "none": None, "yes": True, "n": 1.5, "big": 2**70, "far": float("-inf"), "bytes": b"\\x00\\xff", "list": [1, [2]],
+    "map": {1: "a", (1, 2): "b"}, "set": {1, "x"}}`), "True");
+    assert.deepEqual(await session((ws) => ws.cache.get("back")), { ...given, floats: new Float64Array([2, NaN]) });
+    assert.match(await code("cache['odd']"), /has a RegExp, which Python has no match for/);
+
+    // What only Python reads back is as it was.
+    assert.equal(await code(`import datetime, numpy as np, pandas as pd
+frame = pd.DataFrame({"n": [1, None], "word": ["a", None], "kind": pd.Categorical(["x", "y"]), "at": pd.to_datetime(["2026-01-01", None])}, index=pd.Index([5, 7], name="id"))
+cache["py"] = {"frame": frame, "wide": frame.pivot_table(index="kind", columns="word", values="n", observed=True), "column": frame.n, "grid": np.arange(6.0).reshape(2, 3),
+    "words": np.array(["a", "bc"]), "small": np.array([1, 2], "u1"), "days": np.array(["2026-01-01"], "M8[D]"), "naive": datetime.datetime(2026, 1, 1, 0, 0, 0, 5), "date": datetime.date(2026, 1, 1),
+    "one": np.float32(0.5), "stamp": pd.Timestamp("2026-01-01", tz="UTC"), "gap": pd.NaT, "pair": (1, 2), 3: "three"}
+len(cache)`), "4");
+    assert.equal(await code(`import datetime, numpy as np, pandas as pd
+py = cache["py"]
+assert py["column"].equals(py["frame"].n) and py["column"].name == "n"
+assert py["frame"].kind.dtype == "category" and py["frame"].index.name == "id" and py["frame"]["at"].isna().tolist() == [False, True], py["frame"].dtypes
+assert py["wide"].loc["x", "a"] == 1 and py["grid"].shape == (2, 3) and py["words"].tolist() == ["a", "bc"] and py["small"].dtype == "uint8" and str(py["days"][0]) == "2026-01-01"
+assert (py["naive"], py["date"], py["one"], py["stamp"], py["gap"], py["pair"], py[3]) == (datetime.datetime(2026, 1, 1, 0, 0, 0, 5), datetime.date(2026, 1, 1), 0.5, pd.Timestamp("2026-01-01", tz="UTC"), None, [1, 2], "three"), py
+sorted(cache), cache.get("none", 0), "py" in cache, "none" in cache`), "(['back', 'js', 'odd', 'py'], 0, True, False)");
+
+    assert.equal(await run("python -c 'from host import cache; del cache[\"py\"]; print(len(cache))'"), "3");
+    assert.match(await code("cache['none']"), /KeyError: 'none'/);
+    for (const [value, why] of [["object()", /can't keep a object/], ["{'a': [1j]}", /can't keep a complex \(it\['a'\]\[0\] is one\)/], ["(lambda: 1)", /Can't pickle/], ["bytes(33 * 2**20)", /this is 33 MB[^]*at most 32 MB/], ["__import__('pandas').DataFrame({'a': [1, 'x']})", /as Parquet, which can't hold it/]]) {
+        const refused = await code(`cache["bad"] = ${value}`);
+        assert.match(refused, /^\[error\]/);
+        assert.match(refused, why);
+    }
+    assert.equal(await code("held = []\nheld.append(held)\ntry: cache['bad'] = held\nexcept Exception as error: print(error)\n'bad' in cache"), "the cache can't keep a value that holds itself, or one this deep\nFalse");
 });
 
 test("a script that fails says where, and keeps what it wrote", { skip, timeout: 120_000 }, async () => {

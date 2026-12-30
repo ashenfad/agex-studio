@@ -22,6 +22,7 @@ import { VARIABLES_KEY, applyVariables, namesTaken, variablesOf } from "../src/l
 import { DEFAULTS } from "../src/lib/settings.js";
 import { hubPrimer, hubProfile, hubTools } from "./agent.mjs";
 import { pythonCommands } from "./python/command.mjs";
+import { pythonTool } from "./python/tool.mjs";
 import { browserOf } from "./browser/tabs.js";
 import { createPublicFetch } from "./browser/public-fetch.js";
 import { Delegates, codeTasks } from "./delegation.mjs";
@@ -807,6 +808,9 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
     const opening = new Map();
     let closed = false;
 
+    /** What Python has in a session. @param {string} name */
+    const scripts = name => ({ python: /** @type {NonNullable<typeof python>} */ (python), ...(apps && { db: (/** @type {Workspace} */ ws) => apps.tools(name, ws) }) });
+
     /** @param {string} name */
     async function create(name) {
         if (name.includes(".") || !await store.exists(name)) throw new Error("No such session");
@@ -821,7 +825,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             worker, db: apps?.dbHost(name), agex, hold: background?.hold, network, openPdf: runner.openPdf, opus: runner.opus,
             bundle: runner.bundle, browser: browser && browserOf(tabs), router,
             variables: () => variables,
-            ...(python && { python: pythonCommands({ python, ...(apps && { db: ws => apps.tools(name, ws) }) }) }),
+            ...(python && { python: pythonCommands(scripts(name)) }),
         });
         // What's only needed for now stays out of the history.
         const ws = await store.open(name, { profile, scratch: ["tmp/"] });
@@ -860,6 +864,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             /** @param {Workspace} ws @param {typeof approvals} [asks] @returns {import("@agex-ts/world").Tool[]} */
             const toolsFor = (ws, asks) => [
                 ...(browser ? [...browser.tools({ ws, allowedSites: sites, reach: reach(ws, !!asks), asks, tabs }), approvals.tool(ws.session)] : []),
+                ...(python ? [pythonTool(scripts(name))] : []),
                 ...hubTools({ name: ws.session, delegate: !asks, setVariables }),
             ];
             const tools = toolsFor(ws, approvals);
