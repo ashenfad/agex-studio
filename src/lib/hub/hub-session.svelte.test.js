@@ -5,6 +5,9 @@ import { HubSession } from "./hub-session.svelte.js";
 import { HubSessions } from "./hub-sessions.svelte.js";
 import { updateSettings } from "../settings.js";
 
+// Here "svelte" is its server build, whose `untrack` tracks.
+vi.mock("svelte", async (original) => ({ ...await original(), untrack: (await import("svelte/internal/client")).untrack }));
+
 beforeEach(() => vi.stubGlobal("sessionStorage", undefined));
 afterEach(() => vi.unstubAllGlobals());
 
@@ -408,15 +411,18 @@ it("shows a session at work whether or not it's the one on screen", async () => 
     // It runs what another device sent, and this one hasn't heard yet.
     sync.running = new Set(["two"]);
     expect(hub.statusOf("two")).toBe("working");
-    const leave = view.watch();
+    view.watch();
     remote.emit({ type: "started", prompt: "Go" });
     expect(hub.statusOf("one")).toBe("working");
-    leave();
+    stop();
+    // Its turn is watched to its end, whatever the Hub's list last said.
+    sync.running = new Set();
     expect(hub.statusOf("one")).toBe("working");
-    // The Hub's next word on it.
+    remote.emit({ type: "ended" });
+    await settle();
+    expect(session.busy).toBe(false);
     sync.running = new Set();
     expect(hub.statusOf("one")).toBeNull();
-    stop();
 });
 
 it("shows a session at work while a delegate or a background call is, but not a schedule's delegate", async () => {
@@ -465,6 +471,100 @@ it("keeps a session's marker as the person leaves it, and drops it once the Hub 
     session.view().watch();
     expect(hub.statusOf("one")).toBeNull();
     again();
+});
+
+const says = (text) => ({ type: "event", event: { kind: "TextDelta", text } });
+const running = (text) => ({ type: "snapshot", live: { prompt: "Go", events: [{ kind: "RunStarted", runId: "r9" }, { kind: "TextDelta", text }] } });
+/** A Hub whose sessions each have their own watcher. */
+function busyHub(live = {}) {
+    const watchers = new Map();
+    const remote = remoteHub({
+        watch: vi.fn((name, listener) => {
+            watchers.set(name, listener);
+            listener(live[name] ?? { type: "snapshot", live: null });
+            return () => watchers.delete(name);
+        }),
+    });
+    return { remote, watchers };
+}
+
+it("has all of a busy session's turn before its chat shows, and stops watching once it's quiet", async () => {
+    const sync = new Sync();
+    sync.roster = { ...sync.roster, sessions: ["one", "two", "three"].map((name) => ({ name, title: name, updatedAt: 5 })) };
+    sync.copies = [...sync.copies, { name: "two", head: "b", syncedAt: 1 }];
+    const { remote, watchers } = busyHub({ two: running("Look") });
+    sync.remote = remote;
+    const { hub, stop } = open(sync);
+    const unfollow = $effect.root(() => { hub.followBusy(); });
+    await settle();
+    expect([...watchers.keys()]).toEqual(["one"]);
+    // The third isn't on this device.
+    sync.running = new Set(["two", "three"]);
+    await settle();
+    expect([...watchers.keys()]).toEqual(["one", "two"]);
+    watchers.get("two")(says("ing"));
+
+    hub.switchTo("two");
+    const view = hub.current.view();
+    expect([view.busy, view.prompt, view.live[0].text]).toEqual([true, "Go", "Looking"]);
+    const shown = $effect.root(() => { hub.current.follow(); });
+    await settle();
+    expect(view.hold).toBe("");
+    shown();
+    await settle();
+    watchers.get("two")(says(" on"));
+    expect(view.live[0].text).toBe("Looking on");
+    expect(remote.watch).toHaveBeenCalledTimes(2);
+
+    watchers.get("two")({ type: "ended" });
+    sync.running = new Set();
+    await settle();
+    expect(view.busy).toBe(false);
+    expect([...watchers.keys()]).toEqual(["one"]);
+    unfollow();
+    stop();
+    await settle();
+    expect(watchers.size).toBe(0);
+});
+
+it("keeps the running turn on screen while the connection is made again", async () => {
+    const first = busyHub({ one: running("Look") });
+    const { sync, session, view, stop } = await online(first.remote);
+    sync.remote = null;
+    await settle();
+    expect([view.busy, view.live[0].text]).toEqual([true, "Look"]);
+    expect(view.hold).toMatch(/^Offline/);
+    const second = busyHub({ one: running("Looking on") });
+    sync.remote = second.remote;
+    await settle();
+    expect(view.live.map((part) => part.text)).toEqual(["Looking on"]);
+    expect(view.hold).toBe("");
+
+    // It ends while there's no connection. The reply takes its place.
+    sync.remote = null;
+    await settle();
+    const pulled = Promise.withResolvers();
+    sync.refresh.mockReturnValue(pulled.promise);
+    sync.remote = busyHub().remote;
+    await settle();
+    expect([view.busy, view.live.length]).toEqual([true, 1]);
+    sync.library.runs.mockResolvedValue([run("r1"), run("r9")]);
+    pulled.resolve();
+    await settle();
+    expect([view.busy, view.live.length]).toEqual([false, 0]);
+    expect(session.runs.map((r) => r.runId)).toEqual(["r1", "r9"]);
+    stop();
+});
+
+it("stops watching a busy session that leaves the Hub", async () => {
+    const { remote, watchers } = busyHub({ one: running("Look") });
+    const { sync, session, stop } = await online(remote);
+    expect(session.busy).toBe(true);
+    sync.roster = { ...sync.roster, sessions: [] };
+    await settle();
+    expect(session.busy).toBe(false);
+    expect(watchers.size).toBe(0);
+    stop();
 });
 
 it("tells of a turn that ended in a session the person isn't looking at", async () => {

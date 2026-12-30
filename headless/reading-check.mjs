@@ -10,13 +10,18 @@ import { step, use } from "./check/scripted.mjs";
 import { shot, until, withStudio } from "./check/studio.mjs";
 
 const long = "What there is to say about it, at some length. ".repeat(60);
-/** Held until the working turn is to go on. */
-let goOn = Promise.withResolvers();
+/** What the working turn waits for: its second step, and its end. */
+const goOn = [Promise.withResolvers(), Promise.withResolvers()];
+let worked = 0;
 const model = new ScriptedProvider(async sent => {
     const [role, words] = sent.at(-1);
     if (role === "tool") {
         const work = sent.findLast(([role]) => role === "user")[1].startsWith("Work");
-        if (work) await goOn.promise;
+        if (work) {
+            const step = worked++;
+            await goOn[step].promise;
+            if (step === 0) return use("file_write", { path: "more.txt", content: "More" });
+        }
         return step({ text: (work ? "Worked. " : "") + long });
     }
     if (words.startsWith("Work")) return use("file_write", { path: "note.txt", content: "Noted" });
@@ -25,7 +30,22 @@ const model = new ScriptedProvider(async sent => {
     return step({ text: words.startsWith("Long") ? long : "A name" });
 });
 
-await withStudio({ model }, async ({ runtime, newPage, open }) => {
+/** What the Hub tells the page, held back while this is an array.
+ *  @type {any[] | null} */
+let held = null;
+/** @type {(message: any) => void} */
+let tell = () => {};
+/** @param {MessagePort} port @param {(port: MessagePort) => () => void} serve */
+function relay(port, serve) {
+    const { port1, port2 } = new MessageChannel();
+    tell = message => port.postMessage(message);
+    port2.onmessage = ({ data }) => { if (held) held.push(data); else tell(data); };
+    port.onmessage = ({ data }) => port2.postMessage(data);
+    const stop = serve(port1);
+    return () => { stop(); port2.close(); };
+}
+
+await withStudio({ model, serve: relay }, async ({ runtime, newPage, open }) => {
     // The other device.
     const { port1, port2 } = new MessageChannel();
     runtime.serve(port1);
@@ -109,7 +129,24 @@ await withStudio({ model }, async ({ runtime, newPage, open }) => {
     await toEnd.click();
     await atEnd();
     await show("Short", "Short");
-    goOn.resolve();
+    goOn[0].resolve();
+    await until(() => worked === 2, "The turn never went on");
+
+    // Back while it still works: what it did meanwhile is there already,
+    // with nothing more from the Hub.
+    await page.waitForTimeout(300);
+    held = [];
+    await row("Long 1").click();
+    await list.getByText("more.txt").waitFor({ timeout: 3000 });
+    await line.waitFor();
+    assert.ok(await top(list.getByText("note.txt").last()) < await top(line));
+    assert.ok(await top(list.getByText("more.txt")) > await top(line));
+    await shot(page, "still-working");
+    held.forEach(tell);
+    held = null;
+    await atEnd();
+    await show("Short", "Short");
+    goOn[1].resolve();
     await until(async () => (await other.getRuns(trip)).at(-1).messages.some(({ parts }) => parts.some(({ text }) => text?.startsWith("Worked."))), "The turn never ended");
     await show("Long 1", "Work on it");
     await line.waitFor();

@@ -54,6 +54,11 @@ export class Spoke {
             this.heard = true;
             switch (update.type) {
                 case "snapshot":
+                    // The turn shown ended while nothing followed it.
+                    if (!update.live && this.busy) {
+                        this.#end();
+                        break;
+                    }
                     this.#start(update.live?.prompt ?? "");
                     this.busy = update.live !== null;
                     for (const event of update.live?.events ?? []) this.#apply(event);
@@ -66,23 +71,34 @@ export class Spoke {
                     this.#apply(update.event);
                     break;
                 case "ended":
-                    // Keep the last live frame until the stored reply replaces it.
-                    this.#finishing = true;
-                    void this.refresh();
+                    this.#end();
                     break;
             }
         }, (error) => {
             if (!error) return void this.refresh();
-            this.#read++;
-            this.#start("");
-            this.busy = this.ready = this.heard = false;
+            this.clear();
             this.runs = [];
             this.problem = errorText(error);
         });
         return () => {
             leave();
             this.#read++;
+            this.ready = this.heard = false;
         };
+    }
+
+    /** Forget the turn shown. Without this, one that was running stays as
+     *  last seen while nothing watches, for the next watch to go on from. */
+    clear() {
+        this.#read++;
+        this.#start("");
+        this.busy = this.ready = this.heard = false;
+    }
+
+    /** Keep the last live frame until the stored reply replaces it. */
+    #end() {
+        this.#finishing = true;
+        void this.refresh();
     }
 
     /** @param {string} prompt */

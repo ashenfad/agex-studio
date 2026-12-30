@@ -65,9 +65,9 @@ export class HubSession {
     loaded = $state(false);
     /** A message is on its way, not yet taken or refused. */
     sending = $state(false);
-    /** The turn being watched, while its chat shows.
-     *  @type {Spoke | null} */
-    following = $state.raw(null);
+    /** Its turn, watched while its chat shows or it's at work (`attend`).
+     *  What it last showed stays, over a lost connection too. */
+    turn;
 
     /** What the copy here was last read at. An open file follows it. */
     head = $state("");
@@ -93,6 +93,12 @@ export class HubSession {
     #draft;
     #read = 0;
     #acting = false;
+    /** How many want its turn watched, and what ends that. */
+    #wanted = 0;
+    /** @type {(() => void) | null} */
+    #unattend = null;
+    /** Whether its chat shows. */
+    #shown = false;
     /** Where the last undo from here left the session. */
     #undone = $state("");
     /** The connection the session was opened on. @type {RemoteHub | null} */
@@ -106,6 +112,18 @@ export class HubSession {
         this.name = name;
         this.#draft = draft;
         this.model = new SessionModel(this, hub);
+        // The connection of the moment, as each one is a new object.
+        const now = () => {
+            const { remote } = this;
+            if (!remote) throw new Error("Reconnect to the Hub first.");
+            return remote;
+        };
+        this.turn = new Spoke({
+            getRuns: (session) => now().getRuns(session),
+            watch: (session, listener, resume) => now().watch(session, listener, resume),
+            send: (session, message) => now().send(session, message),
+            stop: (session) => now().stop(session),
+        }, name, () => this.refresh());
     }
 
     get #row() { return this.#hub.sync.roster?.sessions.find((s) => s.name === this.name); }
@@ -140,11 +158,11 @@ export class HubSession {
     /** An undo from here that nothing has followed yet. */
     get redoHead() { return this.can.undo && this.#undone && this.#undone === this.#copy?.head ? this.#undone : null; }
 
-    get busy() { return this.following?.busy ?? false; }
+    get busy() { return this.turn.busy; }
     /** Whether it's at work, as its row says (see `status.js`), or null
-     *  while the Hub's list knows better than what is followed here. */
+     *  while the Hub's list knows better than what is watched here. */
     get working() {
-        if (!this.following?.heard) return null;
+        if (!this.turn.heard) return null;
         return this.busy || this.folding || (this.#current ? leftRunning(this) : null);
     }
     get configured() { return this.model.available; }
@@ -156,13 +174,13 @@ export class HubSession {
     /** As last measured, or as the turn has said since. */
     get context() {
         if (!this.remote || !this.#context) return null;
-        const live = this.following?.context ?? null;
+        const live = this.turn.context;
         return live !== null && (this.busy || live !== this.#context.live) ? live : this.#context.tokens;
     }
     get foldBudget() { return this.#context?.budget ?? 0; }
     get foldable() { return this.#context?.foldable ?? false; }
     /** Whether it's being folded, from here or another device. */
-    get folding() { return this.remote !== null && (this.#folding || (this.#activity.folding ?? false)); }
+    get folding() { return this.remote !== null && (this.#folding || (this.#current && (this.#activity.folding ?? false))); }
 
     get jobs() { return this.#activity.delegates; }
     get unread() { return this.jobs.filter((job) => job.unread).map((job) => job.name); }
@@ -172,14 +190,14 @@ export class HubSession {
      *  before the Hub says so. */
     get queued() {
         const { queued } = this.#activity;
-        const delivered = this.following?.delivered ?? [];
+        const delivered = this.turn.delivered;
         return delivered.length ? queued.filter((note) => !delivered.includes(note.id)) : queued;
     }
 
     /** Notes other sessions left for its next turn. */
     get notes() {
         const { notes = [] } = this.#activity;
-        const delivered = this.following?.delivered ?? [];
+        const delivered = this.turn.delivered;
         return delivered.length ? notes.filter((note) => !delivered.includes(note.id)) : notes;
     }
     /** Whether one waits, or null while the Hub's list knows better. */
@@ -217,7 +235,7 @@ export class HubSession {
         try {
             const read = await remote.context(this.name);
             if (measuring !== this.#measuring) return;
-            this.#context = { ...read, tokens: read.tokens ?? (this.busy ? this.context : null), live: this.following?.context ?? null };
+            this.#context = { ...read, tokens: read.tokens ?? (this.busy ? this.context : null), live: this.turn.context };
         } catch {
             // The next turn's end tries again.
         }
@@ -284,28 +302,26 @@ export class HubSession {
      *  as long as the session shows. */
     follow() {
         const head = $derived(this.#copy?.head ?? "");
-        const onHub = $derived(this.onHub);
+        $effect(() => {
+            this.#shown = true;
+            const release = untrack(() => this.attend());
+            return () => {
+                // The list goes on showing how it stood.
+                const { working } = this;
+                if (working !== null) this.#hub.sync.ran(this.name, working);
+                this.#shown = this.#current = false;
+                release();
+            };
+        });
         $effect(() => {
             this.head = head;
             void untrack(() => this.load());
             return () => { this.#read++; };
         });
-        $effect(() => {
-            const { remote } = this.#hub.sync;
-            this.#opened = null;
-            this.#openError = "";
-            if (!remote || !onHub) return;
-            let active = true;
-            remote.openSession(this.name).then(() => {
-                if (!active) return;
-                this.#opened = remote;
-                this.checkModel();
-            }).catch((error) => {
-                if (active) this.#openError = errorText(error);
-            });
-            return () => { active = false; };
-        });
         const watched = $derived(this.remote);
+        $effect(() => {
+            if (watched) untrack(() => this.checkModel());
+        });
         const lively = $derived(this.busy || this.folding || this.queued.length > 0 || this.background.length > 0 || this.jobs.some((job) => job.status === "running"));
         $effect(() => {
             void watched;
@@ -320,6 +336,64 @@ export class HubSession {
             void [watched, head, this.busy];
             untrack(() => void this.readContext());
         });
+    }
+
+    /** Open it on the Hub and watch its turn, on every connection, until
+     *  what this returns is called. A turn running then is watched to its
+     *  end, so nothing of it is missing when its chat shows again. */
+    attend() {
+        this.#wanted++;
+        this.#unattend ??= $effect.root(() => this.#attend());
+        let held = true;
+        return () => {
+            if (!held) return;
+            held = false;
+            this.#wanted--;
+            this.#rest();
+        };
+    }
+
+    /** Stop watching, once nobody wants it and nothing runs. */
+    #rest() {
+        // Another may want it as the last lets go.
+        queueMicrotask(() => { if (!this.#wanted && !this.turn.busy) this.unattend(); });
+    }
+
+    /** Stop watching, whatever runs. */
+    unattend() {
+        this.#unattend?.();
+        this.#unattend = null;
+        this.#opened = null;
+    }
+
+    #attend() {
+        const onHub = $derived(this.onHub);
+        $effect(() => {
+            const { remote } = this.#hub.sync;
+            this.#opened = null;
+            this.#openError = "";
+            if (!remote) return;
+            // Not to be heard of again.
+            if (!onHub) return untrack(() => this.turn.clear());
+            let active = true;
+            remote.openSession(this.name).then(() => {
+                if (active) this.#opened = remote;
+            }).catch((error) => {
+                if (active) this.#openError = errorText(error);
+            });
+            return () => { active = false; };
+        });
+        const remote = $derived(this.remote);
+        $effect(() => {
+            if (!remote?.capabilities.includes("turns")) return;
+            return untrack(() => {
+                const leave = this.turn.watch();
+                // Its copy may be behind, whether or not a turn runs.
+                void this.turn.refresh();
+                return leave;
+            });
+        });
+        $effect(() => { if (!this.busy) this.#rest(); });
     }
 
     /** Read the copy on this device. */
@@ -342,7 +416,8 @@ export class HubSession {
     /** Bring the copy up to date, then read it. */
     async refresh() {
         await this.#hub.sync.bring(this.name);
-        await this.load();
+        // One never shown is read when it is.
+        if (this.#shown || this.loaded) await this.load();
         this.checkModel();
     }
 
@@ -352,18 +427,8 @@ export class HubSession {
         this.model.refresh().catch((error) => console.warn(`${this.name}: checking its model failed:`, error));
     }
 
-    /** About to be no longer followed: the list goes on showing how it stood. */
-    left() {
-        const { working } = this;
-        if (working !== null) this.#hub.sync.ran(this.name, working);
-    }
-
-    /** A new view of the turn for each connection. @returns {HubView} */
-    view() {
-        const { remote } = this;
-        const spoke = remote?.capabilities.includes("turns") ? new Spoke(remote, this.name, () => this.refresh()) : null;
-        return new HubView(this, spoke);
-    }
+    /** Its turn, as its chat shows it. @returns {HubView} */
+    view() { return new HubView(this); }
 
     /** What its app runs on, while a preview shows it. */
     app() { return new HubApp(this, this.#hub.id, () => this.#hub.sync.library); }
@@ -548,61 +613,51 @@ export class HubSession {
 
 /**
  * The turn a Hub runs, over the history saved here. Without a connection
- * there's no turn to follow, and the history still shows.
+ * both stay as they were last seen.
  *
  * @implements {ChatView}
  */
 export class HubView {
     #session;
-    #spoke;
+    #turn;
 
-    /** @param {HubSession} session @param {Spoke | null} spoke */
-    constructor(session, spoke) {
+    /** @param {HubSession} session */
+    constructor(session) {
         this.#session = session;
-        this.#spoke = spoke;
+        this.#turn = session.turn;
     }
 
-    get runs() { return /** @type {import("./contract.js").StoredRun[]} */ (this.#spoke?.visible(this.#session.runs) ?? this.#session.runs); }
+    get runs() { return /** @type {import("./contract.js").StoredRun[]} */ (this.#turn.visible(this.#session.runs)); }
     get ready() { return this.#session.loaded; }
-    get problem() { return this.#spoke?.problem ?? ""; }
-    get busy() { return this.#spoke?.busy ?? false; }
-    get prompt() { return this.#spoke?.prompt ?? ""; }
-    get live() { return this.#spoke?.live ?? []; }
+    get problem() { return this.#turn.problem; }
+    get busy() { return this.#turn.busy; }
+    get prompt() { return this.#turn.prompt; }
+    get live() { return this.#turn.live; }
 
     get hold() {
         const session = this.#session;
         if (session.offline) return session.offline;
         if (session.sending) return "Sending…";
-        if (!this.#spoke?.ready) return "Connecting…";
+        if (!this.#turn.ready) return "Connecting…";
         if (!this.busy && session.runs.at(-1)?.status === "interrupted") return "Resume the last turn or set it aside first.";
         return "";
     }
 
-    watch() {
-        const spoke = this.#spoke;
-        if (!spoke) return () => {};
-        const leave = spoke.watch();
-        this.#session.following = spoke;
-        return () => {
-            leave();
-            if (this.#session.following !== spoke) return;
-            this.#session.left();
-            this.#session.following = null;
-        };
-    }
+    /** The session watches it, shown or not (`HubSession.attend`). */
+    watch() { return () => {}; }
 
     async refresh() {
-        await this.#spoke?.refresh();
+        if (untrack(() => this.#session.remote)) await this.#turn.refresh();
     }
 
     /** @param {string} message */
     async send(message) {
         const session = this.#session;
-        if (!this.#spoke || this.hold) return sendFailure("not-sent", new Error(this.hold || "Reconnect to the Hub first."));
+        if (this.hold) return sendFailure("not-sent", new Error(this.hold || "Reconnect to the Hub first."));
         session.sending = true;
         session.error = null;
         try {
-            const result = await this.#spoke.send(message);
+            const result = await this.#turn.send(message);
             // It may have started a turn, so it isn't put back to send again.
             if (result.type === "queued") session.showQueued(result.id, message);
             if (result.type === "error") return { ...result, message: result.message + " Check the history before sending again." };
@@ -614,7 +669,7 @@ export class HubView {
 
     async stop() {
         if (this.#session.folding && !this.busy) return this.#session.stopFold();
-        await this.#spoke?.stop();
+        await this.#turn.stop();
     }
 }
 
