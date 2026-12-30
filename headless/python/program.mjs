@@ -103,6 +103,10 @@ class Program {
         child.on("exit", (code, signal) => end(this.why ?? signal ?? `exit code ${code}`));
     }
 
+    /** Those whose last request may still be under way, by ID. A call that
+     *  has ended isn't in `calls`. @type {Map<number, Call>} */
+    #asking = new Map();
+
     /** Why it was ended here. @type {string | undefined} */
     why;
 
@@ -200,22 +204,28 @@ class Program {
         else call.ended.resolve(outcome);
     }
 
-    /** Resolves once its worker is done, which is a little after a stop.
+    /** Resolves once its worker is done, which is a little after a stop, and
+     *  what it asked for last is over, even when the program ended.
      *  @param {number} id @param {Script} script @param {Reach} reach */
     async run(id, { code, stdin, cwd, argv, file = null }, { fs, db, signal }) {
         /** @type {Call} */
         const call = { id, fs, db, signal, working: Promise.resolve(), ended: Promise.withResolvers() };
         this.calls.set(id, call);
+        this.#asking.set(id, call);
         const stop = () => this.#send({ t: "stop", id });
         signal.addEventListener("abort", stop, { once: true });
         this.#send({ t: "run", id, cwd, argv, file, db: !!db, code: code.byteLength }, code, stdin);
         this.#wait(call);
-        try { return await call.ended.promise; } finally { signal.removeEventListener("abort", stop); }
+        try { return await call.ended.promise; } finally {
+            signal.removeEventListener("abort", stop);
+            await call.working;
+            this.#asking.delete(id);
+        }
     }
 
     /** What script `id` asked for last, once it's answered. @param {number} id */
     async settled(id) {
-        await this.calls.get(id)?.working;
+        await this.#asking.get(id)?.working;
     }
 }
 
@@ -294,6 +304,11 @@ export class Python {
         const { signal } = reach;
         signal.throwIfAborted();
         await this.#turn(signal);
+        // Stopped as its turn came.
+        if (signal.aborted) {
+            this.#leave();
+            throw signal.reason;
+        }
         clearTimeout(this.#idle);
         const stopped = Promise.withResolvers();
         const stop = () => stopped.reject(signal.reason);
