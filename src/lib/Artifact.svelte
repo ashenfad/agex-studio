@@ -13,7 +13,7 @@
     import Deferred from './Deferred.svelte'
     import PlotlyChart from './PlotlyChart.svelte'
     import { theme } from './theme.svelte.js'
-    import { Replaced } from './artifacts.js'
+    import { Replaced, TooOld } from './artifacts.js'
 
     /** @type {{ session: import('./session-view.js').SessionView, path: string, name?: string, at?: string | null }} */
     let { session, path, name = '', at = null } = $props()
@@ -61,7 +61,7 @@
             .catch((e) => {
                 if (dead) return
                 lastKey = ''
-                file = { missing: e instanceof Replaced ? e.message : `${path} isn't in the workspace now` }
+                file = { missing: e instanceof Replaced || e instanceof TooOld ? e.message : `${path} isn't in the workspace now` }
             })
         return () => {
             dead = true

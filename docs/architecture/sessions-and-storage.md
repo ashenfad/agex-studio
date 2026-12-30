@@ -160,7 +160,10 @@ agex-bundle 1\n
 ```
 
 The pack is the format sync pushes (kvgit's "Pack sync"). `everything`
-carries the whole history; `current` is a snapshot. Importing applies
+carries the whole history; `current` is a snapshot. A commit whose
+contents have expired goes as its record, in a pack a studio from before
+kvgit 0.7 refuses. An old reply's part from one says it's too old to open
+(`unlessExpired`). Importing applies
 the pack to a dotted scratch branch and adopts it; opening a bundle
 whose `head` an earlier import recorded (`source.head`) switches to
 that session instead. A bundle never carries the app's data.

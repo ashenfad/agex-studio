@@ -12,12 +12,28 @@
  * reload renders a reply the same.
  */
 
-import { parseArtifactsNote } from "@agex-ts/world";
+import { MissingContentError } from "@agex-ts/kvgit";
+import { CommitExpiredError, parseArtifactsNote } from "@agex-ts/world";
 
 /** An earlier reply's part whose file a later one wrote over, where
  *  only the files as they are now are kept. */
 export class Replaced extends Error {
     constructor() { super("a later reply replaced it"); }
+}
+
+/** An earlier reply's part whose commit has let go of what it held. */
+export class TooOld extends Error {
+    constructor() { super("this version is too old to open"); }
+}
+
+/** What `reading` an old commit gives, or `TooOld`.
+ *  @template T @param {Promise<T>} reading @returns {Promise<T>} */
+export async function unlessExpired(reading) {
+    try {
+        return await reading;
+    } catch (e) {
+        throw e instanceof CommitExpiredError || e instanceof MissingContentError ? new TooOld() : e;
+    }
 }
 
 /** `![name](/path)`: an embed of a workspace file. */

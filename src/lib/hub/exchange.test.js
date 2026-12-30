@@ -1,4 +1,4 @@
-import { PyFloat, Repo, pullBranch, pushBranch, walkDelta } from "@agex-ts/kvgit";
+import { PyFloat, Repo, applyWire, pullBranch, pushBranch, walkDelta } from "@agex-ts/kvgit";
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { MemoryDirectory, openLog } from "@agex-ts/kvsql";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -94,6 +94,24 @@ describe("paired database exchange", () => {
         await expect(remote.push(branch, head, secret, [{ ...wire, hash: secret }])).rejects.toThrow();
         await expect(remote.push(branch, head, child, walkDelta(kv, { want: child, have: [secret] }))).rejects.toThrow();
         expect(await remote.listRefs()).toEqual([{ branch, head }]);
+        await expect(Array.fromAsync(remote.fetch(secret, []))).rejects.toThrow("outside");
+    });
+
+    it("cannot take a private commit from the record it keeps once expired", async () => {
+        const kv = new Memory();
+        const repo = await Repo.open(kv);
+        const head = await commit(repo, branch, "public");
+        const secret = await commit(repo, "private", "secret");
+        await commit(repo, "private", "more");
+        // A peer that knows the commit's record, never what it held.
+        const peer = new Memory();
+        await applyWire(peer, walkDelta(kv, { want: await repo.branches.get("private") }), { createBranch: "private" });
+        await (await Repo.open(peer)).expire({ olderThan: 0, minAge: 0 });
+        const child = await commit(await Repo.open(peer), "private", "on top");
+        const commits = await Array.fromAsync(walkDelta(peer, { want: child }));
+        expect(commits.find((c) => c.hash === secret).expiredRoot).toBeDefined();
+        const { remote } = connect(kv);
+        await expect(remote.push(branch, head, child, commits)).rejects.toThrow("without its contents");
         await expect(Array.fromAsync(remote.fetch(secret, []))).rejects.toThrow("outside");
     });
 

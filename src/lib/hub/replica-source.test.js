@@ -128,6 +128,24 @@ it("sends everything to a device whose revision has expired", async () => {
     await expect(Array.fromAsync(client.replicaCommits("home", ws.head))).rejects.toThrow("Reload Studio");
 });
 
+it("tells an older Spoke to reload rather than send a merge it can't read", async () => {
+    const { ws, connect } = await fixture();
+    const { client } = await connect();
+    const { repo } = ws.store;
+    await repo.branches.create("side", ws.head);
+    const side = await repo.worktree("side");
+    side.set("aside", 1);
+    await side.commit({});
+    await ws.files.write("note", "hello");
+    const had = ws.head;
+    const home = await repo.worktree("home");
+    await home.merge({ branch: "side" });
+    const head = await repo.branches.get("home");
+    // The side's commit is measured from one the Spoke needn't have whole.
+    await expect(Array.fromAsync(client.replicaCommits("home", head, had))).rejects.toThrow("Reload Studio");
+    expect((await Array.fromAsync(client.replicaCommits("home", head))).at(-1).hash).toBe(head);
+});
+
 it("releases a port's cursors when a consumer stops and refuses to continue after disconnect", async () => {
     const { ws, connect } = await fixture();
     const { client } = await connect();

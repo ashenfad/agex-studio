@@ -4,6 +4,7 @@ import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { MediaStore, Store } from "@agex-ts/world";
 import { Agent, ScriptedProvider, toBase64 } from "agex-ts";
 import { describe, expect, it, vi } from "vitest";
+import { unlessExpired } from "./artifacts.js";
 import { BUNDLE_MAGIC, applyBundle, bundleFileName, bundleMedia, encodeBundle, putBundleMedia, readBundleHeader, readBundleMedia } from "./bundle.js";
 
 const enc = new TextEncoder();
@@ -22,13 +23,27 @@ async function source() {
 }
 
 describe("bundles", () => {
-    it("says what to choose instead once some of the history is gone", async () => {
+    it("carry a session whose old history has expired", async () => {
         const store = await Store.open(new Memory());
         const ws = await store.open("home");
-        for (const text of ["one", "two", "three", "four"]) await ws.files.write("a.txt", text);
+        const heads = [];
+        for (const text of ["one", "two", "three", "four"]) {
+            await ws.files.write("a.txt", text);
+            heads.push(ws.head);
+        }
         await store.expire({ olderThan: 0, minAge: 0 });
-        await expect(encodeBundle(store.repo.store, ws.head, { title: "Old", shape: "everything" })).rejects.toThrow("Choose “Current state” instead");
+        const bytes = await encodeBundle(store.repo.store, ws.head, { title: "Old", shape: "everything" });
         await ws.close();
+
+        const other = await Store.open(new Memory());
+        await applyBundle(other.repo.store, bytes, "copy");
+        const copy = await other.open("copy");
+        expect(copy.head).toBe(heads[3]);
+        expect(new TextDecoder().decode(await copy.files.read("a.txt"))).toBe("four");
+        const read = async (commit) => (await other.resolve(`copy@${commit}`)).files.read("a.txt");
+        await expect(unlessExpired(read(heads[0]))).rejects.toThrow("too old to open");
+        await expect(unlessExpired(read("0123456789".repeat(4)))).rejects.not.toThrow("too old to open");
+        await copy.close();
     });
 
     it("carry a branch's history, and open as a branch elsewhere", async () => {
