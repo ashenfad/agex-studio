@@ -318,7 +318,7 @@ class Program:
         try:
             result = executor.exec_python(
                 call.code,
-                inputs={"__name__": "__main__", **({"__file__": head["file"]} if head["file"] else {})},
+                inputs={"__name__": "__main__", "ui": {}, **({"__file__": head["file"]} if head["file"] else {})},
                 stdin=call.stdin,
                 argv=head["argv"],
                 echo="none",

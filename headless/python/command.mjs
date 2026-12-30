@@ -11,7 +11,7 @@ const UI_LINE = /^(?=\[ui (?:artifacts|note):)/gm;
 const DESCRIPTION = "python FILE [args...], python -c CODE or python - runs a Python script on this computer's Python, with numpy, pandas, pyarrow, matplotlib, plotly and openpyxl. "
     + "It reads and writes the workspace's files with open() and pandas, and takes piped input on sys.stdin. "
     + "`from host import db` is the app's database: db.query(sql, params) gives rows as dicts, with no await; db.transaction and db.tables too. "
-    + "Assign ui = {\"name\": value} to show a Plotly or matplotlib figure or a DataFrame. "
+    + "Set ui[\"name\"] = value to show a Plotly or matplotlib figure or a DataFrame. "
     + "No network (fetch with curl first), no subprocess and no pip.";
 
 /** @param {string} stderr */
