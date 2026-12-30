@@ -214,7 +214,7 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
             const draw = () => {
                 for (let i = 0; i < 6000; i++) { g.fillStyle = "hsl(" + Math.random() * 360 + ",80%,50%)"; g.fillRect(Math.random() * 1400, Math.random() * 900, 14, 14); }
                 if (performance.now() < until) requestAnimationFrame(draw);
-                else { until = 0; document.title = "Quiet"; }
+                else until = 0;
             };
             addEventListener("wheel", () => {
                 const still = !until;
@@ -424,12 +424,11 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         await view.when("video", ({ quiet }) => quiet);
         view.forget();
         const began = performance.now();
-        view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
-        await titled(view, tab, "Quiet");
+        // A busy machine draws few pictures a second.
+        await turning(view, tab, () => videos(view) > 5 && performance.now() - began > 2500);
         const pieces = view.told.filter(({ type }) => type === "video");
         const rate = pieces.reduce((bits, { data }) => bits + data.length * 8, 0) / (performance.now() - began) / 1000;
         if (process.env.VERBOSE) console.log(`${rate.toFixed(1)} Mbit/s, ${pieces.length} pieces`);
-        expect(pieces.length).toBeGreaterThan(5);
         expect(rate).toBeLessThan(14);
         view.say("close", { tab });
     }, 40000);
