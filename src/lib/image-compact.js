@@ -1,8 +1,8 @@
 /**
  * Images as a session keeps them. A screenshot is stored in its turn's
  * record, so every later commit holds it, and it travels wherever the
- * session does: its sync (where one commit has to fit in one request),
- * its bundles and its gists. So an image is kept re-encoded when it is
+ * session does: to a device showing a Hub's, and in its bundles and
+ * gists. So an image is kept re-encoded when it is
  * large and the re-encoding is much smaller:
  *
  * - `compactImage`, for an image a tool just returned: WebP at the
@@ -42,11 +42,9 @@ export const THUMB_QUALITY = 0.7;
 export const THUMB_MIN = 40_000;
 
 /**
- * Whether sessions keep their tools' images by reference, and sync
- * carries the full images on the repo's media branch (`media-sync.js`)
- * so another device can fetch them. Off, sessions keep their images
- * whole, and those that hold references keep working: the full images
- * read from this device's media store, the smaller copies elsewhere.
+ * Whether sessions keep their tools' images by reference. Off, sessions
+ * keep their images whole, and those that hold references keep working:
+ * the full images read from this device's media store.
  */
 export const IMAGES_BY_REFERENCE = true;
 
@@ -92,22 +90,15 @@ export function referenceThumbnail(image, { reencode = browserReencode } = {}) {
 /**
  * The `media` option for an agex session: its tools' images by
  * reference, thumbnailed by `referenceThumbnail`, while
- * `IMAGES_BY_REFERENCE`; else none, and they are kept whole. `store` is
- * where full images are put and read (the workspace's store's media
- * store without it): a read-through one (`ReadThroughMedia`) has every
- * method of world's `MediaStore`, which agex's type names.
+ * `IMAGES_BY_REFERENCE`; else none, and they are kept whole. The full
+ * images go to the workspace's store's media store.
  *
- * @param {{ on?: boolean, store?: Pick<import("@agex-ts/world").MediaStore, "put" | "get" | "has" | "delete" | "list" | "sweep"> }} [opts]
+ * @param {{ on?: boolean }} [opts]
  * @returns {{ media?: import("agex-ts").MediaOptions }}
  */
-export function sessionMedia({ on = IMAGES_BY_REFERENCE, store } = {}) {
+export function sessionMedia({ on = IMAGES_BY_REFERENCE } = {}) {
     if (!on) return {};
-    return {
-        media: {
-            thumbnail: (image) => referenceThumbnail(image),
-            ...(store !== undefined && { store: /** @type {import("@agex-ts/world").MediaStore} */ (/** @type {unknown} */ (store)) }),
-        },
-    };
+    return { media: { thumbnail: (image) => referenceThumbnail(image) } };
 }
 
 /** What `make` gives for `image` when `image` is past `min` and that is

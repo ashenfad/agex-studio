@@ -32,8 +32,7 @@ A Hub has a turn loop of its own, `Chat` in `headless/sessions.mjs`.
    commits carry them.
 6. When it ends: reads the record again (`reload`), drops the live
    view, notes whether the person saw it end (below), and tells the
-   studio the session changed (`onMeta`, which refreshes the list and
-   schedules a sync).
+   studio the session changed (`onMeta`, which refreshes the list).
 
 A turn that ends while the person isn't looking at its session (it
 isn't the one shown, or the page's tab is hidden or its window
@@ -58,14 +57,15 @@ closes it as it stands ("set aside by the person"). See
 ### One thing at a time
 
 A session's workspace is had by one thing at a time: a turn (the
-person's, a resumed one, a woken one), a fold, a sync, or an edit (an
+person's, a resumed one, a woken one), a fold, a sync (it catches up
+with another tab, a Hub changes it, its clock ticks), or an edit (an
 undo, a redo, files added, an interrupted turn set aside, a fork taken
 of it). Each takes the session's gate (`Gate`, `gate.js`) before it
 starts and lets it go when it's done. Each says what it gives way to,
 at once, instead of waiting: a message gives way to a turn (it rides
 it as a note); a fold, an undo, a redo and a resume give way to a turn
 or a fold (they're not wanted then); a sync gives way to a turn or a
-fold (`SessionBusy`: their ends schedule it again); files added give
+fold (`SessionBusy`); files added give
 way to a turn. Anything else, it waits for. Whether there's anything
 to do is checked as the gate comes free and in the same step as taking
 it, so nothing can start between the check and the take, and nothing
@@ -565,7 +565,5 @@ is future work.
 ### Local availability
 
 This is local to open chats on one browser origin. Hidden tabs can
-run late. Closed chats wait until reopened. Sync can copy definitions
-to another device, but claims, leadership and wake budgets do not
-travel with them. Use `$CRON_FIRE` as an idempotency key for outside
+run late. Closed chats wait until reopened. Use `$CRON_FIRE` as an idempotency key for outside
 writes. A published app has no clock of its own.

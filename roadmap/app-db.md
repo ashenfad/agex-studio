@@ -1,7 +1,11 @@
 # App database: `agex.db`
 
 Status: phases 1, 2 and 3 (sync) built (2026-10-18); phase 4 (Later)
-and the open questions remain.
+and the open questions remain. Phase 3's sync through a GitHub repo was
+removed on 2026-12-29: a Hub's devices sync the log instead
+([hub.md](../docs/architecture/hub.md#apps)). What was built for two
+equal devices, such as `dbs/registry` and epochs kept once they synced,
+could now be simpler.
 Where the build differs from the design below, the design says so. The numbers come from five
 spikes in headless Chromium (Apple M4), each kept on a `spike/sqlite-*`
 branch with its findings:

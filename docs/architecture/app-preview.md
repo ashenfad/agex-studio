@@ -111,8 +111,8 @@ The host bridge (`HOST_BRIDGE_SCRIPT`) gives the page:
   app data (`app-storage.js`: the studio's `localStorage` under
   `agex-app:ts:<session>:`), capped at 5 MB. Each change posts the
   whole bag (`agex-app-storage`); the preview checks it (strings,
-  within the quota: `checkBag`), writes it a moment later, all or
-  nothing, and tells sync (`sync.appChanged`). An app that reloads
+  within the quota: `checkBag`) and writes it a moment later, all or
+  nothing. An app that reloads
   itself gets its page again, seeded with what it saved. `sessionStorage` is in memory;
   `indexedDB` throws, saying to use `agex.db` (or `localStorage` for
   small settings). A test iframe's
@@ -135,16 +135,7 @@ The host bridge (`HOST_BRIDGE_SCRIPT`) gives the page:
   the secrets the app declares (below).
 - **`agex.db`**: the session's SQLite database (below).
 - **`agex.busy(promise)`**: work in flight that a reload would cut
-  off, which a sync then doesn't (below).
-
-### App data across devices
-
-With sync on, a session's app data syncs beside it on a branch of its
-own, `appdata/<session>` (`app-data.js`): never in the session's
-history, so never in a bundle or a gist. Two devices' writes settle
-on the later. When another device's data arrives, a running app isn't
-changed underneath the person: the preview offers to reload it. See
-[sessions-and-storage.md](sessions-and-storage.md).
+  off, which a sync with a Hub then doesn't (below).
 
 ### Agent tasks from apps
 
@@ -302,11 +293,10 @@ procedures every tab's database worker serves (`app-kv.js`, kvsql's
 `serve(open, { procedures })`): one transaction on the worker holding
 the database, so `cas` and `casMany` read and write with nothing
 between. The bridge makes the table when a call finds it missing (a
-store's first call, or a restore to before it). It syncs as the
-database does. kvgit writes almost every row once, under a hash, so
-two devices' rows join up; only a branch's head rows conflict, when
-both committed to it before syncing, and the person picks a side as for
-any other rows.
+store's first call, or a restore to before it). On a Hub it
+syncs as the database does. kvgit writes almost every row once, under a
+hash, so two devices' rows join up; only a branch's head rows conflict,
+when both committed to it before syncing.
 
 The database is the one the preview's session names
 (`appDbs.dbFor`, in `app-db-clients.js`), never one the message names.
@@ -319,39 +309,25 @@ system, served by the tab's database worker (`db-worker.js`), its
 changes logged to a branch of the store. See the design,
 [roadmap/app-db.md](../../roadmap/app-db.md). Deleting a session
 leaves its database to the sessions still naming it; once none does
-(its last one deleted for good, here or from the sync repo's trash), a
-sweep deletes it here, file and log (`appDbs.sweepUnnamed`), after the
-delete and at page load; the sync's sweep deletes its copy in the sync
-repo too, and then its registry record. A tab with it open keeps it for
-a later sweep. A device with a fork naming it that the registry didn't
-know of yet uploads its own copy again when it syncs.
+(its last one deleted), a sweep deletes it, file, log and registry
+record (`appDbs.sweepUnnamed`), after the delete and at page load. A tab
+with it open keeps it for a later sweep.
 
-With sync on, a synced session's database syncs with it (`db-sync.js`,
-driven by `sync.svelte.js`): after the session, ten seconds after an
-app's last write (and a minute at most after its first, for an app
-that keeps writing), and in every sweep. Two devices' changes rebase onto each
-other; where they don't fit together, nothing changes until the person
-picks a side, and the other is kept as a checkpoint. A database over
-the cap stays on its device until the person allows it. Its log starts
-a new epoch (a fresh snapshot) as it grows; an older epoch that synced
-stays here until no device can still push to it (the sync deletes it
-once the repo's copy is gone), and what older epochs, or a deleted
-database's log, held is freed by a sweep of the store (`store-sweep.js`)
-a minute after kvsql or the sync deletes them, and by one more an hour
-on (a sweep keeps what was written in the hour before it). A sweep due
-waits while a turn or fold runs in any tab, since every commit waits
-for one; deleting a session asks for the same sweep. Until it
-syncs, the browser's storage is its only copy, so when an app first
+A database's log starts a new epoch (a fresh snapshot) as it grows. What
+older epochs, or a deleted database's log, held is freed by a sweep of
+the store (`store-sweep.js`) a minute after kvsql deletes them, and by
+one more an hour on (a sweep keeps what was written in the hour before
+it). A sweep due waits while a turn or fold runs in any tab, since every
+commit waits for one; deleting a session asks for the same sweep. The
+browser's storage is the database's only copy, so when an app first
 keeps data the studio asks the browser to make its storage persistent
 (`navigator.storage.persist()`, in `persist.js`; Chromium decides by
 how the site is used, Firefox asks the person). The session dialog
 (`SessionDialog.svelte`) shows the database (its size, its tables, the
-forks sharing it) and where its sync stands: synced, waiting, too
-large (with a button to sync it anyway), failed (with a retry), or a
-conflict with the two sides to pick from, which the session list shows
-too. On a device without sync, it says the database is on this device
-only, and offers to ask again for persistence when the browser hasn't
-granted it. It exports the database as a `.sqlite` file (kvsql's
+forks sharing it), says it is on this device only, and offers to ask
+again for persistence when the browser hasn't granted it. A Hub's
+databases sync with its devices: see [hub.md](hub.md#apps).
+It exports the database as a `.sqlite` file (kvsql's
 `export()`: the file without the log's own tables). When checkpoints
 are available, **Restore app data…** lets the person select a recovery
 point and confirm the restore.
@@ -364,15 +340,14 @@ and the preview reloads when one was its database's. The agent's
 the viewer's key: the question shows above the app (its tab comes
 forward), and a turn that ends before an answer takes it as a no.
 
-A sync that brought another device's changes to the database (its
-state's `moved`) is announced the same way, marked as a sync, and
-reloads the apps on it too, unless an app has work in flight.
+A sync with a Hub that changed the device's copy of the database
+(`HubApp.changes`, marked as a sync) reloads the app too, unless it has
+work in flight.
 `agex.busy(promise)` marks some, and returns the promise: the page
 counts the promises it was given that haven't settled (a rejection
 settles one) and posts the count (`agex-busy`) as it changes, and the
 preview keeps the last, back to 0 whenever a page loads. A sync that
-finds it above 0 offers the reload in a bar above the app, as another
-device's app data does; the offer stays once the work settles, until
+finds it above 0 offers the reload in a bar above the app; the offer stays once the work settles, until
 the person takes it or the page loads again, since a reload then would
 land as the person reads what the work did or types the next thing.
 A restore reloads the app, busy or not: the person asked for it

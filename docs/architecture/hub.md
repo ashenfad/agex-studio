@@ -37,7 +37,7 @@ switches, and connects a Hub. Studio opens at the one used last, and
   nothing, but its turns, connection and marks go on, and the menu says
   how it's doing.
 - **Local Studio starts the first time it's shown**, so a page only ever
-  used for a Hub starts no store writers, clocks or GitHub sync. Local
+  used for a Hub starts no store writers or clocks. Local
   schedules wait with it.
 - **A session can have the same name in both.** What the two share says
   which place it means: a notification, `liveCall`, a call (`CallView`)

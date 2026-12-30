@@ -15,9 +15,8 @@
  * names to delete (`sweepUnnamed`).
  */
 
-import { hasSyncHead } from "@agex-ts/kvgit";
 import { connect } from "@agex-ts/kvsql/client";
-import { DB_BRANCHES, REGISTRY, dbBranch, dbOf, dropDbRecord, ensureDb, nameDb, newDbId, sessionsNaming, shareDb, unlinkDb, unnamedDbs } from "./app-db.js";
+import { DB_BRANCHES, dbBranch, dbOf, dropDbRecord, ensureDb, nameDb, newDbId, sessionsNaming, shareDb, unlinkDb, unnamedDbs } from "./app-db.js";
 import { mayHaveWritten } from "./app-db-bridge.js";
 import { dbRestores } from "./db-restore.svelte.js";
 import { announceDbChange } from "./hub/db-notices.js";
@@ -224,8 +223,9 @@ export class AppDbs {
      * deleted session has none.
      *
      * @param {string} session
-     * @param {string} [user] who uses it: the session, by default; the
-     *   sync borrows it as `sync:<session>`, and releases that
+     * @param {string} [user] who uses it: the session, by default; a
+     *   Hub's exchange with a device borrows it under a name of its own,
+     *   and releases that
      * @returns {Promise<DatabaseClient>}
      */
     async dbFor(session, user) {
@@ -236,9 +236,8 @@ export class AppDbs {
         this.#refuseForgotten(name);
         let held = this.#held.get(ref.id);
         if (held === undefined) {
-            // the browser's storage is the database's only copy until sync
-            // carries it: ask that it be kept, once a page, when an app
-            // first keeps data
+            // the browser's storage is the database's only copy: ask that
+            // it be kept, once a page, when an app first keeps data
             if (!this.#askedPersist) {
                 this.#askedPersist = true;
                 void this.#persist().catch(() => {});
@@ -470,31 +469,22 @@ export class AppDbs {
 
     /**
      * Delete the databases no session names (`unnamedDbs`): file and
-     * log here, then their copies in the sync repo (`remote`, which the
-     * sync passes: true once they're gone), then the registry record. A
-     * record stays while a copy in the repo may: without `remote`, unless
-     * the registry never synced. One some tab has open (its Web Lock held
-     * or waited for) stays for a later sweep. A device whose registry
-     * didn't know of a session naming one yet uploads its own copy again
-     * when it syncs. One sweep at a time in this page; returns the ids
-     * whose records went.
+     * log, then the registry record. One some tab has open (its Web Lock
+     * held or waited for) stays for a later sweep. One sweep at a time in
+     * this page; returns the ids whose records went.
      *
-     * @param {{ remote?: (ref: DbRef) => Promise<boolean> }} [options]
      * @returns {Promise<string[]>}
      */
-    sweepUnnamed(options = {}) {
-        const run = this.#sweeping.then(() => this.#sweepUnnamed(options));
+    sweepUnnamed() {
+        const run = this.#sweeping.then(() => this.#sweepUnnamed());
         this.#sweeping = run.catch(() => undefined);
         return run;
     }
 
-    /** @param {{ remote?: (ref: DbRef) => Promise<boolean> }} options */
-    async #sweepUnnamed({ remote }) {
+    async #sweepUnnamed() {
         const store = await this.#store();
         const unnamed = await unnamedDbs(store);
         if (unnamed.length === 0) return [];
-        // never synced, the registry's records name copies here only
-        const local = !(await hasSyncHead(store.repo.store, REGISTRY));
         const locks = await this.#locks().query();
         const open = new Set([...(locks.held ?? []), ...(locks.pending ?? [])].map((lock) => lock.name));
         const branches = await store.repo.branches.list();
@@ -507,7 +497,6 @@ export class AppDbs {
                     const db = await this.#connect(await this.#workerNow(), { id: ref.id, branch: ref.branch, label: DB_LABEL });
                     await db.delete();
                 }
-                if (remote === undefined ? !local : !(await remote(ref))) continue;
                 if (await dropDbRecord(store, ref.id)) dropped.push(ref.id);
             } catch (e) {
                 console.warn(`${DB_LABEL} (${ref.id}): deleting a database no session names failed:`, e);

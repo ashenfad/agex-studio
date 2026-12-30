@@ -1,6 +1,7 @@
 /**
- * Who has a session's workspace to itself: a turn, a fold, a sync, or
- * an edit (an undo, a redo, files added, an interrupted turn set aside).
+ * Who has a session's workspace to itself: a turn, a fold, a sync (it
+ * catches up with another tab, a Hub changes it, its clock ticks), or an
+ * edit (an undo, a redo, files added, an interrupted turn set aside).
  * One at a time, so none runs beside another and reads or writes the
  * workspace under it.
  *
@@ -118,7 +119,7 @@ export function turnLock(session) {
 }
 
 /**
- * Run `fn` (a sync of session `session`, say) while no page runs a turn
+ * Run `fn` (a change to session `session`) while no page runs a turn
  * or a fold on the session, none starting until it ends. Refused
  * (`SessionBusy`) while a page has one running.
  *

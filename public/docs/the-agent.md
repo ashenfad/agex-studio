@@ -69,8 +69,7 @@ its own work with a hidden copy of the app, clicking and reading it,
 and with screenshots when the model takes images.
 
 Apps keep their own saved data (what they store in `localStorage`),
-per session. It stays with the session's app, and syncs with it if you
-sync (see [Sessions](#sessions)).
+per session. It stays with the session's app.
 
 An app can show a desktop notification (a timer that's done, say) once
 you've allowed notifications in Settings, at most five a minute. Click
@@ -139,8 +138,7 @@ automatic turns per tab with delegates.
 When you reopen a session, a recent missed check can run immediately.
 A reminder can run up to an hour late by default. Notes wait for you
 to write before starting a turn in a newly opened tab. Tabs in one
-browser profile share a clock for this session. If you sync the session
-to another device, each device can run its own copy.
+browser profile share a clock for this session.
 
 ## What it can't do
 

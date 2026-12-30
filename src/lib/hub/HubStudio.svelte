@@ -3,7 +3,7 @@
      * The sessions a Hub runs, in the same frame, chat and workbench as
      * this browser's own. It keeps its connection and what it knows of
      * them while those are the ones `shown`, and starts nothing of theirs
-     * (their writers, clocks and GitHub sync).
+     * (their writers and clocks).
      */
     import { onMount, untrack } from 'svelte'
     import { errorText } from '../errors.js'

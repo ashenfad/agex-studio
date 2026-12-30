@@ -9,9 +9,8 @@
  *     await __studio.files('/workspace')
  *     await __studio.upload([{ name: 'doc.pdf', base64 }])   // into uploads/
  *     await __studio.fork('fresh'); await __studio.undo(0); __studio.sessions()
- *     await __studio.sync.sweep(); __studio.sync.state()   // with sync connected
  *     await __studio.db.query('SELECT 1 AS one')   // the session's app database
- *     await __studio.db.announceSync(); __studio.appBusy()   // agex.busy's offer
+ *     __studio.appBusy()   // agex.busy's work in flight
  *     __studio.extension.status(); await __studio.extension.call('tabs', { session })
  *     __studio.saveRuns()   // the session's runs, with usage, as a JSON download
  *     __studio.images(); await __studio.scriptSeen()   // images by reference
@@ -27,7 +26,6 @@ import { base64ToBytes, bytesToBase64 } from "./bytes.js";
 import { distribution } from "./distribution.svelte.js";
 import { script, scriptSent } from "./scripted.js";
 import { sha256Hex } from "@agex-ts/world";
-import { fullImages } from "./media-read.js";
 import { openStore } from "./store.js";
 import { getSettings, updateSettings } from "./settings.js";
 import { grants } from "./grants.svelte.js";
@@ -61,9 +59,8 @@ function flatten(run) {
 
 /**
  * @param {Studio} studio
- * @param {import("./sync.svelte.js").Sync} sync
  */
-export function installDevHook(studio, sync) {
+export function installDevHook(studio) {
     const session = () => {
         const s = studio.current;
         if (s === null || s.ws === null) throw new Error("no session is open yet");
@@ -81,13 +78,12 @@ export function installDevHook(studio, sync) {
         /** @param {Partial<import("./settings.js").Settings>} patch */
         configure(patch) {
             updateSettings(patch);
-            const { routerKey, endpointKey, syncToken, publishToken, openaiKey, ...rest } = getSettings();
+            const { routerKey, endpointKey, publishToken, openaiKey, ...rest } = getSettings();
             const masked = (/** @type {string} */ key) => (key === "" ? "" : "(set)");
             return {
                 ...rest,
                 routerKey: masked(routerKey),
                 endpointKey: masked(endpointKey),
-                syncToken: masked(syncToken),
                 publishToken: masked(publishToken),
                 openaiKey: masked(openaiKey),
             };
@@ -164,10 +160,10 @@ export function installDevHook(studio, sync) {
             }
             return out;
         },
-        /** A full image as the transcript reads it (from the sync repo when
-         *  not here): its SHA-256 and size, or null. @param {string} sha256 */
+        /** A full image as the transcript reads it: its SHA-256 and size,
+         *  or null. @param {string} sha256 */
         async fullImage(sha256) {
-            const bytes = await fullImages.get(sha256);
+            const bytes = await (await openStore()).media.get(sha256);
             return bytes === null ? null : { sha256: await sha256Hex(bytes), bytes: bytes.length };
         },
         /** The full images this device's media store holds: each one's
@@ -404,13 +400,6 @@ export function installDevHook(studio, sync) {
             restores() {
                 return dbRestores.restored.count;
             },
-            /** Announce a sync that brought another device's changes to
-             *  the database, as one does, without a second device. */
-            async announceSync() {
-                const id = await appDbs.idOf(session().name);
-                if (id === null) throw new Error("the session has no database yet");
-                dbRestores.announce(id, "sync");
-            },
             /** Start the database's next epoch. */
             async newEpoch() {
                 return (await appDbs.dbFor(session().name)).newEpoch();
@@ -473,63 +462,6 @@ export function installDevHook(studio, sync) {
             /** @param {string} op @param {Record<string, unknown>} [args] */
             call(op, args) {
                 return browserExtension.call(op, args);
-            },
-        },
-        /** Sync, as the session list works it. */
-        sync: {
-            /** Each session's sync, the cloud sessions and the trash. */
-            state() {
-                return {
-                    connected: sync.connected,
-                    problem: sync.problem,
-                    status: Object.fromEntries(Object.entries(sync.status).map(([k, v]) => [k, v.state + (v.detail ? `: ${v.detail}` : "")])),
-                    cloud: sync.cloud.map((c) => ({ ...c })),
-                    trash: sync.trash.map((t) => ({ ...t })),
-                    dbs: Object.fromEntries(Object.entries(sync.dbs).map(([k, v]) => [k, v.state + (v.detail ? `: ${v.detail}` : "")])),
-                };
-            },
-            /** Settle the current session's database's conflict, as the dialog will. @param {"mine" | "theirs"} keep */
-            async resolveDb(keep) {
-                await sync.resolveDb(session().name, keep);
-                return this.state();
-            },
-            async sweep() {
-                await sync.sweep({ force: true });
-                return this.state();
-            },
-            /** @param {string} [name] the current session's when left out */
-            async now(name) {
-                await sync.syncNow(name ?? session().name);
-                return this.state();
-            },
-            /** @param {string} name */
-            async download(name) {
-                await sync.download(name);
-                return this.state();
-            },
-            /** @param {string} name */
-            async useSynced(name) {
-                await sync.useSynced(name);
-                return this.state();
-            },
-            /** @param {string} name */
-            async keepMine(name) {
-                await sync.keepMine(name);
-                return this.state();
-            },
-            /** @param {string} name */
-            async deleteEverywhere(name) {
-                await sync.deleteEverywhere(name);
-                return this.state();
-            },
-            /** @param {string} name */
-            async restore(name) {
-                await sync.restore(name);
-                return this.state();
-            },
-            async emptyTrash() {
-                await sync.emptyTrash();
-                return this.state();
             },
         },
     };

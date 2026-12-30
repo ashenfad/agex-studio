@@ -1,21 +1,20 @@
 <script>
     /** Pairs this browser with a Hub, through a private GitHub repository. */
-    import { onDestroy, untrack } from 'svelte'
+    import { onDestroy } from 'svelte'
     import { errorText } from '../errors.js'
-    import { connectSync, NEW_TOKEN_URL, preferredRepo } from '../sync-connect.js'
     import { rememberedHub } from './replica-sync.svelte.js'
     import { githubMailbox } from './pairing/github.js'
     import { pairHub } from './pairing/connect.js'
+    import { NEW_TOKEN_URL, pairingRepo } from './pairing/repo.js'
     import { showPaired } from './pairing/label.svelte.js'
 
     /** @typedef {Awaited<ReturnType<typeof pairHub>>} Connection */
-    /** @type {{syncRepo?: string, syncToken?: string, connected: (result: Connection, controller: AbortController) => void, cancel: () => void}} */
-    let { syncRepo = '', syncToken = '', connected, cancel } = $props()
+    /** @type {{connected: (result: Connection, controller: AbortController) => void, cancel: () => void}} */
+    let { connected, cancel } = $props()
     let token = $state('')
     let name = $state('')
-    let reuse = $state(untrack(() => syncRepo !== '' && syncToken !== ''))
     let repo = $state('')
-    /** @type {import('../sync-connect.js').RepoChoice[]} */
+    /** @type {import('./pairing/repo.js').RepoChoice[]} */
     let choices = $state.raw([])
     /** @type {AbortController | null} */
     let attempt = null
@@ -57,27 +56,23 @@
         attempt = controller
         working = true
         const { signal } = controller
-        const access = reuse ? syncToken : token.trim()
+        const access = token.trim()
         problem = ''
         try {
-            let selected = syncRepo
-            if (!reuse) {
-                status = 'Checking GitHub access…'
-                const result = await connectSync(access, { repo })
-                signal.throwIfAborted()
-                if ('reason' in result) {
-                    if (result.reason !== 'choose') throw new Error(result.message)
-                    choices = result.choices.filter(choice => choice.private && choice.ready)
-                    if (!choices.length) throw new Error('Use a private repository with an initial commit.')
-                    repo = preferredRepo(choices)
-                    status = 'Choose the private repository used by the Hub.'
-                    return
-                }
-                if (!result.private) throw new Error('Use a private repository for Hub pairing.')
-                selected = result.repo
+            status = 'Checking GitHub access…'
+            const found = await pairingRepo(access, { repo })
+            signal.throwIfAborted()
+            if ('reason' in found) {
+                if (found.reason !== 'choose') throw new Error(found.message)
+                choices = found.choices.filter(choice => choice.private && choice.ready)
+                if (!choices.length) throw new Error('Use a private repository with an initial commit.')
+                repo = choices[0].repo
+                status = 'Choose the private repository used by the Hub.'
+                return
             }
+            if (!found.private) throw new Error('Use a private repository for Hub pairing.')
             token = ''
-            const device = { repo: selected, token: access, name: name.trim() }
+            const device = { repo: found.repo, token: access, name: name.trim() }
             const result = await pairHub({
                 device, signal, expected: rememberedHub(), mailbox: githubMailbox(device),
                 status: text => { if (!signal.aborted) status = text },
@@ -130,20 +125,15 @@
         <p>{left ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left to approve` : 'Finishing…'}</p>
     {:else if !working}
         <label>Device name<input class="input" placeholder="My phone" bind:value={name} required maxlength="64" /></label>
-        {#if syncRepo && syncToken}
-            <label><input type="checkbox" bind:checked={reuse} onchange={reset} /> Use the saved sync token for {syncRepo}</label>
+        <label>GitHub token<input class="input" type="password" placeholder="github_pat_…" bind:value={token} oninput={reset} required maxlength="1024" autocomplete="off" /></label>
+        {#if choices.length}
+            <label>Repository<select class="input" bind:value={repo}>
+                {#each choices as choice (choice.repo)}<option value={choice.repo}>{choice.repo}</option>{/each}
+            </select></label>
         {/if}
-        {#if !reuse}
-            <label>GitHub token<input class="input" type="password" placeholder="github_pat_…" bind:value={token} oninput={reset} required maxlength="1024" autocomplete="off" /></label>
-            {#if choices.length}
-                <label>Repository<select class="input" bind:value={repo}>
-                    {#each choices as choice (choice.repo)}<option value={choice.repo}>{choice.repo}</option>{/each}
-                </select></label>
-            {/if}
-            <p><a href={NEW_TOKEN_URL} target="_blank" rel="noreferrer">Create a fine-grained token</a> with Contents read and write for the Hub’s private repository.</p>
-        {/if}
-        <p>Pairing saves a separate copy of the token on this device. Git history may retain IP addresses. Google STUN helps find a direct route.</p>
-        <button class="btn" disabled={!name.trim() || !(reuse ? syncToken : token.trim())}>Request pairing</button>
+        <p><a href={NEW_TOKEN_URL} target="_blank" rel="noreferrer">Create a fine-grained token</a> with Contents read and write for the Hub’s private repository.</p>
+        <p>Pairing saves the token on this device. Git history may retain IP addresses. Google STUN helps find a direct route.</p>
+        <button class="btn" disabled={!name.trim() || !token.trim()}>Request pairing</button>
     {/if}
     {#if problem}<p role="alert">{problem}</p>{/if}
     {#if status}<p role="status">{status}</p>{/if}

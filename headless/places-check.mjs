@@ -122,7 +122,7 @@ await withStudio({ model }, async ({ origin, storage, newPage, connect }) => {
     await page.keyboard.press("Escape");
     await goTo(page, /^This browser/);
     await button("Settings").click();
-    assert.deepEqual(await settings.getByRole("tab").allInnerTexts(), ["Model", "General", "Sync & sharing", "Calls", "Browser"]);
+    assert.deepEqual(await settings.getByRole("tab").allInnerTexts(), ["Model", "General", "Sharing", "Calls", "Browser"]);
     assert.equal(await settings.getByText("Forget Hub…").count(), 0);
     await shot(page, "settings-local");
     // The theme is the device's until one is chosen, at once and for good.

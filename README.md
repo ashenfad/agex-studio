@@ -25,11 +25,9 @@ direct provider, or an endpoint of your own (a local proxy, say).
   `media` (images, speech, music, written into the workspace) and `pdf`
   (text and pages as images). `web` and `media` run on an OpenRouter
   key.
-- **Sessions that fork, undo and sync.** Fork with the conversation,
+- **Sessions that fork and undo.** Fork with the conversation,
   with only the files, or as the session is now without its history.
-  Undo a turn and everything after it, and redo it. With a private
-  GitHub repo of your own, sessions sync between devices, an app's
-  saved data with them.
+  Undo a turn and everything after it, and redo it.
 - **Delegation.** The agent hands separable work to delegates, forks of
   itself that run in the page beside it; their answers wake it, and it
   merges their work with `ws-git`, its own git.
@@ -58,8 +56,7 @@ origins:
   static bootloader; the app's HTML is posted to it in the page, not
   uploaded), and **`agex-studio.github.io`**, the same bootloader, where
   `test_app`'s hidden tests load from.
-- **GitHub**, only if you connect sync (your repo) or publish (your
-  gists), and to open a published link (its gist).
+- **GitHub**, only if you publish (your gists), and to open a published link (its gist).
 - **Google Drive**, only when you import from it.
 
 ## Getting started
@@ -89,8 +86,8 @@ pnpm dev                # http://localhost:5173
 - **Settings (⚙):** an OpenRouter key and a model
   (`meta/muse-spark-1.3-contributor` is cheap and works end to end), or
   an endpoint of your own: its URL, its shape (Anthropic or
-  OpenAI-compatible) and a key if it needs one. Sync and publishing
-  take tokens of their own, in the same dialog.
+  OpenAI-compatible) and a key if it needs one. Publishing takes
+  a token of its own, in the same dialog.
 - **Google Drive import** needs `VITE_GOOGLE_CLIENT_ID` and
   `VITE_GOOGLE_API_KEY` in `.env`; without them, "From Drive" isn't
   offered.
@@ -142,8 +139,7 @@ pnpm drive "build a counter" --exec "s.files()" --shot out.png
 - `DRIVE_MODE` (`openrouter`, `custom` or `scripted`), `DRIVE_MODEL`,
   `OPENROUTER_API_KEY`; for a custom endpoint `DRIVE_BASE_URL`,
   `DRIVE_WIRE`, `DRIVE_API_KEY`.
-- `DRIVE_SYNC_REPO` and `DRIVE_SYNC_TOKEN` connect sync;
-  `DRIVE_PUBLISH_TOKEN` lets it publish.
+- `DRIVE_PUBLISH_TOKEN` lets it publish.
 - `--url` (a studio already running), `--apps <dir>` (serve a local
   agex-studio-apps as the preview's origin), `--open <path>` (open a
   path first, a `/run/?gist=…` link say), `--quiet`, `--requests`.
@@ -153,7 +149,7 @@ pnpm drive "build a counter" --exec "s.files()" --shot out.png
 ## Docs
 
 - [**docs/**](docs/): how the studio is built: sessions and storage,
-  the agent's turns, the app preview, sync and sharing, delegation.
+  the agent's turns, the app preview, sharing, delegation.
 - [docs/operations/deploy.md](docs/operations/deploy.md): how it
   deploys, and the checklist for a deploy.
 - [roadmap/rebuild.md](roadmap/rebuild.md): the rebuild on agex-ts,

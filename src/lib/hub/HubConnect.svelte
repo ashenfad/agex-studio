@@ -1,11 +1,9 @@
 <script>
     /** A first connection: pair with a Hub, or use one on this computer. */
-    import { getSettings } from '../settings.js'
     import HubEnrollment from './HubEnrollment.svelte'
 
     /** @type {{ link: import('./link.svelte.js').HubLink, pairing?: boolean }} */
     let { link, pairing = true } = $props()
-    const { syncRepo, syncToken } = getSettings()
     let enrolling = $state(false)
     let url = $state('')
     let token = $state('')
@@ -20,7 +18,7 @@
 </script>
 
 {#if enrolling}
-    <HubEnrollment {syncRepo} {syncToken} connected={(result, controller) => { enrolling = false; void link.adopt(result, controller) }} cancel={() => (enrolling = false)} />
+    <HubEnrollment connected={(result, controller) => { enrolling = false; void link.adopt(result, controller) }} cancel={() => (enrolling = false)} />
 {:else}
     {#if pairing}<button class="btn" disabled={link.connecting} onclick={() => (enrolling = true)}>Pair with GitHub</button>{/if}
     <details open={!pairing}>

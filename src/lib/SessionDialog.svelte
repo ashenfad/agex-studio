@@ -14,7 +14,6 @@
     import SessionVariables from './SessionVariables.svelte'
     import { PLANE } from './store.js'
     import { studio } from './studio.svelte.js'
-    import { sync } from './sync.svelte.js'
     import { VARIABLES_KEY, variablesOf } from './variables.js'
 
     /** @type {{ name: string, onClose: () => void, onPicked?: () => void }} */
@@ -45,18 +44,10 @@
     ]
     let included = $state(/** @type {(typeof contents)[number]['value']} */ ('current'))
     const bundleShape = $derived(included === 'history' ? 'everything' : 'current')
-    /** @type {'device' | 'all' | null} */
-    let deleteScope = $state(null)
-    const synced = $derived(sync.synced(name))
     const sessionTitle = $derived(entry?.title || 'New session')
 
     /** Files alone make a fork, not something to share. */
     const shareable = contents.filter((c) => c.value !== 'files')
-    const scopes = [
-        { value: 'device', label: 'This device only', detail: 'Download it again from Cloud. Local changes that have yet to sync will be lost.' },
-        { value: 'all', label: 'All devices', detail: 'Move it to the sync repo’s trash. You can restore it until the trash is emptied.' },
-    ]
-
     /** @type {Publication | null} */
     let publication = $state.raw(null)
 
@@ -70,7 +61,6 @@
     function reset(next) {
         failed = null
         included = next === 'fork' ? 'history' : 'current'
-        deleteScope = null
         checkpoint = null
         restored = null
         publication = next === 'publish' ? new Publication((shape, fresh) => distribution.publish(name, { shape, fresh })) : null
@@ -178,14 +168,11 @@
             failed = 'A turn is running in this session. Stop it before deleting the session.'
             return
         }
-        if (synced && deleteScope === null) return
         failed = null
         // read now: the dialog, and its props with it, is gone before the delete runs
         const target = name
-        const keepDb = synced
         try {
-            if (keepDb && deleteScope === 'all') void studio.deleteInBackground(target, () => sync.deleteEverywhere(target), 'Moving to trash…')
-            else void studio.deleteInBackground(target, () => studio.remove(target, { keepDb }), keepDb ? 'Removing…' : 'Deleting…')
+            void studio.deleteInBackground(target, () => studio.remove(target), 'Deleting…')
         } catch (e) {
             failed = errorText(e)
             return
@@ -244,8 +231,6 @@
         if (id === null) return
         return act(async () => {
             const result = await appDbs.restore(name, id)
-            // a restore is a change here: synced like any
-            if (result.how !== 'none') sync.dbChanged(name)
             restored =
                 result.how === 'none'
                     ? 'It was at that checkpoint already.'
@@ -268,26 +253,11 @@
             case 'fork': return { label: 'Create fork', run: fork }
             case 'export': return { label: 'Download .agex', run: exportBundle }
             case 'publish': return publication && { ...publication.submit, run: publish }
-            case 'delete': return {
-                label: !synced ? 'Delete permanently' : deleteScope === 'all' ? 'Move to trash' : deleteScope === 'device' ? 'Remove from this device' : 'Delete session',
-                disabled: synced && deleteScope === null,
-                run: removeSession,
-            }
+            case 'delete': return { label: 'Delete permanently', run: removeSession }
             case 'restore': return { label: 'Restore app data', disabled: checkpoint === null, run: restore }
             default: return null
         }
     })
-
-    /** Where the database's sync stands. */
-    const dbSync = $derived(db ? sync.dbState(name) : undefined)
-
-    /** Settle the database's conflict on `side`. @param {'mine' | 'theirs'} side */
-    function settleDb(side) {
-        return act(async () => {
-            await sync.resolveDb(name, side)
-            await readDb()
-        })
-    }
 
     function keep() {
         return act(async () => {
@@ -329,11 +299,7 @@
         {:else if view === 'publish'}
             {#if publication}<PublishPage {publication} title={sessionTitle} {working} bind:failed />{/if}
         {:else if view === 'delete'}
-            {#if synced}
-                <Choices legend={`Remove “${sessionTitle}” from`} options={scopes} bind:value={deleteScope} disabled={working} />
-            {:else}
-                <p class="hint">Permanently delete “{sessionTitle}” from this browser?</p>
-            {/if}
+            <p class="hint">Permanently delete “{sessionTitle}” from this browser?</p>
         {:else}
             <p class="hint">Restoring discards changes to the app’s saved data made after the selected point.{#if sharing.length > 0} This database is shared with {sharing.join(', ')}.{/if}</p>
             {#if restored}<p class="hint" role="status">{restored}</p>{/if}
@@ -356,44 +322,17 @@
 
     {#if db}
         <details bind:open={databaseOpen}>
-            <summary>App database{#if dbSync?.state === 'conflict'} <span class="sync-warning">Sync conflict</span>{/if}</summary>
+            <summary>App database</summary>
             <div class="details-body">
                 <p class="hint">
                     {formatBytes(db.bytes)}, {db.tables.length === 1 ? '1 table' : `${db.tables.length} tables`}{#if db.tables.length > 0}: {db.tables.join(', ')}{/if}.
                     {#if sharing.length > 0}Shared with {sharing.join(', ')}.{/if}
                 </p>
-                {#if dbSync?.state === 'conflict'}
-                    <div class="attention">
-                        <p>{dbSync.detail} The other version is saved under Restore app data after you choose.</p>
-                        <div class="row">
-                            <button disabled={working} onclick={() => settleDb('mine')} title="This device's data stands; the synced changes are kept as a checkpoint">Keep this device's</button>
-                            {#if dbSync.conflict?.step !== 'adopt'}
-                                <button disabled={working} onclick={() => settleDb('theirs')} title="The synced data stands; this device's changes are kept as a checkpoint">Use the synced</button>
-                            {/if}
-                        </div>
-                    </div>
-                {:else if dbSync?.state === 'too-large'}
-                    <p class="hint">{dbSync.detail} Syncing it uploads a copy of it whole now and then.</p>
-                {:else if dbSync?.state === 'error'}
-                    <p class="hint">Its sync failed: {dbSync.detail}</p>
-                {:else if dbSync?.state === 'waiting'}
-                    <p class="hint">{dbSync.detail} It syncs again shortly.</p>
-                {:else if dbSync?.state === 'pending'}
-                    <p class="hint">{dbSync.detail}</p>
-                {:else if sync.syncs(name)}
-                    <p class="hint">{dbSync?.state === 'synced' ? 'Synced with the session.' : 'It syncs with the session.'}</p>
-                {:else}
-                    <p class="hint">
-                        On this device only{sync.connected ? ' until the session syncs (once it has a name)' : ': sync is off'}, so export it to keep a copy.
-                        {#if persisted === false}The browser may also clear it when space runs low.{/if}
-                    </p>
-                {/if}
+                <p class="hint">
+                    On this device only, so export it to keep a copy.
+                    {#if persisted === false}The browser may also clear it when space runs low.{/if}
+                </p>
                 <div class="row">
-                    {#if dbSync?.state === 'too-large'}
-                        <button disabled={working} onclick={() => act(() => sync.allowLarge(db?.id ?? '', name))}>Sync it anyway</button>
-                    {:else if dbSync?.state === 'error' || dbSync?.state === 'waiting'}
-                        <button disabled={working} onclick={() => act(() => sync.syncDbNow(name))}>Retry</button>
-                    {/if}
                     <button disabled={working} onclick={exportDb} title="A SQLite file (.sqlite) any SQLite tool opens">Export as .sqlite</button>
                     {#if persisted === false}
                         <button disabled={working} onclick={keep} title="Ask the browser not to clear the studio's data when space runs low">Keep it on this device</button>
@@ -424,11 +363,6 @@
     .details-body {
         padding-top: 0.55rem;
     }
-    .sync-warning {
-        color: var(--caution);
-        font-size: var(--size-xs);
-        margin-left: 0.35rem;
-    }
     .row {
         display: flex;
         flex-wrap: wrap;
@@ -450,15 +384,5 @@
     button:disabled {
         opacity: 0.5;
         cursor: default;
-    }
-    .attention {
-        border: 1px solid var(--caution);
-        border-radius: var(--round-sm);
-        padding: 0.5rem 0.75rem;
-        margin-block: 0.5rem;
-    }
-    .attention p {
-        margin: 0 0 0.5rem;
-        font-size: var(--size-sm);
     }
 </style>

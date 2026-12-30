@@ -19,8 +19,8 @@
      * from the app's grants), its database (`agex.db`, the session's) and
      * the work it marks in flight (`agex.busy`). The preview rebuilds when the app's
      * files change, and reloads the app when its database changes under
-     * it (a restore, or a sync, which only offers the reload while the
-     * app is busy).
+     * it (a restore, or a sync with the Hub, which only offers the
+     * reload while the app is busy).
      *
      * It is the iframe `test_app` acts on with `live: true`. Its bar is
      * the workbench's: it says whether it is loading and whether there is
@@ -234,10 +234,6 @@
 
     $effect(() => addPreview({ name: () => host.name, shown: () => current?.name ?? null, iframe: () => iframe, settled: whenSettled }))
 
-    /** The app data stamp when the app was last built: past it, another
-     *  device's data arrived, and the preview offers to reload. */
-    let seenAppData = $state(untrack(() => host.dataStamp))
-
     /** The app's work in flight, as its page last said (`agex.busy`). */
     let busy = 0
     /** Whether a sync changed the app's database while it was busy, so
@@ -250,13 +246,12 @@
     })
 
     function reloadWithData() {
-        seenAppData = host.dataStamp
         dbOffered = false
         void load(true)
     }
 
     // A restore of the app's database (here, or in another tab), or a
-    // sync that brought another device's changes to it, leaves the app
+    // sync that brought the Hub's changes to it, leaves the app
     // holding data from before: it reloads, unless a sync finds it busy,
     // which offers the reload instead.
     let seenRestores = untrack(() => host.changes.count)
@@ -319,7 +314,6 @@
         storageToWrite = null
         try {
             writeAppStorage(name, bag)
-            host.saved(bag)
         } catch (e) {
             // the studio's storage is full: the app's saved data stays as it was
             console.warn('[app] storage not saved:', e)
@@ -515,12 +509,7 @@
 <svelte:window onmessage={onMessage} ononline={() => { if (unreachable) rebuild() }} />
 
 <div class="preview">
-    {#if host.dataStamp > seenAppData && !empty}
-        <div class="data-note">
-            The app's data changed on another device.
-            <button onclick={reloadWithData}>Reload the app</button>
-        </div>
-    {:else if dbOffered && !empty}
+    {#if dbOffered && !empty}
         <div class="data-note">
             The app's database changed on another device while the app was busy.
             <button onclick={reloadWithData}>Reload the app</button>

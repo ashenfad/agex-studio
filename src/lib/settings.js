@@ -65,16 +65,8 @@ export const STORAGE_KEY = "agex-studio-settings";
  *     images: a screenshot `test_app` takes, or an image `view_image`
  *     reads, is sent to it only then. On OpenRouter its catalog says,
  *     and this stands only for a model it doesn't list.
- * @property {string} syncRepo — the GitHub repo sessions sync through
- *     (`owner/name`); empty when sync is off.
- * @property {string} syncToken — a token for that repo (fine-grained,
- *     Contents read and write).
- * @property {string} syncApi — the GitHub API's root URL sync uses;
- *     empty for GitHub's own. For testing against a stand-in (kvgit's
- *     fake GitHub, `pnpm -F @agex-ts/kvgit fake-github` in agex-ts);
- *     the settings dialog has no field for it.
  * @property {string} publishToken — a token that can write gists, to
- *     publish sessions; the sync token is tried when empty.
+ *     publish sessions.
  * @property {boolean} notifyOnFinish — a desktop notification when a
  *     turn ends while the person isn't looking (see `notify.js`).
  * @property {string} callService — the service calls are made on, by id
@@ -114,9 +106,6 @@ export const DEFAULTS = {
     mediaRuns: 20,
     retentionHours: 24,
     vision: true,
-    syncRepo: "",
-    syncToken: "",
-    syncApi: "",
     publishToken: "",
     notifyOnFinish: false,
     callService: "nuance",
@@ -138,7 +127,11 @@ let settings = load();
 function load() {
     // with nothing kept, or nothing readable, the defaults
     const kept = readLocalJson(STORAGE_KEY);
-    return kept ? migrate({ ...DEFAULTS, ...kept }) : { ...DEFAULTS };
+    if (!kept) return { ...DEFAULTS };
+    const loaded = migrate({ ...DEFAULTS, ...kept });
+    // nothing uses GitHub sync's token now: not kept in the browser either
+    if ("syncToken" in kept) writeLocalJson(STORAGE_KEY, loaded);
+    return loaded;
 }
 
 /**
@@ -153,12 +146,13 @@ function load() {
  * - `model`: to the model of the service it was saved with.
  * - `minterUrl`: the helper's URL (`helperUrl`), for calls and the
  *   ChatGPT plan alike.
+ * - `syncRepo`, `syncToken`, `syncApi`: GitHub sync's, gone with it.
  *
- * @param {Settings & { apiKey?: unknown, model?: unknown, minterUrl?: unknown }} s
+ * @param {Settings & { apiKey?: unknown, model?: unknown, minterUrl?: unknown, syncRepo?: unknown, syncToken?: unknown, syncApi?: unknown }} s
  * @returns {Settings}
  */
 export function migrate(s) {
-    const { apiKey, model, minterUrl, ...rest } = s;
+    const { apiKey, model, minterUrl, syncRepo: _repo, syncToken: _token, syncApi: _api, ...rest } = s;
     /** @type {Settings} */
     let out = rest;
     // the minter's URL, from before it was the helper's for the ChatGPT plan too

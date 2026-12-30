@@ -170,8 +170,8 @@ removes), checked first: names as the world takes them, values strings
 of 4 KB at most, 64 at most. A name is a secret or a variable, not both: it refuses a
 name the app declares as a secret (`app/agex.json`). A
 change is committed at once (`studio.variables`), a turn running or
-not, and the studio told, so sync takes it. A record read from the
-plane (a bundle's, a gist's, a sync's) is held to the same limits.
+not, and the studio told. A record read from the
+plane (a bundle's, a gist's) is held to the same limits.
 The app's page has them as `window.env` (see app-preview.md), and its
 build fails on a secret `app/agex.json` declares under a variable's
 name.

@@ -87,13 +87,24 @@ beforeEach(() => {
     opening.clear();
 });
 
+/** Fork session `name` as if it were looked at; the fork's name.
+ *  @param {InstanceType<typeof Studio>} studio @param {string} name */
+async function forkOf(studio, name) {
+    /** @type {(as: string) => Promise<unknown>} */
+    const fork = async (as) => ({ session: as, close: async () => {} });
+    studio.current = /** @type {any} */ ({ name, title: name, edit: async (/** @type {any} */ fn) => fn({ fork }) });
+    const looked = vi.spyOn(studio, "switchTo").mockResolvedValue(undefined);
+    await studio.fork("full", { ownDb: true });
+    return looked.mock.calls[0][0];
+}
+
 describe("the studio's sessions and what the person allowed", () => {
     it("give a fork its parent's grants, as an app of its own", async () => {
         infos.set("s-imp", { name: "s-imp", title: "Prices", createdAt: 0, updatedAt: 0, source: { head: "h1", gist } });
         const studio = new Studio();
         await studio.refresh();
         grants.allowModel("gist:ann/abc123");
-        const child = await studio.forkAs("s-imp", "Mine");
+        const child = await forkOf(studio, "s-imp");
         expect(studio.appKey(child)).toBe(`session:${child}`);
         expect(grants.models).toEqual({ "gist:ann/abc123": true, [`session:${child}`]: true });
     });
@@ -122,7 +133,7 @@ describe("the studio's sessions and what the person allowed", () => {
         const studio = new Studio();
         await studio.refresh();
         grants.grantSites("s-own", ["marriott.com"]);
-        const child = await studio.forkAs("s-own", "Mine (fork)");
+        const child = await forkOf(studio, "s-own");
         expect(grants.sitesOf(child)).toEqual(["marriott.com"]);
         grants.revokeSites(child);
         expect(grants.sitesOf("s-own")).toEqual(["marriott.com"]);
@@ -225,12 +236,12 @@ describe("deleting a session in the background", () => {
         studio.current = /** @type {any} */ ({ name: "s-c" });
         const work = async () => {
             infos.delete("s-b");
-            throw new Error("the session changed in the sync repo meanwhile");
+            throw new Error("the store couldn't be written");
         };
-        await studio.deleteInBackground("s-b", work, "Moving to trash…");
+        await studio.deleteInBackground("s-b", work, "Deleting…");
         expect(studio.deleting.size).toBe(0);
         expect(studio.sessions.map((s) => s.name)).toEqual(["s-a", "s-c"]);
-        expect(studio.deleteFailures).toEqual([{ id: expect.any(Number), title: "S-B", error: "the session changed in the sync repo meanwhile" }]);
+        expect(studio.deleteFailures).toEqual([{ id: expect.any(Number), title: "S-B", error: "the store couldn't be written" }]);
         studio.dismissDeleteFailure(studio.deleteFailures[0].id);
         expect(studio.deleteFailures).toEqual([]);
     });
@@ -285,7 +296,7 @@ describe("deleting a session in the background", () => {
         await studio.refresh();
         await studio.switchTo("s-b");
         let finish = () => {};
-        const deleted = studio.deleteInBackground("s-a", () => new Promise((resolve) => (finish = () => resolve(undefined))), "Moving to trash…");
+        const deleted = studio.deleteInBackground("s-a", () => new Promise((resolve) => (finish = () => resolve(undefined))), "Deleting…");
         // a call's Back to it, a notification about it
         await expect(studio.switchTo("s-a")).rejects.toThrow("being deleted");
         await expect(studio.switchTo("s-a.d1")).rejects.toThrow("being deleted");

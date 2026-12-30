@@ -200,7 +200,7 @@ export async function applyBundle(kv, bytes, branch, { media } = {}) {
  * horizon `runs`), as `media` (the store's media store by default) gives
  * them; one it doesn't have stays a thumbnail. With the media store
  * empty, and `media` reaching nowhere else (`reaches`: a read-through
- * one reading the sync repo), there are none, and the session's runs
+ * one, a Hub's), there are none, and the session's runs
  * (an old one's hold their images inline) aren't read.
  *
  * @param {import("@agex-ts/world").Store} store

@@ -1,5 +1,5 @@
 import { appDbs } from "./app-db-clients.js";
-import { answerDb, mayHaveWritten } from "./app-db-bridge.js";
+import { answerDb } from "./app-db-bridge.js";
 import { answerFetch } from "./app-fetch.js";
 import { readApp } from "./app-files.js";
 import { needsAsk } from "./app-needs-ask.svelte.js";
@@ -8,7 +8,6 @@ import { dbRestores } from "./db-restore.svelte.js";
 import { grants } from "./grants.svelte.js";
 import { appNotify } from "./notify.js";
 import { studio } from "./studio.svelte.js";
-import { sync } from "./sync.svelte.js";
 
 /** @typedef {import("./app-host.js").AppHost} AppHost */
 
@@ -27,7 +26,6 @@ export class LocalApp {
     }
 
     get name() { return this.#session.name; }
-    get dataStamp() { return this.#session.appDataStamp; }
     get changes() { return dbRestores.restored; }
     get asking() { return this.calls !== null; }
 
@@ -44,17 +42,13 @@ export class LocalApp {
         return { app, variables: $state.snapshot(this.#session.variables) };
     }
 
-    saved() { sync.appChanged(this.name); }
-
     databaseId() { return appDbs.idOf(this.name); }
 
     /** The database of this session, never one the message names.
      *  @param {Record<string, any>} data */
     async db(data) {
         const { name } = this;
-        const reply = await answerDb(data, () => appDbs.dbFor(name));
-        if (mayHaveWritten(data, reply)) sync.dbChanged(name);
-        return reply;
+        return answerDb(data, () => appDbs.dbFor(name));
     }
 
     /** @param {string} key */

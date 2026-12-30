@@ -107,8 +107,7 @@ and returns.
 - `ws-cron run stock` previews the command and discards file changes,
   cache updates and notes. **External calls still happen and may cost
   money.** A real run can save state and deliver notes.
-- Synced devices can each run a schedule. For authorized outside
-  writes, use `$CRON_FIRE` (`env.CRON_FIRE` in TypeScript) as the service's
+- For authorized outside writes, use `$CRON_FIRE` (`env.CRON_FIRE` in TypeScript) as the service's
   idempotency key when supported.
 - Throw or return a nonzero exit code on errors. A failing pipeline
   step fails the run. Failures leave a note unless you set

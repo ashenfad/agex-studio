@@ -14,7 +14,7 @@ For what that means day to day, see [Getting started](#getting-started).
   loop (its turns, folding long conversations, delegation, tasks);
   `@agex-ts/world` is the workspace (sessions, files, the shell, the
   TypeScript kernel the agent's code runs in); `@agex-ts/kvgit` is the
-  versioned store underneath (every change a commit, and sync); and
+  versioned store underneath (every change a commit); and
   `@agex-ts/termish` is the shell.
 - The [AI SDK](https://ai-sdk.dev)'s providers, for talking to
   OpenRouter or an endpoint of your own.
