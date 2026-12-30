@@ -6,7 +6,7 @@ raw bytes as the header's `n` says. Every message has its call's `id`.
 
     Hub to here:  run, stop, answer        here to the Hub:  ask, done
 
-A script's files and database stay in the Hub. What it opens or queries is an
+A script's files, cache and database stay in the Hub. What it opens or queries is an
 `ask`, and it waits for the `answer`. A call has one of those at a time.
 
 multiprocessing imports this file again in each worker, so nothing happens here
@@ -16,6 +16,7 @@ until `main`.
 import ctypes
 import datetime
 import errno
+import io
 import json
 import os
 import posixpath
@@ -26,8 +27,11 @@ import sys
 import threading
 import time
 import traceback
+from collections.abc import MutableMapping
 
 ROOT = "/workspace"
+# The most bytes a value in the cache has. Each one is kept in the history.
+MOST_CACHED = 32 * 1024**2
 # How long a stopped script has before its worker is killed.
 GRACE = 0.3
 
@@ -123,6 +127,169 @@ class Db:
     def tables(self):
         """The app's tables, each with its SQL."""
         return self._rows(self._ask("db.tables"))
+
+
+# numpy's names for the typed arrays JavaScript has. Its Uint8Array is bytes.
+ARRAYS = ("i1", "i2", "u2", "i4", "u4", "i8", "u8", "f4", "f8")
+# On what only Python reads back: what it was.
+MARK = "$python"
+
+
+def pack(value, parts, where="it"):
+    """A cache value as `values.mjs` has it. Its bytes go to `parts`."""
+    import numpy as np
+    import pandas as pd
+
+    def kept(kind, **more):
+        return pack_dict({MARK: kind, **more})
+
+    def pack_dict(items):
+        return {"o": [[name, pack(one, parts, f"{where}[{name!r}]")] for name, one in items.items()]}
+
+    if isinstance(value, np.generic) and value.dtype.kind in "biufSU":
+        value = value.item()
+    if value is None or isinstance(value, (bool, str)):
+        return value
+    if isinstance(value, int):
+        return int(value) if abs(value) < 2**53 else {"i": str(int(value))}
+    if isinstance(value, float):
+        return value if abs(value) < float("inf") else {"f": "NaN" if value != value else "Infinity" if value > 0 else "-Infinity"}
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        parts.append(bytes(value))
+        return {"b": len(parts[-1])}
+    if isinstance(value, (list, tuple)):
+        return [pack(one, parts, f"{where}[{at}]") for at, one in enumerate(value)]
+    if isinstance(value, dict):
+        if MARK not in value and all(isinstance(name, str) for name in value):
+            return pack_dict(value)
+        return {"m": [[pack(name, parts, f"a key of {where}"), pack(one, parts, f"{where}[{name!r}]")] for name, one in value.items()]}
+    if isinstance(value, (set, frozenset)):
+        return {"s": [pack(one, parts, f"in {where}") for one in value]}
+    if value is pd.NaT or value is pd.NA:
+        return None
+    if isinstance(value, datetime.datetime) and not getattr(value, "nanosecond", 0):
+        at = value.timestamp() * 1000 if value.tzinfo else 0.5
+        return {"d": int(at)} if at.is_integer() else kept("datetime", text=value.isoformat())
+    if isinstance(value, datetime.date) and not isinstance(value, datetime.datetime):
+        return kept("date", text=value.isoformat())
+    if isinstance(value, np.ndarray):
+        kind = value.dtype.str[1:]
+        if value.ndim == 1 and kind in ARRAYS:
+            parts.append(value.astype("<" + kind).tobytes())
+            return {"a": [kind, len(value)]}
+        if not value.dtype.hasobject:
+            file = io.BytesIO()
+            np.save(file, value, allow_pickle=False)
+            return kept("ndarray", npy=file.getvalue())
+    if isinstance(value, (pd.DataFrame, pd.Series)):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        frame = isinstance(value, pd.DataFrame)
+        file = pa.BufferOutputStream()
+        try:
+            pq.write_table(pa.Table.from_pandas(value if frame else value.to_frame("value")), file)
+        except (ValueError, TypeError, NotImplementedError) as error:
+            raise TypeError(f"the cache keeps a table as Parquet, which can't hold {where}: {error}") from None
+        parquet = file.getvalue().to_pybytes()
+        return kept("DataFrame", parquet=parquet) if frame else kept("Series", parquet=parquet, name=value.name)
+    raise TypeError(
+        f"the cache can't keep a {type(value).__name__} ({where} is one). It keeps numbers, text, bytes, dates, lists, dicts, sets, numpy arrays, DataFrames and Series"
+    )
+
+
+def unpack(value, body):
+    """What `pack` and `values.mjs` packed. `body` is read as it comes up."""
+    import numpy as np
+    import pandas as pd
+
+    def key(one):
+        # A tuple comes as a list, which can't be a key.
+        return tuple(map(key, one)) if isinstance(one, list) else frozenset(one) if isinstance(one, set) else one
+
+    def read(value):
+        if isinstance(value, list):
+            return [read(one) for one in value]
+        if not isinstance(value, dict):
+            return value
+        ((kind, held),) = value.items()
+        if kind == "o":
+            items = {name: read(one) for name, one in held}
+            return marked(items) if isinstance(items.get(MARK), str) else items
+        if kind == "m":
+            return {key(read(name)): read(one) for name, one in held}
+        if kind == "s":
+            return {key(read(one)) for one in held}
+        if kind == "d":
+            return datetime.datetime.fromtimestamp(0, datetime.timezone.utc) + datetime.timedelta(milliseconds=held)
+        if kind == "b":
+            return body.read(held)
+        if kind == "a":
+            dtype = np.dtype("<" + held[0])
+            return np.frombuffer(body.read(held[1] * dtype.itemsize), dtype).copy()
+        return {"i": int, "f": float}[kind](held)
+
+    def marked(items):
+        match items:
+            case {"$python": "datetime", "text": str(text)}:
+                return datetime.datetime.fromisoformat(text)
+            case {"$python": "date", "text": str(text)}:
+                return datetime.date.fromisoformat(text)
+            case {"$python": "ndarray", "npy": bytes(npy)}:
+                return np.load(io.BytesIO(npy), allow_pickle=False)
+            case {"$python": "DataFrame", "parquet": bytes(parquet)}:
+                return table(parquet)
+            case {"$python": "Series", "parquet": bytes(parquet)}:
+                return table(parquet)["value"].rename(key(items.get("name")))
+        return items
+
+    def table(parquet):
+        import pyarrow.parquet as pq
+
+        return pq.read_table(io.BytesIO(parquet)).to_pandas()
+
+    return read(value)
+
+
+class HubCache(MutableMapping):
+    """The session's cache, which `run_ts` and apps have too, as nontainer
+    asks for it: with its own names for the keys."""
+
+    def __init__(self, ask, prefix):
+        self._ask = ask
+        self._prefix = prefix
+
+    def __getitem__(self, name):
+        head, body = self._ask("cache.get", name.removeprefix(self._prefix), whole=True)
+        if "value" not in head:
+            raise KeyError(name.removeprefix(self._prefix))
+        return unpack(head["value"], io.BytesIO(body))
+
+    def __setitem__(self, name, value):
+        parts = []
+        try:
+            tree = pack(value, parts)
+        except RecursionError:
+            raise ValueError("the cache can't keep a value that holds itself, or one this deep") from None
+        size = len(json.dumps(tree)) + sum(map(len, parts))
+        if size > MOST_CACHED:
+            raise ValueError(
+                f"this is {size / 1024**2:.0f} MB, and a value in the cache has at most {MOST_CACHED // 1024**2} MB, since the history keeps it. Write it to a file under /tmp, or cache less of it"
+            )
+        self._ask("cache.set", name.removeprefix(self._prefix), tree, body=b"".join(parts))
+
+    def __delitem__(self, name):
+        if not self._ask("cache.delete", name.removeprefix(self._prefix)):
+            raise KeyError(name.removeprefix(self._prefix))
+
+    def __contains__(self, name):
+        return self._ask("cache.has", name.removeprefix(self._prefix))
+
+    def __iter__(self):
+        return iter([self._prefix + name for name in self._ask("cache.keys")])
+
+    def __len__(self):
+        return len(self._ask("cache.keys"))
 
 
 class HubFiles:
@@ -226,7 +393,7 @@ def held(pid):
 
 
 class Call:
-    """One `python` command."""
+    """One script."""
 
     def __init__(self, program, head, body):
         self.program = program
@@ -239,12 +406,14 @@ class Call:
         self.executor = None
         self.outgrown = False
 
-    def ask(self, name, *args, body=b""):
+    def ask(self, name, *args, body=b"", whole=False):
         if self.stopped.is_set():
             raise InterruptedError("stopped")
         self.program.pipe.send({"t": "ask", "id": self.head["id"], "ask": name, "args": args}, body)
         head, data = self.answers.get()
         if "error" not in head:
+            if whole:
+                return head, data
             return data if head.get("raw") else head.get("value")
         code = getattr(errno, head.get("code") or "", None)
         if code is not None:
@@ -272,12 +441,12 @@ class Call:
             worker.kill()
 
     def run(self):
-        out, err, done = "", "", {"exit": 1}
+        out, err, done = "", "", {}
         try:
             out, err, done = self.program.execute(self)
         except Exception:
             traceback.print_exc()
-            err = "it couldn't be run: " + traceback.format_exc(limit=0).strip().splitlines()[-1]
+            done = {"exit": 1, "error": "it couldn't be run: " + traceback.format_exc(limit=0).strip().splitlines()[-1]}
         finally:
             self.over.set()
             del self.program.calls[self.head["id"]]
@@ -301,6 +470,7 @@ class Program:
         from nontainer import PythonConfig, ui
         from nontainer.adapters.render import artifacts_note
         from nontainer.executor import LocalExecutor
+        from nontainer.planes import CACHE_PREFIX
         from nontainer.protocol import ExecutionContext
 
         head = call.head
@@ -313,7 +483,7 @@ class Program:
             timeout=self.timeout,
             host_objects={"db": Db(call.ask)} if head["db"] else {},
         )
-        executor.open(ExecutionContext(fs=fs, kv={}, commands={}, python_config=config, cache_enabled=False, max_observation=32_000, root=ROOT))
+        executor.open(ExecutionContext(fs=fs, kv=HubCache(call.ask, CACHE_PREFIX), commands={}, python_config=config, cache_enabled=head["cache"], max_observation=32_000, root=ROOT))
         call.executor = executor
         try:
             result = executor.exec_python(
@@ -321,9 +491,9 @@ class Program:
                 inputs={"__name__": "__main__", "ui": {}, **({"__file__": head["file"]} if head["file"] else {})},
                 stdin=call.stdin,
                 argv=head["argv"],
-                echo="none",
+                echo="last" if head["tool"] else "none",
                 keep=("ui",),
-                whole_output=True,
+                whole_output=not head["tool"],
             )
         finally:
             executor.close()
@@ -335,7 +505,7 @@ class Program:
         error = result.error or ""
         if call.outgrown:
             error = f"used more than {self.memory / 1024**3:g} GB of memory, so it was stopped"
-        return result.stdout, result.stderr + error, {"exit": 1 if error else result.exit_code or 0, "notes": notes}
+        return result.stdout, result.stderr, {"exit": 1 if error else result.exit_code or 0, "error": error, "notes": notes, "cut": result.truncated}
 
     def watch(self):
         while True:

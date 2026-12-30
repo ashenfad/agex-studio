@@ -37,7 +37,7 @@ const SCHEDULES_TAB = "For reminders and recurring checks, read the scheduling s
 
 const SCHEDULES_HUB = "For reminders and recurring checks, read the scheduling skill before using ws-at or ws-cron in the terminal. They run on this Hub, with no device connected. Use --help for syntax. A scheduled command may use ws-wake to leave a note or ws-sessions to delegate. Automatic turns and scheduled delegates share a limited allowance. Identify scheduled alerts as background reports.";
 
-const PYTHON = `\`python\` in the terminal runs Python on the workspace's files, with pandas, pyarrow, matplotlib and Plotly. Use it to analyse data, and run_ts for the rest. Read the python-data skill before your first script.`;
+const PYTHON = `run_python runs Python on the workspace's files, with pandas, pyarrow, matplotlib and Plotly. Use it to analyse data, and run_ts for the rest. Both have the same \`cache\`. \`python\` in the terminal is the same Python, for saved scripts and pipes. Read the python-data skill before your first script.`;
 
 const DELEGATION = `Use the terminal to delegate independent work. Finish file edits in a separate call first. \`ws-sessions ask --name scout 'Review the parser'\` forks your last commit and returns immediately. Keep working or end your turn saying what you are waiting for. The answer comes with a tool result or wakes you, so skip polling. Use \`ws-sessions ask --wait 'task'\` when you need the answer now, or \`cat brief.md | ws-sessions ask -\` for a longer brief. Add \`--raw\` to pipe the reply alone or \`--json\` for status and metadata. Read \`ws-sessions --help\` for options. Before splitting work across several delegates, read the delegation skill. Keep short edit-and-test loops local.
 

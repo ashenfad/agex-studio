@@ -337,10 +337,12 @@ Separate Chromium processes keep kinds of trust apart:
 ### Python
 
 Where the owner has [installed it](../../headless/CLI.md#let-agents-run-python),
-the terminal has a `python` command (`headless/python/`), for data work with
-pandas, pyarrow, Plotly and matplotlib. A script reads and writes the
-session's files, has the app's `db`, and shows charts with
-`ui["name"] = figure`. Why it is built this way is in nontainer's
+agents have a `run_python` tool and a `python` command (`headless/python/`), for
+data work with pandas, pyarrow, Plotly and matplotlib. A script reads and
+writes the session's files, has its `cache` and the app's `db`, and shows
+charts with `ui["name"] = figure`. The tool shows its last line's value, and
+runs on a fork, as `run_ts` does. The command is for saved scripts, pipes and
+schedules. Why it is built this way is in nontainer's
 [design](https://github.com/ashenfad/nontainer/blob/main/docs/roadmap/hub-python.md).
 
 - **One Python program serves the whole Hub** (`program.py`). It starts with
@@ -348,9 +350,13 @@ session's files, has the app's `db`, and shows charts with
   without one. `program.mjs` starts it and answers it.
 - **Each script gets a new worker process,** four at once. Stop kills that
   worker and no other.
-- **Files and `db` stay in the Hub.** What a script opens or queries is a
+- **Files, `cache` and `db` stay in the Hub.** What a script opens or queries is a
   message, answered from the call that is running. So a delegate, a schedule
   and `ws-env run` each reach what their other commands do.
+- **`run_ts`, apps and Python share one cache.** `values.mjs` says how a value
+  crosses. Python stores a DataFrame as Parquet and never as a pickle, since
+  loading one runs code, so it refuses other objects, such as a fitted model. A
+  value from Python has at most 32 MB, since the history keeps every version.
 - **A script has two minutes of its own time and 4 GB.** The program looks at
   each worker's memory once a second, so one that grows very fast can get past
   the limit.

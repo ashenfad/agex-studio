@@ -10,7 +10,7 @@ const UI_LINE = /^(?=\[ui (?:artifacts|note):)/gm;
 
 const DESCRIPTION = "python FILE [args...], python -c CODE or python - runs a Python script on this computer's Python, with numpy, pandas, pyarrow, matplotlib, plotly and openpyxl. "
     + "It reads and writes the workspace's files with open() and pandas, and takes piped input on sys.stdin. "
-    + "`from host import db` is the app's database: db.query(sql, params) gives rows as dicts, with no await; db.transaction and db.tables too. "
+    + "`from host import db` is the app's database: db.query(sql, params) gives rows as dicts, with no await; db.transaction and db.tables too. `cache`, a dict, is the one run_python has. "
     + "Set ui[\"name\"] = value to show a Plotly or matplotlib figure or a DataFrame. "
     + "No network (fetch with curl first), no subprocess and no pip.";
 
@@ -46,9 +46,9 @@ export function pythonCommands({ python, db, kept = true }) {
             catch (error) { return usage(`python: can't open ${source}: ${describeFsError(error)}`); }
         }
         try {
-            const out = await python.run(script, { fs, db: db?.(ws), signal });
+            const out = await python.run(script, { fs, db: db?.(ws), cache: ws.cache, signal });
             const notes = out.notes.split("\n").filter((line) => line && (kept || !line.startsWith("[ui artifacts:"))).join("\n");
-            const warnings = out.stderr.trimEnd();
+            const warnings = (out.stderr + out.error).trimEnd();
             // The line that names its charts is for the agent, never for what reads its output next.
             if (!notes || !agentSink) {
                 stdout.writeBytes(out.stdout);

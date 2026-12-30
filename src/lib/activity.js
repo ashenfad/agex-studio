@@ -47,6 +47,7 @@ export function stepLine(tool) {
     const args = tool.args;
     switch (tool.name) {
         case "run_ts":
+        case "run_python":
             return { verb: "Ran code", subject: firstLine(args.code), code: true };
         case "terminal":
             return { verb: "Ran", subject: firstLine(args.command), code: true };
@@ -251,6 +252,7 @@ export function groupPhrases(tools) {
         const n = ts.length;
         switch (name) {
             case "run_ts":
+            case "run_python":
                 return ["Ran", n === 1 ? "code" : `code ${n} times`];
             case "terminal":
                 return ["Ran", plural(n, "command")];

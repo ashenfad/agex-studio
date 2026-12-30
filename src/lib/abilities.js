@@ -42,4 +42,5 @@ export const HUB_ONLY = [
     { kind: "skills", name: "python-data" },
     { kind: "commands", name: "python" },
     { kind: "commands", name: "python3" },
+    { kind: "tools", name: "run_python" },
 ];

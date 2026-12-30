@@ -3,6 +3,7 @@ import { hubPrimer, hubProfile, hubTools } from "../../headless/agent.mjs";
 import { SiteApprovals } from "../../headless/approvals.mjs";
 import { createManagedBrowser } from "../../headless/browser/index.js";
 import { pythonCommands } from "../../headless/python/command.mjs";
+import { pythonTool } from "../../headless/python/tool.mjs";
 import { HUB_LACKS, HUB_ONLY, LOCAL } from "./abilities.js";
 import { agentTools } from "./agent-tools.js";
 import { browserExtension } from "./browser-extension.svelte.js";
@@ -19,7 +20,7 @@ const listed = (profile, tools) => ({
 const sorted = (lists) => Object.fromEntries(Object.entries(lists).map(([kind, names]) => [kind, [...names].sort()]));
 
 const profile = hubProfile({ worker: {}, db: {}, agex: {}, browser: () => /** @type {any} */ (null), hold: () => null, python: pythonCommands({ python: /** @type {any} */ (null) }) });
-const tools = [...createManagedBrowser().tools({ ws: null }), new SiteApprovals().tool("home"), ...hubTools({ name: "home" })];
+const tools = [...createManagedBrowser().tools({ ws: null }), new SiteApprovals().tool("home"), pythonTool({ python: /** @type {any} */ (null) }), ...hubTools({ name: "home" })];
 
 it("local Studio's agent has everything listed", () => {
     browserExtension.status = "found";

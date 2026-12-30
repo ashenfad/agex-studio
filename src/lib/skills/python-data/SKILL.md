@@ -1,21 +1,17 @@
 <!--hub-->
 ---
 name: python-data
-description: Analyse data with Python in the terminal, with pandas, pyarrow, matplotlib and Plotly. Clean, join and summarise CSV, Excel, Parquet and JSON files or the app's database, chart the results, or prepare data for an app. Read it before your first Python script.
+description: Analyse data in Python with run_python, or python in the terminal, with pandas, pyarrow, matplotlib and Plotly. Clean, join and summarise CSV, Excel, Parquet and JSON files or the app's database, chart the results, or prepare data for an app. Read it before your first Python script.
 ---
 
 # Data work in Python
 
-`python` in the terminal runs a script on the workspace's files. Use it to
+`run_python` runs code on the workspace's files. Use it to
 load, clean, join, reshape and summarise data, and for statistics and
 charts from it. Use `run_ts` for the web, `media`, `pdf` and the browser,
 which Python can't reach. An app is JavaScript, and can't run Python.
 
-## Write a script
-
-Keep a script you may run again as a file outside `app/`, such as
-`analysis/sales.py`. For a quick look, pipe code to `python -`,
-or put the script in `/tmp`.
+## Run code
 
 ```python
 import os
@@ -35,13 +31,32 @@ monthly.to_json("app/data/monthly.json", orient="records")
 
 - Look at the data before you trust it: its size, types, gaps and
   duplicates. Tell the person what you dropped or filled in.
-- `print` what you need to see. This runs as a script, not a notebook, so a
-  last line that is only an expression shows nothing.
-- Relative paths start in the folder you run it from, usually
-  `/workspace`. Make a folder before saving into it.
-- It works in a pipe, reading `sys.stdin`: `run-ts get.ts | python clean.py`.
-- Each run starts fresh and has two minutes and 4 GB. Split longer work
-  into scripts, and save what's between them with `to_parquet`.
+- A last line that is an expression shows its value. `print` anything else
+  you need to see.
+- Relative paths start at `/workspace`. Make a folder before saving into it.
+- Each run starts fresh and has two minutes and 4 GB. Split longer work into
+  steps, and keep what's between them as below.
+
+## Keep results between runs
+
+Variables don't last, so put what a later step needs in `cache`:
+`cache["sales"] = sales`, then `sales = cache["sales"]`.
+
+- It keeps numbers, text, bytes, dates, lists, dicts, sets, numpy arrays,
+  DataFrames and Series, not other objects. A tuple comes back as a list.
+- `run_ts` has the same cache: `await cache.get("totals")`. It can't read a
+  DataFrame, so give it `df.to_dict("records")`.
+- A value holds up to 32 MB, and the session's history keeps every version. For
+  more, or for what you only need this turn, use `to_parquet` on a file in `/tmp`.
+
+## Save a script
+
+Code to run again, on a schedule or in a pipe goes in a file outside `app/`,
+such as `analysis/sales.py`. Run it in the terminal with
+`python analysis/sales.py`. It has `cache`, `db` and `ui` too.
+
+- A script shows only what it prints, not its last line's value.
+- It reads a pipe from `sys.stdin`: `run-ts get.ts | python clean.py`.
 
 ## Show results
 
