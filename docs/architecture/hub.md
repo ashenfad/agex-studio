@@ -339,8 +339,8 @@ Separate Chromium processes keep kinds of trust apart:
 Where the owner has [installed it](../../headless/CLI.md#let-agents-run-python),
 the terminal has a `python` command (`headless/python/`), for data work with
 pandas, pyarrow, Plotly and matplotlib. A script reads and writes the
-session's files, has the app's `db`, and shows charts with `ui`. Why it is
-built this way is in nontainer's
+session's files, has the app's `db`, and shows charts with
+`ui["name"] = figure`. Why it is built this way is in nontainer's
 [design](https://github.com/ashenfad/nontainer/blob/main/docs/roadmap/hub-python.md).
 
 - **One Python program serves the whole Hub** (`program.py`). It starts with

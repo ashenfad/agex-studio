@@ -91,6 +91,9 @@ test("scripts use a session's files, its database and charts", { skip, timeout: 
     assert.match(await run("cat margin.csv; ls ui"), /mon,3,1\.5\ntue,5,2\.5\nmargin\.plotly\.json\nrows\.table\.json/);
     assert.equal((await run("python stats.py data.csv > out.txt 2>/dev/null; cat out.txt")).trim(), "mean 2.0");
 
+    assert.match(await run(`python -c 'ui["one"] = [{"label": "A", "value": 1}]'`), /ui artifacts: one -> /);
+    assert.doesNotMatch(await run("python -c 'print(len(ui))'"), /ui artifacts/);
+
     // Values SQLite has and JSON doesn't, there and back.
     const values = `import datetime, numpy as np, pandas as pd
 from host import db
