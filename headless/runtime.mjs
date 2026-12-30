@@ -42,7 +42,7 @@ import { Trash } from "./trash.mjs";
  *   gistToken?: () => Promise<string | null>,
  *   historyDays?: number,
  *   fetch?: typeof fetch,
- * } & Pick<import("./sessions.mjs").SessionsOptions, "runner" | "browser" | "allowedSites" | "network" | "router">} RuntimeOptions
+ * } & Pick<import("./sessions.mjs").SessionsOptions, "runner" | "browser" | "allowedSites" | "network" | "router" | "python">} RuntimeOptions
  */
 
 // One controller for the lifetime of the locked installation. Recover

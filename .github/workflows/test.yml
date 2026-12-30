@@ -98,5 +98,13 @@ jobs:
     # Never fall back to --no-sandbox.
     - name: Let Chromium have its sandbox
       run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    # As an owner installs it. Only the part that checks it needs it.
+    - name: Install the Hub's Python
+      run: |
+        node headless/check/run.mjs --part ${{ matrix.part }} --list | grep -qx python || exit 0
+        pipx install uv==0.14.0
+        node headless/cli.mjs init ci --dir "$RUNNER_TEMP/hub"
+        node headless/cli.mjs python install --dir "$RUNNER_TEMP/hub"
+        echo "PYTHON_HUB=$RUNNER_TEMP/hub" >> "$GITHUB_ENV"
     - name: Run this part of the Hub's checks
       run: pnpm hub:check --part ${{ matrix.part }}

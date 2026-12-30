@@ -17,6 +17,8 @@ import { startPairing } from "./pairing/listener.mjs";
 import { historyDays } from "./expiry.mjs";
 import { listenHub } from "./transport/server.mjs";
 import { MemoryLog, readMemoryLog, summary, watchMemory } from "./memory.mjs";
+import { Python } from "./python/program.mjs";
+import { findPython, installPython } from "./python/setup.mjs";
 import { openRuntime } from "./runtime.mjs";
 import { openHubStore, readConfig } from "./store.mjs";
 
@@ -24,6 +26,7 @@ const usage = `init NAME [--dir PATH]
 chatgpt login|status|logout [--dir PATH]
 compact [--dir PATH]
 memory [--dir PATH]
+python install [--dir PATH]
 serve --origin ORIGIN [--dir PATH] [--port PORT] [--site DOMAIN ...] [--share-db SESSION ...] [--no-window] [--no-ad-blocker] [--scripted]`;
 
 /**
@@ -31,6 +34,7 @@ serve --origin ORIGIN [--dir PATH] [--port PORT] [--site DOMAIN ...] [--share-db
  *   | { command: "chatgpt", directory: string, action: string, name?: undefined }
  *   | { command: "memory", directory: string, name?: undefined }
  *   | { command: "compact", directory: string, name?: undefined }
+ *   | { command: "python", directory: string, name?: undefined }
  *   | { command: "serve", directory: string, origin: string, port: number, allowedSites: string[], shared: string[], window: boolean, adBlocker: boolean, scripted: boolean, name?: undefined }
  * } Options
  */
@@ -49,6 +53,11 @@ export function options([command, ...args]) {
         const [action] = positionals;
         if (!values.dir || positionals.length !== 1 || !["login", "status", "logout"].includes(action)) throw new Error(usage);
         return { command, directory: values.dir, action };
+    }
+    if (command === "python") {
+        const { values, positionals } = parseArgs({ args, options: { dir }, allowPositionals: true });
+        if (!values.dir || positionals.join() !== "install") throw new Error(usage);
+        return { command, directory: values.dir };
     }
     if (command === "compact" || command === "memory") {
         const { values } = parseArgs({ args, options: { dir } });
@@ -113,6 +122,8 @@ async function compact(directory) {
 export async function main(argv) {
     const opts = options(argv);
     if (opts.command === "compact") return compact(opts.directory);
+    // Beside what a running Hub uses, which it doesn't touch.
+    if (opts.command === "python") return installPython(opts.directory);
     // Only reads, so the Hub may be running.
     if (opts.command === "memory") return console.log(summary(await readMemoryLog(opts.directory)));
     const hub = await openHubStore(opts.directory, { init: opts.command === "init", name: opts.name });
@@ -159,9 +170,12 @@ export async function main(argv) {
             }
             const browser = createManagedBrowser({ executablePath, log, directory: hub.directory, window: opts.window, adRules: opts.adBlocker ? adRules : undefined });
             resources.defer(() => browser.close());
+            const installed = await findPython(hub.directory);
+            const python = installed && new Python(installed);
+            if (python) resources.defer(() => python.close());
             // A port or origin error must not launch unattended work.
             const runtime = await openRuntime({
-                ...hub, model, registry, runner, browser, phonicKey, nuanceKey, gistToken: async () => gistToken?.trim() || ghToken(),
+                ...hub, model, registry, runner, browser, python, phonicKey, nuanceKey, gistToken: async () => gistToken?.trim() || ghToken(),
                 historyDays: historyDays(days), openaiKey: opts.scripted ? undefined : openaiKey(providers), allowedSites: opts.allowedSites, scheduling: { deferStart: true },
             });
             resources.defer(() => runtime.close());

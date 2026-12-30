@@ -36,4 +36,9 @@ export const HUB_LACKS = [];
 
 /** What the Hub's agent has and local Studio's doesn't.
  *  @type {readonly { kind: keyof typeof LOCAL, name: string }[]} */
-export const HUB_ONLY = [{ kind: "skills", name: "app-services" }];
+export const HUB_ONLY = [
+    { kind: "skills", name: "app-services" },
+    // Where the owner installed it.
+    { kind: "commands", name: "python" },
+    { kind: "commands", name: "python3" },
+];

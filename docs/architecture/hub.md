@@ -318,7 +318,7 @@ the text of past messages.
 `headless/agent.mjs` puts together the Hub's agent: its profile, primer
 and tools. `src/lib/abilities.js` lists what local Studio's agent has and
 what the Hub's lacks, and `src/lib/hub/abilities.test.js` holds both to
-it. The two have the same tools and skills. A skill's text can have
+it. The two have the same tools and skills but for `HUB_ONLY`. A skill's text can have
 passages for one only, between `<!--tab-->` or `<!--hub-->` marks.
 
 Separate Chromium processes keep kinds of trust apart:
@@ -333,6 +333,35 @@ Separate Chromium processes keep kinds of trust apart:
   do requests nobody answered. A turn nobody started doesn't wait long for
   an answer ([agent-loop.md](agent-loop.md#resident-hub)).
 - **WebRTC** runs only the pairing page.
+
+### Python
+
+Where the owner has [installed it](../../headless/CLI.md#let-agents-run-python),
+the terminal has a `python` command (`headless/python/`), for data work with
+pandas, pyarrow, Plotly and matplotlib. A script reads and writes the
+session's files, has the app's `db`, and shows charts with `ui`. Why it is
+built this way is in nontainer's
+[design](https://github.com/ashenfad/nontainer/blob/main/docs/roadmap/hub-python.md).
+
+- **One Python program serves the whole Hub** (`program.py`). It starts with
+  the first script, which takes a few seconds, and ends after ten minutes
+  without one. `program.mjs` starts it and answers it.
+- **Each script gets a new worker process,** four at once. Stop kills that
+  worker and no other.
+- **Files and `db` stay in the Hub.** What a script opens or queries is a
+  message, answered from the call that is running. So a delegate, a schedule
+  and `ws-env run` each reach what their other commands do.
+- **A script has two minutes of its own time and 4 GB.** The program looks at
+  each worker's memory once a second, so one that grows very fast can get past
+  the limit.
+- **It guards against mistakes, not hostile code.** nontainer checks what code
+  imports and calls, and that is what keeps it offline and off the disk. The
+  operating system doesn't limit it. The program gets none of the Hub's
+  environment, so no keys.
+
+The libraries are an exact list, `requirements.lock`. To change it, edit
+`requirements.in`, which says how to make the list again. A Hub with an older
+list has no `python` until its owner runs the install again.
 
 ## Apps
 

@@ -143,10 +143,9 @@ and disk, and a review of the boundary.
 
 ## Can wait
 
-- **Python beside TypeScript.** Both kernels against one workspace, with
-  one owner of staging and commits, or a Python Hub with the same
-  protocol. kvgit's shared format doesn't make the layouts and codecs of
-  agex-ts and nontainer agree, so a shared store needs tests of its own.
+- **Apps with Python handlers.** Agents have a `python` command
+  ([Python](../docs/architecture/hub.md#python)). Apps stay JavaScript, so
+  they still work offline.
 - **More than one writable Hub, or failover.** One Hub per session keeps
   ownership plain. A Spoke never elects itself.
 - **A native mobile app.** Only for what the page can't do.

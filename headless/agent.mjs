@@ -35,6 +35,7 @@ import { ESM } from "./chromium/packages.js";
  *   browser?: Parameters<typeof browserHost>[0],
  *   router?: Router,
  *   variables?: () => Record<string, string>,
+ *   python?: ReturnType<typeof import("./python/command.mjs").pythonCommands>,
  * }} ProfileOptions
  */
 
@@ -63,15 +64,16 @@ const NO_ROUTER = { options: { account: () => ({ key: null, missing: "this Hub h
  *  `bundle` the Hub's own ways to read a PDF, encode speech and run
  *  esbuild. `router` is its OpenRouter account, and `browser` gives the
  *  tabs that a workspace's code works in. `variables` gives its
- *  configuration as it is now.
+ *  configuration as it is now. `python` is that command, where the owner
+ *  installed it.
  *  @param {ProfileOptions} options */
-export function hubProfile({ worker, db, agex, hold, network, openPdf, opus, bundle, browser, router = NO_ROUTER, variables }) {
+export function hubProfile({ worker, db, agex, hold, network, openPdf, opus, bundle, browser, router = NO_ROUTER, variables, python }) {
     return {
         ...(variables && { variables }),
         // `ui.chart = spec`: shown in the reply
         code: { worker, resolve: (/** @type {string} */ name) => ESM + "/" + name, ui: true, timeout: CODE_TIMEOUT },
         commands: {
-            esbuild: esbuildCommand(bundle), curl: curlCommand({ fetch: network }), "ws-git": wsGit, "ws-ps": wsPs,
+            esbuild: esbuildCommand(bundle), curl: curlCommand({ fetch: network }), "ws-git": wsGit, "ws-ps": wsPs, ...python,
             ...(hold && scheduleCommands({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, hold })),
         },
         hostObjects: {

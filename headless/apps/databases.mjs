@@ -214,20 +214,31 @@ export class HubDatabases {
     // Restore stays unavailable until there's an owner approval path.
     /** @param {string} session */
     dbHost(session) {
-        return typedHost(hostFactory(ws => new DatabaseTools(() => {
+        return typedHost(hostFactory(ws => this.tools(session, ws)), dbMethods);
+    }
+
+    /** `session`'s database for what `ws` runs, unchecked: a `python` script's
+     *  calls come from the Hub's own program. @param {string} session @param {Pick<import("@agex-ts/world").Workspace, "session">} ws */
+    tools(session, ws) {
+        return new DatabaseTools(() => {
             if (ws.session.split(".")[0] !== session) throw new Error("Wrong database session");
             return this.database(session);
-        })), dbMethods);
+        });
     }
 
     /** The same on a test's copy, which has no log to take checkpoints of.
      *  @param {Promise<TestDatabase>} copy */
     testHost(copy) {
-        return typedHost(new DatabaseTools(async () => ({
+        return typedHost(this.testTools(copy), dbMethods);
+    }
+
+    /** @param {Promise<TestDatabase>} copy */
+    testTools(copy) {
+        return new DatabaseTools(async () => ({
             ...await copy,
             checkpoint: async () => { throw new Error("A test copy of the database can't take checkpoints"); },
             checkpoints: async () => [],
-        })), dbMethods);
+        }));
     }
 
     /** @param {MessagePort} port @param {Grant & { session: string }} grant @returns {Promise<() => void>} */

@@ -83,6 +83,25 @@ browser held once they were closed. The log stays beside the store, in
 `memory.jsonl` and `memory.old.jsonl`, 4 MB each at most. It has sizes and
 sessions' names, and nothing from their chats or apps.
 
+## Let agents run Python
+
+With Python, agents can work on data with pandas, pyarrow, Plotly and
+matplotlib. It needs [uv](https://docs.astral.sh/uv/getting-started/installation/).
+Run this once, then restart the Hub:
+
+```sh
+node headless/cli.mjs python install
+```
+
+It puts an exact list of libraries into `python/` in the Hub's folder, about
+400 MB. Python itself goes where uv keeps it. **Agents then run Python on this computer as you.**
+Their code is checked, and can't reach the network or files outside its session,
+but the operating system doesn't limit it.
+
+When an update changes the list, the Hub says so as it starts, and agents have
+no Python until you run the command again. To remove it, stop the Hub and delete
+`python/` in its folder.
+
 ## Use real providers
 
 Stop the Hub. Copy the [empty template](providers/.env.example) once,
