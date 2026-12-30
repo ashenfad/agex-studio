@@ -38,6 +38,7 @@ import { agentTools, delegateTools } from "./agent-tools.js";
 import { generateTitle, personTurns, titleDue, transcriptText } from "./titles.js";
 import { titleFrom, titleOf } from "./hub/title.js";
 import { errorText } from "./errors.js";
+import { unlessExpired } from "./artifacts.js";
 import { VARIABLES_KEY, applyVariables, namesTaken, putLiveVariables, variablesOf } from "./variables.js";
 import { importFiles } from "./ws-paths.js";
 import { sessionMedia } from "./image-compact.js";
@@ -444,7 +445,7 @@ export class ChatSession {
         if (at === null) void this.filesStamp;
         const { ws } = this;
         if (ws === null) return null;
-        return (at === null ? Promise.resolve(ws) : this.viewAt(at)).then((view) => view.files.read(path));
+        return at === null ? ws.files.read(path) : unlessExpired(this.viewAt(at).then((view) => view.files.read(path)));
     }
 
     /** A delegate's session, opened to read: its runner works it. */

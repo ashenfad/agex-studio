@@ -191,6 +191,10 @@ without their contents. A turn that began in one can't be undone
 (`turn-start.js`), and a device whose copy is of one gets the session
 whole. The store can't see what a redo would go back to, or which old
 versions agents have mounted, so the Hub names those. After the first commit goes, kvgit before 0.6 can't open the store.
+A Spoke from before `replicaChanges` asks for commits, which its kvgit
+can't read once some have expired, so it's told to reload. A database
+exchange refuses an expired commit's record, since that doesn't show the
+sender ever had what it held.
 
 **Screenshots a fold covers become thumbnails** (`headless/thumbnails.mjs`),
 since the model is no longer sent them and they were most of a long

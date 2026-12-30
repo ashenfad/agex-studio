@@ -24,7 +24,8 @@
  * opens. The first line stays as it is in format 2, so a studio from
  * before it reads the header and refuses the bundle naming its format.
  *
- * `everything` carries the whole history; `current` the session as it
+ * `everything` carries the whole history, a commit whose contents have
+ * expired as its record alone; `current` the session as it
  * is now, one commit without that history (see `snapshot`), a fraction
  * of the size; `app` its app alone (`appBranch`).
  * Opening one imports it as a new session (a fork of what it holds, so
@@ -32,7 +33,7 @@
  * an earlier import of it made.
  */
 
-import { ExpiredCommitError, applyWire, walkDelta } from "@agex-ts/kvgit";
+import { applyWire, walkDelta } from "@agex-ts/kvgit";
 import { decodePack, encodePack } from "@agex-ts/kvgit/github";
 import { sha256Hex } from "@agex-ts/world";
 import { mediaInUse } from "agex-ts";
@@ -62,12 +63,7 @@ const SHA256 = /^[0-9a-f]{64}$/;
 export async function encodeBundle(kv, head, about, media = []) {
     /** @type {import("@agex-ts/kvgit").WireCommit[]} */
     const commits = [];
-    try {
-        for await (const wc of walkDelta(kv, { want: head })) commits.push(wc);
-    } catch (e) {
-        if (e instanceof ExpiredCommitError) throw new Error("This session’s oldest history is gone. Choose “Current state” instead.");
-        throw e;
-    }
+    for await (const wc of walkDelta(kv, { want: head })) commits.push(wc);
     const pack = await encodePack(commits, { kernel: "ts", base: null });
     /** @type {BundleHeader} */
     const header = { format: media.length > 0 ? 2 : 1, title: about.title, head, shape: about.shape, commits: commits.length, exportedAt: Date.now() };

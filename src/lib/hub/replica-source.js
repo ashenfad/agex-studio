@@ -1,4 +1,4 @@
-import { ExpiredCommitError, ROOT_COMMIT, UnknownCommitError, cborCodec, isAncestor, walkDelta } from "@agex-ts/kvgit";
+import { ROOT_COMMIT, UnknownCommitError, cborCodec, isAncestor, walkDelta } from "@agex-ts/kvgit";
 import { encodePack } from "@agex-ts/kvgit/github";
 import { hasPeerNotes } from "../peers.js";
 import { kept } from "../snapshot.js";
@@ -52,7 +52,8 @@ export function replicaSource(store, identity, { hidden = () => false, busy = ()
         }
     }
 
-    // The full history, for Spokes from before `changes`.
+    // The full history, for Spokes from before `changes`. Their kvgit
+    // can't read a commit sent as its record or from another base.
     /** @param {string} name @param {string} head @param {string} have */
     async function* packs(name, head, have) {
         await checkTip(name, head);
@@ -62,19 +63,15 @@ export function replicaSource(store, identity, { hidden = () => false, busy = ()
         // and exact value bytes survive both structured clone and CBOR.
         let batch = [];
         let size = 0;
-        try {
-            for await (const commit of walkDelta(kv, { want: head, have: have ? [have] : [] })) {
-                batch.push(commit);
-                for (const bytes of commit.updates.values()) size += bytes.length;
-                if (size >= PAGE_BYTES || batch.length >= 32) {
-                    yield await encodePack(batch, { kernel: "ts", base: have || null });
-                    batch = [];
-                    size = 0;
-                }
+        for await (const commit of walkDelta(kv, { want: head, have: have ? [have] : [] })) {
+            if (commit.expiredRoot !== undefined || commit.base !== undefined) throw new Error("Reload Studio to download this session.");
+            batch.push(commit);
+            for (const bytes of commit.updates.values()) size += bytes.length;
+            if (size >= PAGE_BYTES || batch.length >= 32) {
+                yield await encodePack(batch, { kernel: "ts", base: have || null });
+                batch = [];
+                size = 0;
             }
-        } catch (error) {
-            if (error instanceof ExpiredCommitError) throw new Error("Reload Studio to download this session.");
-            throw error;
         }
         if (batch.length) yield await encodePack(batch, { kernel: "ts", base: have || null });
     }

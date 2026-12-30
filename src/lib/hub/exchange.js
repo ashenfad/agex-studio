@@ -87,6 +87,9 @@ export function serveExchange(port, { kv, hubId, dbId, prepare, accept, onClose 
         // would let a peer name a private commit as a head or parent (or
         // forge its wire record). Verify in isolation with only the
         // granted history, then publish just the verified head's delta.
+        // An expired commit's record proves only that it exists, and a
+        // database's log never has one.
+        if (commits.some((/** @type {WireCommit} */ commit) => commit.expiredRoot !== undefined)) throw new Error("commit without its contents");
         const scratch = new Memory();
         for (const ref of allowed) await applyWire(scratch, remote.fetch(ref.head, []));
         const checked = new MemoryRemote(scratch);
