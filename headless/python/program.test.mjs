@@ -45,6 +45,32 @@ async function run(python, steps, { fs = files(), db = undefined, signal = new A
     const out = await python.run({ code: Buffer.from(JSON.stringify(steps)), stdin: Buffer.from("piped"), cwd: "/workspace/a", argv: ["x.py", "1"], file: "/workspace/a/x.py" }, { fs, db: /** @type {any} */ (db), signal });
     return Buffer.from(out.stdout).toString();
 }
+it("runs nothing for a script stopped as its turn comes", async () => {
+    const python = start({ workers: 1 });
+    const early = new AbortController();
+    const stopped = run(python, [["print", "ran"]], { signal: early.signal });
+    early.abort(new Error("stopped"));
+    await expect(stopped).rejects.toThrow("stopped");
+    expect(python.pid).toBeUndefined();
+    // It gave its place back.
+    expect(await run(python, [["print", "next"]])).toBe("next");
+});
+
+it("ends no script while something it asked for is under way", async () => {
+    const python = start();
+    const asked = Promise.withResolvers(), write = Promise.withResolvers();
+    const slow = files({ write: () => { asked.resolve(undefined); return write.promise; } });
+    /** @type {string[]} */ const order = [];
+    const first = run(python, [["ask", "fs.write", ["/workspace/a.txt"], "text"]], { fs: slow }).catch((error) => { order.push(error.message); });
+    await asked.promise;
+    await expect(run(python, [["die"]])).rejects.toThrow("exit code 7");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    order.push("written");
+    write.resolve(undefined);
+    await first;
+    expect(order).toEqual(["written", expect.stringContaining("exit code 7")]);
+});
+
 /** Whether a process is still there. @param {number} pid */
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
