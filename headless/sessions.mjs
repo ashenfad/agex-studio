@@ -96,6 +96,7 @@ import { thumbnailFolded } from "./thumbnails.mjs";
  *   calls?: import("./calls.mjs").HubCalls,
  *   titler?: Titler,
  *   python?: import("./python/program.mjs").Python | null,
+ *   news?: import("../src/lib/hub/news.js").News,
  * }} SessionsOptions
  */
 
@@ -164,6 +165,7 @@ class Chat {
      *  what its delegates' answers start is background work too. */
     #unattended = false;
     #shrinking;
+    #news;
     /** The fold whose screenshots are thumbnails now, by its last message.
      *  @type {string | null} */
     #thumbnailed = null;
@@ -191,9 +193,11 @@ class Chat {
      *   approvals?: SessionsOptions["approvals"],
      *   titler?: Titler,
      *   shrinking?: import("./chromium/index.js").Runner["shrinking"],
+     *   news?: SessionsOptions["news"],
      * }} options
      */
-    constructor(ws, session, calls, ledger, background, { bindModel, modelReady, delegates, answers, readVariables, setVariables, approvals, titler, shrinking }) {
+    constructor(ws, session, calls, ledger, background, { bindModel, modelReady, delegates, answers, readVariables, setVariables, approvals, titler, shrinking, news }) {
+        this.#news = news;
         this.#titler = titler;
         this.#shrinking = shrinking;
         this.#approvals = approvals;
@@ -314,6 +318,7 @@ class Chat {
             return await done;
         } finally {
             this.#active = null;
+            this.#news?.changed();
         }
     }
 
@@ -471,6 +476,7 @@ class Chat {
         if (this.#active) this.#active.meta = next;
         this.ws.plane(PLANE).set("meta", next);
         await this.ws.autoCommit({ tool });
+        this.#news?.changed();
     }
 
     // Beside a turn, whose commits take it in too. Not beside an undo,
@@ -597,6 +603,7 @@ class Chat {
     /** Another session left a note here to start a turn: what comes of it.
      *  @returns {Promise<import("@agex-ts/world").PeerWake>} */
     async wakeForPeer() {
+        this.#news?.changed();
         if (this.#active) return "running";
         // A check under way may have read the inbox before the note landed.
         await this.#checking?.catch(() => {});
@@ -735,6 +742,7 @@ class Chat {
             turn.live = { prompt, events: [] };
             this.answers.begin();
             this.#emit({ type: "started", prompt });
+            this.#news?.changed();
             const onEvent = (/** @type {TurnEvent} */ event) => {
                 if (event.kind === "RunStarted" && resumeId === undefined) {
                     const plane = this.ws.plane(PLANE);
@@ -776,6 +784,7 @@ class Chat {
             // It never began, so what waited waits on.
             if (!turn.runId) for (const text of waited) await this.session.inbox.put(text).catch(error => console.warn("Hub message not kept", this.ws.session, error));
             this.#active = null;
+            this.#news?.changed();
             // For answers that landed after its last tool call.
             this.#recheck();
             this.#thumbnail();
@@ -798,7 +807,7 @@ class Chat {
 }
 
 /** @param {SessionsOptions} options */
-export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, live, approvals, background, trash, calls: voice, titler, python }) {
+export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, live, approvals, background, trash, calls: voice, titler, python, news }) {
     if (typeof Session.prototype.recover !== "function") throw new Error("Session recovery requires agex-ts 0.15.2 or newer");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
@@ -891,6 +900,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
                 }),
                 onCollect: answer => answers.collect(answer),
                 onAnswer: () => chats.get(name)?.checkWake(),
+                onBusy: () => news?.changed(),
             });
             // agex sessions share the workspace, inbox and call table
             // between agents. Close only when the workspace is done.
@@ -916,7 +926,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             /** @type {Chat} */
             const chat = new Chat(ws, agent.session(ws, options), calls, ledger, background, {
                 bindModel, modelReady: modelReady && (() => modelReady(name)), delegates, answers, readVariables, setVariables, approvals, titler,
-                shrinking: runner.shrinking,
+                shrinking: runner.shrinking, news,
             });
             chats.set(name, chat);
             return chat;

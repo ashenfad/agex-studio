@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { RequestLedger } from "./admission.js";
+import { News } from "./news.js";
 import { PortHost } from "./port-host.js";
 import { RemoteHub } from "./remote.js";
 
@@ -255,4 +256,38 @@ it("says how full the context is only on a Hub that measures it", async () => {
     await expect(old.context("chat")).rejects.toThrow("capability");
     const remote = await open({ context: vi.fn(async () => report) });
     await expect(remote.context("chat")).resolves.toEqual(report);
+});
+
+it("tells every device listening of a session made or renamed on one, until it leaves", async () => {
+    const news = new News(0);
+    const manage = { createSession: async () => "new", renameSession: vi.fn(), sessionSize: async () => 1 };
+    for (const method of ["forkSession", "trash", "trashSession", "restoreSession", "emptyTrash", "redo"]) manage[method] = async () => {};
+    const host = new PortHost({ hub: { openSession: async (name) => ({ name }), watch: () => () => {} }, opened: () => ({ ws: {} }), beingDeleted: () => false },
+        { news, manage, replicas: {} });
+    onTestFinished(() => host.close());
+    const device = async () => {
+        const { port1, port2 } = new MessageChannel();
+        host.serve(port1);
+        const remote = new RemoteHub();
+        await remote.connect(port2);
+        const heard = vi.fn();
+        await remote.listen(heard);
+        return { remote, heard };
+    };
+    const [one, two] = [await device(), await device()];
+    await one.remote.sessionSize("chat");
+    expect(two.heard).not.toHaveBeenCalled();
+    await one.remote.createSession();
+    await vi.waitFor(() => expect([one.heard, two.heard].map((heard) => heard.mock.calls.length)).toEqual([1, 1]));
+    two.remote.disconnect();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await one.remote.renameSession("chat", "Next");
+    await vi.waitFor(() => expect(one.heard).toHaveBeenCalledTimes(2));
+    expect(two.heard).toHaveBeenCalledTimes(1);
+});
+
+it("offers news only with a list to read again", async () => {
+    const remote = await open({}, { news: new News() });
+    expect(remote.capabilities).not.toContain("news");
+    await expect(remote.listen(() => {})).rejects.toThrow("capability");
 });

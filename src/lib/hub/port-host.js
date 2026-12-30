@@ -130,7 +130,8 @@ import { workspaceActions } from "./workspace.js";
  * can answer.
  * @typedef {{
  *   hub: PortHub, workspace: ReturnType<typeof workspaceActions>, controls: Controls, models: Models, manage: Manage,
- *   replicas: Replicas, apps: Apps, live: Live, activity: Activity, config: Config, calls: Calls, browser: HubBrowser, publish: Publish
+ *   replicas: Replicas, apps: Apps, live: Live, activity: Activity, config: Config, calls: Calls, browser: HubBrowser, publish: Publish,
+ *   news: import("./news.js").News
  * }} Services */
 
 /** Copy only display fields before replying or recording a mutation in
@@ -253,7 +254,7 @@ export class PortHost {
      * @param {MessagePort} port @param {readonly string[]} [allowed] no more than these */
     serve(port, allowed = CAPABILITIES) {
         if (this.#closed) throw new Error("Hub closed");
-        const { hub, replicas, apps, live, calls, browser } = this.#services;
+        const { hub, replicas, apps, live, calls, browser, news } = this.#services;
         const offered = CAPABILITIES.filter((capability) => this.#offers(capability, allowed));
         /** @type {ReturnType<typeof negotiate> | undefined} */
         let peer;
@@ -303,6 +304,11 @@ export class PortHost {
                 opened.set(name, chat);
                 return row;
             }
+            if (method === "listen") {
+                if (watches.has(id)) throw new Error("duplicate watch");
+                watches.set(id, news.listen(() => port.postMessage({ type: "news" })));
+                return;
+            }
             if (method === "unwatch") {
                 watches.get(id)?.();
                 watches.delete(id);
@@ -310,7 +316,12 @@ export class PortHost {
             }
             /** @param {() => Promise<any>} execute */
             const run = (execute) => (mutation ? this.#ledger.run(/** @type {string} */ (requestId), { method, name, args }, execute) : execute());
-            if (operationOf(method).about !== "open") return run(() => this.#answer(call));
+            if (operationOf(method).about !== "open") {
+                const value = await run(() => this.#answer(call));
+                // One may have come or gone. What an open one does, it tells itself.
+                if (mutation) news?.changed();
+                return value;
+            }
             const entry = this.#sessions.get(name);
             if (!entry || opened.get(name) !== entry.chat || this.#studio.opened(name) !== entry.chat ||
                 !entry.chat.ws || this.#studio.beingDeleted(name)) throw new Error("open the session first");

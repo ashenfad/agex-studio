@@ -71,7 +71,8 @@ it("catches up across restart, dispatches once and discovers new sessions", asyn
     expect(await first.clock.tick()).toEqual([]);
     await first.clock.close();
     await first.ws.close();
-    const { ws, clock, onWake, open } = await setup({ kv: first.kv, now: () => due + 10_000 });
+    const onRan = vi.fn();
+    const { ws, clock, onWake, open } = await setup({ kv: first.kv, now: () => due + 10_000, onRan });
     const fires = (await Promise.all([clock.tick(), clock.tick()])).flat();
     expect(fires).toHaveLength(1);
     expect(fires[0]).toMatchObject({ due: due / 1000, session: "main" });
@@ -82,6 +83,7 @@ it("catches up across restart, dispatches once and discovers new sessions", asyn
     const [next] = await clock.tick();
     expect(next.session).toBe("second");
     expect(await next.result).toMatchObject({ state: "ok", wake: false });
+    await vi.waitFor(() => expect(onRan).toHaveBeenCalledTimes(2));
     expect(onWake).toHaveBeenCalledOnce();
 });
 

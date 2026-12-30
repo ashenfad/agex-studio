@@ -37,6 +37,7 @@ export const capabilities = {
     publish: { needs: "sessions" },
     publishApp: { needs: "publish" },
     sizes: { needs: "manage" },
+    news: { needs: "replicas" },
 };
 export const CAPABILITIES = Object.freeze(Object.keys(capabilities));
 
@@ -210,6 +211,7 @@ export const operations = /** @type {const} @satisfies {Record<string, Operation
     appPort: { capability: "apps", service: "apps", about: "session", takes: [databaseOrNone], own: true },
     livePort: { capability: "live", service: "live", about: "session", takes: [], own: true },
     replicaRoster: { capability: "replicas", service: "replicas", about: "hub", takes: [], own: true },
+    listen: { capability: "news", service: "news", about: "hub", takes: [], own: true },
     replicaStart: { capability: "replicas", service: "replicas", about: "session", takes: [hash, hashOrNone], own: true },
     replicaChanges: { capability: "replicas", service: "replicas", about: "session", takes: [hash, hashOrNone], own: true },
     replicaRead: { capability: "replicas", service: "replicas", about: "hub", takes: [id("replica cursor")], own: true },

@@ -109,3 +109,28 @@ test("replicas keep the installation identity and the committed head across Hub 
     assert.deepEqual(before.roster, after.roster);
     assert.notEqual(before.connection, after.connection);
 });
+
+test("every device hears of a turn another started, its end, and a session made", { timeout: 15000 }, async t => {
+    const blocked = Promise.withResolvers();
+    const connect = await fixture(t, new ScriptedProvider(() => blocked.promise));
+    const [one, two] = [await connect(), await connect()];
+    let heard = 0;
+    await two.listen(() => { heard++; });
+    /** The Hub's list once it's as awaited, asked for only when told to. */
+    async function told(work, as) {
+        let from = heard;
+        await work();
+        for (;;) {
+            while (heard === from) await new Promise(resolve => setTimeout(resolve, 5));
+            from = heard;
+            const roster = await two.replicaRoster();
+            if (as(roster)) return;
+        }
+    }
+    await told(() => one.send("home", "Test"), ({ busy }) => busy.includes("home"));
+    await told(() => blocked.resolve(reply({ text: "Done" })), ({ busy, sessions }) => !busy.length && sessions[0].title === "Test");
+    await told(() => one.createSession(), ({ sessions }) => sessions.length === 2);
+    await told(() => one.renameSession("home", "Mine"), ({ sessions }) => sessions.some(({ title }) => title === "Mine"));
+    one.disconnect();
+    two.disconnect();
+});

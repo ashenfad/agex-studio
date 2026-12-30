@@ -1,6 +1,7 @@
 // Where a chat opens and how it scrolls: at its end, or at a line before
 // what came since the person last looked; the way back to the end; and a long
-// chat's newest turns first, the rest drawn over them. A
+// chat's newest turns first, the rest drawn over them. And what
+// another device starts, which shows here at once. A
 // Hub with a scripted model, and a second device that writes to its chats.
 // Loopback only. SHOT=dir keeps screenshots.
 import assert from "node:assert/strict";
@@ -13,6 +14,8 @@ const long = "What there is to say about it, at some length. ".repeat(60);
 /** What the working turn waits for: its second step, and its end. */
 const goOn = [Promise.withResolvers(), Promise.withResolvers()];
 let worked = 0;
+/** Held until the turn another device started is to end. */
+const elsewhere = Promise.withResolvers();
 const model = new ScriptedProvider(async sent => {
     const [role, words] = sent.at(-1);
     if (role === "tool") {
@@ -24,6 +27,7 @@ const model = new ScriptedProvider(async sent => {
         }
         return step({ text: (work ? "Worked. " : "") + long });
     }
+    if (words === "Brief from afar") await elsewhere.promise;
     if (words.startsWith("Work")) return use("file_write", { path: "note.txt", content: "Noted" });
     if (/^(Short|Brief)/.test(words)) return step({ text: "Brief" });
     // Anything else asks for a session's name.
@@ -153,6 +157,21 @@ await withStudio({ model, serve: relay }, async ({ runtime, newPage, open }) => 
     assert.ok(await top(list.getByText("Wrote").last()) < await top(line));
     assert.ok(await top(list.getByText(/^Worked\./)) > await top(line));
     await shot(page, "new-in-turn");
+
+    // Another device starts a turn in the one not shown. It's marked well
+    // before this page would ask, and its turn is there when it opens.
+    const dot = page.locator("nav li").filter({ hasText: "Short" }).locator(".dot.working");
+    await other.send(brief, "Brief from afar");
+    await dot.waitFor({ timeout: 3000 });
+    await page.waitForTimeout(500);
+    held = [];
+    await row("Short").click();
+    await list.getByText("Brief from afar", { exact: true }).waitFor({ timeout: 3000 });
+    held.forEach(tell);
+    held = null;
+    await show("Long 1", "Work on it");
+    elsewhere.resolve();
+    await dot.waitFor({ state: "detached", timeout: 3000 });
 
     // Sending goes to the end, and what's above has been read.
     await message.fill("Short");

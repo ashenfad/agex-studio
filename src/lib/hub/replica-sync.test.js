@@ -342,3 +342,30 @@ it("says nothing of a scan that a session brought here first got ahead of", asyn
     expect(device.problem).toContain("Connection lost");
     await device.close();
 });
+
+it("asks again when the Hub says something changed, even while it's still connecting", async () => {
+    const device = new ReplicaSync(async () => cache());
+    let say;
+    const remote = { ...hub(), capabilities: ["replicas", "news"], listen: vi.fn(async (listener) => { say = listener; }) };
+    const first = Promise.withResolvers();
+    remote.replicaRoster.mockReturnValueOnce(first.promise);
+    const attached = device.attach(remote);
+    await vi.waitFor(() => expect(remote.replicaRoster).toHaveBeenCalledTimes(1));
+    say();
+    first.resolve({ id: "desktop", name: "Home", sessions: [row("a")], busy: [] });
+    remote.replicaRoster.mockResolvedValue({ id: "desktop", name: "Home", sessions: [row("a")], busy: ["a"] });
+    await attached;
+    await vi.waitFor(() => expect([...device.running]).toEqual(["a"]));
+    expect(device.told).toBe(true);
+    device.onNews = vi.fn();
+    say();
+    await vi.waitFor(() => expect(device.onNews).toHaveBeenCalledOnce());
+    device.disconnect();
+    expect(device.told).toBe(false);
+    say();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(device.onNews).toHaveBeenCalledOnce();
+    // One that never says is asked as often as before.
+    await device.attach(hub());
+    expect(device.told).toBe(false);
+});
