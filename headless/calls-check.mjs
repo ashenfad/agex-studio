@@ -67,7 +67,12 @@ async function answerCall(offer) {
             window.heard.push(event);
             if (event.type === "session.close") window.send({ type: "session.closed", reason: "close_requested" });
         };
-        channel.onopen = () => window.send({ type: "session.started" });
+        channel.onopen = async () => {
+            // Chromium may say so a moment early, and loses what's sent till it is.
+            const isOpen = async () => [...(await peer.getStats()).values()].some(({ type, state }) => type === "data-channel" && state === "open");
+            while (!await isOpen()) await new Promise(resolve => setTimeout(resolve, 10));
+            window.send({ type: "session.started" });
+        };
     };
     await peer.setRemoteDescription({ type: "offer", sdp: offer });
     await peer.setLocalDescription(await peer.createAnswer());
