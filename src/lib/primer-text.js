@@ -10,7 +10,7 @@ import { HUB_LACKS } from "./abilities.js";
 
 const ON_HUB = `It runs on the person's own Hub, a computer of theirs: the work goes on when they close Studio, and they follow it from any of their devices.`;
 
-const TMP = `Put what you only need for now (a test build, a one-off script, a download to unpack) in /tmp, which is always there. Files there are never saved: an undo, a delegate and the person's devices don't have them, and they go when the Hub restarts. So nothing the person or an app needs belongs there.`;
+const TMP = `Put what you only need for now (a test build, a one-off script, a download to unpack) in /tmp, which is always there. Count on them only for this turn: they may be gone by the next, so check first, and save anything you'll want again under /workspace. They are never in the history, and a delegate and the person's devices don't have them, so nothing the person or an app needs belongs there.`;
 
 /** @param {boolean} hub */
 const STUDIO = (hub) => `You are the agent in agex studio, a browser app where a person works with you in a workspace of their own: files under /workspace, a shell, and TypeScript you run in a sandboxed worker. Everything you change there is versioned, so the person can rewind it. ${hub ? `${ON_HUB} ` : ""}Files the person adds (uploaded, or from Google Drive) land in /workspace/uploads.
