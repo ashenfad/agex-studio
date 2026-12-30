@@ -37,6 +37,8 @@ const SCHEDULES_TAB = "For reminders and recurring checks, read the scheduling s
 
 const SCHEDULES_HUB = "For reminders and recurring checks, read the scheduling skill before using ws-at or ws-cron in the terminal. They run on this Hub, with no device connected. Use --help for syntax. A scheduled command may use ws-wake to leave a note or ws-sessions to delegate. Automatic turns and scheduled delegates share a limited allowance. Identify scheduled alerts as background reports.";
 
+const PYTHON = `\`python\` in the terminal runs Python on the workspace's files, with pandas, pyarrow, matplotlib and Plotly. Use it to analyse data, and run_ts for the rest. Read the python-data skill before your first script.`;
+
 const DELEGATION = `Use the terminal to delegate independent work. Finish file edits in a separate call first. \`ws-sessions ask --name scout 'Review the parser'\` forks your last commit and returns immediately. Keep working or end your turn saying what you are waiting for. The answer comes with a tool result or wakes you, so skip polling. Use \`ws-sessions ask --wait 'task'\` when you need the answer now, or \`cat brief.md | ws-sessions ask -\` for a longer brief. Add \`--raw\` to pipe the reply alone or \`--json\` for status and metadata. Read \`ws-sessions --help\` for options. Before splitting work across several delegates, read the delegation skill. Keep short edit-and-test loops local.
 
 Check the evidence with \`ws-git diff NAME --stat\` and inspect the changes before using \`ws-git merge NAME\` or \`ws-git checkout NAME -- PATHS\`. Use \`ws-git commit -m '…'\` to mark a point and \`ws-git help\` for history commands. \`ws-git tag --store\` lists the published apps, each a tag to start a delegate from.`;
@@ -89,6 +91,7 @@ const LACKS = `The skills are written for Studio wherever it runs. Here you don'
  *   delegates?: boolean,
  *   peers?: boolean,
  *   schedules?: boolean,
+ *   python?: boolean,
  *   vision?: boolean,
  *   heard?: boolean,
  *   voice?: string | null,
@@ -101,7 +104,7 @@ const LACKS = `The skills are written for Studio wherever it runs. Here you don'
  */
 
 /** @param {Has} has */
-export function primerFor({ hub = false, hosts, tools, router = false, browser = false, restore = !hub, delegates = false, peers = false, schedules = false, vision = true, heard = false, voice = null }) {
+export function primerFor({ hub = false, hosts, tools, router = false, browser = false, restore = !hub, delegates = false, peers = false, schedules = false, python = false, vision = true, heard = false, voice = null }) {
     const parts = [STUDIO(hub)];
     if (hub) parts.push(TMP);
     if (hosts.length > 0) parts.push(HOSTS);
@@ -113,6 +116,7 @@ export function primerFor({ hub = false, hosts, tools, router = false, browser =
     if (hosts.includes("http")) parts.push(hub ? NETWORK_HUB : NETWORK_TAB);
     if (hosts.includes("pdf")) parts.push(PDF);
     if (hosts.includes("db")) parts.push(DB(restore));
+    if (python) parts.push(PYTHON);
     // the session's browser tabs, from code
     if (browser && hosts.includes("browser")) parts.push(BROWSER(hub));
     parts.push(KEYS(hub));

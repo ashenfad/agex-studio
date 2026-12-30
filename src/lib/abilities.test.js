@@ -34,6 +34,13 @@ it("the Hub's agent has all of that but what it's listed as lacking, and what on
     expect(listed(profile, tools)).toEqual(sorted(expected));
 });
 
+it("the Hub's agent hears of Python only where it's installed", () => {
+    expect(hubPrimer(profile, tools)).toContain("Read the python-data skill");
+    const without = hubProfile({ worker: {}, hold: () => null });
+    expect(without.skills.map(({ name }) => name)).toEqual(profile.skills.map(({ name }) => name).filter((name) => name !== "python-data"));
+    expect(JSON.stringify([hubPrimer(without, tools), without.skills.filter(({ name }) => name !== "agex-ecosystem")])).not.toMatch(/python/i);
+});
+
 it("the Hub's agent is told of what it has, and of nothing it lacks but as lacking", () => {
     const text = hubPrimer(profile, tools);
     expect(text).toContain("Read the interactive-app skill");
