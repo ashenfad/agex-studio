@@ -131,6 +131,8 @@ test("the skill's examples run as written", { skip, timeout: 120_000 }, async ()
     assert.equal(await run("cat app/data/monthly.json"), '[{"month":"2026-01","amount":12.5},{"month":"2026-02","amount":7.0}]');
     assert.match(await run(`python - <<'END'\n${second}END`), /2026-01 +12\.5\n1 +2026-02 +7/);
     assert.equal((await db.query("SELECT count(*) AS n FROM totals")).rows[0].n, 2);
+    // /tmp needs no making, for the shell or Python.
+    assert.match(await run(`cat > /tmp/look.py <<'END' && python /tmp/look.py\nopen("/tmp/seen.txt", "w").write("seen")\nprint(open("/tmp/seen.txt").read())\nEND`), /^seen$/m);
 });
 
 test("a script that fails says where, and keeps what it wrote", { skip, timeout: 120_000 }, async () => {

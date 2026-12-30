@@ -14,7 +14,8 @@ which Python can't reach. An app is JavaScript, and can't run Python.
 ## Write a script
 
 Keep a script you may run again as a file outside `app/`, such as
-`analysis/sales.py`. For a quick look, pipe code to `python -`.
+`analysis/sales.py`. For a quick look, pipe code to `python -`,
+or put the script in `/tmp`.
 
 ```python
 import os
