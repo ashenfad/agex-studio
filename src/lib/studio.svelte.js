@@ -207,17 +207,11 @@ export class Studio {
         for (const s of this.openSessions()) void this.shares.remind(s);
     }
 
-    /** Called with a session's name when its content changed here (a
-     *  turn, an undo, a rename, files added): sync pushes it. */
-    /** @type {(name: string) => void} */
-    onChanged = () => {};
-
     /** @param {string} name @param {Workspace | Promise<Workspace>} [ws] */
     async #start(name, ws) {
         const session = new ChatSession(name, this);
         session.onMeta = () => {
             void this.refresh();
-            this.onChanged(session.name);
             // after a turn, a fold, an undo: what the session no longer needs
             this.#mediaSweep.soon();
         };
@@ -329,43 +323,6 @@ export class Studio {
     /** The page came back on screen: the session shown is seen. */
     backOnScreen() {
         if (!this.away && onScreen()) this.current?.seen();
-    }
-
-    /**
-     * Point session `name` at `commit`, which needn't descend from where
-     * it is (a sync's resolution): its workspace, if open, is closed and
-     * opened again there.
-     *
-     * @param {string} name @param {string} commit
-     */
-    async moveTo(name, commit) {
-        const session = this.#open.get(name);
-        if (session?.busy || session?.folding) throw new Error("a turn is running in that session; stop it first");
-        await session?.close();
-        const repo = (await openStore()).repo;
-        await repo.branches.delete(name);
-        await repo.branches.create(name, commit);
-        if (session !== undefined) {
-            session.redoHead = null;
-            await session.open();
-        }
-        await this.refresh();
-    }
-
-    /**
-     * A full fork of session `name`, open or not, titled `title`; its
-     * name. Not looked at.
-     *
-     * @param {string} name @param {string} title
-     */
-    async forkAs(name, title) {
-        const child = /** @type {Workspace} */ (await forkSharing(name, (as) => this.withWorkspace(name, (ws) => ws.fork(as, { inherit: "full" }))));
-        const now = Date.now();
-        await settleFork(child, { title, createdAt: now, updatedAt: now }, undefined, "studio.fork");
-        this.#copyApp(name, child.session);
-        await child.close();
-        await this.refresh();
-        return child.session;
     }
 
     /**
@@ -535,12 +492,11 @@ export class Studio {
     }
 
     /**
-     * Delete session `name` with `work` (`remove`, or sync's move to its
-     * trash), the person not waiting on it: the page leaves it at once if
-     * it was looking at it, for another session, the list shows `doing`
-     * on its row meanwhile, and a failure goes to `deleteFailures`.
-     * Throws, starting nothing, while a turn runs in it. Settles once the
-     * delete has, and never rejects.
+     * Delete session `name` with `work` (`remove`), the person not waiting
+     * on it: the page leaves it at once if it was looking at it, for
+     * another session, the list shows `doing` on its row meanwhile, and a
+     * failure goes to `deleteFailures`. Throws, starting nothing, while a
+     * turn runs in it. Settles once the delete has, and never rejects.
      *
      * @param {string} name @param {() => Promise<unknown>} work @param {string} doing
      * @returns {Promise<void>}
@@ -625,11 +581,8 @@ export class Studio {
      * Delete session `name` for good.
      *
      * @param {string} name
-     * @param {{ keepDb?: boolean }} [options] `keepDb`: the session stays
-     *   in the sync repo (on other devices, or in its trash), so its
-     *   database's registry entry stays, for it to come back to
      */
-    async remove(name, { keepDb = false } = {}) {
+    async remove(name) {
         const session = this.#open.get(name);
         if (session?.busy || session?.folding) throw new Error("a turn is running in that session; stop it first");
         // closing it stops its delegates; its delegates' and its calls'
@@ -642,16 +595,14 @@ export class Studio {
         await store.delete([name, ...below]);
         removeAppStorage(name);
         appAgent.forget(name);
-        // its app data's branch (see app-data.js) goes with it
+        // so does the copy of its app data GitHub sync kept, when Studio had that
         const appData = `appdata/${name}`;
         if (await store.repo.branches.has(appData)) await store.repo.branches.delete(appData);
         // what only they kept goes at a sweep later, while nothing runs
         this.storeSweep.request();
-        // its app database's entry goes, unless the session lives on
-        // elsewhere; the database stays while another session names it,
-        // and for a sweep after
-        if (keepDb) await appDbs.release(name);
-        else await appDbs.forget(name);
+        // its app database's entry goes; the database stays while another
+        // session names it, and for a sweep after
+        await appDbs.forget(name);
         await this.refresh();
         // its grants go, unless another session is the same app (another
         // copy of one gist, say); its agent's go with it

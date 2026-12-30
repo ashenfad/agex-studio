@@ -12,16 +12,12 @@
  * - `session/<name>` → the database's id (`db-<hex>`), named on first
  *   use, so a fork can name the same database and a delete leaves it
  *   be. A session's first database takes an id hashed from the
- *   session's name, so two devices that each first use a synced
- *   session name the same database, whose logs sync merges, rather
- *   than two that a merged registry would have to choose between. A
- *   fork's own copy, made on one device, takes a random id;
+ *   session's name; a fork's own copy takes a random id;
  * - `db/<id>` → `{ branch }`, the store branch holding the database's
  *   changeset log (`db/<id>/0`).
  *
  * Neither branch name is a session id (both hold a `/`), so the store
- * never lists them as sessions; the sync takes them up apart from the
- * sessions (`db-sync.js`).
+ * never lists them as sessions.
  */
 
 import { BranchMovedError } from "@agex-ts/kvgit";
@@ -38,9 +34,7 @@ export const DB_BRANCHES = "db/";
 
 /**
  * Database `id`'s log branch: `db/<id>/0`, its first epoch. Later
- * epochs (a new snapshot and the log since it) are `db/<id>/<n>`, and a
- * git remote can't hold `db/<id>` beside refs under it, so even the
- * first log sits one level down.
+ * epochs (a new snapshot and the log since it) are `db/<id>/<n>`.
  * @param {string} id
  */
 export const dbBranch = (id) => `${DB_BRANCHES}${id}/0`;
@@ -61,7 +55,7 @@ const ATTEMPTS = 5;
 
 /**
  * The id of session `name`'s first database: `db-` and 16 hex digits
- * of a hash of the name, the same on every device.
+ * of a hash of the name.
  * @param {string} name
  */
 export async function firstDbId(name) {
@@ -207,55 +201,8 @@ export async function unlinkDb(store, name) {
 }
 
 /**
- * Sessions `names`' entries in the registry in `repo`, each with the
- * record of the database it names: what a sync keeps of the sessions
- * here (`keepEntries`).
- *
- * @param {Repo} repo
- * @param {string[]} names
- * @returns {Promise<Map<string, { id: string, record: unknown }>>}
- */
-export async function entriesOf(repo, names) {
-    /** @type {Map<string, { id: string, record: unknown }>} */
-    const out = new Map();
-    if (!(await repo.branches.has(REGISTRY))) return out;
-    const read = await repo.snapshot({ branch: REGISTRY });
-    for (const name of names) {
-        const id = await read.get(sessionKey(name));
-        if (typeof id === "string") out.set(name, { id, record: await read.get(dbKey(id)) });
-    }
-    return out;
-}
-
-/**
- * Put back the entries of `entries` (from `entriesOf`) the registry in
- * `repo` no longer has, of sessions still in it: another device that
- * deleted a session for good, from its sync repo's trash, takes its
- * entry from the merged registry, though the session lives on here.
- * Whether any came back.
- *
- * @param {Repo} repo
- * @param {Map<string, { id: string, record: unknown }>} entries
- */
-export async function keepEntries(repo, entries) {
-    if (entries.size === 0) return false;
-    return edit(repo, async (wt) => {
-        let back = false;
-        for (const [name, { id, record }] of entries) {
-            // gone here meanwhile, its entry went with it
-            if ((await wt.get(sessionKey(name))) !== undefined || !(await repo.branches.has(name))) continue;
-            wt.set(sessionKey(name), id);
-            if ((await wt.get(dbKey(id))) === undefined && record !== undefined) wt.set(dbKey(id), record);
-            back = true;
-        }
-        return back;
-    });
-}
-
-/**
- * The databases the registry records that no session names: a session
- * deleted for good (here, or from the sync repo's trash) leaves its
- * database so. A copy made for a fork is recorded with its name, in one
+ * The databases the registry records that no session names: a deleted
+ * session leaves its database so. A copy made for a fork is recorded with its name, in one
  * step, so a copy not yet named isn't among them.
  *
  * @param {Store} store

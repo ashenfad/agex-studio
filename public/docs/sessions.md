@@ -10,8 +10,8 @@ conversation.
 
 A session is closer to a git repository than to a chat thread. Every
 change (a tool call that writes, a turn's end) is a commit in its
-history. That's what makes undo, forks and sync work: the history is
-real history.
+history. That's what makes undo and forks work: the history is real
+history.
 
 ## New sessions and names
 
@@ -107,7 +107,6 @@ and the end of its output.
 
 Keep the chat open in a Studio tab. Browser timers can run late, and
 closing the last tab stops the clock until you reopen the session.
-A synced session open on two devices can run on both.
 
 - **Pause** stops future runs and asks any current run to stop. It
   can't undo work already done. The pause applies across tabs in this
@@ -148,68 +147,5 @@ your settings or keys, or the data its app saved.
 
 ## Deleting
 
-Choose **Delete…** in **Session details**. For a session in the sync
-repo, choose where to remove it.
-
-- **This device only** removes the local copy. Download the synced copy
-  again from **Cloud**.
-- **All devices** moves the session to the sync repo's trash. You can
-  restore it until the trash is emptied.
-
-For a local session, **Delete permanently** removes it from this browser.
-
-## Syncing across devices
-
-Sync keeps your sessions in a **private GitHub repository of your
-own**, so you can work on them from another browser or device. There's
-no agex.studio server in between.
-
-### Connecting
-
-In **⚙ Settings → Sync & sharing**:
-
-1. **Make a private repo** on GitHub, and tick "Add a README" (the
-   repo needs a first commit).
-2. **Make a fine-grained token** with access to only that repo, and
-   the permission *Contents: read and write*.
-3. **Paste the token** and click **Connect GitHub**. If the token can reach
-   several repos, pick the one to sync through.
-
-**Disconnect** forgets the repo on this device only; the repo and its
-sessions stay.
-
-### What syncs, and when
-
-- A session is pushed a few seconds after it changes here, and every
-  session is checked against the repo when the studio opens and when
-  you come back to it.
-- Sessions you've used sync. A brand-new, untouched session stays
-  local until its first message, and delegates' work stays with the
-  session that asked for it.
-- An app's saved data syncs beside its session. If an app is open
-  when newer data arrives from another device, the preview offers
-  **Reload the app** rather than changing it under you. If two devices
-  both wrote, the later write wins.
-
-In the session list, **↑** means a sync is queued, **↻** that it's
-running, and **⚠** that a session needs you.
-
-### When a session changed on two devices
-
-Sync never merges silently. If a session changed on both devices
-before they synced, its row says so, with two choices:
-
-- **Use the synced version**: this device's version is kept as a
-  session of its own, named "… (this device)".
-- **Keep this device's**: your version is written on top of the
-  synced one; the other device's work stays in the history.
-
-### Sessions in the repo, and the trash
-
-- Expand **Cloud** to see the sessions that aren't on this device.
-  Click one to download and open it.
-- **Trash** lists sessions deleted everywhere: **Restore** brings one
-  back; **Empty the trash…** deletes them for good, on every device.
-- A session moved to the trash on another device leaves this one
-  too, unless it has changed here since; then its row asks: **Sync it
-  again** or **Delete here too**.
+Choose **Delete…** in **Session details**. **Delete permanently** removes
+it from this browser.

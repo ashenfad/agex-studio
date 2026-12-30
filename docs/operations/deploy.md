@@ -125,12 +125,6 @@ agex-ts):
       the app it built; with vision on, its screenshot comes back.
 - [ ] **Rich replies**: ask for a chart and a table; both render in the
       reply.
-- [ ] **Sync** with a real fine-grained token: a private repo with a
-      README, a token with Contents read and write on it alone, connect
-      in settings, then two browsers: a session made in one appears in
-      the other, a turn in either syncs, and an app's saved data
-      follows. *Not verified before the switch: every live run used a
-      classic token.*
 - [ ] **Publish** a session with an app to a gist, then open its
       `/run/?gist=…&play=1` link in a fresh browser with no model key:
       the app alone shows; "how it was made" shows the conversation.

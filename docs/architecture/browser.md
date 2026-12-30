@@ -288,7 +288,7 @@ and the turn ending takes it back:
   of its own with their cookies. A session's own tab is signed in
   wherever the person is, which is why `confirm` applies there too.
 - **What a tab shows joins the session:** it goes to the person's
-  model provider and into the session's history, which syncs and
+  model provider and into the session's history, which
   publishes with the rest, as an upload's content does.
 - **An app's agent gets no tabs;** an app may be anyone's.
 

@@ -21,8 +21,8 @@ const KEY = "agex-place";
  * The two places a page shows sessions from, one at a time. Each keeps
  * running once it has started, so a turn goes on while the person looks
  * at the other. This browser's starts the first time it's shown, and never
- * for someone who only uses their Hub: its clocks and its GitHub sync
- * start with it. The Hub's starts with the page once there is a Hub, so
+ * for someone who only uses their Hub: its clocks start with
+ * it. The Hub's starts with the page once there is a Hub, so
  * that the switcher can say how it's doing.
  */
 export class Places {

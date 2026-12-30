@@ -95,7 +95,7 @@
     /** What a message just sent waits for, by what holds the session.
      *  @param {import('./gate.js').Holder | null} holder */
     function waitingFor(holder) {
-        if (holder === 'sync') return 'Waiting for the sync to finish…'
+        if (holder === 'sync') return 'Waiting for the session to catch up…'
         if (holder === 'fold') return 'Waiting for the conversation to fold…'
         if (holder === 'edit') return 'Waiting for a change to the session to finish…'
         return 'Sending…'

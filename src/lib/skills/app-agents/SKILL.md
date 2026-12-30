@@ -23,7 +23,7 @@ the rest:
   key. The app never holds a key; never ask for one.
 - **`agex.kvStore(name?)`**: a kvgit store kept in the app's
   `agex.db`, for the agent's world: its files, its conversation, all of
-  it, synced, forked and restored with the app's data.
+  it, forked and restored with the app's data.
 - **`agex.busy(promise)`**: marks a turn in flight, so a sync offers
   the person a reload instead of cutting the turn off.
 
@@ -286,7 +286,7 @@ copy, so its turns don't land in the person's chat.
 
 - **A key in the app**, a field asking for one, or a provider made with
   one (`createAnthropic({ apiKey })`): use `agex.model()`. App storage
-  syncs, and a shared app asking for keys would be a way to collect
+  is plain data, and a shared app asking for keys would be a way to collect
   them.
 - **Pinned CDN URLs** for agex-ts (jsDelivr, unpkg, esm.sh with a
   version): import by name, or the page gets a second copy of a
@@ -296,5 +296,5 @@ copy, so its turns don't land in the person's chat.
 - **IndexedDB or a store of your own** (a `Memory` store loses the chat
   on reload; IndexedDB is blocked in apps): `agex.kvStore()`.
 - **Two devices chatting in the same conversation at once**, before
-  either syncs: the conversation's latest turn conflicts, and the
-  person picks one side in the session's dialog.
+  either syncs: the conversation's latest turn conflicts, and one
+  device's is refused.

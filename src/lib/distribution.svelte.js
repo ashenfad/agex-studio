@@ -8,7 +8,6 @@ import { applyBundle, bundleFileName, bundleMedia, encodeBundle, putBundleMedia,
 import { fetchGistBundle, latestRevision, parseGistParam, publishGist } from "./gist.js";
 import { IMAGES_BY_REFERENCE } from "./image-compact.js";
 import { readLocal, writeLocal } from "./local.js";
-import { fullImages } from "./media-read.js";
 import { horizonOf } from "./media-sweep.js";
 import { publishedTo, recordPublished, tagPublished } from "./publishing.js";
 import { getSettings } from "./settings.js";
@@ -99,8 +98,7 @@ class Distribution {
         await view.close();
         const head = await store.repo.branches.get(name);
         const kv = store.repo.store;
-        // the images it carries read from the sync repo too, when not here
-        const carried = { runs: horizonOf(getSettings().mediaRuns), media: fullImages, reaches: fullImages.reaching };
+        const carried = { runs: horizonOf(getSettings().mediaRuns) };
         let bytes;
         if (shape !== "everything") {
             const snap = `${name}.snapshot-${Math.random().toString(36).slice(2, 8)}`;
@@ -130,7 +128,7 @@ class Distribution {
      */
     async publish(name, { shape, fresh = false }) {
         const s = getSettings();
-        const token = s.publishToken.trim() || s.syncToken.trim();
+        const token = s.publishToken.trim();
         if (token === "") throw new Error("publishing needs a GitHub token with gist access: add one in settings");
         const prior = fresh ? null : await this.published(name, shape);
         const { bytes, title } = await this.exportBundle(name, shape);
@@ -187,7 +185,7 @@ class Distribution {
      */
     async checkUpdates({ force = false } = {}) {
         const s = getSettings();
-        const token = s.publishToken.trim() || s.syncToken.trim() || undefined;
+        const token = s.publishToken.trim() || undefined;
         for (const info of this.studio.sessions) {
             const gist = info.source?.gist;
             if (gist === undefined || gist.pinned) continue;

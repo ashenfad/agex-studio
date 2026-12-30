@@ -5,8 +5,8 @@
  * The page counts the promises it was given that haven't settled yet,
  * and posts the count (`agex-busy`) each time it changes. A restore
  * reloads the app whatever it is doing: the person asked for it. A sync
- * that brought another device's changes reloads an idle app, and offers
- * the reload to one with work in flight, which a reload would cut off.
+ * with the Hub that changed its data reloads an idle app, and offers the
+ * reload to one with work in flight, which a reload would cut off.
  * The offer stays once the work settles, until the person takes it or
  * the page loads again: a reload then would land as the person reads
  * what the work did or starts on the next thing.

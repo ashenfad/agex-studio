@@ -13,9 +13,7 @@ A GitHub token that can write gists, one of:
 - a fine-grained token with the account permission *Gists: read and
   write*.
 
-Paste it under **Publishing** in **⚙ Settings → Sync & sharing**.
-If you sync and leave this blank, the studio tries the sync token,
-which needs the Gists permission.
+Paste it under **Publishing** in **⚙ Settings → Sharing**.
 
 ### With a Studio Hub
 

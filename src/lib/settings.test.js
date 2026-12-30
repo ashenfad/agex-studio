@@ -64,6 +64,19 @@ describe('settings', () => {
         expect(getSettings()).toMatchObject({ routerKey: 'sk-or-v1-abc', endpointKey: '' })
     })
 
+    it('forget what GitHub sync kept, its token in the browser too', async () => {
+        const kept = { routerKey: 'k', publishToken: 'gist', syncRepo: 'me/agex-sync', syncToken: 'secret', syncApi: '' }
+        localStorage.setItem('agex-studio-settings', JSON.stringify(kept))
+        const { getSettings } = await import('./settings.js')
+        expect(getSettings()).toMatchObject({ routerKey: 'k', publishToken: 'gist' })
+        const stored = JSON.parse(localStorage.getItem('agex-studio-settings'))
+        expect(stored).toMatchObject({ routerKey: 'k', publishToken: 'gist' })
+        for (const key of ['syncRepo', 'syncToken', 'syncApi']) {
+            expect(getSettings()).not.toHaveProperty(key)
+            expect(stored).not.toHaveProperty(key)
+        }
+    })
+
     it('move a saved model to the model of its service', async () => {
         const { DEFAULTS, migrate } = await import('./settings.js')
         const saved = (over) => ({ ...DEFAULTS, ...over })

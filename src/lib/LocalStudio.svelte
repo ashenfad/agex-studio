@@ -1,9 +1,9 @@
 <script>
     /**
      * This browser's own sessions, in the shell a Hub's share, with what
-     * only runs here: publishing, GitHub sync and calls on this browser's
-     * keys. It starts the clocks and the sync, and keeps them and its turns
-     * going while the Hub's sessions are the ones `shown`.
+     * only runs here: publishing and calls on this browser's keys. It
+     * starts the clocks, and keeps them and its turns going while the Hub's
+     * sessions are the ones `shown`.
      */
     import { onMount, untrack } from 'svelte'
     import { errorText } from './errors.js'
@@ -22,7 +22,6 @@
     import { overall } from './status.js'
     import { distribution } from './distribution.svelte.js'
     import { studio } from './studio.svelte.js'
-    import { sync } from './sync.svelte.js'
     import CallButton from './CallButton.svelte'
     import CallChip from './CallChip.svelte'
     import ModelButton from './ModelButton.svelte'
@@ -76,7 +75,7 @@
         void studio.switchTo(name).catch((e) => console.error("couldn't open the notification's session:", e))
     })
 
-    if (import.meta.env.DEV) installDevHook(studio, sync)
+    if (import.meta.env.DEV) installDevHook(studio)
 
     /** A published session's link (`/run/?gist=…`), and `&play=1`
      *  for its app alone. */
@@ -117,18 +116,10 @@
                 // the session is here now: the plain address from here on
                 history.replaceState({}, '', '/')
             }
-            // every session against the repo, on arrival and on coming back
-            void sync.sweep({ force: true })
             void distribution.checkUpdates()
-            // the databases no session names any more (the sync sweeps
-            // those that synced)
+            // the databases no session names any more
             void appDbs.sweepUnnamed().catch((e) => console.warn('sweeping databases no session names failed:', e))
         })()
-        const back = () => {
-            if (document.visibilityState === 'visible') void sync.sweep()
-        }
-        window.addEventListener('focus', back)
-        document.addEventListener('visibilitychange', back)
         // what ended in the session shown while the page was away is seen now
         const looking = () => studio.backOnScreen()
         window.addEventListener('focus', looking)
@@ -142,23 +133,10 @@
         }
         window.addEventListener('beforeunload', leaving)
         return () => {
-            window.removeEventListener('focus', back)
-            document.removeEventListener('visibilitychange', back)
             window.removeEventListener('focus', looking)
             document.removeEventListener('visibilitychange', looking)
             window.removeEventListener('beforeunload', leaving)
         }
-    })
-
-    /** Sync's state for the header: busy, needing the person, or quiet. */
-    const syncMark = $derived.by(() => {
-        if (!sync.connected) return null
-        const states = Object.values(sync.status).map((s) => s.state)
-        if (sync.problem !== null || states.some((s) => s === 'diverged' || s === 'remote-gone' || s === 'error')) {
-            return { glyph: '⚠', title: sync.problem ?? 'A session needs attention: see the session list' }
-        }
-        if (states.some((s) => s === 'syncing')) return { glyph: '↻', title: 'Syncing' }
-        return null
     })
 
     const call = new CallView({
@@ -195,7 +173,7 @@
         <button class="pill" onclick={() => (playing = false)} title={studio.current.runs.length ? 'The conversation and files behind this app' : 'Open this app in agex studio'}>agex studio{studio.current.runs.length ? ' · how it was made' : ''}</button>
     </div>
 {:else}
-<Shell title={studio.current?.title ?? ''} mark={syncMark} onSettings={openSettings} settingsTitle="Settings: the model, sync, publishing, calls and browser access" bind:drawer={drawerOpen}>
+<Shell title={studio.current?.title ?? ''} onSettings={openSettings} settingsTitle="Settings: the model, publishing, calls and browser access" bind:drawer={drawerOpen}>
     {#snippet list(onPicked)}<SessionList {onPicked} {call} />{/snippet}
     {#snippet actions()}{#if call.inHeader}<CallChip view={call.holder} />{/if}{/snippet}
     {#if call.expanded}<PersonaPane view={call} />{/if}

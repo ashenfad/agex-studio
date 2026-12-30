@@ -101,21 +101,18 @@ describe("a reference's thumbnail", () => {
 });
 
 describe("a session's media option", () => {
-    it("is on, now that sync carries the media store", () => {
+    it("is on", () => {
         expect(IMAGES_BY_REFERENCE).toBe(true);
         expect(typeof sessionMedia().media?.thumbnail).toBe("function");
     });
 
-    it("thumbnails a session's images by reference, through the store given", () => {
+    it("thumbnails a session's images by reference", () => {
         const option = sessionMedia({ on: true });
         expect(typeof option.media?.thumbnail).toBe("function");
         expect(option.media?.store).toBeUndefined();
-        const store = /** @type {any} */ ({ get: async () => null });
-        expect(sessionMedia({ on: true, store }).media?.store).toBe(store);
     });
 
     it("keeps images whole when off", () => {
         expect(sessionMedia({ on: false })).toEqual({});
-        expect(sessionMedia({ on: false, store: /** @type {any} */ ({}) })).toEqual({});
     });
 });

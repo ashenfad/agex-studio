@@ -27,7 +27,7 @@ and services).
   `test_app`.
 - [sessions-and-storage.md](architecture/sessions-and-storage.md):
   the store, sessions as branches, what the studio keeps on its plane,
-  undo, forks, bundles, sync, and publishing to gists.
+  undo, forks, bundles, and publishing to gists.
 - [browser.md](architecture/browser.md): the browser extension and
   the agent's tabs: the port, tabs woken by the debugger, outlines and
   actions, the tool and the host object, the cards, site grants and
@@ -44,9 +44,6 @@ and services).
 
 - [deploy.md](operations/deploy.md): the build, hosting, and the
   deploy-day checklist.
-- [live-sync-check.md](operations/live-sync-check.md): sync checked
-  against real GitHub as two devices, before a change to what it
-  writes or reads ships: the scratch repo, the token, the steps.
 
 ## Conventions for these docs
 

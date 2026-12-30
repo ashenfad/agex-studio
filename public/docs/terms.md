@@ -1,6 +1,6 @@
 # Terms
 
-*Last updated: 2026-10-14.*
+*Last updated: 2026-12-29.*
 
 ## Acceptance
 
@@ -23,8 +23,7 @@ Your key is stored in your browser's localStorage and is never
 sent to any agex.studio server, because there isn't one.
 
 Your code, files, and session data are stored locally in your
-browser, and, if you turn on sync, in a GitHub repository of
-yours. The authors of agex.studio have no access to your data
+browser. The authors of agex.studio have no access to your data
 and cannot recover it if you lose it.
 
 ## Third-party services

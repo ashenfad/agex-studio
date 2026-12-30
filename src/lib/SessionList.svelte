@@ -7,37 +7,18 @@
      * renamed by a double-click; a row's tray, on hover, forks it (⑂,
      * with its conversation) or opens its dialog (⋯: its name, the
      * other forks, export, publish, delete). A bundle (.agex) opens as a
-     * new session. With sync on, each shows its sync (a glyph, and the
-     * choices when it needs the person), and below them the repo's other
-     * sessions to download and its trash. A session being deleted shows
-     * what is under way on its row, which can't be opened meanwhile, and
-     * a delete that failed says so above the list until dismissed.
+     * new session. A session being deleted shows what is under way on its
+     * row, which can't be opened meanwhile, and a delete that failed says
+     * so above the list until dismissed.
      */
     import { errorText } from './errors.js'
     import CallMark from './CallMark.svelte'
     import { statusOf } from './status.js'
     import PlaceMenu from './PlaceMenu.svelte'
-    import CloudSessions from './CloudSessions.svelte'
     import SessionRow from './SessionRow.svelte'
     import SessionDialog from './SessionDialog.svelte'
-    import TrashSection from './TrashSection.svelte'
     import { distribution } from './distribution.svelte.js'
     import { studio } from './studio.svelte.js'
-    import { sync } from './sync.svelte.js'
-
-    /** A row's sync glyph and what it says, or null when quiet.
-     *  @param {string} name */
-    function mark(name) {
-        const st = sync.connected ? sync.status[name] : undefined
-        if (st === undefined || st.state === 'synced') return null
-        if (st.state === 'syncing') return { glyph: '↻', title: 'Syncing…' }
-        if (st.state === 'pending') return { glyph: '↑', title: `Sync queued${st.detail ? ` (${st.detail})` : ''}` }
-        return { glyph: '⚠', title: st.detail }
-    }
-
-    /** What is under way in the sync rows, by session name (or `trash`), for the person to see.
-     *  @type {Record<string, string>} */
-    let busy = $state({})
 
     /** @type {HTMLInputElement | undefined} */
     let picker = $state()
@@ -73,37 +54,6 @@
         } catch (e) {
             failed = errorText(e)
         }
-    }
-
-    /**
-     * Runs `fn` as `act` does, showing `doing` on `key`'s row meanwhile.
-     *
-     * @param {string} key  a session's name, or `trash`
-     * @param {string} doing
-     * @param {() => Promise<unknown>} fn
-     */
-    async function busyWith(key, doing, fn) {
-        busy[key] = doing
-        try {
-            await act(fn)
-        } finally {
-            delete busy[key]
-        }
-    }
-
-    /** Delete session `name` from this device alone, in the background:
-     *  the sync repo no longer has it. @param {string} name */
-    function deleteHere(name) {
-        return act(async () => void studio.deleteInBackground(name, () => studio.remove(name, { keepDb: true }), 'Removing…'))
-    }
-
-    /** Unless the person has gone to another meanwhile. @param {string} name */
-    async function fetchAndOpen(name) {
-        const from = studio.current
-        await sync.download(name)
-        if (studio.current !== from) return
-        await studio.switchTo(name)
-        onPicked()
     }
 
     /** @param {string} name */
@@ -156,10 +106,6 @@
                         {/if}
                     {/if}
                     <CallMark name={s.name} view={call} />
-                    {#if mark(s.name)}
-                        {@const m = mark(s.name)}
-                        <span class="sync" title={m?.title}>{m?.glyph}</span>
-                    {/if}
                 {/snippet}
                 {#snippet tools()}
                     <button
@@ -179,58 +125,10 @@
                             <button onclick={() => distribution.dismissUpdate(s.name)}>Not now</button>
                         </div>
                     {/if}
-                    {#if sync.connected && sync.status[s.name]?.state === 'diverged'}
-                        <div class="menu attention">
-                            <span>Changed on another device too.</span>
-                            <button onclick={() => act(() => sync.useSynced(s.name))} title="This device's version is kept as a session of its own">Use the synced version</button>
-                            <button onclick={() => act(() => sync.keepMine(s.name))} title="Written on top of the synced version, which stays in the history">Keep this device's</button>
-                        </div>
-                    {:else if sync.connected && sync.status[s.name]?.state === 'remote-gone'}
-                        <div class="menu attention">
-                            <span>{sync.status[s.name]?.detail}</span>
-                            <button onclick={() => act(() => sync.syncAgain(s.name))}>Sync it again</button>
-                            <button class="danger" onclick={() => deleteHere(s.name)}>Delete here too</button>
-                        </div>
-                    {:else if sync.connected && sync.status[s.name]?.state === 'error'}
-                        <div class="menu attention">
-                            <span>Sync failed: {sync.status[s.name]?.detail}</span>
-                            <button onclick={() => act(() => sync.syncNow(s.name))}>Retry</button>
-                        </div>
-                    {/if}
-                    {#if sync.connected && sync.dbState(s.name)?.state === 'conflict'}
-                        {@const dbSync = sync.dbState(s.name)}
-                        <div class="menu attention">
-                            <span title={dbSync?.detail}>Its app's data changed on another device too.</span>
-                            <button onclick={() => act(() => sync.resolveDb(s.name, 'mine'))} title="This device's data stands; the synced changes are kept as a checkpoint">Keep this device's</button>
-                            {#if dbSync?.conflict?.step !== 'adopt'}
-                                <button onclick={() => act(() => sync.resolveDb(s.name, 'theirs'))} title="The synced data stands; this device's changes are kept as a checkpoint">Use the synced</button>
-                            {/if}
-                        </div>
-                    {/if}
                 {/if}
             </SessionRow>
         {/each}
     </ul>
-    {#if sync.connected}
-        {#if sync.problem}<p class="failed">Sync: {sync.problem}</p>{/if}
-        {#if sync.cloud.length > 0}
-            <CloudSessions
-                label="Cloud"
-                sessions={sync.cloud}
-                doing={(name) => busy[name]}
-                onOpen={(name) => busyWith(name, 'Downloading…', () => fetchAndOpen(name))}
-            />
-        {/if}
-        {#if sync.trash.length > 0}
-            <TrashSection
-                sessions={sync.trash}
-                doing={(name) => busy[name]}
-                emptying={busy.trash}
-                onRestore={(name) => busyWith(name, 'Restoring…', () => sync.restore(name))}
-                onEmpty={() => busyWith('trash', 'Emptying the trash…', () => sync.emptyTrash())}
-            />
-        {/if}
-    {/if}
     <div class="footer">
         <button class="import" onclick={() => picker?.click()} title="Open a session bundle (.agex)">Import session…</button>
         <input bind:this={picker} type="file" accept=".agex" hidden onchange={importPicked} />
@@ -305,10 +203,6 @@
         padding: 0.2rem 0.5rem;
         cursor: pointer;
     }
-    .menu .danger {
-        border-color: var(--error);
-        color: var(--error);
-    }
     .failed {
         color: var(--error);
         font-size: var(--size-sm);
@@ -320,15 +214,6 @@
         color: var(--accent);
         font-size: var(--size-xs);
         padding: 0 0.2rem;
-    }
-    .sync {
-        color: var(--text-muted);
-        font-size: var(--size-md);
-        padding: 0 0.2rem;
-    }
-    .attention span {
-        color: var(--error);
-        width: 100%;
     }
     .small {
         background: var(--surface);

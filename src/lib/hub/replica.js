@@ -1,13 +1,13 @@
 /**
  * A single installed database. Only the Hub compacts it. The Spoke
- * rebases on its current epoch, then proposes a fast-forward. Unlike a
- * GitHub sync, the exchange's ref is never evidence of acceptance.
+ * rebases on its current epoch, then proposes a fast-forward. The
+ * exchange's ref is never evidence of acceptance.
  */
 import {
     MemoryRemote, ROOT_COMMIT, Repo, applyWire, cborCodec, clearSyncHead,
     getSyncHead, publishHead, setSyncHead, walkDelta,
 } from "@agex-ts/kvgit";
-import { dbLog, epochOf, takenAt } from "../db-sync.js";
+import { dbLog, epochOf, takenAt } from "./epochs.js";
 
 /** @typedef {{ branch: string, head: string }} Tip */
 /** @typedef {import("@agex-ts/kvgit").KVStore} KVStore */

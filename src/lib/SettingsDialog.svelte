@@ -17,7 +17,6 @@
     import { IMAGES_BY_REFERENCE } from './image-compact.js'
     import NotifySettings from './NotifySettings.svelte'
     import { notificationPermission } from './notify.js'
-    import { NEW_REPO_URL, NEW_TOKEN_URL, connectSync, preferredRepo } from './sync-connect.js'
     import { studio } from './studio.svelte.js'
     import { grants, sessionsOf } from './grants.svelte.js'
     import { browserExtension } from './browser-extension.svelte.js'
@@ -35,7 +34,7 @@
     const tabs = /** @type {const} */ ([
         ['model', 'Model'],
         ['notify', 'General'],
-        ['sync', 'Sync & sharing'],
+        ['sharing', 'Sharing'],
         ['calls', 'Calls'],
         ['browser', 'Browser'],
     ])
@@ -81,7 +80,7 @@
     // Load once, on first visit. Switching tabs keeps unsaved edits.
     let requestedHub = false
     $effect(() => {
-        if (tab !== 'sync' || requestedHub) return
+        if (tab !== 'sharing' || requestedHub) return
         requestedHub = true
         hubIdentity().then(({ name }) => {
             originalHubName = hubName = name
@@ -94,7 +93,7 @@
             try {
                 await renameHub(hubName)
             } catch (e) {
-                tab = 'sync'
+                tab = 'sharing'
                 hubError = errorText(e)
                 return
             } finally {
@@ -106,51 +105,6 @@
     }
 
     let requestingNotifications = $state(false)
-
-    let token = $state('')
-    /** @type {{ repo: string, private: boolean, ready: boolean }[]} */
-    let choices = $state([])
-    let chosen = $state('')
-    let connecting = $state(false)
-    let connectNote = $state('')
-
-    /** @param {string} repo @param {string} accessToken */
-    function saveConnection(repo, accessToken) {
-        const patch = { syncRepo: repo, syncToken: accessToken, syncApi: '' }
-        updateSettings(patch)
-        saved = { ...saved, ...patch }
-        Object.assign(s, patch)
-    }
-
-    function setToken() {
-        choices = []
-        chosen = ''
-        connectNote = ''
-    }
-
-    async function connect() {
-        connecting = true
-        connectNote = ''
-        try {
-            const out = await connectSync(token.trim(), choices.length > 0 ? { repo: chosen } : {})
-            if ('reason' in out) {
-                connectNote = out.message
-                if (out.reason === 'choose') {
-                    choices = out.choices
-                    chosen = preferredRepo(out.choices)
-                }
-            } else {
-                saveConnection(out.repo, token.trim())
-                token = ''
-                choices = []
-                connectNote = out.private ? '' : `${out.repo} is public: anyone can read the sessions synced there.`
-            }
-        } catch (e) {
-            connectNote = errorText(e)
-        } finally {
-            connecting = false
-        }
-    }
 
     const modalId = $props.id()
 
@@ -166,10 +120,6 @@
     function appName(appKey) {
         const titles = [...new Set(sessionsOf(appKey, studio.sessions).map((x) => x.title || 'Untitled'))]
         return titles.length === 0 ? null : titles.join(', ')
-    }
-    function disconnect() {
-        saveConnection('', '')
-        connectNote = ''
     }
 </script>
 
@@ -280,48 +230,13 @@
                 {#if offline.note}<p class="hint under">{offline.note}</p>{/if}
                 {#if hubError}<p class="hint warn" role="alert">{hubError}</p>{/if}
             </section>
-            <section class="group">
-                <h3>GitHub sync</h3>
-                {#if s.syncRepo}
-                    <div class="action-row">
-                        <span class="connection"><code>{s.syncRepo}</code><span class="hint">Connected</span></span>
-                        <button class="btn secondary" onclick={disconnect}>Disconnect</button>
-                    </div>
-                    <p class="hint">Disconnecting removes the connection on this device. The repo keeps its sessions.</p>
-                {:else}
-                    <label class="row">
-                        <span>Sync token</span>
-                        <input class="input" type="password" bind:value={token} oninput={setToken} disabled={connecting} placeholder="github_pat_…" autocomplete="off" />
-                    </label>
-                    {#if choices.length > 0}
-                        <label class="row">
-                            <span>Repository</span>
-                            <select class="input" bind:value={chosen} disabled={connecting}>
-                                {#each choices as c (c.repo)}<option value={c.repo}>{c.repo}{c.private ? '' : ' (public)'}</option>{/each}
-                            </select>
-                        </label>
-                    {/if}
-                    <div class="actions-row">
-                        <button class="btn secondary" onclick={connect} disabled={connecting || token.trim() === ''}>{connecting ? 'Connecting…' : 'Connect GitHub'}</button>
-                        <span class="hint">Connects immediately.</span>
-                    </div>
-                    <details>
-                        <summary>Set up GitHub sync</summary>
-                        <ol class="hint disclosure">
-                            <li><a href={NEW_REPO_URL} target="_blank" rel="noreferrer">Create a private repository</a> with a README.</li>
-                            <li><a href={NEW_TOKEN_URL} target="_blank" rel="noreferrer">Create a fine-grained token</a> with Contents read and write access to that repository.</li>
-                        </ol>
-                    </details>
-                {/if}
-                {#if connectNote}<p class="hint warn" role="status">{connectNote}</p>{/if}
-            </section>
             <section class="group publishing">
                 <h3>Publishing</h3>
                 <label class="row">
                     <span>Publishing token</span>
                     <input class="input" type="password" bind:value={s.publishToken} placeholder="ghp_… or github_pat_…" autocomplete="off" />
                 </label>
-                <p class="hint under"><a href={GIST_TOKEN_URL} target="_blank" rel="noreferrer">Use a token with gist write access.</a>{s.syncRepo ? ' Leave blank to try the sync token.' : ''}</p>
+                <p class="hint under"><a href={GIST_TOKEN_URL} target="_blank" rel="noreferrer">Use a token with gist write access.</a></p>
             </section>
             <details>
                 <summary>Advanced</summary>
@@ -371,8 +286,7 @@
         gap: 0.5rem;
         align-items: stretch;
     }
-    .action-row,
-    .connection {
+    .action-row {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -442,12 +356,6 @@
         font-size: var(--size-sm);
         color: var(--text-muted);
         margin: 0;
-    }
-    ol.hint {
-        padding-left: 1.2rem;
-        display: flex;
-        flex-direction: column;
-        gap: 0.2rem;
     }
     a {
         color: var(--accent);

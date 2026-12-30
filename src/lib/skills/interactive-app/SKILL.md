@@ -131,8 +131,7 @@ you next change it.
 For data the app keeps (records, entries, scores, history: anything
 that grows, or that you'd filter and sort), use `agex.db`, the
 session's SQLite database, kept by the studio. `localStorage` is for
-small settings (5 MB in all). Both sync with the session when the
-person has sync on: what the app saves lands in their sync repo. So
+small settings (5 MB in all). Both are stored as plain data. So
 before an app keeps a secret in either (an API key, a token, a
 password), ask the person whether that's all right; `sessionStorage`
 holds one only while the page is open.
@@ -200,21 +199,21 @@ await agex.db.transaction([
   a whole table filtered in JS. A database can hold far more than a
   page should load. Add an index for a column you filter or sort a
   large table by.
-- **It syncs with the session:** with sync on, another device opening
-  the session gets the same data, and the app reloads when its data
-  changes underneath it (a sync, a restore), so read state from the
-  database when the page loads rather than keeping it only in memory.
+- **It can change underneath the app:** a session on a Hub has the same
+  data on each of the person's devices, and the app reloads when a sync
+  or a restore changes it, so read state from the database when the page
+  loads rather than keeping it only in memory.
   Long work the app shouldn't lose (an agent's turn) goes in
   `agex.busy(promise)`, which returns the promise: while any is in
   flight, a sync offers the person the reload instead.
-  When two devices changed the same rows, the person picks a side in
-  the session's dialog. They can also export it as a `.sqlite` file
-  there.
+  When two devices changed the same rows, the later device's changes are
+  refused, and it offers the person a copy of them. Off a Hub, they can
+  export the database as a `.sqlite` file in the session's dialog.
 - **A kvgit store in it:** `agex.kvStore(name?)` is a kvgit `KVStore`
   kept in this database (in its table `_agex_kv`: leave that table to
   it), for an agent the app runs on agex-ts:
   `await Store.open(agex.kvStore())` from `'@agex-ts/world'` gives the
-  agent a world that syncs, forks and restores with the app's data.
+  agent a world that forks and restores with the app's data.
 
 **What it suits, and what it doesn't.** Build to its strengths:
 
@@ -231,17 +230,14 @@ await agex.db.transaction([
   and over a second as a thousand.
 - **Poor fits:**
   - *Live sharing between devices* (chat, presence, cursors, a game
-    two people play at once): sync is periodic, about a minute at most
-    while an app keeps writing, and two devices changing the same rows
-    meet a conflict the person settles. It suits one person on several
-    devices, not several people at once.
+    two people play at once): two devices changing the same rows meet a
+    conflict, and one's changes are refused. It suits one person on
+    several devices, not several people at once.
   - *Media as blobs* (images, audio, video, big documents): every copy
     and every sync carries them. Store a URL, or a small thumbnail.
   - *Hundreds of MB, or a large database rewritten again and again:*
     when its changes reach about half its compressed size, the whole
-    database uploads again, and a new device downloads all of it; over
-    1 GB it stays on the device unless the person allows its sync.
-    Keep what the person made, and recompute or refetch what's derived
+    database is saved again, and a new device downloads all of it. Keep what the person made, and recompute or refetch what's derived
     (caches, imported reference data) rather than storing it.
   - *Logging without end* (a row every few ms, kept forever): prune old
     rows, or keep a summary.

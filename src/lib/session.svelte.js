@@ -42,7 +42,6 @@ import { unlessExpired } from "./artifacts.js";
 import { VARIABLES_KEY, applyVariables, namesTaken, putLiveVariables, variablesOf } from "./variables.js";
 import { importFiles } from "./ws-paths.js";
 import { sessionMedia } from "./image-compact.js";
-import { fullImages } from "./media-read.js";
 
 /** @typedef {import("agex-ts").Run} Run */
 /** @typedef {import("@agex-ts/world").TurnEvent} TurnEvent */
@@ -259,9 +258,6 @@ export class ChatSession {
     /** Bumped whenever the app under app/ may have changed (a tool call
      *  that wrote, an undo, a reload), so the preview looks again. */
     appStamp = $state(0);
-    /** Bumped when another device's app data was taken in here: the
-     *  preview offers to reload the app with it. */
-    appDataStamp = $state(0);
     /** Bumped whenever the record is read again (a turn's end, an
      *  undo), so the artifacts a reply shows are read again too. */
     filesStamp = $state(0);
@@ -867,8 +863,8 @@ export class ChatSession {
             // runs on in the background once the person speaks, and its
             // end, a note, wakes the session as a delegate's answer does
             toolOptions: { ...(helper ? interactiveOptions(this) : toolOptionsNow()), ...(this.inbox !== null && { detach: true, wakes: true }) },
-            // its tools' images by reference, once that's on, read from the sync repo when not here
-            ...sessionMedia({ store: fullImages }),
+            // its tools' images by reference, once that's on
+            ...sessionMedia(),
         });
     }
 
@@ -1306,10 +1302,10 @@ export class ChatSession {
     }
 
     /**
-     * Run `fn` (a sync of this session) with the session to itself: it
-     * waits for an edit, and nothing else starts until it ends. Refused
-     * (`SessionBusy`) while a turn or a fold has it, here or in another
-     * tab; their ends schedule the sync again.
+     * Run `fn` (a change to the session a Hub was asked for, say) with the
+     * session to itself: it waits for an edit, and nothing else starts
+     * until it ends. Refused (`SessionBusy`) while a turn or a fold has
+     * it, here or in another tab.
      *
      * @template T
      * @param {() => Promise<T>} fn
@@ -1345,17 +1341,6 @@ export class ChatSession {
         } finally {
             release();
         }
-    }
-
-    /** Take in commits a sync pulled onto the branch: what is pending
-     *  here commits onto them (merging), or the workspace reads them. */
-    async adoptPulled() {
-        const ws = this.ws;
-        if (ws === null) return;
-        if (ws.uncommitted) await ws.commit({ tool: "studio.sync" });
-        else await ws.refresh();
-        this.redoHead = null;
-        await this.reload();
     }
 
     /** Stop call `id`, running on in the background: the agent hears in
@@ -1673,7 +1658,7 @@ export class ChatSession {
         this.variables = next;
         putLiveVariables(this.name, next);
         await ws.autoCommit({ tool: "studio.variables" });
-        // the studio hears of it, and sync with it
+        // the studio hears of it
         this.onMeta();
         return [];
     }

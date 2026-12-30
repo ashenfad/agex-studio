@@ -1,6 +1,6 @@
 # Privacy
 
-*Last updated: 2026-11-28.*
+*Last updated: 2026-12-29.*
 
 ## What agex.studio is
 
@@ -75,10 +75,6 @@ agex.studio connects out only when you choose to:
   own picker UI. API calls go directly from your browser to
   Google. The studio does not relay, store, or retain your Drive
   data; selected files become uploads to your local workspace.
-- **GitHub sync.** If you turn on sync, your sessions and their
-  apps' saved data are written to a GitHub repository you choose,
-  using a token you've supplied. The repository is governed by
-  GitHub's terms.
 - **GitHub gists.** When you publish a session, the bundle is
   written to a secret gist on github.com under your account,
   using a GitHub token you've supplied, or your Hub's. The gist is governed by
@@ -126,8 +122,6 @@ for, is sent only to Google's APIs, and is not stored.
   revokes it at OpenAI and deletes it from the helper; or disconnect
   agex studio in ChatGPT's settings. Deleting
   `~/.config/agex-studio/` removes everything the helper keeps.
-- **Synced sessions**: delete them everywhere from the session
-  list and empty the trash, or delete the repository on GitHub.
 - **Google access**: visit your
   [Google account permissions](https://myaccount.google.com/permissions).
 - **Published gists**: must be deleted on github.com directly

@@ -64,31 +64,6 @@ it keeps can't be undone.
   model chosen, the person didn't allow it, the visit's calls are used
   up (the preview offers "Allow 20 more"), or the task failed.
 
-## Sync
-
-Each session's sync state shows as a glyph in the session list (↑
-queued, ↻ syncing, ⚠ needs the person), with a ⚠ in the header while
-any needs attention:
-
-- **`diverged`**, changed on two devices: **Use the synced version**
-  (this device's kept as its own session) or **Keep this device's**
-  (written on top of the synced one). See
-  [sessions-and-storage.md](sessions-and-storage.md).
-- **`remote-gone`**, removed from the repo elsewhere while it (or its
-  app data) changed here: **Sync it again** (pushed as new, app data
-  with it) or **Delete here too**.
-- **`error`**: the message (`describe`: a refused token, a missing
-  permission, rate limiting and the wait GitHub named, a push too slow
-  to arrive on this connection, no network), with **Retry**. During a
-  rate limit's wait, Retry says how long is left rather than asking
-  GitHub (see "When" in [sessions-and-storage.md](sessions-and-storage.md)).
-
-A failure reaching the repo at all (`sync.problem`) shows above the
-cloud sessions. A failed download leaves the session among the cloud
-sessions to retry. "Delete everywhere" archives the app data first and
-the session second, and undoes the first if the second fails, so a
-failure leaves nothing half-deleted.
-
 ## Delegation
 
 - **A delegate's turn** that doesn't complete answers `failed`, saying

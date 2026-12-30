@@ -98,17 +98,16 @@ device; and **Notify me when a turn ends while I'm away**, a desktop notificatio
 session, tab or app. Turning it on asks your browser's
 permission. See [Sessions](#sessions).
 
-**Sync & sharing**: **Sync** keeps your sessions in a GitHub repo of
-your own, to use them on another device (see [Sessions](#sessions));
-**Publishing** shares a session as a link (see [Sharing](#sharing)).
+**Sharing**: **Publishing** shares a session as a link (see
+[Sharing](#sharing)).
 
 **Calls** holds the keys voice calls need. See [Voice calls](#calls).
 
 **Browser** shows whether the [extension](#browser) is connected and
 which sites and tabs your agents may use.
 
-Use **Save changes** to apply preferences. Access changes,
-helper pairing, and GitHub sync connections apply immediately.
+Use **Save changes** to apply preferences. Access changes
+and helper pairing apply immediately.
 
 > [!NOTE]
 > Another browser or device means entering your key again: there's no
@@ -125,8 +124,7 @@ In your browser, for this site:
   history.
 
 Clearing the site's data in your browser wipes it all. Other copies
-exist only where you put them: a GitHub repo you sync to, a gist you
-publish, a bundle you export.
+exist only where you put them: a gist you publish, a bundle you export.
 
 ---
 

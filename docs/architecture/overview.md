@@ -5,8 +5,8 @@ the browser. A person chats with an agent in a session; the agent works in
 the session's own workspace (files, a shell, TypeScript it runs) and
 can build an app that renders in a sandboxed preview beside the chat.
 That needs no backend: models are called from the page with the
-person's key, and storage is the browser's IndexedDB, with GitHub (a
-repo for sync, gists for publishing) as the only shared place.
+person's key, and storage is the browser's IndexedDB, with GitHub
+gists, for publishing, as the only shared place.
 
 A person can also run a **Hub**, a Node process on a computer of theirs
 that holds sessions and runs their turns. The page, switched to the Hub
@@ -33,8 +33,8 @@ agex.studio (static SPA)                         apps.agex.studio
 │        ▼                                 │    (OpenRouter, Anthropic-
 │ @agex-ts/world: Store, Workspace,        │     or OpenAI-shaped)
 │  the tools, the kernel's worker          │
-│        │ @agex-ts/kvgit                  │──► GitHub: sync repo
-│        ▼                                 │    (PackRemote), gists
+│        │ @agex-ts/kvgit                  │──► GitHub: gists
+│        ▼                                 │
 │ IndexedDB ("agex-studio")  localStorage  │
 └──────────────────────────────────────────┘
 ```
@@ -44,8 +44,8 @@ agex.studio (static SPA)                         apps.agex.studio
 The studio is built on four agex-ts packages:
 
 - **`@agex-ts/kvgit`**: a versioned key-value store (branches,
-  commits, merges) over a KV backend (IndexedDB here), and its GitHub
-  transport, `PackRemote`.
+  commits, merges) over a KV backend (IndexedDB here), and the pack
+  format bundles use.
 - **`@agex-ts/termish`**: the shell the agent's `terminal` tool runs.
 - **`@agex-ts/world`**: sessions and workspaces on kvgit (a `Store`
   of sessions, each a branch), the agent's tools with their names and
@@ -76,8 +76,8 @@ call commits; the history is the session's branch.
 
 What the studio keeps of its own (a title, undo points, where an
 import came from) is on the session's `studio` plane
-(`ws.plane("studio")`), so it rewinds with a checkout, comes along on
-a fork, and syncs with the session. See
+(`ws.plane("studio")`), so it rewinds with a checkout and comes along
+on a fork. See
 [sessions-and-storage.md](sessions-and-storage.md).
 
 ## The app preview
@@ -98,10 +98,10 @@ studio's. See [app-preview.md](app-preview.md).
 - **SessionList**: the sessions, newest first; a double-click renames
   one, and its hover tray forks it (⑂) or opens its **SessionDialog**
   (⋯: name, fork full / files only / as it is now, export, publish,
-  delete); import a bundle; with sync on, each session's sync state, the
-  repo's other sessions, and its trash. A Hub's
-  `HubSessionList` and `HubSessionDialog` are built from the same rows,
-  dialog frame (`SessionSheet`) and `TrashSection`. A dot before a title is the
+  delete); import a bundle. A Hub's
+  `HubSessionList` and `HubSessionDialog` are built from the same rows
+  and dialog frame (`SessionSheet`), and list its other sessions and its
+  trash. A dot before a title is the
   session's status (`status.js`): the accent, pulsing, while a turn or
   a fold runs; amber when a turn ended failed or interrupted while the
   person wasn't looking; green when one finished then. The tab's icon
@@ -177,8 +177,8 @@ studio's. See [app-preview.md](app-preview.md).
   one), the fold budget (presets), and an endpoint's optional
   OpenRouter key for web search and media. The scripted model has no
   control here: the dev driver sets it. **General**: the theme and
-  turn notifications. **Sync & sharing**: a repo and a token (Connect acts
-  at once), and a token for publishing. **Calls**: the keys voice calls
+  turn notifications. **Sharing**: this browser's name, a token for
+  publishing, and how long images and idle delegates are kept. **Calls**: the keys voice calls
   need. **Browser**: the extension, and the sites and tabs agents may
   use. Settings live in `localStorage` (`settings.js`), never in a
   session.
@@ -219,5 +219,5 @@ open; without it, the browser tools aren't offered. See
 
 `dev-hook.js` installs `window.__studio` in dev builds: the calls
 `scripts/drive.mjs` uses to run the studio headless (sessions, `say`,
-the record, files, sync, publishing, the live preview), and a scripted
+the record, files, publishing, the live preview), and a scripted
 model (`accessMode: "scripted"`) so a check needs no model call.

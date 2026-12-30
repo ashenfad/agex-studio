@@ -22,8 +22,6 @@
  * @property {string} [frame]            the path at the apps origin its page loads
  * @property {() => boolean} watch       reads what a change to the app's files changes. True while a page already shown is to stay
  * @property {() => Promise<{ app: import("./app-files.js").AppFiles, variables: Record<string, string> } | null>} read
- * @property {number} dataStamp          past it, another device's saved data came
- * @property {(bag: Record<string, string>) => void} saved   its storage was written
  * @property {{ count: number, id: string | null, cause: import("./db-restore.svelte.js").DbChange }} changes  to app databases
  * @property {() => Promise<string | null>} databaseId
  * @property {(data: Record<string, any>) => Promise<Record<string, unknown> & { value: unknown, error: unknown }>} db

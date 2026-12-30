@@ -1,7 +1,6 @@
 <script>
     /**
-     * Sessions kept elsewhere and not on this device yet, folded away: in
-     * the GitHub repo this device syncs with, or on a Hub. A click
+     * A Hub's sessions not on this device yet, folded away. A click
      * downloads one and opens it.
      */
     import SessionRow from './SessionRow.svelte'

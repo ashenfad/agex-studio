@@ -10,15 +10,12 @@ done.
 - [hub.md](hub.md): what a Hub doesn't do yet: installed apps, moving a
   Studio to one or sessions between two, backup, a desktop app, networks
   with no direct route, and the gaps beside local Studio.
-- [remove-github-sync.md](remove-github-sync.md): taking out local
-  Studio's sync through a GitHub repo, now that a Hub does that job: what
-  goes, what stays, and the order.
 - [rebuild.md](rebuild.md): the studio rebuilt on the new agex-ts (one
   TypeScript kernel, the world's sessions and tools): what goes, what
   stays, and the steps.
 - [app-db.md](app-db.md): `agex.db`, a SQLite database for apps, kept
   in an OPFS file with a changeset log in kvgit for checkpoints and
-  sync between devices.
+  sync with a Hub.
 - [app-agents.md](app-agents.md): agents in apps (agex-ts in the
   page, on the viewer's model through `agex.model`), then an app's
   needs and secrets, the agent's secrets and variables (the rebuild's

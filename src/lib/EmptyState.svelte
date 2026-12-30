@@ -34,7 +34,7 @@
         <p class="lead">An AI agent in your browser tab. Ask it for an app, a chart, a report, and it builds it here, in a workspace of its own you can see, undo and share.</p>
         <ul>
             <li><b>Your model, your key.</b> It talks to the model you choose, paid with your own key: no account here, no server of ours in between.</li>
-            <li><b>Your work stays here.</b> Sessions live in this browser, and sync to a GitHub repo of yours only if you ask.</li>
+            <li><b>Your work stays here.</b> Sessions live in this browser.</li>
             <li><b>Apps you can share.</b> What it builds runs beside the chat, and publishes as a link.</li>
         </ul>
         <div class="start">

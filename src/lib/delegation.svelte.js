@@ -8,7 +8,6 @@ import { dbHost } from "./agent-db.js";
 import { dbRestores } from "./db-restore.svelte.js";
 import { DelegateRunner, doingOf, keepEvent } from "./delegates.js";
 import { sessionMedia } from "./image-compact.js";
-import { fullImages } from "./media-read.js";
 
 /** What a running delegate is doing now, by session name, for the strip.
  *  @type {Record<string, string>} */
@@ -49,7 +48,7 @@ export class StudioRunner extends DelegateRunner {
             allowance: host.allowance,
             follow: (session) => follow(session, host),
             // its tools' images by reference, as its parent's are
-            media: () => sessionMedia({ store: fullImages }),
+            media: () => sessionMedia(),
             scheduledDb: () => dbHost({ allowRestore: false }),
         }, schedule);
     }

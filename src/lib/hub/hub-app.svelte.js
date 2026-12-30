@@ -27,7 +27,6 @@ export const appStorageName = (hubId, session) => `@hub:${hubId}:${session}`;
  * @implements {AppHost}
  */
 export class HubApp {
-    dataStamp = 0;
     changes = $state.raw({ count: 0, id: /** @type {string | null} */ (null), cause: /** @type {const} */ ("sync") });
     /** The revision shown. It waits for a turn to end. */
     #head = $state("");
@@ -125,7 +124,6 @@ export class HubApp {
         }
     }
 
-    saved() {}
     async databaseId() { return null; }
 
     get #old() {
