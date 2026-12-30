@@ -4,13 +4,14 @@
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { z } from "zod";
+import { BrowserPool } from "../browser-pool.mjs";
 import { bundle } from "./esbuild.js";
 import { compactForRecord, fitForModel, shrinking } from "./images.js";
 import { speechToOpus } from "./opus.js";
 import { ESM, createPackages } from "./packages.js";
 import { openPdf } from "./pdf.js";
 
-/** @typedef {import("playwright").Browser} Browser */
+/** @typedef {import("../browser-pool.mjs").Contexts} Contexts */
 /** @typedef {import("./packages.js").Packages} Packages */
 /** @typedef {import("@agex-ts/world").Host2Worker} Host2Worker */
 /** @typedef {import("@agex-ts/world").Worker2Host} Worker2Host */
@@ -95,7 +96,7 @@ function boot(run) {
     };
 }
 
-/** @param {Browser} browser @param {Packages} packages @returns {import("@agex-ts/world").WorkerHandle} */
+/** @param {Contexts} browser @param {Packages} packages @returns {import("@agex-ts/world").WorkerHandle} */
 function handle(browser, packages) {
     /** @type {Set<(message: Worker2Host) => void>} */
     const messages = new Set();
@@ -194,24 +195,17 @@ function handle(browser, packages) {
     };
 }
 
-/** `packages` is for tests. @param {{ executablePath?: string, packages?: Packages }} [options] */
-export function createChromiumRunner({ executablePath, packages = createPackages() } = {}) {
-    /** @type {Promise<Browser> | undefined} */
-    let opening;
+/** `packages` is for tests. @param {{ executablePath?: string, packages?: Packages, log?: Pick<import("../memory.mjs").MemoryLog, "write"> }} [options] */
+export function createChromiumRunner({ executablePath, packages = createPackages(), log } = {}) {
+    const pool = new BrowserPool("code", () => chromium.launch({ executablePath, chromiumSandbox: true, headless: true, env: {} }), { log });
     let closed = false;
 
+    /** Where a job's page opens, once it's known to start. @returns {Promise<Contexts>} */
     async function launched() {
         if (closed) throw new Error("Chromium runner closed");
-        opening ??= chromium.launch({ executablePath, chromiumSandbox: true, headless: true, env: {} }).then((browser) => {
-            browser.once("disconnected", () => { opening = undefined; });
-            return browser;
-        }, (error) => {
-            opening = undefined;
-            throw error;
-        });
-        const browser = await opening;
+        await pool.ready();
         if (closed) throw new Error("Chromium runner closed");
-        return browser;
+        return pool;
     }
 
     /** @type {import("@agex-ts/world").WorkerHandleFactory} */
@@ -234,10 +228,11 @@ export function createChromiumRunner({ executablePath, packages = createPackages
         shrinking: (run) => shrinking(launched, run),
         /** For `esbuildCommand`. @type {typeof import("../../src/lib/esbuild-bridge.js").runEsbuild} */
         bundle: async (args) => bundle(await launched(), packages, args),
+        /** Its browsers, by pid. */
+        pids: pool.pids,
         async close() {
             closed = true;
-            const browser = await opening;
-            await browser?.close();
+            await pool.close();
         },
     };
 }

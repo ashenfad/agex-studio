@@ -17,7 +17,7 @@ See [CLI.md](../../headless/CLI.md) to run one,
 | Models | calls, keys, the choice per session | the picker |
 | The agent's code | a sandboxed Chromium | |
 | The agent's browser | a Chromium with a window and a lasting profile | questions about sites and steps |
-| `test_app` | another Chromium, which keeps nothing | |
+| `test_app` | another Chromium, which keeps nothing and closes when unused | |
 | Sessions | the only writable copy | a read-only copy of those downloaded |
 | Apps | database, model calls, tasks | the preview, a replica of the database |
 | Calls | starts them, keeps their record | microphone, playback, the voice's connection |
@@ -404,10 +404,19 @@ and be closed to others (0700).
 | `pairing.sqlite` | the Hub's signing key, approved and revoked devices |
 | `chatgpt.json` | the ChatGPT plan's sign-in |
 | `browser/` | the Hub's own browser: its profile, with any sign-ins made there, and what it blocks |
+| `memory.jsonl` | what the Hub and its browsers held, and each app test's size and session, for `cli.mjs memory`; the one before is `memory.old.jsonl` |
 | `owner.sqlite` | the lock that keeps it to one process, freed even by a crash |
 
 `serve` refuses a folder without a store, so a typo or a missing disk
 can't start an empty Hub.
+
+**Browsers are let go of** (`headless/browser-pool.mjs`). Chromium's
+graphics process can keep gigabytes after the pages that used them have
+closed. So the ones for `test_app` and for code close after five minutes
+without a page, and are replaced when they hold over 1 GB with none open,
+or 3 GB with some: new pages go to another browser, and the old one ends
+with its last. `headless/memory.mjs` logs all of it. On a Mac it reads
+`footprint`, since `ps` leaves out graphics memory.
 
 ## Security boundaries
 

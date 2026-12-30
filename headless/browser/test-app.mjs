@@ -82,13 +82,19 @@ async function serve(context) {
     });
 }
 
-/** In the app's frame: tell the Hub what draws its WebGL, once. */
+/** In the app's frame: tell the Hub what draws its WebGL, once, and of
+ *  each canvas drawn on in 3D. */
 function watchWebGL() {
     let told = false;
+    const seen = new WeakSet();
     for (const { prototype } of [HTMLCanvasElement, OffscreenCanvas]) {
         const { getContext } = /** @type {any} */ (prototype);
         /** @type {any} */ (prototype).getContext = function (/** @type {unknown[]} */ ...args) {
             const made = getContext.apply(this, args);
+            if (made && /webgl|webgpu/.test(String(args[0])) && !seen.has(made)) {
+                seen.add(made);
+                void /** @type {any} */ (window).hubCall?.({ kind: "canvas", args: [this.width, this.height] });
+            }
             if (made && !told && String(args[0]).includes("webgl")) {
                 told = true;
                 const info = made.getExtension("WEBGL_debug_renderer_info");
@@ -123,13 +129,17 @@ const PAUSE_MS = 2000;
 /** @returns {import("@agex-ts/world").ToolOutput} */
 const failed = (/** @type {string} */ text) => ({ text, images: [], isError: true });
 
+/** What the memory log says of a test (`../memory.mjs`).
+ * @typedef {{ ahead: boolean, used: boolean, session?: string, canvases: number, largest: string }} About */
+/** @typedef {(about: About) => Promise<BrowserContext>} NewContext */
+
 /**
  * One test on a page of its own: it loads the app, runs the setup, and waits
  * there for the call's actions. One started `ahead` is paused meanwhile, and
  * ends rather than do more than read before a call has it.
  *
  * @typedef {ReturnType<typeof startTest>} Test
- * @param {{ newContext: () => Promise<BrowserContext>, serveApps?: (context: BrowserContext) => Promise<void>, ws: Workspace, reach: Partial<Reach>, ahead?: boolean }} host
+ * @param {{ newContext: NewContext, serveApps?: (context: BrowserContext) => Promise<void>, ws: Workspace, reach: Partial<Reach>, ahead?: boolean }} host
  * @param {Record<string, unknown>} args the call's, but for its actions
  * @param {import("./ahead.mjs").Given} given
  */
@@ -149,6 +159,9 @@ function startTest({ newContext, serveApps, ws, reach, ahead = false }, args, { 
     /** What lets it go on. @type {Promise<(() => Promise<void>) | undefined> | undefined} */
     let paused;
     let renderer = "";
+    /** @type {About} */
+    const about = { ahead, used: false, canvases: 0, largest: "" };
+    let area = 0;
     const test = {
         settled: settled.promise,
         /** How long the page took to be set up. @type {number | null} */
@@ -203,7 +216,7 @@ function startTest({ newContext, serveApps, ws, reach, ahead = false }, args, { 
 
     /** Its page, with nothing in it yet. */
     async function make() {
-        context = newContext();
+        context = newContext(about);
         const its = await context;
         ended.signal.throwIfAborted();
         await serve(its);
@@ -222,6 +235,12 @@ function startTest({ newContext, serveApps, ws, reach, ahead = false }, args, { 
         await page.exposeBinding("hubCall", async ({ frame }, /** @type {any} */ { id, kind, args: given } = {}) => {
             // The app's own frame says this. It's only for the agent to read.
             if (kind === "webgl") return void (renderer = String(given).slice(0, 200));
+            if (kind === "canvas") {
+                about.canvases++;
+                const [width, height] = [given?.[0], given?.[1]].map(Number);
+                if (width * height > area) [area, about.largest] = [width * height, `${width}×${height}`];
+                return;
+            }
             // What it does can't be seen.
             if (kind === "shared") return void refused("starts a shared worker");
             if (frame !== page.mainFrame() || frame.url() !== PAGE) return { error: { name: "Error", message: "Refused" } };
@@ -265,6 +284,7 @@ function startTest({ newContext, serveApps, ws, reach, ahead = false }, args, { 
     async function run(steps, signal) {
         const asked = performance.now();
         ahead = false;
+        about.used = true;
         const timeout = AbortSignal.timeout(CALL_MS);
         const stop = AbortSignal.any([timeout, ...(signal ? [signal] : [])]);
         const halt = () => void close();
@@ -317,7 +337,7 @@ function startTest({ newContext, serveApps, ws, reach, ahead = false }, args, { 
 const seconds = (/** @type {number} */ ms) => `${(ms / 1000).toFixed(1)}s`;
 
 /**
- * @param {{ newContext: () => Promise<BrowserContext>, ws: Workspace, reach?: Partial<Reach>, serveApps?: (context: BrowserContext) => Promise<void>, pages?: Pages, lookMs?: number }} options
+ * @param {{ newContext: NewContext, ws: Workspace, reach?: Partial<Reach>, serveApps?: (context: BrowserContext) => Promise<void>, pages?: Pages, lookMs?: number }} options
  * @returns {import("@agex-ts/world").Tool}
  */
 export function testAppTool({ newContext, ws, reach = {}, serveApps, pages = new Pages(), lookMs }) {

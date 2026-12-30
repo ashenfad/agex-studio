@@ -6,7 +6,7 @@ const POLICY = "default-src 'none'; script-src 'self'";
 
 /** 16-bit PCM as an Ogg Opus file. Null, for a WAV instead, if it can't
  *  be made: the speech is already paid for.
- *  @param {import("playwright").Browser} browser @param {Uint8Array} pcm @param {number} rate @param {number} channels */
+ *  @param {import("../browser-pool.mjs").Contexts} browser @param {Uint8Array} pcm @param {number} rate @param {number} channels */
 export async function speechToOpus(browser, pcm, rate, channels) {
     /** @type {Awaited<ReturnType<typeof openPage>> | undefined} */
     let page;

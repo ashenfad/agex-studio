@@ -116,6 +116,21 @@ describe.runIf(process.env.CHROME)("test_app", () => {
         expect((await run({ "index.html": "<canvas></canvas>" }, { actions: [] })).text).not.toMatch(/WebGL/);
     }, 40000);
 
+    it("logs what a test's 3D canvases were and what the browser held after", async () => {
+        const lines = [];
+        const mine = createManagedBrowser({ executablePath: process.env.CHROME, serveApps, log: { write: (kind, entry) => lines.push({ kind, ...entry }) } });
+        try {
+            const [test] = mine.tools({ ws: Object.assign(appOf({ "index.html": `<canvas id="a" width="640" height="480"></canvas><canvas id="b"></canvas><script>
+                for (const canvas of [a, b]) for (let i = 0; i < 2; i++) canvas.getContext("webgl").clear(16384);</script>` }), { session: "drawing" }), reach });
+            expect((await test.call({ actions: [{ wait: 100 }] })).isError).toBe(false);
+            await vi.waitFor(() => expect(lines).toHaveLength(1), 10_000);
+            expect(lines[0]).toMatchObject({ kind: "test", session: "drawing", canvases: 2, largest: "640×480", open: 0 });
+            expect(lines[0].after).toBeGreaterThan(1e6);
+            expect([...mine.pids.values()]).toEqual(["tests"]);
+        } finally { await mine.close(); }
+        expect(lines.at(-1)).toMatchObject({ kind: "closed", why: "stopping", pages: 1 });
+    }, 60_000);
+
     it("has no key for a request that needs one", async () => {
         const app = {
             "index.html": "<p>App</p>",
