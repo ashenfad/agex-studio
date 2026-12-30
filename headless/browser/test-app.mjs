@@ -4,9 +4,9 @@
 // Studio (its database, the cache, an agent) comes here, and is answered
 // only for the page itself: the app's frame can call `hubCall` too.
 import { NO_HUB_KEYS } from "../../src/lib/app-fetch.js";
-import { build } from "vite";
+import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { dataModule, ecosystemPackages } from "../../scripts/ecosystem.mjs";
+import { promisify } from "node:util";
 import { hasApp, readApp } from "../../src/lib/app-files.js";
 import { listOf, notLive, testAppSpec } from "../../src/lib/test-app-spec.js";
 import { Ahead, Pages } from "./ahead.mjs";
@@ -17,6 +17,7 @@ import { heldClock, pausePage } from "./pause.mjs";
 const STUDIO = "https://agex.studio";
 const PAGE = STUDIO + "/hub-test/";
 const CALL_MS = 5 * 60_000;
+const BUILD_MS = 2 * 60_000;
 const ACTIONS_MAX = 200;
 
 /** @typedef {import("playwright").BrowserContext} BrowserContext */
@@ -51,27 +52,15 @@ function pageScript() {
 }
 
 async function buildPage() {
-    // Vite sets this for its whole process, which here is the Hub's.
-    const { NODE_ENV } = process.env;
-    const built = build({
-        configFile: false, envDir: false, logLevel: "error",
-        root: fileURLToPath(new URL("../..", import.meta.url)),
-        plugins: [dataModule("virtual:ecosystem-packages", ecosystemPackages)],
-        build: {
-            write: false, target: "esnext", modulePreload: false,
-            rollupOptions: {
-                input: fileURLToPath(new URL("../../src/lib/hub/test-page.js", import.meta.url)),
-                output: { format: "es", entryFileNames: "page.js", inlineDynamicImports: true },
-            },
-        },
-    });
+    const run = promisify(execFile);
     try {
-        // One output, which isn't watched.
-        const { output } = /** @type {import("vite").Rollup.RollupOutput} */ (await built);
-        return /** @type {import("vite").Rollup.OutputChunk} */ (output.find(({ fileName }) => fileName === "page.js")).code;
-    } finally {
-        if (NODE_ENV === undefined) delete process.env.NODE_ENV;
-        else process.env.NODE_ENV = NODE_ENV;
+        const { stdout } = await run(process.execPath, [fileURLToPath(new URL("page-build.mjs", import.meta.url))], {
+            env: { PATH: process.env.PATH, HOME: process.env.HOME }, maxBuffer: 100_000_000, timeout: BUILD_MS,
+        });
+        return stdout;
+    } catch (error) {
+        console.warn("Hub: test_app's page wasn't built:", error.message);
+        throw new Error("the Hub couldn't build the page tests run on: try again");
     }
 }
 
