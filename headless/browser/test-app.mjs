@@ -53,9 +53,11 @@ function pageScript() {
 
 async function buildPage() {
     const run = promisify(execFile);
+    // The page's own settings, which say where apps run (`apps-origin.js`).
+    const { PATH, HOME, VITE_APPS_ORIGIN, VITE_TEST_APPS_ORIGIN } = process.env;
     try {
         const { stdout } = await run(process.execPath, [fileURLToPath(new URL("page-build.mjs", import.meta.url))], {
-            env: { PATH: process.env.PATH, HOME: process.env.HOME }, maxBuffer: 100_000_000, timeout: BUILD_MS,
+            env: { PATH, HOME, VITE_APPS_ORIGIN, VITE_TEST_APPS_ORIGIN }, maxBuffer: 100_000_000, timeout: BUILD_MS,
         });
         return stdout;
     } catch (error) {
