@@ -35,8 +35,8 @@ monthly.to_json("app/data/monthly.json", orient="records")
 
 - Look at the data before you trust it: its size, types, gaps and
   duplicates. Tell the person what you dropped or filled in.
-- `print` what you need to see. A last line that is only an expression
-  shows nothing.
+- `print` what you need to see. This runs as a script, not a notebook, so a
+  last line that is only an expression shows nothing.
 - Relative paths start in the folder you run it from, usually
   `/workspace`. Make a folder before saving into it.
 - It works in a pipe, reading `sys.stdin`: `run-ts get.ts | python clean.py`.
