@@ -80,7 +80,7 @@ export function hubProfile({ worker, db, agex, hold, network, openPdf, opus, bun
             web: webHost(router.options), media: mediaHost({ ...router.options, opus }), pdf: pdfHost(openPdf), http: httpHost({ fetch: network }),
             ...(db && { db }), ...(browser && { browser: browserHost(browser) }), ...(agex && { agex }),
         },
-        skills: skills ??= readSkills(),
+        skills: (skills ??= readSkills()).filter(({ name }) => python || name !== "python-data"),
     };
 }
 
@@ -94,7 +94,8 @@ export function hubProfile({ worker, db, agex, hold, network, openPdf, opus, bun
 export function hubPrimer(profile, tools, { delegate = false, router = false, heard = false, voice = null } = {}) {
     return primerFor({
         hub: true, router, browser: true, hosts: Object.keys(profile.hostObjects), tools: tools.map(({ name }) => name),
-        delegates: true, peers: !delegate, schedules: !delegate && Object.hasOwn(profile.commands, "ws-cron"), heard, voice,
+        delegates: true, peers: !delegate, schedules: !delegate && Object.hasOwn(profile.commands, "ws-cron"),
+        python: Object.hasOwn(profile.commands, "python"), heard, voice,
     });
 }
 

@@ -39,6 +39,7 @@ export const HUB_LACKS = [];
 export const HUB_ONLY = [
     { kind: "skills", name: "app-services" },
     // Where the owner installed it.
+    { kind: "skills", name: "python-data" },
     { kind: "commands", name: "python" },
     { kind: "commands", name: "python3" },
 ];

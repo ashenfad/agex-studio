@@ -359,6 +359,9 @@ session's files, has the app's `db`, and shows charts with
   operating system doesn't limit it. The program gets none of the Hub's
   environment, so no keys.
 
+Its agents are told of it, and have the `python-data` skill, only where it's
+installed. The check runs that skill's examples as they're written.
+
 The libraries are an exact list, `requirements.lock`. To change it, edit
 `requirements.in`, which says how to make the list again. A Hub with an older
 list has no `python` until its owner runs the install again.

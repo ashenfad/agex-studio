@@ -122,6 +122,17 @@ plt.plot([1, 2]); plt.savefig("a.png")' && ls -l a.csv && head -c 4 a.png | tail
     assert.equal((await db.query("SELECT count(*) AS n FROM sales")).rows[0].n, 2);
 });
 
+test("the skill's examples run as written", { skip, timeout: 120_000 }, async () => {
+    await using resources = new AsyncDisposableStack();
+    const { run, db } = await openHub(resources, { files: { "uploads/sales.csv": "day,amount\n2026-01-05,10\n2026-01-20,2.5\n2026-02-03,7\n" } });
+    const [first, second, ...more] = (await run("cat skills/python-data/SKILL.md")).split("```python\n").slice(1).map((part) => part.split("```")[0]);
+    assert.deepEqual(more, []);
+    assert.match(await run(`python - <<'END'\n${first}END`), /^\(3, 2\)$[^]*ui artifacts: monthly -> \/workspace\/ui\/monthly\.plotly\.json\]/m);
+    assert.equal(await run("cat app/data/monthly.json"), '[{"month":"2026-01","amount":12.5},{"month":"2026-02","amount":7.0}]');
+    assert.match(await run(`python - <<'END'\n${second}END`), /2026-01 +12\.5\n1 +2026-02 +7/);
+    assert.equal((await db.query("SELECT count(*) AS n FROM totals")).rows[0].n, 2);
+});
+
 test("a script that fails says where, and keeps what it wrote", { skip, timeout: 120_000 }, async () => {
     await using resources = new AsyncDisposableStack();
     const { run } = await openHub(resources, { limits: { timeout: 3, memory: 1024 ** 3 }, files: { "bad.py": "open('kept.txt', 'w').write('kept')\n\n1 / 0\n" } });
