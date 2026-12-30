@@ -49,6 +49,7 @@
     const delegate = $derived(session?.delegate ?? null)
     $effect(() => (shown ? session?.follow() : undefined))
     hub.followEndings()
+    hub.followBusy()
     const browser = new BrowserView(hub)
     // It comes forward beside the chat, or in its place on a phone.
     let asked = 0

@@ -163,6 +163,29 @@ export class HubSessions {
         });
     }
 
+    /** Watch the turn of every downloaded session at work, so its chat has
+     *  all of it whenever it's shown. Call from an effect. */
+    followBusy() {
+        /** @type {Map<string, () => void>} */
+        const held = new Map();
+        $effect(() => {
+            const { running, copies } = this.sync;
+            const busy = new Set(copies.map((copy) => copy.name).filter((name) => running.has(name)));
+            untrack(() => {
+                for (const [name, release] of held) {
+                    if (busy.has(name)) continue;
+                    held.delete(name);
+                    release();
+                }
+                for (const name of busy) if (!held.has(name)) held.set(name, this.#session(name).attend());
+            });
+        });
+        $effect(() => () => {
+            held.clear();
+            for (const session of this.#open.values()) session.unattend();
+        });
+    }
+
     /** @param {NonNullable<ReplicaSync["library"]>} library @param {string} name @param {boolean} first */
     async #lookOver(library, name, first) {
         // One still running reads as interrupted. An undo brings back one that ended before.
@@ -201,12 +224,13 @@ export class HubSessions {
     /** @param {string} name */
     #stateOf(name) {
         const wrong = this.#unseen.get(name);
-        // Only the session on screen is followed. The Hub says for the rest.
+        // One that's watched here is known sooner. The Hub says for the rest.
         return { working: this.#open.get(name)?.working ?? this.sync.running.has(name), attention: wrong === true, unseen: wrong !== undefined };
     }
 
     /** @param {string} name */
     #leave(name) {
+        this.#open.get(name)?.unattend();
         this.#open.delete(name);
         this.#looked.delete(name);
         this.#unseen.delete(name);
