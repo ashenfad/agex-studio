@@ -23,6 +23,15 @@ async function remember(previous, next) {
     });
 }
 
+/** Times to ask for a session that moves on as it's fetched. A busy one
+ *  saves with every step. */
+const TRIES = 3;
+/** @param {unknown} error */
+const movedOn = error => /Session changed/.test(errorText(error));
+/** Whether another tab, or its removal here, got ahead of a scan.
+ *  @param {unknown} error */
+const overtaken = error => /Download (changed|removed)/.test(errorText(error));
+
 /** Downloads share one connection. More at once only delays them all. */
 const AT_ONCE = 3;
 
@@ -159,7 +168,7 @@ export class ReplicaSync {
                 }
                 if (remote !== this.#connection) return;
                 this.remote = remote;
-                await this.#update(library, remote, roster);
+                if (await this.#update(library, remote, roster)) void this.refresh();
             } catch (error) {
                 if (remote === this.#connection) this.disconnect();
                 throw error;
@@ -189,25 +198,32 @@ export class ReplicaSync {
             const library = this.library;
             if (!library) return;
             try {
-                const roster = await this.#ask(remote);
-                if (remote !== this.#connection) return;
-                if (roster.id !== this.roster?.id || roster.id !== rememberedHub()) {
-                    this.disconnect();
-                    this.problem = "Hub changed. Reload Studio.";
-                    return;
-                }
-                // Another tab may have written an older roster while
-                // this page was hidden. Reconcile the shared record too.
-                const next = JSON.stringify(roster);
-                if (JSON.stringify(await library.roster()) !== next) await library.saveRoster(roster);
-                await this.#drop(library, remote, roster);
-                if (JSON.stringify(this.roster) !== next) this.roster = roster;
-                await this.#update(library, remote, roster);
+                // One still moving on after that is left to a later scan.
+                for (let tries = 1; await this.#scan(library, remote) && tries < TRIES;) tries++;
             } catch (error) {
                 // A lost connection shows as one, and isn't a problem of its own.
                 if (remote === this.#connection) this.problem = errorText(error);
             }
         });
+    }
+
+    /** Whether any session moved on meanwhile, so this missed its latest.
+     * @param {Library} library @param {Remote} remote */
+    async #scan(library, remote) {
+        const roster = await this.#ask(remote);
+        if (remote !== this.#connection) return false;
+        if (roster.id !== this.roster?.id || roster.id !== rememberedHub()) {
+            this.disconnect();
+            this.problem = "Hub changed. Reload Studio.";
+            return false;
+        }
+        // Another tab may have written an older roster while
+        // this page was hidden. Reconcile the shared record too.
+        const next = JSON.stringify(roster);
+        if (JSON.stringify(await library.roster()) !== next) await library.saveRoster(roster);
+        await this.#drop(library, remote, roster);
+        if (JSON.stringify(this.roster) !== next) this.roster = roster;
+        return this.#update(library, remote, roster);
     }
 
     /** Bring one downloaded session up to date beside the others' scan,
@@ -227,7 +243,7 @@ export class ReplicaSync {
                     break;
                 } catch (error) {
                     // It moved on, or a scan brought it here first.
-                    if (tries === 2) throw error;
+                    if (tries === TRIES - 1) throw error;
                 }
             }
             await this.#recount(library);
@@ -271,11 +287,13 @@ export class ReplicaSync {
         this.onDrop(dropped.map(({ name }) => ({ name, title: titled.find(row => row.name === name)?.title ?? "" })));
     }
 
-    /** @param {Library} library @param {Remote} remote @param {Roster} roster */
+    /** Whether any moved on since `roster`, which is no problem.
+     * @param {Library} library @param {Remote} remote @param {Roster} roster */
     async #update(library, remote, roster) {
         const copies = await library.downloads();
         const saved = new Map(copies.map(row => [row.name, row.head]));
         let problem = "";
+        let moved = false;
         for (const row of roster.sessions) {
             if (remote !== this.#connection) break;
             if (!saved.has(row.name) || saved.get(row.name) === row.head) continue;
@@ -285,13 +303,19 @@ export class ReplicaSync {
                 // `bring` was ahead of this scan.
                 const now = (await library.downloads()).find(copy => copy.name === row.name);
                 if (now && now.head !== saved.get(row.name)) continue;
+                if (movedOn(error) || overtaken(error)) {
+                    moved = true;
+                    continue;
+                }
                 // Leave the last complete copy readable. A later scan
                 // will retry this session even if no more turns arrive.
                 problem ||= (row.title || row.name) + " · " + errorText(error);
             }
         }
         await this.#recount(library);
-        if (remote === this.#connection) this.problem = problem;
+        if (remote !== this.#connection) return false;
+        this.problem = problem;
+        return moved;
     }
 
     /** A chat subscribes and refreshes when first opened. Preserve its
@@ -335,7 +359,8 @@ export class ReplicaSync {
                     break;
                 } catch (error) {
                     // A turn ended there since the last roster.
-                    if (tries === 2 || !/Session changed/.test(errorText(error))) throw error;
+                    if (!movedOn(error)) throw error;
+                    if (tries === TRIES - 1) throw new Error("This session is changing. Try again in a moment.");
                     await this.refresh();
                 }
             }

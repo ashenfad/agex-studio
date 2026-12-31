@@ -245,6 +245,48 @@ it("fetches a new roster when a turn ended just before a download", async () => 
     await device.close();
 });
 
+it("asks again for a session that moves on as it's fetched, and says nothing of it", async () => {
+    const library = cache();
+    const device = new ReplicaSync(async () => library);
+    const remote = hub();
+    await device.attach(remote);
+    await device.download("a");
+    await device.download("b");
+    const moved = () => new Error("Session changed. Refresh the roster.");
+    const hold = (a, b) => ({ id: "desktop", name: "Home", sessions: [row("a", a), row("b", b)] });
+    remote.replicaRoster.mockResolvedValueOnce(hold("2", "2")).mockResolvedValue(hold("3", "2"));
+    library.pull.mockRejectedValueOnce(moved());
+    await device.refresh();
+    expect(device.copies).toEqual([row("a", "3"), row("b", "2")]);
+    expect(device.problem).toBe("");
+
+    // One that never rests waits for a later scan, and holds up nothing.
+    remote.replicaRoster.mockClear().mockResolvedValue(hold("4", "3"));
+    const pull = library.pull.getMockImplementation();
+    library.pull.mockImplementation(async (from, next) => {
+        if (next.name === "a") throw moved();
+        return pull(from, next);
+    });
+    await device.refresh();
+    expect(remote.replicaRoster).toHaveBeenCalledTimes(3);
+    expect(device.copies).toEqual([row("a", "3"), row("b", "3")]);
+    expect(device.problem).toBe("");
+    await expect(device.download("a")).rejects.toThrow("This session is changing. Try again in a moment.");
+
+    // One taken off this device meanwhile stays off it.
+    library.pull.mockClear().mockRejectedValueOnce(new Error("Download removed"));
+    await expect(device.download("b")).rejects.toThrow("Download removed");
+    expect(library.pull).toHaveBeenCalledTimes(1);
+
+    // Nor as it connects, which asks again after.
+    device.disconnect();
+    library.pull.mockImplementationOnce(async () => { throw moved(); }).mockImplementation(pull);
+    await device.attach(remote);
+    await vi.waitFor(() => expect(device.copies).toEqual([row("a", "4"), row("b", "3")]));
+    expect(device.problem).toBe("");
+    await device.close();
+});
+
 it("drops copies of sessions the Hub says were deleted, and only those", async () => {
     const library = cache();
     const device = new ReplicaSync(async () => library);
