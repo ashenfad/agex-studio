@@ -51,6 +51,18 @@
         return () => { active = false }
     })
 
+    /** How long mail waits before it wakes a session, once known.
+     *  @type {import('./mail.js').MailChoice | null} */
+    let mail = $state(null)
+    $effect(() => {
+        const from = sync.remote
+        mail = null
+        if (!from?.capabilities.includes('mail')) return
+        let active = true
+        from.mail().then((choice) => { if (active) mail = choice }).catch(() => {})
+        return () => { active = false }
+    })
+
     /** Whose gists sessions are published to, and what's in the way.
      *  @type {{ account: string, problem: string } | null} */
     let publisher = $state.raw(null)
@@ -68,6 +80,18 @@
         if (!remote || !session) return
         await remote.pauseBackground(session.name, next)
         paused = next
+    })
+
+    /** @param {import('./mail.js').MailChoice} next */
+    const setMail = (next) => act(async () => {
+        const before = mail
+        mail = next
+        try {
+            await sync.remote?.setMail(next)
+        } catch (error) {
+            mail = before
+            throw error
+        }
     })
 
     /** @param {SubmitEvent} event */
@@ -119,11 +143,23 @@
     {/if}
 </section>
 
-{#if paused !== null}
+{#if paused !== null || mail !== null}
     <section>
         <h3>Background work</h3>
-        <p>{paused ? 'Schedules and other automatic turns are paused in every session on the Hub.' : 'Schedules and other automatic turns run on the Hub, in every session.'}</p>
-        <button class="btn secondary" disabled={working} onclick={() => setPaused(!paused)}>{paused ? 'Resume all background work' : 'Pause all background work'}</button>
+        {#if paused !== null}
+            <p>{paused ? 'Schedules and other automatic turns are paused in every session on the Hub.' : 'Schedules and other automatic turns run on the Hub, in every session.'}</p>
+            <button class="btn secondary" disabled={working} onclick={() => setPaused(!paused)}>{paused ? 'Resume all background work' : 'Pause all background work'}</button>
+        {/if}
+        {#if mail !== null}
+            <label>
+                Wake a session for notes that wait
+                <select class="input" disabled={working} bind:value={() => mail, (next) => next && setMail(next)}>
+                    <option value="off">Never</option>
+                    <option value="hourly">After an hour</option>
+                    <option value="daily">After a day</option>
+                </select>
+            </label>
+        {/if}
     </section>
 {/if}
 
@@ -165,4 +201,5 @@
     .input { margin-top: 0.25rem; }
     .tools { display: flex; flex-wrap: wrap; gap: 0.5rem; }
     section > .btn { align-self: flex-start; }
+    select { display: block; }
 </style>

@@ -5,7 +5,8 @@
  * tool result. Otherwise it starts one, drawing on that session's allowance
  * (`allowance.js`), which is what stops two agents waking each other
  * without end. One that may not start a turn, or was sent with `--no-wake`,
- * waits to open the next, and the person is shown what waits.
+ * waits to open the next, and the person is shown what waits. On a Hub,
+ * what was sent so starts one after a while (`hub/mail.js`).
  *
  * Only a session the person made has these. Its delegates and schedules
  * don't.

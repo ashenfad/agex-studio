@@ -17,7 +17,9 @@ import { workspaceActions } from "./workspace.js";
  *   answer(name: string, approvalId: string, allowed: boolean): Promise<null>,
  *   schedules(name: string): Promise<import("./remote.js").ScheduleReport>,
  *   controlSchedule(name: string, scheduleName: string, revision: string, action: string): Promise<{ state: string, exit: number | null } | null>,
- *   pauseBackground(name: string, paused: boolean): Promise<null>
+ *   pauseBackground(name: string, paused: boolean): Promise<null>,
+ *   mail?(): Promise<import("./mail.js").MailChoice>,
+ *   setMail?(choice: import("./mail.js").MailChoice): Promise<null>
  * }} Controls */
 /** @typedef {import("./contract.js").SendResult} SendResult */
 /** @typedef {import("./remote.js").ModelOptions} ModelOptions */

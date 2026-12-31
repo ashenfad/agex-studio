@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { scheduleStatuses } from "@agex-ts/world";
+import { MAIL_DEFAULT, isMailChoice } from "../src/lib/hub/mail.js";
 import { scheduleView } from "../src/lib/hub/schedule-view.js";
 
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
@@ -15,6 +16,7 @@ function reason(paused, held) {
 // Outside the workspace, under the Hub's directory lock. A hold follows
 // the session and schedule name through edits and undo. Empty names are
 // invalid in World, so the empty pair represents the Hub-wide switch.
+// How long mail waits is kept here too.
 export class ScheduleHolds {
     #db;
     #find;
@@ -30,6 +32,10 @@ export class ScheduleHolds {
                     job TEXT NOT NULL,
                     PRIMARY KEY (session, job)
                 ) STRICT;
+                CREATE TABLE IF NOT EXISTS settings (
+                    name TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                ) STRICT;
             `);
             this.#find = this.#db.prepare("SELECT 1 FROM holds WHERE session = ? AND job = ?");
         } catch (error) {
@@ -39,6 +45,16 @@ export class ScheduleHolds {
     }
 
     get paused() { return !!this.#find.get("", ""); }
+
+    /** @returns {import("../src/lib/hub/mail.js").MailChoice} */
+    get mail() {
+        const kept = this.#db.prepare("SELECT value FROM settings WHERE name = 'mail'").get()?.value;
+        return isMailChoice(kept) ? kept : MAIL_DEFAULT;
+    }
+
+    set mail(choice) {
+        this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('mail', ?)").run(choice);
+    }
 
     // Read synchronously at every admission. A storage error must never
     // turn into permission to dispatch.
@@ -103,6 +119,14 @@ export function scheduleControls({ holds, chat, allowance, clock }) {
             if (typeof paused !== "boolean") throw new Error("A pause requires a boolean.");
             holds.set("", "", paused);
             if (paused) await clock.cancelAll();
+            return null;
+        },
+
+        async mail() { return holds.mail; },
+
+        /** @param {import("../src/lib/hub/mail.js").MailChoice} choice @returns {Promise<null>} */
+        async setMail(choice) {
+            holds.mail = choice;
             return null;
         },
 
