@@ -16,3 +16,6 @@ export const MAIL_TURNS = 3;
 export function isMailChoice(value) {
     return typeof value === "string" && Object.hasOwn(MAIL_WAITS, value);
 }
+
+/** Where a session keeps how many it has started since. */
+export const MAIL_TURNS_KEY = "mail/turns";

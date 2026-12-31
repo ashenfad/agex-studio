@@ -8,13 +8,15 @@
  * used), `turns/<runId>` (the head a turn started from, which is what
  * undoing that turn checks out), `source` (where an imported session
  * came from), `published` and `publishedApp` (the gists it and its app
- * alone were published to) and
+ * alone were published to), `mail/turns` (how often mail woke it since
+ * its owner wrote, on a Hub) and
  * `delegates/<name>` (each delegate asked, and whether its answer was
  * read).
  */
 
 import { IndexedDB } from "@agex-ts/kvgit/backends/idb";
 import { Store, petName } from "@agex-ts/world";
+import { MAIL_TURNS_KEY } from "./hub/mail.js";
 import { STORE_DB } from "./store-name.js";
 
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
@@ -81,7 +83,7 @@ export async function metaOf(ws) {
 /**
  * Make `child`, just forked, a session of its own: `meta` its record,
  * `source` where it came from (an import's bundle), else none, and never
- * what its parent published; committed as `tool`.
+ * what its parent published or how often mail woke it; committed as `tool`.
  *
  * @param {Workspace} child
  * @param {Record<string, unknown>} meta
@@ -95,5 +97,6 @@ export async function settleFork(child, meta, source, tool) {
     else await plane.delete("source");
     await plane.delete("published");
     await plane.delete("publishedApp");
+    await plane.delete(MAIL_TURNS_KEY);
     await child.autoCommit({ tool });
 }
