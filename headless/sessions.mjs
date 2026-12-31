@@ -154,6 +154,7 @@ class Chat {
 
     /** @type {Promise<SendResult | undefined> | null | undefined} */
     #checking;
+    #checkAgain = false;
     #generation = 0;
     #wake;
     #background;
@@ -559,7 +560,14 @@ class Chat {
     // slot invalidates this check even if it finishes before the read.
     checkWake() {
         if (!this.#background || this.#closing || this.#blocked || this.#active) return;
-        this.#checking ??= this.#checkWake().finally(() => { this.#checking = null; });
+        // What asked may have changed what the one under way has read.
+        if (this.#checking) this.#checkAgain = true;
+        this.#checking ??= this.#checkWake().finally(() => {
+            this.#checking = null;
+            if (!this.#checkAgain) return;
+            this.#checkAgain = false;
+            this.#recheck();
+        });
         return this.#checking;
     }
 
