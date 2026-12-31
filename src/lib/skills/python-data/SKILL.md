@@ -92,8 +92,9 @@ print(totals)
 
 There is no `await`. `db.query` gives a list of dicts, one for each row.
 This is the person's live data, as it is in `run_ts`, so change it only when
-they asked. To try a script on a copy first, use
-`ws-env run --copy-live python FILE`.
+they asked. They may be using the app meanwhile: put results in a table of
+their own, and change only the rows you mean to. To try a script on a copy
+first, use `ws-env run --copy-live python FILE`.
 
 ## Give an app its data
 

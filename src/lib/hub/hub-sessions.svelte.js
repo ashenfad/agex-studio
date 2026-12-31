@@ -121,15 +121,19 @@ export class HubSessions {
         for (const { session, unsent } of knownDbs(this.id)) {
             if (!unsent || session === this.#selected) continue;
             if (!this.sync.roster?.sessions.some((row) => row.name === session)) continue;
-            const db = new SessionDb(this.id, session);
-            try {
-                await db.attach(remote);
-                await db.sync();
-            } catch (error) {
-                console.warn(`sending ${session}'s app data failed:`, error);
-            } finally {
-                await db.close();
-            }
+            await this.sendEdits(session, remote).catch((error) => console.warn(`sending ${session}'s app data failed:`, error));
+        }
+    }
+
+    /** Send what session `name`'s app wrote, while no preview shows it.
+     *  @param {string} name @param {import("./remote.js").RemoteHub} remote */
+    async sendEdits(name, remote) {
+        const db = new SessionDb(this.id, name);
+        try {
+            await db.attach(remote);
+            await db.sync();
+        } finally {
+            await db.close();
         }
     }
 

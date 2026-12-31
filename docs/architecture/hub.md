@@ -379,7 +379,10 @@ origin, as local Studio does ([app-preview.md](app-preview.md)).
 `HubApp` (`hub-app.svelte.js`) answers the app's calls:
 
 - **Database.** The device has a replica (`session-db.js`) that the app
-  reads and writes with or without the Hub. Rows sync both ways. **Only
+  reads and writes with or without the Hub. Rows sync both ways: a
+  device's go 0.3 seconds after the app's last write, or 2 seconds into
+  writing that doesn't pause, and what is waiting goes before a message
+  does, so that a turn starts with it (`HubSession.sendEdits`). **Only
   the Hub changes tables**, so that every replica agrees on the schema: a
   device sends such a statement once its own rows are in. Rows that
   conflict are refused as a whole batch, after the device sets aside a

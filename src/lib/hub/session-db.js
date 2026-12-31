@@ -16,6 +16,8 @@ import { followDatabase } from "./follow.js";
 const PREFIX = "agex-hub-db:";
 /** Rows an app writes together go together. */
 const SEND_MS = 300;
+/** The longest they wait for an app that doesn't pause. */
+const MOST_MS = 2000;
 /** The Hub's own writes can land while this device syncs. */
 const TRIES = 5;
 /** How long data that isn't here yet waits for a connection being made. */
@@ -29,6 +31,11 @@ const keyOf = (hubId, session) => PREFIX + JSON.stringify([hubId, session]);
 
 /** @param {string} hubId @param {string} session @returns {Known | null} */
 const known = (hubId, session) => readLocalJson(keyOf(hubId, session));
+
+/** Whether session `session`'s app may have changes here that the Hub
+ *  doesn't. One that keeps no data has none. This opens nothing.
+ *  @param {string} hubId @param {string} session */
+export const hasUnsent = (hubId, session) => known(hubId, session)?.unsent === true;
 
 /** What this device knows of each of a Hub's sessions' databases.
  *  @param {string} hubId @returns {(Known & { session: string })[]} */
@@ -68,6 +75,8 @@ export class SessionDb {
     #hoping = [];
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     #timer;
+    /** When the first of what waits was written, or 0. */
+    #since = 0;
     /** The app has seen the data. */
     #seen = false;
     /** The Hub's revision that the app's data was last level with. */
@@ -281,17 +290,20 @@ export class SessionDb {
         return reply.value;
     }
 
-    /** Send what the app wrote, once it pauses. */
+    /** Send what the app wrote, once it pauses or has gone on a while. */
     #send() {
         this.#note({ unsent: true });
         clearTimeout(this.#timer);
-        this.#timer = setTimeout(() => void this.sync().catch((error) => console.warn("app data sync failed:", error)), SEND_MS);
+        this.#since ||= Date.now();
+        const wait = Math.max(0, Math.min(SEND_MS, this.#since + MOST_MS - Date.now()));
+        this.#timer = setTimeout(() => void this.sync().catch((error) => console.warn("app data sync failed:", error)), wait);
     }
 
     /** Sync now. Without a Hub, or while the person has yet to see why it
      *  stopped, what's here waits. */
     async sync() {
         clearTimeout(this.#timer);
+        this.#since = 0;
         if (!this.#link || !this.#known) return;
         await this.#meet();
         const replica = await this.#open(this.#known.id);
