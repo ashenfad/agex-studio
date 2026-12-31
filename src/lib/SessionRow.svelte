@@ -48,7 +48,12 @@
     <span class="title">
         <StatusDot {status} />{title}
     </span>
-    {#if updatedAt}<span class="when">{formatDate(new Date(updatedAt).toISOString())}</span>{/if}
+    {#if noted || updatedAt}
+        <span class="when">
+            {#if noted}<span class="noted" role="img" aria-label="Note waiting" title="A note from another session is waiting">✉</span>{/if}
+            {#if updatedAt}{formatDate(new Date(updatedAt).toISOString())}{/if}
+        </span>
+    {/if}
 {/snippet}
 
 <li class:current class:deleting>
@@ -78,7 +83,6 @@
             {:else}
                 <span class="row static">{@render name()}</span>
             {/if}
-            {#if noted}<span class="noted" role="img" aria-label="Note waiting" title="A note from another session is waiting">✉</span>{/if}
             {@render badges?.()}
             {#if doing}
                 {#if done === undefined}
@@ -109,7 +113,8 @@
     }
     .noted {
         color: var(--accent);
-        padding: 0 0.3rem;
+        font-size: var(--size-md);
+        margin-right: 0.2rem;
     }
     /* A row: its title, its badges, and its tools over the end of it. */
     .line {
