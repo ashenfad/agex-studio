@@ -497,7 +497,7 @@
             {#key share.tab}<SharedTabCard {share} current={session.name} />{/key}
         {/if}
         {#each session.notes as note (note.id)}
-            <PeerNote from={session.titleOf?.(note.from) ?? note.from} text={note.text} waiting={turn.busy ? 'Reaches the agent with its next step' : 'Goes with your next message'} />
+            <PeerNote from={session.titleOf?.(note.from) ?? note.from} text={note.text} waiting={turn.busy ? 'Reaches the agent with its next step' : 'Goes with the next turn'} />
         {/each}
         {#each session.queued as q (q.id)}
             <div class="mine">

@@ -407,7 +407,9 @@ A session the person made can find the others and leave one a note
   for it. The sender is told whether a turn is running, starting or has to wait.
 - **`ws-sessions send --no-wake`** starts nothing in an idle session: the note
   opens its next turn, before the person's message. So does one that had to
-  wait.
+  wait. On a Hub, once the oldest such note has waited a day, a turn starts
+  with all of them (`hub/mail.js`). The person can make that an hour or never.
+  It draws on the allowance, and stops after three in a row until they write.
 
 On a Hub it can also ask another session's app (`headless/services.mjs`):
 

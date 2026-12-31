@@ -1,4 +1,5 @@
 import { isCallRecord } from "../call-record.js";
+import { isMailChoice } from "./mail.js";
 import { isUpload, isUploadPart } from "./uploads.js";
 
 /**
@@ -38,6 +39,7 @@ export const capabilities = {
     publishApp: { needs: "publish" },
     sizes: { needs: "manage" },
     news: { needs: "replicas" },
+    mail: { needs: "background" },
 };
 export const CAPABILITIES = Object.freeze(Object.keys(capabilities));
 
@@ -180,6 +182,8 @@ export const operations = /** @type {const} @satisfies {Record<string, Operation
     schedules: { capability: "schedules", service: "controls", about: "open", takes: [] },
     controlSchedule: { capability: "schedules", service: "controls", about: "open", takes: [text, text, text], changes: true },
     pauseBackground: { capability: "background", service: "controls", about: "open", takes: [flag], changes: true },
+    mail: { capability: "mail", service: "controls", about: "hub", takes: [] },
+    setMail: { capability: "mail", service: "controls", about: "hub", takes: [argument("mail setting", isMailChoice)], changes: true },
 
     modelOptions: { capability: "models", service: "models", about: "open", takes: [] },
     chooseModel: {

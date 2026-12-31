@@ -1,5 +1,6 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
+import { MAIL_WAITS } from "../src/lib/hub/mail.js";
 import { replicaSource } from "../src/lib/hub/replica-source.js";
 import { News } from "../src/lib/hub/news.js";
 import { PortHost } from "../src/lib/hub/port-host.js";
@@ -77,7 +78,7 @@ export async function openRuntime(options) {
         // World checks this again after claiming a run, so one on its way
         // when its session goes to the trash doesn't start.
         const hold = (/** @type {string} */ name, /** @type {import("@agex-ts/world").ScheduleSpec} */ spec) => trash.has(name) ? "This session is in the trash" : holds.hold(name, spec);
-        const background = { allowance, now, hold, paused: () => closing || holds.paused };
+        const background = { allowance, now, hold, paused: () => closing || holds.paused, mailWait: () => MAIL_WAITS[holds.mail] };
         const choices = options.registry && openChoices(directory, options.registry);
         if (choices) resources.defer(() => choices.close());
         const { modelFor, modelReady } = choices ?? {};

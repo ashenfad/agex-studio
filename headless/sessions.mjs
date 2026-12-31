@@ -5,6 +5,7 @@ import { AGEX_GUIDE, Agent, RunStream, ScriptedProvider, Session, readRuns } fro
 import { DelegateAnswers } from "../src/lib/delegate-answers.js";
 import { DELEGATE_TOOL_CALLS, WAKES, delegationOptions } from "../src/lib/delegates.js";
 import { sessionSummary } from "../src/lib/hub/contract.js";
+import { MAIL_TURNS } from "../src/lib/hub/mail.js";
 import { titleFrom } from "../src/lib/hub/title.js";
 import { personTurns, titleDue, transcriptText } from "../src/lib/titles.js";
 import { peerNotes, peerOptions, wakesFromPeer } from "../src/lib/peers.js";
@@ -40,8 +41,9 @@ import { thumbnailFolded } from "./thumbnails.mjs";
 /** @typedef {import("../src/lib/hub/contract.js").SendResult} SendResult */
 /** @typedef {import("../src/lib/hub/contract.js").Observation} Observation */
 /** @typedef {import("../src/lib/persona-call.svelte.js").CallRecord} CallRecord */
-/** What starts a turn nobody sent, a "peer" being another session.
- * @typedef {"schedule" | "peer" | "answer"} Woken */
+/** What starts a turn nobody sent, a "peer" being another session, and
+ * "mail" the notes others left that start none by themselves.
+ * @typedef {"schedule" | "peer" | "answer" | "mail"} Woken */
 /** The inbox's word on what waits to open a turn.
  * @typedef {Extract<import("@agex-ts/world").WakeDecision, { kind: "message" | "woken" }>} Waiting */
 /** The run a turn had begun, as it stood, and the notes it had read.
@@ -67,7 +69,8 @@ import { thumbnailFolded } from "./thumbnails.mjs";
  *   now?: () => number,
  *   hold: import("@agex-ts/world").ScheduleHold,
  *   paused: () => boolean,
- * }} Background */
+ *   mailWait?: () => number | null,
+ * }} Background `mailWait`: how long mail waits before it starts a turn, if it does (`mail.js`). */
 /** Names a session from its transcript, or gives null.
  * @typedef {(name: string, transcript: string, signal: AbortSignal) => Promise<string | null>} Titler */
 /** @typedef {Awaited<ReturnType<typeof openSessions>>} HubSessions */
@@ -104,6 +107,12 @@ import { thumbnailFolded } from "./thumbnails.mjs";
 export const checkpoints = "studio/checkpoints/";
 const TITLE_LIMIT = 200;
 const isScheduled = (/** @type {Note} */ note) => !!(note.hold && note.origin);
+/** The Hub's own note, which opens a turn for mail that has waited. */
+const MAIL = "mail.";
+const isMail = (/** @type {Note} */ note) => note.id.startsWith(MAIL);
+const MAIL_WORDS = "These notes waited, as none was urgent. Act on what needs it. If nothing does, end with a line saying so, and don't reply just to say thanks.";
+/** How often a session's mail is looked at. */
+const MAIL_CHECK = 60_000;
 const encode = (/** @type {Checkpoint} */ value) => new TextEncoder().encode(JSON.stringify(value));
 /** @returns {Checkpoint} */
 const decode = (/** @type {Uint8Array} */ bytes) => JSON.parse(new TextDecoder().decode(bytes));
@@ -164,6 +173,10 @@ class Chat {
     /** No owner has spoken since a schedule or another session woke it, so
      *  what its delegates' answers start is background work too. */
     #unattended = false;
+    /** Turns mail has started since the owner wrote, once known.
+     *  @type {number | undefined} */
+    #mailTurns;
+    #mailChecked = -Infinity;
     #shrinking;
     #news;
     /** The fold whose screenshots are thumbnails now, by its last message.
@@ -242,7 +255,7 @@ class Chat {
         if (!turn.runId) {
             this.ledger.bindRun(turn.requestId, snapshot.runId);
             turn.runId = snapshot.runId;
-            if (turn.woken === "schedule" || turn.woken === "peer") this.#unattended = true;
+            if (turn.woken && turn.woken !== "answer") this.#unattended = true;
             else if (!turn.woken) this.#spoke({ resumed: turn.resumeId !== undefined });
             turn.admitted.resolve({ type: "started", runId: snapshot.runId });
         }
@@ -253,6 +266,7 @@ class Chat {
         this.#heard = true;
         this.#answerWakes = WAKES;
         this.#unattended = false;
+        this.#mailTurns = 0;
         this.#approvals?.heard(this.ws.session);
         if (resumed) return;
         this.#wake.heard();
@@ -556,14 +570,17 @@ class Chat {
         // would record another one that can only fail. The note waits.
         const ready = this.#modelReady?.() ?? true;
         if (ready) this.#waiting = false;
-        const decision = await this.#wake.next(this.session.inbox);
+        let decision = await this.#wake.next(this.session.inbox);
+        if (decision.kind === "idle" && await this.#mailDue()) decision = await this.#wake.next(this.session.inbox);
         if (decision.kind !== "woken" && decision.kind !== "message") return;
         const asking = decision.notes.filter(note => note.kind !== "principal" && !note.passive);
         // A message a restart found starts nothing, and holds up nothing.
         const why = decision.kind === "message" && this.#mayStart("message") ? "message"
             : asking.some(isScheduled) && this.#mayStart("schedule") ? "schedule"
-            : asking.some(wakesFromPeer) && this.#mayStart("peer") ? "peer" : "answer";
-        if (!this.#mayStart(why) || why === "answer" && !asking.some(note => !isScheduled(note) && !wakesFromPeer(note))) return;
+            : asking.some(wakesFromPeer) && this.#mayStart("peer") ? "peer"
+            : asking.some(note => !isScheduled(note) && !wakesFromPeer(note) && !isMail(note)) && this.#mayStart("answer") ? "answer"
+            : asking.some(isMail) && await this.#mailLeft() && this.#mayStart("mail") ? "mail" : null;
+        if (!why) return;
         if (!ready) {
             if (!this.#waiting) console.warn(`${name}: notes are waiting. The selected model is unavailable.`);
             this.#waiting = true;
@@ -572,7 +589,7 @@ class Chat {
         if (generation !== this.#generation || this.#closing || this.#blocked) return;
         const last = (await this.session.runs()).at(-1)?.status;
         // One the owner stopped is theirs to go on with, after a restart too.
-        if (last === "interrupted" || why === "peer" && last === "cancelled") return;
+        if (last === "interrupted" || (why === "peer" || why === "mail") && last === "cancelled") return;
         if (generation !== this.#generation || this.#closing || this.#blocked || !this.#mayStart(why)) return;
         const id = "wake-" + crypto.randomUUID();
         return this.ledger.run(id, { method: "wake", name, args: decision.notes.map(n => n.id) }, () => {
@@ -581,14 +598,38 @@ class Chat {
         });
     }
 
-    /** Whether a turn nobody sent may start now. Schedules and other
+    /** Leaves the note that starts a turn, once mail has waited its time.
+     *  Only a turn delivers mail, and only another kind of note starts one.
+     *  Named for the oldest, it's left once however often this runs. */
+    async #mailDue() {
+        const wait = this.#background.mailWait?.() ?? null;
+        const now = this.#background.now?.() ?? Date.now();
+        if (wait === null || now - this.#mailChecked < MAIL_CHECK || !this.#wake.on || !this.#mayStart("mail")) return false;
+        this.#mailChecked = now;
+        const mail = (await this.session.inbox.pending()).filter(note => note.passive);
+        if (!mail.length) return false;
+        const oldest = mail.reduce((a, b) => b.created < a.created ? b : a);
+        if (now - oldest.created < wait || !await this.#mailLeft()) return false;
+        await this.session.inbox.put(MAIL_WORDS, { id: MAIL + oldest.id, kind: "event", label: "the Hub", ifAbsent: true });
+        return true;
+    }
+
+    /** Whether mail may start another turn before the owner writes. */
+    async #mailLeft() {
+        const meta = /** @type {{ mailTurns?: number } | null} */ (await this.ws.plane(PLANE).get("meta"));
+        this.#mailTurns ??= meta?.mailTurns ?? 0;
+        return this.#mailTurns < MAIL_TURNS;
+    }
+
+    /** Whether a turn nobody sent may start now. Schedules, mail and other
      *  sessions draw on the session's allowance, and stop while background
      *  work is paused. The answers to what an owner's turn asked have their
      *  own few.
      *  @param {Woken | "message"} why */
     #mayStart(why) {
         if (why === "message") return this.#heard;
-        const { allowance, paused } = this.#background;
+        const { allowance, paused, mailWait } = this.#background;
+        if (why === "mail" && (mailWait?.() ?? null) === null) return false;
         if (why === "answer" && !this.#unattended) return this.#answerWakes > 0;
         return (why !== "answer" || this.#unattended) && !paused() && allowance(this.ws.session).status().left > 0;
     }
@@ -748,10 +789,14 @@ class Chat {
                     const plane = this.ws.plane(PLANE);
                     const now = Date.now();
                     const { meta } = turn;
+                    if (!woken) this.#mailTurns = 0;
+                    else if (woken === "mail") this.#mailTurns = (this.#mailTurns ?? 0) + 1;
+                    const mailTurns = this.#mailTurns ?? meta.mailTurns;
                     const words = wordsOf(prompt).trim();
                     plane.set("turns/" + event.runId, { before: this.ws.head, at: now });
                     plane.set("meta", { ...meta, updatedAt: now, createdAt: meta.createdAt || now,
-                        title: meta.title || (words && titleFrom(words)) });
+                        title: meta.title || (words && titleFrom(words)),
+                        ...((mailTurns || meta.mailTurns) && { mailTurns }) });
                 }
                 if (event.kind === "RunStarted" && resumeId === undefined && !woken && this.#titler) {
                     this.#name(runs, prompt).catch(error => { if (!this.#closing) console.warn("Naming the session failed", this.ws.session, error); });

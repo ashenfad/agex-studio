@@ -19,7 +19,7 @@ const textOf = sent => sent.filter(([role]) => role !== "system").map(([, text])
 const last = sent => sent.at(-1)[1];
 
 /** `respond` answers the session's requests and its delegates' alike. */
-async function fixture(respond, { store, left = 1, browser, news } = {}) {
+async function fixture(respond, { store, left = 1, browser, news, mailWait } = {}) {
     const root = mkdtempSync(join(tmpdir(), "hub-delegates-"));
     const ledger = new DurableRequestLedger(join(root, "admissions.sqlite"));
     if (!store) {
@@ -27,9 +27,10 @@ async function fixture(respond, { store, left = 1, browser, news } = {}) {
         await (await store.open("home")).close();
     }
     let paused = false;
+    let ahead = 0;
     const model = new ScriptedProvider(sent => respond(sent, studio.opened("home")));
     const background = {
-        paused: () => paused, now: Date.now,
+        paused: () => paused, now: () => Date.now() + ahead, mailWait: () => mailWait ?? null,
         allowance: () => ({ status: () => ({ left }), take: () => left > 0 && !!left--, heard() {} }),
     };
     const approvals = { sites: () => [], begin() {}, heard() {}, cancel() {}, tool: () => ({ name: "request_sites", description: "", parameters: {}, call: async () => ({ text: "", images: [], isError: false }) }) };
@@ -47,6 +48,7 @@ async function fixture(respond, { store, left = 1, browser, news } = {}) {
     onTestFinished(close);
     return {
         store, studio, chat, model, close, left: () => left, pause(value) { paused = value; },
+        advance(ms) { ahead += ms; }, mailEvery(ms) { mailWait = ms; },
         send: (text, name = "home") => { const id = crypto.randomUUID(); return ledger.run(id, { method: "send", name, args: [text] }, () => studio.hub.sendTracked(name, text, id)); },
         idle: () => vi.waitFor(() => { if (studio.busy()) throw new Error("busy"); }, 5000),
         runs: () => chat.session.runs(),
@@ -343,8 +345,8 @@ it("leaves another session a note that starts nothing with --no-wake, shows it, 
 
 /** Two sessions, where `home` sends `game` what `command` says when told to. */
 async function pair(command, respond, options) {
-    const store = await Store.open(new Memory());
-    for (const name of ["home", "game"]) await (await store.open(name)).close();
+    const store = options?.store ?? await Store.open(new Memory());
+    if (!options?.store) for (const name of ["home", "game"]) await (await store.open(name)).close();
     const f = await fixture(sent => last(sent).includes("tell the game") ? shell(command) : respond(sent), { store, ...options });
     return { ...f, game: f.studio.opened("game") };
 }
@@ -441,4 +443,93 @@ it("leaves a turn the owner stopped to them after a restart, whoever would wake 
     await again.send("tell the game");
     await again.idle();
     expect(await again.studio.opened("game").session.runs()).toHaveLength(1);
+});
+
+const HOUR = 3_600_000;
+/** `home` leaves `game` a note each time it's told to, and `check` has the Hub look. */
+async function mail(options) {
+    const f = await pair("ws-sessions send --no-wake game 'The score skips March'", () => step({ text: "Noted." }), { left: 10, mailWait: 24 * HOUR, ...options });
+    return {
+        ...f, runs: () => f.game.session.runs(),
+        leave: async () => { await f.send("tell the game"); await f.idle(); },
+        check: async () => { await f.game.checkWake(); await f.idle(); },
+    };
+}
+
+it("starts one turn with all the mail once the oldest has waited a day", async () => {
+    const f = await mail();
+    await f.leave();
+    f.advance(20 * HOUR);
+    await f.leave();
+    await f.check();
+    expect(await f.runs()).toEqual([]);
+    f.advance(5 * HOUR);
+    await f.check();
+    const runs = await f.runs();
+    expect(runs).toHaveLength(1);
+    expect(openingOf(runs[0]).match(/The score skips March/g)).toHaveLength(2);
+    expect(openingOf(runs[0])).toMatch(/event from the Hub[^]*none was urgent/);
+    expect((await f.game.activity()).notes).toEqual([]);
+    expect(f.left()).toBe(9);
+    f.advance(48 * HOUR);
+    await f.check();
+    expect(await f.runs()).toHaveLength(1);
+});
+
+it("starts no turn for mail when that's off, paused, out of starts or after a stop", async () => {
+    const f = await mail({ mailWait: null, left: 1 });
+    await f.leave();
+    f.advance(1000 * HOUR);
+    await f.check();
+    f.mailEvery(HOUR);
+    f.pause(true);
+    await f.check();
+    expect(await f.runs()).toEqual([]);
+    expect(await f.game.session.inbox.pending()).toHaveLength(1);
+    f.pause(false);
+    await f.check();
+    expect(await f.runs()).toHaveLength(1);
+    expect(f.left()).toBe(0);
+    await f.leave();
+    f.advance(2 * HOUR);
+    await f.check();
+    expect(await f.runs()).toHaveLength(1);
+
+    const stopped = await pair("ws-sessions send --no-wake game 'The score skips March'", sent => last(sent).includes("hang") ? new Promise(() => {}) : step({ text: "Done." }), { left: 10, mailWait: HOUR });
+    await stopped.send("hang", "game");
+    stopped.studio.hub.stop("game");
+    await stopped.idle();
+    await stopped.send("tell the game");
+    await stopped.idle();
+    stopped.advance(2 * HOUR);
+    await stopped.game.checkWake();
+    await stopped.idle();
+    expect(await stopped.game.session.runs()).toHaveLength(1);
+});
+
+it("lets mail start three turns in a row, across a restart too, until the owner writes", async () => {
+    const f = await mail();
+    for (let turn = 0; turn < 2; turn++) {
+        await f.leave();
+        f.advance(25 * HOUR);
+        await f.check();
+    }
+    expect(await f.runs()).toHaveLength(2);
+    await f.close();
+
+    const again = await mail({ store: f.store });
+    for (let turn = 0; turn < 2; turn++) {
+        await again.leave();
+        again.advance(25 * HOUR);
+        await again.check();
+    }
+    expect(await again.runs()).toHaveLength(3);
+    expect((await again.game.activity()).notes).toHaveLength(1);
+
+    await again.send("anything new?", "game");
+    await again.idle();
+    await again.leave();
+    again.advance(25 * HOUR);
+    await again.check();
+    expect(await again.runs()).toHaveLength(5);
 });

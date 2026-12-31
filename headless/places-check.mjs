@@ -118,7 +118,16 @@ await withStudio({ model }, async ({ origin, storage, newPage, connect }) => {
     await settings.getByText("Connected", { exact: true }).waitFor();
     await settings.getByLabel(/Notify me when/).waitFor();
     assert.equal(await settings.getByRole("tab").count(), 0);
+    // How long notes wait before they wake a session is the Hub's to keep.
+    const mail = settings.getByLabel("Wake a session for notes that wait");
+    assert.equal(await mail.inputValue(), "daily");
     await shot(page, "settings-hub");
+    await mail.selectOption("Never");
+    await until(async () => await mail.isEnabled(), "the choice wasn't kept");
+    await page.keyboard.press("Escape");
+    await button("Settings").click();
+    await mail.waitFor();
+    assert.equal(await mail.inputValue(), "off");
     await page.keyboard.press("Escape");
     await goTo(page, /^This browser/);
     await button("Settings").click();

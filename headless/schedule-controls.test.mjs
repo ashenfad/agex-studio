@@ -134,3 +134,13 @@ it("keeps holds through edits, leaves file pauses alone and rejects copied or st
     expect(await remote.schedules("one")).toMatchObject({ schedules: [{ held: false, paused: true, state: "paused" }] });
     expect(test.clock.runNow).not.toHaveBeenCalled();
 });
+
+it("keeps how long mail waits, for the whole Hub, a day until the owner chooses", async () => {
+    const test = await fixture();
+    const remote = await test.connect();
+    expect(await remote.mail()).toBe("daily");
+    await remote.setMail("off");
+    await expect(remote.setMail("weekly")).rejects.toThrow("mail setting");
+    test.restart();
+    expect(await (await test.connect()).mail()).toBe("off");
+});
