@@ -397,12 +397,12 @@ describe.runIf(process.env.CHROME)("the owner's view", () => {
         // The first is whole, and goes ahead of any that's to be seen.
         expect(await view.when("video")).toMatchObject({ tab, key: true, quiet: true, width: 390, height: 700 });
         view.forget();
-        for (let i = 0; i < 20; i++) view.say("input", { tab, input: { kind: "mouse", type: "wheel", x: 50, y: 50, dy: 10 } });
-        await titled(view, tab, "200|true");
         // Its last blink may still come first, as a picture and a quiet piece.
-        const seen = () => { const all = shown(view); return all.slice(all.findIndex(({ type }) => type === "video")); };
-        await vi.waitFor(() => expect([seen()[0]?.type, seen().at(-1)?.type]).toEqual(["video", "frame"]), { timeout: 8000 });
-        expect(seen()[0]).toMatchObject({ key: false });
+        // A busy machine may draw a few turns as pictures too.
+        const moving = () => shown(view).find(({ type }) => type === "video");
+        await turning(view, tab, moving);
+        expect(moving()).toMatchObject({ key: false });
+        await vi.waitFor(() => expect(shown(view).at(-1).type).toBe("frame"), { timeout: 8000 });
 
         // One that can't play it looks too: pictures, for both.
         const other = look("desk");
