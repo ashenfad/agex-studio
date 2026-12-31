@@ -58,6 +58,7 @@ export class HubApp {
     /** From an effect, for as long as the preview shows. */
     open() {
         const session = this.#session;
+        session.showing = this;
         $effect(() => {
             if (session.busy) return;
             this.#head = session.head;
@@ -100,8 +101,14 @@ export class HubApp {
                 close?.();
             };
         });
-        return () => void this.#db.close().catch((error) => console.warn("closing the app's data failed:", error));
+        return () => {
+            if (session.showing === this) session.showing = null;
+            void this.#db.close().catch((error) => console.warn("closing the app's data failed:", error));
+        };
     }
+
+    /** Send what the app wrote here, without waiting for it to pause. */
+    sendEdits() { return this.#db.sync(); }
 
     /** A turn begun since holds back what the last one changed too: the
      *  copy here has its files as it writes them. */

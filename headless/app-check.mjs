@@ -10,7 +10,7 @@ import { download, shot, until, withStudio } from "./check/studio.mjs";
 
 const app = title => `<h1>${title}</h1><ul id="notes"></ul><p id="out"></p><p id="visits"></p>
 <button id="add">Add</button><button id="grow">Grow</button><button id="task">Task</button><button id="ask">Ask</button>
-<button id="cache">Cache</button><button id="keep">Keep</button><button id="tell">Tell</button><button id="price">Price</button>
+<button id="cache">Cache</button><button id="keep">Keep</button><button id="tell">Tell</button><button id="price">Price</button><button id="hum">Hum</button>
 <script type="module">
 const out = (value) => { document.querySelector("#out").textContent = value }
 const on = (id, work) => { document.getElementById(id).onclick = () => { out("…"); work().then(out, (e) => out("Failed: " + e.message)) } }
@@ -36,6 +36,13 @@ on("ask", async () => {
 })
 on("tell", async () => "Shown: " + await notify("Dentist", "In ten minutes"))
 on("price", async () => "Price: " + (await (await agex.fetch("https://shop.example/price", { headers: { Authorization: "Bearer ${'$'}{SHOP_KEY}" } })).json()).price)
+// Writes on and on, as a game or a slider does.
+let hum = 9
+let humming
+document.querySelector("#hum").onclick = () => {
+    if (humming) { clearInterval(humming); humming = undefined; return out("Still") }
+    humming = setInterval(async () => { const now = ++hum; await agex.db.query("UPDATE notes SET done = ? WHERE id = 1", [now]); if (humming) out(String(now)) }, 100)
+}
 on("cache", async () => "Cache: " + (await getCacheValue("total")).sum)
 on("keep", async () => { const kv = agex.kvStore(); await kv.set("k", new Uint8Array([7])); return "Kept " + (await kv.get("k"))[0] })
 </script>`;
@@ -52,9 +59,15 @@ const placed = async messages => {
     if (!last.includes("ui artifacts:")) return step({ tool_calls: [{ name: "run_ts", args: { code: "ui.early = [{ city: 'Oslo' }]" } }] });
     return step({ text: "First this.\n\n![early](/workspace/ui/early.table.json)", tool_calls: [{ name: "run_ts", args: { code: "await new Promise(r => setTimeout(r, 4000)); console.log('worked on')" } }] });
 };
+// An agent that looks at the app's data at once.
+const counted = messages => {
+    const found = /found (\d+)/.exec(messages.at(-1)[1]);
+    return step(found ? { text: "Counted " + found[1] } : { tool_calls: [{ name: "run_ts", args: { code: "const { rows } = await db.query('SELECT max(done) AS n FROM notes'); console.log('found ' + rows[0].n)" } }] });
+};
 const model = new ScriptedProvider(messages => JSON.stringify(messages).includes("Place it") ? placed(messages)
     : JSON.stringify(messages).includes("Plot it")
     ? JSON.stringify(messages).includes("ui artifacts:") ? step({ text: "Here they are" }) : step({ tool_calls: [{ name: "run_ts", args: { code: plot } }] })
+    : JSON.stringify(messages).includes("Count it") ? counted(messages)
     : JSON.stringify(messages).includes("Double n.")
     ? step({ tool_calls: [{ name: "run_ts", args: { code: "await task.success(n * 2)" } }] })
     : step({ text: "Hello from the Hub" }));
@@ -159,6 +172,18 @@ await withStudio({ model, worker: true, seed, args: apps.args }, async ({ runtim
     // A Hub has no keys for an app's requests.
     await click("price");
     await out("Failed: agex.fetch: this app is on a Hub, which keeps no keys for services");
+
+    // An app that never pauses still sends what it writes, and a message
+    // takes the last of it along.
+    await click("hum");
+    await until(async () => (await data.query("SELECT max(done) AS n FROM notes")).rows[0].n >= 10, "The Hub heard nothing of an app that kept writing");
+    await page.getByLabel("Message", { exact: true }).fill("Count it");
+    const before = Number(await frame.locator("#out").innerText());
+    await button("Send").click();
+    const reply = await page.getByText(/^Counted \d+$/).innerText();
+    assert.ok(before >= 10 && Number(reply.split(" ")[1]) >= before, `${reply}, when the app had written ${before}`);
+    await click("hum");
+    await out("Still");
 
     // A chart and a table made in code show in the reply.
     await page.getByLabel("Message", { exact: true }).fill("Plot it");

@@ -7,6 +7,7 @@ import { leftRunning } from "../status.js";
 import { sendFailure } from "./contract.js";
 import { HubApp } from "./hub-app.svelte.js";
 import { Spoke } from "./spoke.svelte.js";
+import { hasUnsent } from "./session-db.js";
 import { SessionModel } from "./session-model.svelte.js";
 import { titleOf } from "./title.js";
 import { uploadProblem } from "./uploads.js";
@@ -23,6 +24,8 @@ const CAN = Object.freeze({ undo: false, attach: false, queue: false, deleteFile
  *  for what may start. */
 const ACTIVE_MS = 1000;
 const QUIET_MS = 10_000;
+/** The longest a message waits for what the app wrote to go first. */
+const EDITS_MS = 1500;
 /** @type {import("./port-host.js").ActivityReport} */
 const NO_ACTIVITY = { delegates: [], background: [], queued: [] };
 
@@ -87,6 +90,8 @@ export class HubSession {
     #folding = $state(false);
     /** The delegate looked at in its place. @type {HubDelegate | null} */
     delegate = $state.raw(null);
+    /** Its app, while a preview shows it. @type {HubApp | null} */
+    showing = null;
 
     #can = CAN;
     #hub;
@@ -433,6 +438,16 @@ export class HubSession {
     /** What its app runs on, while a preview shows it. */
     app() { return new HubApp(this, this.#hub.id, () => this.#hub.sync.library); }
 
+    /** Send what its app wrote here, so that a turn starts with it. The
+     *  turn doesn't wait long for it, or fail with it. */
+    async sendEdits() {
+        const { remote } = this;
+        if (!remote?.capabilities.includes("apps") || !hasUnsent(this.#hub.id, this.name)) return;
+        const sent = (this.showing ? this.showing.sendEdits() : this.#hub.sendEdits(this.name, remote))
+            .catch((error) => console.warn(`sending ${this.name}'s app data failed:`, error));
+        await Promise.race([sent, new Promise((resolve) => setTimeout(resolve, EDITS_MS))]);
+    }
+
     /** @param {(remote: RemoteHub, runId: string) => Promise<void>} act */
     async #settle(act) {
         const { remote } = this;
@@ -657,6 +672,9 @@ export class HubView {
         session.sending = true;
         session.error = null;
         try {
+            await session.sendEdits();
+            // The connection may have gone meanwhile.
+            if (!session.remote) return sendFailure("not-sent", new Error(session.offline || "Reconnect to the Hub first."));
             const result = await this.#turn.send(message);
             // It may have started a turn, so it isn't put back to send again.
             if (result.type === "queued") session.showQueued(result.id, message);

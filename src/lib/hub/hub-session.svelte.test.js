@@ -9,7 +9,12 @@ import { updateSettings } from "../settings.js";
 vi.mock("svelte", async (original) => ({ ...await original(), untrack: (await import("svelte/internal/client")).untrack }));
 
 beforeEach(() => vi.stubGlobal("sessionStorage", undefined));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+});
 
 /** Lets effects run, and what they start finish. */
 const settle = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
@@ -128,6 +133,65 @@ it("warns that an uncertain message may have started a turn", async () => {
     const { view, session, stop } = await online(remoteHub({ send: async () => ({ type: "error", message: "Hub disconnected" }) }));
     const result = await view.send("go");
     expect(result).toEqual({ type: "error", message: "Hub disconnected Check the history before sending again." });
+    expect(session.sending).toBe(false);
+    stop();
+});
+
+/** Its app wrote something here that the Hub doesn't have. */
+const wrote = () => localStorage.setItem('agex-hub-db:["hub","one"]', JSON.stringify({ id: "db", unsent: true }));
+const appsHub = () => remoteHub({ capabilities: ["sessions", "turns", "apps"] });
+
+it("sends what the app wrote before a message, shown or not", async () => {
+    wrote();
+    const { hub, session, remote, view, stop } = await online(appsHub());
+    const order = [];
+    remote.send.mockImplementation(async () => { order.push("message"); return { type: "started" }; });
+    vi.spyOn(hub, "sendEdits").mockImplementation(async () => { await settle(); order.push("closed app"); });
+    await view.send("go");
+    session.showing = { sendEdits: async () => { await settle(); order.push("shown app"); } };
+    await view.send("go");
+    expect(order).toEqual(["closed app", "message", "shown app", "message"]);
+    expect(hub.sendEdits).toHaveBeenCalledExactlyOnceWith("one", remote);
+    stop();
+});
+
+it("asks nothing more of the Hub for an app with nothing to send", async () => {
+    for (const row of [null, { id: "db", unsent: false }]) {
+        if (row) localStorage.setItem('agex-hub-db:["hub","one"]', JSON.stringify(row));
+        const { hub, session, remote, view, stop } = await online(appsHub());
+        vi.spyOn(hub, "sendEdits");
+        session.showing = { sendEdits: vi.fn() };
+        expect(await view.send("go")).toEqual({ type: "started" });
+        expect(session.showing.sendEdits).not.toHaveBeenCalled();
+        expect(hub.sendEdits).not.toHaveBeenCalled();
+        expect(remote.send).toHaveBeenCalledOnce();
+        stop();
+    }
+});
+
+it("sends a message though the app's data can't go, or takes long", async () => {
+    wrote();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { session, remote, view, stop } = await online(appsHub());
+    session.showing = { sendEdits: async () => { throw new Error("no"); } };
+    expect(await view.send("go")).toEqual({ type: "started" });
+    vi.useFakeTimers();
+    session.showing = { sendEdits: () => new Promise(() => {}) };
+    const sent = view.send("go");
+    await vi.advanceTimersByTimeAsync(1400);
+    expect(remote.send).toHaveBeenCalledOnce();
+    expect(view.hold).toBe("Sending…");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await sent).toEqual({ type: "started" });
+    stop();
+});
+
+it("gives a message back when the connection goes as the app's data is sent", async () => {
+    wrote();
+    const { sync, session, remote, view, stop } = await online(appsHub());
+    session.showing = { sendEdits: async () => { sync.remote = null; } };
+    expect(await view.send("go")).toMatchObject({ type: "not-sent", message: "Offline" });
+    expect(remote.send).not.toHaveBeenCalled();
     expect(session.sending).toBe(false);
     stop();
 });
