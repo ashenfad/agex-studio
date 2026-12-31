@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>0 turns</title>
+<!-- a long page with a long list in it, in web components or (#frame) a frame; its title counts the wheel's turns -->
+<style>body { margin: 0; height: 5000px } room-list, iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0 }</style>
+<script>
+    let turns = 0;
+    const count = () => { document.title = `${++turns} turns`; };
+    addEventListener("wheel", count);
+    const part = (name, html) => customElements.define(name, class extends HTMLElement {
+        constructor() {
+            super();
+            this.attachShadow({ mode: "open" }).innerHTML = html;
+        }
+    });
+    part("room-list", `<div style="height: 100%; overflow: auto"><slot></slot></div>`);
+    part("room-row", `<div style="height: 120px">A room</div>`);
+    if (location.hash === "#frame") {
+        const frame = document.createElement("iframe");
+        frame.srcdoc = `<div style="height: 5000px">Rooms</div>`;
+        frame.onload = () => frame.contentWindow.addEventListener("wheel", count);
+        document.write("<body>");
+        document.body.append(frame);
+    } else {
+        document.write(`<room-list>${"<room-row></room-row>".repeat(40)}</room-list>`);
+    }
+</script>

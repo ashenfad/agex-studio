@@ -116,6 +116,8 @@ describe("a session's pages", () => {
         // a turn of the wheel the page never got is made again, and isn't taken for the bottom
         assert.ok(r.swallowed[0].value?.top > 0, JSON.stringify(r.swallowed));
         assert.equal(r.swallowed[1].value?.below, 0, JSON.stringify(r.swallowed));
+        // and one that scrolled something inside the page isn't
+        assert.deepEqual(r.inside, ["1 turns", "1 turns"]);
     });
 
     it("waits, with settle, for a page that draws its results late", async () => {

@@ -488,6 +488,12 @@ const SCENARIOS = {
             await tabWhere(c, "loading", (t) => t.id === swallow && t.title === "A long page");
             swallowed.push(await c.call("scroll", { session: "loading", tab: swallow, to }));
         }
+        const inside = [];
+        for (const hash of ["", "#frame"]) {
+            const { tab: list } = (await c.call("open", { session: "loading", url: `${GRANTED}/test/page/inside.html${hash}` })).value;
+            await c.call("scroll", { session: "loading", tab: list, to: "down" });
+            inside.push((await c.call("read", { session: "loading", tab: list })).value.title);
+        }
         const slow = (await c.call("open", { session: "loading", url: `${GRANTED}/test/page/slow.html` })).value.tab;
         const early = (await c.call("read", { session: "loading", tab: slow })).value;
         const late = (await c.call("read", { session: "loading", tab: slow, settle: true })).value;
@@ -499,7 +505,7 @@ const SCENARIOS = {
             down, bottom,
             all: { hotels: hotels(all.text), below: all.below ?? 0 },
             badTo,
-            swallowed,
+            swallowed, inside,
             early: /Searching|loading rates/.test(early.text),
             late: { text: /Hotel Avenida €124/.test(late.text), settled: late.settled ?? true },
         };
