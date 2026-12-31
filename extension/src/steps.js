@@ -203,7 +203,7 @@ export async function scrollPage(page, to) {
             if (now.length !== at.length || (now.below > 0 && now.top !== at.top)) break;
         }
         const stuck = now.top === at.top && now.length === at.length;
-        const inside = now.scrolls !== at.scrolls;
+        const inside = at.framed || now.scrolls !== at.scrolls;
         at = now;
         if (to === "down" && (!stuck || inside)) break;
         if (!stuck) missed = 0;
@@ -245,18 +245,31 @@ function textNow() {
     return `${document.title}|${text.length}|${h}`;
 }
 
-/** Where the page is scrolled to, how much of it is below, its size, and
- *  how often it or anything in it has scrolled since this was first asked.
+/** Where the page is scrolled to, how much of it is below, its size, how
+ *  often it or anything in it has scrolled since this was first asked, and
+ *  whether the wheel lands in a frame, whose scrolls aren't seen from here.
  *  Runs in the page. */
 function scrolledTo() {
     const el = document.scrollingElement ?? document.documentElement;
-    const kept = /** @type {{ __agexScrolls?: { count: number } }} */ (globalThis);
-    if (!kept.__agexScrolls) {
-        const seen = kept.__agexScrolls = { count: 0 };
-        addEventListener("scroll", () => { seen.count++; }, true);
+    const world = /** @type {{ __agexScrolls?: { count: number, seen: () => void } }} */ (globalThis);
+    const kept = world.__agexScrolls ??= { count: 0, seen: () => { kept.count++; } };
+    document.addEventListener("scroll", kept.seen, true);
+    // a scroll in a shadow root is told only there: those the wheel passes through
+    let under = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+    for (let root = under?.shadowRoot; root; root = under?.shadowRoot) {
+        const inner = root.elementFromPoint(innerWidth / 2, innerHeight / 2);
+        if (inner?.getRootNode() !== root) break;
+        under = inner;
+    }
+    /** @type {Node | null} */
+    let node = under;
+    while (node) {
+        if (node instanceof ShadowRoot) node.addEventListener("scroll", kept.seen, true);
+        node = node instanceof ShadowRoot ? node.host : (node instanceof Element && node.assignedSlot) || node.parentNode;
     }
     return {
-        scrolls: kept.__agexScrolls.count,
+        scrolls: kept.count,
+        framed: /^(I?FRAME|OBJECT|EMBED)$/.test(under?.tagName ?? ""),
         top: Math.round(el.scrollTop),
         below: Math.max(0, Math.round(el.scrollHeight - el.scrollTop - innerHeight)),
         length: el.scrollHeight,
