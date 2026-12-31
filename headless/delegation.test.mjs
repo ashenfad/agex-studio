@@ -581,3 +581,21 @@ it("holds mail for the longer wait when that's chosen while the model is away", 
     await f.check();
     expect(await f.runs()).toHaveLength(1);
 });
+
+it("starts a turn for mail past a message or an answer a restart left waiting", async () => {
+    for (const left of [["Later, then"], ["The scout found three.", { kind: "event", label: "scout" }]]) {
+        const f = await mail();
+        await f.leave();
+        await f.game.session.inbox.put(...left);
+        await f.close();
+        const again = await mail({ store: f.store });
+        await again.check();
+        expect(await again.runs()).toEqual([]);
+        again.advance(25 * HOUR);
+        await again.check();
+        const runs = await again.runs();
+        expect(runs).toHaveLength(1);
+        expect(openingOf(runs[0])).toContain("The score skips March");
+        await again.close();
+    }
+});

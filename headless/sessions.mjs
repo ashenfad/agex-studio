@@ -571,16 +571,10 @@ class Chat {
         const ready = this.#modelReady?.() ?? true;
         if (ready) this.#waiting = false;
         let decision = await this.#wake.next(this.session.inbox);
-        if (decision.kind === "idle" && await this.#mailDue()) decision = await this.#wake.next(this.session.inbox);
-        if (decision.kind !== "woken" && decision.kind !== "message") return;
-        const asking = decision.notes.filter(note => note.kind !== "principal" && !note.passive);
-        // A message a restart found starts nothing, and holds up nothing.
-        const why = decision.kind === "message" && this.#mayStart("message") ? "message"
-            : asking.some(isScheduled) && this.#mayStart("schedule") ? "schedule"
-            : asking.some(wakesFromPeer) && this.#mayStart("peer") ? "peer"
-            : asking.some(note => !isScheduled(note) && !wakesFromPeer(note) && !isMail(note)) && this.#mayStart("answer") ? "answer"
-            : asking.some(isMail) && this.#mailWaited(decision.notes) && await this.#mailLeft() && this.#mayStart("mail") ? "mail" : null;
-        if (!why) return;
+        let why = await this.#whyStart(decision);
+        // What waits for the owner doesn't hold up mail.
+        if (!why && await this.#mailDue()) why = await this.#whyStart(decision = await this.#wake.next(this.session.inbox));
+        if (!why || decision.kind !== "woken" && decision.kind !== "message") return;
         if (!ready) {
             if (!this.#waiting) console.warn(`${name}: notes are waiting. The selected model is unavailable.`);
             this.#waiting = true;
@@ -596,6 +590,19 @@ class Chat {
             if (generation !== this.#generation || this.#closing || this.#blocked) return;
             return this.#start({ requestId: id, prompt: "", ...(why === "message" ? { waiting: decision } : { woken: why }) });
         });
+    }
+
+    /** What may start a turn now, of what waits.
+     *  @param {import("@agex-ts/world").WakeDecision} decision @returns {Promise<Woken | "message" | null>} */
+    async #whyStart(decision) {
+        if (decision.kind !== "woken" && decision.kind !== "message") return null;
+        const asking = decision.notes.filter(note => note.kind !== "principal" && !note.passive);
+        // A message a restart found starts nothing, and holds up nothing.
+        return decision.kind === "message" && this.#mayStart("message") ? "message"
+            : asking.some(isScheduled) && this.#mayStart("schedule") ? "schedule"
+            : asking.some(wakesFromPeer) && this.#mayStart("peer") ? "peer"
+            : asking.some(note => !isScheduled(note) && !wakesFromPeer(note) && !isMail(note)) && this.#mayStart("answer") ? "answer"
+            : asking.some(isMail) && this.#mailWaited(decision.notes) && await this.#mailLeft() && this.#mayStart("mail") ? "mail" : null;
     }
 
     /** Leaves the note that starts a turn, once mail has waited its time.
