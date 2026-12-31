@@ -19,7 +19,7 @@ const textOf = sent => sent.filter(([role]) => role !== "system").map(([, text])
 const last = sent => sent.at(-1)[1];
 
 /** `respond` answers the session's requests and its delegates' alike. */
-async function fixture(respond, { store, left = 1, browser, news, mailWait } = {}) {
+async function fixture(respond, { store, left = 1, browser, news, mailWait, modelReady } = {}) {
     const root = mkdtempSync(join(tmpdir(), "hub-delegates-"));
     const ledger = new DurableRequestLedger(join(root, "admissions.sqlite"));
     if (!store) {
@@ -34,7 +34,7 @@ async function fixture(respond, { store, left = 1, browser, news, mailWait } = {
         allowance: () => ({ status: () => ({ left }), take: () => left > 0 && !!left--, heard() {} }),
     };
     const approvals = { sites: () => [], begin() {}, heard() {}, cancel() {}, tool: () => ({ name: "request_sites", description: "", parameters: {}, call: async () => ({ text: "", images: [], isError: false }) }) };
-    const studio = await openSessions({ store, model, runner: noWorker, ledger, background, approvals, browser, news });
+    const studio = await openSessions({ store, model, runner: noWorker, ledger, background, approvals, browser, news, ...(modelReady && { modelReady: () => modelReady() }) });
     await studio.workspaces();
     const chat = studio.opened("home");
     let closed = false;
@@ -447,8 +447,8 @@ it("leaves a turn the owner stopped to them after a restart, whoever would wake 
 
 const HOUR = 3_600_000;
 /** `home` leaves `game` a note each time it's told to, and `check` has the Hub look. */
-async function mail(options) {
-    const f = await pair("ws-sessions send --no-wake game 'The score skips March'", () => step({ text: "Noted." }), { left: 10, mailWait: 24 * HOUR, ...options });
+async function mail({ respond = () => step({ text: "Noted." }), ...options } = {}) {
+    const f = await pair("ws-sessions send --no-wake game 'The score skips March'", respond, { left: 10, mailWait: 24 * HOUR, ...options });
     return {
         ...f, runs: () => f.game.session.runs(),
         leave: async () => { await f.send("tell the game"); await f.idle(); },
@@ -525,6 +525,11 @@ it("lets mail start three turns in a row, across a restart too, until the owner 
     }
     expect(await again.runs()).toHaveLength(3);
     expect((await again.game.activity()).notes).toHaveLength(1);
+    const fork = await again.studio.fork("game", "full", async () => async () => {});
+    expect(await again.studio.opened("game").ws.plane("studio").get("mail/turns")).toBe(3);
+    const forked = await again.store.resolve(fork);
+    expect(await forked.plane("studio").get("mail/turns")).toBeNull();
+    await forked.close();
 
     await again.send("anything new?", "game");
     await again.idle();
@@ -532,4 +537,47 @@ it("lets mail start three turns in a row, across a restart too, until the owner 
     again.advance(25 * HOUR);
     await again.check();
     expect(await again.runs()).toHaveLength(5);
+});
+
+it("counts mail's turns afresh once the owner writes during one, across a restart too", async () => {
+    /** @type {PromiseWithResolvers<void> | null} */
+    let hold = null;
+    const f = await mail({ respond: async () => { await hold?.promise; return step({ text: "Noted." }); } });
+    for (let turn = 0; turn < 3; turn++) {
+        await f.leave();
+        f.advance(25 * HOUR);
+        if (turn < 2) await f.check();
+    }
+    hold = Promise.withResolvers();
+    await f.game.checkWake();
+    expect(f.game.busy).toBe(true);
+    // As a message read with a tool's result, which starts no turn.
+    const { id } = await f.send("anything new?", "game");
+    await f.game.withdraw(id);
+    hold.resolve();
+    await f.idle();
+    expect(await f.runs()).toHaveLength(3);
+    await f.close();
+
+    const again = await mail({ store: f.store });
+    await again.leave();
+    again.advance(25 * HOUR);
+    await again.check();
+    expect(await again.runs()).toHaveLength(4);
+});
+
+it("holds mail for the longer wait when that's chosen while the model is away", async () => {
+    let ready = false;
+    const f = await mail({ mailWait: HOUR, modelReady: () => ready });
+    await f.leave();
+    f.advance(2 * HOUR);
+    await f.check();
+    expect(await f.game.session.inbox.pending()).toHaveLength(2);
+    f.mailEvery(24 * HOUR);
+    ready = true;
+    await f.check();
+    expect(await f.runs()).toEqual([]);
+    f.advance(23 * HOUR);
+    await f.check();
+    expect(await f.runs()).toHaveLength(1);
 });

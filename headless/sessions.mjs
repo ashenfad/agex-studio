@@ -5,7 +5,7 @@ import { AGEX_GUIDE, Agent, RunStream, ScriptedProvider, Session, readRuns } fro
 import { DelegateAnswers } from "../src/lib/delegate-answers.js";
 import { DELEGATE_TOOL_CALLS, WAKES, delegationOptions } from "../src/lib/delegates.js";
 import { sessionSummary } from "../src/lib/hub/contract.js";
-import { MAIL_TURNS } from "../src/lib/hub/mail.js";
+import { MAIL_TURNS, MAIL_TURNS_KEY } from "../src/lib/hub/mail.js";
 import { titleFrom } from "../src/lib/hub/title.js";
 import { personTurns, titleDue, transcriptText } from "../src/lib/titles.js";
 import { peerNotes, peerOptions, wakesFromPeer } from "../src/lib/peers.js";
@@ -579,7 +579,7 @@ class Chat {
             : asking.some(isScheduled) && this.#mayStart("schedule") ? "schedule"
             : asking.some(wakesFromPeer) && this.#mayStart("peer") ? "peer"
             : asking.some(note => !isScheduled(note) && !wakesFromPeer(note) && !isMail(note)) && this.#mayStart("answer") ? "answer"
-            : asking.some(isMail) && await this.#mailLeft() && this.#mayStart("mail") ? "mail" : null;
+            : asking.some(isMail) && this.#mailWaited(decision.notes) && await this.#mailLeft() && this.#mayStart("mail") ? "mail" : null;
         if (!why) return;
         if (!ready) {
             if (!this.#waiting) console.warn(`${name}: notes are waiting. The selected model is unavailable.`);
@@ -602,24 +602,34 @@ class Chat {
      *  Only a turn delivers mail, and only another kind of note starts one.
      *  Named for the oldest, it's left once however often this runs. */
     async #mailDue() {
-        const wait = this.#background.mailWait?.() ?? null;
-        const now = this.#background.now?.() ?? Date.now();
-        if (wait === null || now - this.#mailChecked < MAIL_CHECK || !this.#wake.on || !this.#mayStart("mail")) return false;
+        const now = this.#now();
+        if (now - this.#mailChecked < MAIL_CHECK || !this.#wake.on || !this.#mayStart("mail")) return false;
         this.#mailChecked = now;
-        const mail = (await this.session.inbox.pending()).filter(note => note.passive);
-        if (!mail.length) return false;
-        const oldest = mail.reduce((a, b) => b.created < a.created ? b : a);
-        if (now - oldest.created < wait || !await this.#mailLeft()) return false;
+        const oldest = this.#mailWaited(await this.session.inbox.pending());
+        if (!oldest || !await this.#mailLeft()) return false;
         await this.session.inbox.put(MAIL_WORDS, { id: MAIL + oldest.id, kind: "event", label: "the Hub", ifAbsent: true });
         return true;
     }
 
+    #now() { return this.#background.now?.() ?? Date.now(); }
+
+    /** The oldest mail among `notes`, once it has waited as long as the
+     *  setting says now. @param {readonly Note[]} notes */
+    #mailWaited(notes) {
+        const wait = this.#background.mailWait?.() ?? null;
+        const mail = notes.filter(note => note.passive);
+        if (wait === null || !mail.length) return null;
+        const oldest = mail.reduce((a, b) => b.created < a.created ? b : a);
+        return this.#now() - oldest.created >= wait ? oldest : null;
+    }
+
     /** Whether mail may start another turn before the owner writes. */
     async #mailLeft() {
-        const meta = /** @type {{ mailTurns?: number } | null} */ (await this.ws.plane(PLANE).get("meta"));
-        this.#mailTurns ??= meta?.mailTurns ?? 0;
+        this.#mailTurns ??= await this.#savedMailTurns();
         return this.#mailTurns < MAIL_TURNS;
     }
+
+    async #savedMailTurns() { return /** @type {number | null} */ (await this.ws.plane(PLANE).get(MAIL_TURNS_KEY)) ?? 0; }
 
     /** Whether a turn nobody sent may start now. Schedules, mail and other
      *  sessions draw on the session's allowance, and stop while background
@@ -759,6 +769,8 @@ class Chat {
             if (this.#closing) throw new Error("Hub closing");
             const meta = /** @type {Turn["meta"] | null} */ (await this.ws.plane(PLANE).get("meta"));
             turn.meta ??= meta ?? {};
+            let mailSaved = await this.#savedMailTurns();
+            this.#mailTurns ??= mailSaved;
             if (this.#closing) throw new Error("Hub closing");
             // Bind once for all model calls in this run. An unavailable
             // selection must leave the inbox and wake allowance intact.
@@ -791,12 +803,11 @@ class Chat {
                     const { meta } = turn;
                     if (!woken) this.#mailTurns = 0;
                     else if (woken === "mail") this.#mailTurns = (this.#mailTurns ?? 0) + 1;
-                    const mailTurns = this.#mailTurns ?? meta.mailTurns;
+                    if (this.#mailTurns !== mailSaved) plane.set(MAIL_TURNS_KEY, mailSaved = this.#mailTurns ?? 0);
                     const words = wordsOf(prompt).trim();
                     plane.set("turns/" + event.runId, { before: this.ws.head, at: now });
                     plane.set("meta", { ...meta, updatedAt: now, createdAt: meta.createdAt || now,
-                        title: meta.title || (words && titleFrom(words)),
-                        ...((mailTurns || meta.mailTurns) && { mailTurns }) });
+                        title: meta.title || (words && titleFrom(words)) });
                 }
                 if (event.kind === "RunStarted" && resumeId === undefined && !woken && this.#titler) {
                     this.#name(runs, prompt).catch(error => { if (!this.#closing) console.warn("Naming the session failed", this.ws.session, error); });
@@ -811,6 +822,11 @@ class Chat {
             const result = /** @type {import("agex-ts").Outcome & { status: RunStatus }} */ (await new RunStream(this.session, { ...input, onEvent }).wait());
             // Answers a call took from the inbox, when a stop cut off its result.
             if (result.status !== "completed") await this.answers.handBack(await this.session.runs(), result.status);
+            // The owner wrote while it ran, or resumed it.
+            if (this.#mailTurns !== mailSaved) await this.ws.exclusive(async () => {
+                this.ws.plane(PLANE).set(MAIL_TURNS_KEY, this.#mailTurns ?? 0);
+                await this.ws.autoCommit({ tool: "studio.mail" });
+            });
             await this.#wake.ended(result.status, { woken: !!woken });
             // The final workspace commit wins if we die before cleanup.
             await this.kv.remove(this.key);
