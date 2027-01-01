@@ -93,8 +93,9 @@ await withStudio({ model, serve, args: apps.args, hub: { fetch: github.fetch, gi
     await a.page.getByText("Add a museum", { exact: true }).first().hover();
     await a.button("Edit this message").last().click();
     await a.answer("Add a museum").waitFor({ state: "hidden" });
-    assert.equal(await a.message.inputValue(), "Add a museum");
+    // A refreshed copy can hide the answer before undo returns to the editor.
     await a.button("Redo").waitFor();
+    assert.equal(await a.message.inputValue(), "Add a museum");
     await a.shot("undone");
     await a.button("Redo").click();
     await a.answer("Add a museum").waitFor();
