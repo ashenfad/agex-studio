@@ -11,6 +11,8 @@ import { createInterface } from "node:readline";
 import test from "node:test";
 import { chromium } from "playwright";
 import { preview } from "vite";
+import { withStudio, shot as capture } from "../check/studio.mjs";
+import { createRegistry } from "./registry.mjs";
 
 async function endpoint(t, path, models, chunks) {
     const calls = [], named = [];
@@ -114,6 +116,14 @@ test("a second Studio sees a model switch and continues the same conversation", 
         };
 
         const [desktop, phone] = await Promise.all([open(1400), open(390)]);
+        // Setup is discoverable even when the provider isn't offered.
+        await desktop.getByRole("button", { name: "Settings", exact: true }).click();
+        const setup = settings(desktop).getByRole("region", { name: "ChatGPT on the Hub" });
+        await setup.getByText("Disabled on this Hub").waitFor();
+        await setup.getByText("Set up ChatGPT on the Hub computer").click();
+        await setup.getByText("node headless/cli.mjs chatgpt login").waitFor();
+        await shot(desktop, "hub-plan-setup");
+        await desktop.keyboard.press("Escape");
         const meter = page => page.getByRole("button", { name: /^Context: [\d.]+k? of 150k tokens$/ });
         assert.equal(await meter(desktop).count(), 0);
         await turn(desktop, "Remember this", "First answer");
@@ -180,9 +190,11 @@ test("a second Studio sees a model switch and continues the same conversation", 
         assert.equal(await meter(desktop).count(), 0);
         await desktop.getByText("Second answer", { exact: true }).waitFor();
         await writeFile(join(directory, ".env"),
-            "HUB_MODEL=compatible:local\nCOMPATIBLE_BASE_URL=" + first.url + "/v1");
+            "HUB_MODEL=compatible:local\nCHATGPT_ENABLED=true\nCOMPATIBLE_BASE_URL=" + first.url + "/v1");
         await connect(desktop, await start());
         await dialog.getByText("Connected", { exact: true }).waitFor();
+        await setup.getByText("Sign-in required").waitFor();
+        await setup.getByText("node headless/cli.mjs chatgpt login").waitFor();
         await desktop.keyboard.press("Escape");
         await desktop.getByRole("button", { name: "Choose", exact: true }).click();
         await picker(desktop).getByText("meridian:custom is unavailable on this Hub. Choose another to continue.").waitFor();
@@ -208,4 +220,45 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await vite.close();
         await rm(root, { recursive: true });
     }
+});
+
+test("refreshes the Hub's plan picker on a phone without replacing a stale selection", { timeout: 45000 }, async () => {
+    let catalog = [{ id: "new", name: "New model" }];
+    const registry = createRegistry({ CHATGPT_ENABLED: "true", HUB_MODEL: "chatgpt:old" }, {
+        plan: {
+            models: ["old"], model() { throw new Error("unexpected inference"); },
+            async list() {
+                if (!catalog) throw new Error("private details");
+                return catalog;
+            },
+        },
+    });
+    await withStudio({
+        hub: { registry }, seed: async store => (await store.open("home")).close(),
+    }, async ({ newPage, open }) => {
+        const page = await newPage({ viewport: { width: 390, height: 850 } });
+        const button = name => page.getByRole("button", { name, exact: true });
+        await open(page);
+        await page.locator("li", { hasText: "home" }).hover();
+        await button("Download home").click();
+        await button("Model: old").click();
+        await page.getByRole("option", { name: /New model/ }).waitFor();
+        await page.getByText(/old is no longer listed/).waitFor();
+        await page.keyboard.press("Escape");
+        await button("Settings").click();
+        const setup = page.getByRole("region", { name: "ChatGPT on the Hub" });
+        await setup.getByText("Signed in on the Hub").waitFor();
+        catalog = null;
+        await button("Refresh models").click();
+        await setup.getByText(/Keeping the last list/).waitFor();
+        assert.doesNotMatch(await setup.innerText(), /private details/);
+        catalog = [{ id: "next", name: "Next model" }];
+        await button("Refresh models").click();
+        await setup.getByText(/Model list refreshed/).waitFor();
+        await page.keyboard.press("Escape");
+        await button("Model: old").click();
+        await page.getByRole("option", { name: /Next model/ }).waitFor();
+        assert.equal(await page.getByRole("option", { name: /New model/ }).count(), 0);
+        await capture(page, "plan-models");
+    });
 });

@@ -8,7 +8,7 @@ import { PLAN_OUTAGE } from "../../src/lib/hub/contract.js";
 import { isModelSpec } from "../../src/lib/hub/protocol.js";
 import { anthropicBaseUrl, conversationKey } from "../../src/lib/affinity.js";
 import { fittingImages } from "../../src/lib/image-fit.js";
-import { ROUTER_LIST, anthropicList } from "../../src/lib/model-catalog.js";
+import { ROUTER_LIST, anthropicList, bare } from "../../src/lib/model-catalog.js";
 import { createCatalog } from "./catalog.mjs";
 
 /** The Hub's `.env`, as `readConfig` gives it. @typedef {Record<string, string | undefined>} Env */
@@ -198,7 +198,7 @@ export function openaiKey(env) {
 /** The Hub's private .env and optional signed-in ChatGPT adapter. Only
  * defaultModel, providers and what catalog lists are public. compaction applies to every model. Suggestions are not an allowlist.
  * `fitImage` makes an image one a model takes, before it's sent.
- * @param {Env} env @param {{ plan?: Pick<Plan, "models" | "model"> | null, fetch?: typeof fetch, fitImage?: import("../chromium/index.js").Runner["fitImage"] }} [options] */
+ * @param {Env} env @param {{ plan?: (Pick<Plan, "models" | "model"> & Partial<Pick<Plan, "list">>) | null, fetch?: typeof fetch, fitImage?: import("../chromium/index.js").Runner["fitImage"] }} [options] */
 export function createRegistry(env, { plan, fetch = globalThis.fetch, fitImage } = {}) {
     /** @type {Map<string, (id: string, session?: string) => LanguageModel>} */
     const factories = new Map();
@@ -321,7 +321,44 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch, fitImage }
             throw safeProviderError(error);
         }
     }
-    const catalog = createCatalog(lists, { fetch: send });
+    const ordinary = createCatalog(lists, { fetch: send });
+    // The directory lock gives this registry a single account lifetime.
+    // Never write the catalog back over credentials rotated by a turn.
+    let lastList = factories.has("chatgpt") ? plan.models.map(bare) : [];
+    let stale = false;
+    /** @type {Promise<import("../../src/lib/model-catalog.js").CatalogModel[]> | null} */
+    let listing = null;
+    async function refreshPlan() {
+        try {
+            const rows = await plan.list();
+            lastList = rows.filter(row => !secrets.some(key => [row.id, row.name].some(value =>
+                value === key || (key.length >= 8 && value.includes(key)))));
+            stale = false;
+        } catch (error) {
+            stale = true;
+            if (error.status === 401 || error.status === 403) {
+                lastList = [];
+                health.blocked = new StreamError("ChatGPT access denied", {
+                    type: error.status === 401 ? "sign-in" : "permission", isRetryable: false,
+                });
+            }
+            if (!lastList.length) throw new Error("Model list unavailable");
+        }
+        return lastList;
+    }
+    /** @param {string} id */
+    function catalog(id) {
+        if (id !== "chatgpt" || !factories.has(id) || !plan?.list) return ordinary(id);
+        return listing ??= refreshPlan().finally(() => { listing = null; });
+    }
+    /** @returns {import("../../src/lib/hub/contract.js").PlanStatus} */
+    function chatgptStatus() {
+        const reason = health.blocked?.type;
+        const state = env.CHATGPT_ENABLED !== "true" ? "disabled" : !plan ? "sign-in"
+            : reason === "sign-in" || reason === "permission" || reason === "limit" ? reason
+            : stale ? "unavailable" : "ready";
+        return { state, lastSuccess: health.lastSuccess };
+    }
     const canWake = (/** @type {string} */ spec) => !spec.startsWith("chatgpt:") || !health.blocked;
-    return { defaultModel, providers, catalog, canWake, compaction, supports, model, router: routerFor(key("OPENROUTER_API_KEY"), send) };
+    return { defaultModel, providers, catalog, chatgptStatus, canWake, compaction, supports, model, router: routerFor(key("OPENROUTER_API_KEY"), send) };
 }

@@ -155,8 +155,13 @@ with a reserved provider prefix, explicitly add `compatible:` before it.
 
 ### ChatGPT plan
 
-With the Hub stopped, run these from the checkout on the Hub computer.
-Use the same `--dir PATH` as for serve if you changed directories.
+In a connected Studio, **Settings → ChatGPT plan** shows the Hub's
+status and setup steps. You can check the saved sign-in and configuration
+with `node headless/cli.mjs chatgpt status` while the Hub runs. This reads
+the files without refreshing credentials or making a network request.
+
+For sign-in, stop the Hub and run the following from the checkout on the
+Hub computer. Include the same `--dir PATH` as for serve if you use one.
 
 ```sh
 node headless/cli.mjs chatgpt login
@@ -166,8 +171,18 @@ node headless/cli.mjs chatgpt status
 Open the private link on that computer within ten minutes. Approve plan
 access. A temporary loopback listener accepts the callback. Keep
 `chatgpt.json` private. Enable `CHATGPT_ENABLED=true` and restart the Hub.
-The picker uses suggestions cached during login. Sign in again to refresh
-them. To remove access, stop the Hub, run `node headless/cli.mjs chatgpt logout`
+Keep the existing default model if you want to opt in per session.
+Open the model picker or use **Refresh models** in Settings to ask for the
+current list. During a temporary outage, the Hub keeps its last list for
+this sign-in. A missing selection stays selected until you change it.
+
+A plan limit or account refusal pauses automatic ChatGPT turns and
+scheduled delegates on the running Hub. Check [usage](https://chatgpt.com/settings/usage)
+or restore access, then send a message. A successful reply allows
+background work again. An interrupted stream may already have consumed
+usage. Inspect the conversation before sending again.
+
+To remove access, stop the Hub, run `node headless/cli.mjs chatgpt logout`
 and update the default if necessary. Check the output for revocation status.
 If ChatGPT is enabled without a usable sign-in, the Hub prints a reminder
 and starts without it, or refuses to start when it is the default.
@@ -182,7 +197,7 @@ to the new provider. Changes during an active or interrupted turn are
 refused. Wait for it to finish or resume or abandon the interrupted turn.
 
 The Hub asks each provider for its models with that provider's own key when
-someone opens the picker, and keeps each list a day. OpenAI lists only IDs,
+someone opens the picker. It keeps each list except ChatGPT's for a day. OpenAI lists only IDs,
 so its image, audio and other models that don't chat are left out by name.
 Set `HUB_MODELS` to a comma-separated list of qualified suggestions to show
 first. Every configured provider can accept custom IDs. The Hub checks provider

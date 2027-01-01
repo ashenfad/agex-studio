@@ -32,6 +32,10 @@ export class SessionModel {
         this.#hub = hub;
     }
 
+    get planSource() {
+        const { remote } = this.#session;
+        return remote?.capabilities.includes("chatgpt") ? remote : null;
+    }
     get providers() { return this.#options?.providers ?? []; }
     /** Whether the Hub can run it, until it says otherwise. */
     get available() { return this.#options?.available ?? true; }
@@ -73,6 +77,7 @@ export class SessionModel {
     async list(provider) {
         const { remote } = this.#session;
         if (!remote?.capabilities.includes("catalog")) return [];
+        if (provider === "chatgpt" && this.planSource) return remote.modelList(provider);
         const listed = lists.get(remote) ?? new Map();
         lists.set(remote, listed);
         if (!listed.has(provider)) {

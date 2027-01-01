@@ -87,3 +87,14 @@ it("asks for a provider's list once a connection, and again after a failure", as
     session.remote.capabilities = ["models"];
     expect(await model.list("openrouter")).toEqual([]);
 });
+
+it("asks the current Hub for fresh ChatGPT choices without changing a stale selection", async () => {
+    const { remote, model } = setup({ capabilities: ["models", "catalog", "chatgpt"],
+        modelOptions: async () => ({ ...original, current: "chatgpt:previous" }) });
+    await model.refresh();
+    expect(await model.list("chatgpt")).toEqual([{ id: "a" }]);
+    remote.modelList.mockResolvedValueOnce([{ id: "b" }]);
+    expect(await model.list("chatgpt")).toEqual([{ id: "b" }]);
+    expect(model.current).toBe("chatgpt:previous");
+    expect(remote.chooseModel).not.toHaveBeenCalled();
+});

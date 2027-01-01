@@ -34,7 +34,10 @@
 
     const groups = $derived(source.providers.map((provider) => {
         const list = lists[provider.id]
-        const found = matching(provider, list?.models ?? [], typed, provider.id === using.provider ? using.id : '')
+        // Current and login-time suggestions can both outlive plan access.
+        // Keep the selection visible above the list without re-offering it.
+        const live = provider.id === 'chatgpt' && source.planSource
+        const found = matching(live ? { ...provider, models: [] } : provider, list?.models ?? [], typed, !live && provider.id === using.provider ? using.id : '')
         return { provider, problem: list?.problem ?? '', loading: !list, shown: found.slice(0, limit), more: Math.max(0, found.length - limit) }
     }))
     /** An id that isn't listed, on each provider it could be. */
@@ -44,6 +47,8 @@
         if (id === '' || groups.some(({ shown }) => shown.some((model) => model.id === id))) return []
         return (named ? [named] : source.providers).map((provider) => ({ provider, id })).filter(({ provider, id }) => isModelSpec(provider.id + ':' + id))
     })
+    const unlisted = $derived(source.planSource && using.provider === 'chatgpt' && lists.chatgpt &&
+        !lists.chatgpt.problem && !lists.chatgpt.models.some(m => m.id === using.id))
     const rows = $derived([
         ...groups.flatMap(({ provider, shown }) => shown.map(({ id }) => provider.id + ':' + id)),
         ...asTyped.map(({ provider, id }) => provider.id + ':' + id),
@@ -59,9 +64,22 @@
             source.refresh().catch((e) => (problem = `Couldn’t check the model. ${errorText(e)}`))
         })
     })
+    const offersPlan = $derived(source.providers.some(p => p.id === 'chatgpt'))
+    $effect(() => {
+        if (!open || !source.planSource || !offersPlan) return
+        let active = true
+        const { chatgpt, ...others } = untrack(() => lists)
+        lists = others
+        source.list('chatgpt').then(
+            (models) => { if (active) lists = { ...lists, chatgpt: { models, problem: '' } } },
+            () => { if (active) lists = { ...lists, chatgpt: { models: [], problem: 'Check ChatGPT access in Hub Settings.' } } },
+        )
+        return () => { active = false }
+    })
     $effect(() => {
         if (!open) return
         for (const { id, label } of source.providers) {
+            if (id === 'chatgpt' && source.planSource) continue
             if (untrack(() => lists[id] && !lists[id].problem)) continue
             source.list(id).then(
                 (models) => (lists = { ...lists, [id]: { models, problem: '' } }),
@@ -130,6 +148,7 @@
                 spellcheck="false"
             />
             {#if !source.available}<p class="warn" role="alert">{source.current} is unavailable on this Hub. Choose another to continue.</p>{/if}
+            {#if unlisted && source.available}<p class="warn" role="status">{using.id} is no longer listed by ChatGPT. Your selection is unchanged.</p>{/if}
             {#if problem}<p class="warn" role="alert">{problem}</p>{/if}
             <div class="list" id="{uid}-list" role="listbox" tabindex="-1" aria-label="Models" aria-busy={choosing}>
                 {#each groups as { provider, shown, more, loading, problem: missing }, g (provider.id)}

@@ -27,6 +27,7 @@ import { workspaceActions } from "./workspace.js";
 /** @typedef {{
  *   modelOptions(name: string): ModelOptions | Promise<ModelOptions>,
  *   chooseModel(name: string, spec: string, revision: string): ModelOptions | Promise<ModelOptions>,
+ *   chatgptStatus?(): import("./contract.js").PlanStatus,
  *   modelList?(provider: string): Promise<CatalogModel[]>
  * }} Models */
 /** Sessions' variables.
@@ -179,10 +180,19 @@ async function publicModelList(provider, read) {
 }
 
 /** Models as a device may have them. @param {Models} models @returns {Models} */
-function publicModels({ modelOptions, chooseModel, modelList }) {
+function publicModels({ modelOptions, chooseModel, modelList, chatgptStatus }) {
     return {
         modelOptions: modelOptions && ((name) => publicOptions(() => modelOptions(name))),
         chooseModel: chooseModel && ((name, spec, revision) => publicOptions(() => chooseModel(name, spec, revision))),
+        chatgptStatus: chatgptStatus && (() => {
+            try {
+                const { state, lastSuccess } = chatgptStatus();
+                if (!["disabled", "sign-in", "permission", "limit", "ready", "unavailable"].includes(state)) throw new Error();
+                return { state, lastSuccess: Number.isSafeInteger(lastSuccess) && lastSuccess > 0 ? lastSuccess : null };
+            } catch {
+                throw new Error("ChatGPT status unavailable");
+            }
+        }),
         modelList: modelList && ((provider) => publicModelList(provider, async () => await modelList(provider) ?? [])),
     };
 }

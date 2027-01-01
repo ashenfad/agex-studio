@@ -32,7 +32,10 @@ test("init creates a private named Hub with one home session", async (t) => {
     await assert.rejects(serve, error => error.code === 1 && /run chatgpt login/.test(error.stderr));
     const handle = await openHubStore(directory);
     try {
-        await assert.rejects(status(), /already in use/);
+        assert.match((await status()).stdout, /enabled in .env.*\nSigned out/);
+        for (const action of ["login", "logout"]) {
+            await assert.rejects(promisify(execFile)(process.execPath, [cli, "chatgpt", action, "--dir", directory]), /already in use/);
+        }
         assert.deepEqual(handle.identity, JSON.parse(stdout));
         assert.deepEqual(await handle.store.sessions(), ["home"]);
     } finally {
