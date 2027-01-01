@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { ScriptedProvider } from "agex-ts";
 import { appsFile, serveAppsSite } from "./apps/apps-page.mjs";
 import { step } from "./check/scripted.mjs";
-import { download, shot, withStudio } from "./check/studio.mjs";
+import { download, shot, until, withStudio } from "./check/studio.mjs";
 import { settleFork } from "../src/lib/store.js";
 
 const app = `<style>body{margin:0;font:16px sans-serif;color:#eee;background:#16324f}main{padding:2rem}</style>
@@ -36,6 +36,8 @@ await withStudio({ model, seed, args: site.args }, async ({ newPage, open, origi
             assert.ok(await drawer.isHidden() && await page.locator("main").isHidden());
             await shot(page, "home-phone");
         } else assert.ok(await drawer.isDisabled());
+        // Restore the desktop chat folded, so the composer mounts without a layout.
+        if (!narrow) await page.evaluate(() => localStorage.setItem("agex-chat-folded", "1"));
         await download(page, "home");
         const button = label => page.getByRole("button", { name: label });
         const app = page.frameLocator('iframe[title="App preview"]');
@@ -55,6 +57,19 @@ await withStudio({ model, seed, args: site.args }, async ({ newPage, open, origi
             await page.getByRole("dialog").getByRole("link", { name: /^Help/ }).waitFor();
             await page.keyboard.press("Escape");
             await button("Show the app, files and schedules").click();
+        } else {
+            await button(/^Show the chat$/).click();
+            const height = () => chat.evaluate(el => el.clientHeight);
+            const oneLine = await chat.evaluate(el => parseFloat(getComputedStyle(el).lineHeight));
+            assert.ok(await height() >= oneLine, "Reopening the chat clipped the placeholder");
+            await chat.fill("A draft that wraps in the split pane. ".repeat(4));
+            const wrapped = await height();
+            assert.ok(wrapped > oneLine * 2);
+            await page.setViewportSize({ ...viewport, width: 1800 });
+            await until(async () => await height() < wrapped, "Widening the pane left empty lines");
+            await page.setViewportSize(viewport);
+            await until(async () => await height() === wrapped, "Narrowing the pane clipped the draft");
+            await chat.fill("");
         }
         await app.locator("#name").fill("Ada");
         await button("Full screen").click();

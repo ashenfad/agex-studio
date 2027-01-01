@@ -27,6 +27,7 @@
 
     /** @type {HTMLTextAreaElement | undefined} */
     let textarea = $state()
+    let inputWidth = $state(0)
     /** @type {HTMLInputElement | undefined} */
     let picker = $state()
     let menuOpen = $state(false)
@@ -40,10 +41,12 @@
     const waiting = $derived(spoke.busy && !session.can.queue)
     const written = $derived(session.draft.trim() !== '' || session.attached.length > 0 || session.sharedTabs.length > 0)
 
-    // the box grows with the message, up to a point, then scrolls
+    // A hidden pane measures zero. Its width binding wakes this effect
+    // when the chat reopens and whenever a split changes the wrapping.
     $effect(() => {
         void session.draft
-        if (!textarea) return
+        void placeholder
+        if (!textarea || !inputWidth) return
         textarea.style.height = 'auto'
         textarea.style.height = `${Math.min(textarea.scrollHeight, 220)}px`
     })
@@ -152,7 +155,7 @@
             {#if attaching}<span class="chip pending">adding…</span>{/if}
         </div>
     {/if}
-    <textarea bind:this={textarea} bind:value={session.draft} onkeydown={onKey} onpaste={onPaste} rows="1" disabled={!configured} {placeholder} aria-label="Message"></textarea>
+    <textarea bind:this={textarea} bind:clientWidth={inputWidth} bind:value={session.draft} onkeydown={onKey} onpaste={onPaste} rows="1" disabled={!configured} {placeholder} aria-label="Message"></textarea>
     <div class="row">
         {#if attachable}
         <div class="attach">
@@ -257,6 +260,7 @@
         font: inherit;
         line-height: 1.45;
         padding: 0.15rem 0;
+        min-height: calc(1lh + 0.3rem);
         max-height: 220px;
     }
     textarea::placeholder {
