@@ -2,14 +2,15 @@
 // copy: its data both ways, its tables, its model, offline and removal.
 // A scripted model, loopback only.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { ScriptedProvider } from "agex-ts";
 import { settleFork } from "../src/lib/store.js";
 import { appsFile, serveAppsSite } from "./apps/apps-page.mjs";
 import { step } from "./check/scripted.mjs";
-import { download, shot, until, withStudio } from "./check/studio.mjs";
+import { download, goTo, shot, until, withStudio } from "./check/studio.mjs";
 
 const app = title => `<h1>${title}</h1><ul id="notes"></ul><p id="out"></p><p id="visits"></p>
-<button id="add">Add</button><button id="grow">Grow</button><button id="task">Task</button><button id="ask">Ask</button>
+<button id="add">Add</button><button id="edit">Edit</button><button id="grow">Grow</button><button id="task">Task</button><button id="ask">Ask</button>
 <button id="cache">Cache</button><button id="keep">Keep</button><button id="tell">Tell</button><button id="price">Price</button><button id="hum">Hum</button>
 <script type="module">
 const out = (value) => { document.querySelector("#out").textContent = value }
@@ -27,6 +28,7 @@ try {
 } catch (e) { out("Failed: " + e.message) }
 let n = 0
 on("add", async () => { await agex.db.query("INSERT INTO notes (text) VALUES (?)", ["Mine " + ++n]); await show(); return "Added" })
+on("edit", async () => { await agex.db.query("UPDATE notes SET text = 'Only here' WHERE id = 1"); return "Edited" })
 on("grow", async () => { await agex.db.query("ALTER TABLE notes ADD COLUMN done INTEGER"); await agex.db.query("UPDATE notes SET done = 1"); return "Grown" })
 on("task", async () => "Task: " + await agex.task({ name: "double", instructions: "Double n.", params: { n: { type: "number" } }, returns: { type: "number" } })({ n: 21 }))
 on("ask", async () => {
@@ -94,7 +96,17 @@ async function seed(store) {
     }
 }
 
-await withStudio({ model, worker: true, seed, args: apps.args }, async ({ runtime, newPage, open, connect: connectPage, listen, hangUp, origin: at }) => {
+// Hold a reconnect until the device has switched away from its preview.
+let hold = false;
+let resume;
+function serve(port, start) {
+    if (!hold) return start(port);
+    let stop;
+    resume = () => { stop = start(port); };
+    return () => stop?.();
+}
+
+await withStudio({ model, worker: true, seed, serve, args: apps.args }, async ({ runtime, newPage, open, connect: connectPage, listen, hangUp, origin: at }) => {
     origin = at;
     const data = await runtime.apps.database("home");
     await data.query("CREATE TABLE notes (id INTEGER PRIMARY KEY NOT NULL, text TEXT)");
@@ -277,6 +289,34 @@ await withStudio({ model, worker: true, seed, args: apps.args }, async ({ runtim
     await click("ask");
     await out("Model: Hello from the Hub");
 
+    // Both apps write offline. Switch places before the connection is
+    // ready, leaving home selected, with no preview to send its edits.
+    await hangUp();
+    await page.locator("nav").getByText("Offline", { exact: true }).waitFor();
+    await click("add");
+    await out("Added");
+    await page.locator("nav li button").filter({ hasText: "home" }).first().click();
+    await frame.getByRole("heading", { name: "Notes 2" }).waitFor();
+    await out("Ready");
+    await click("add");
+    await out("Added");
+    const found = await runtime.apps.database("found");
+    assert.equal((await rows(found)).length, 1);
+    assert.equal((await rows()).length, 4);
+    hold = true;
+    await listen();
+    await connect();
+    await page.keyboard.press("Escape");
+    await goTo(page, /^This browser/);
+    await page.locator('iframe[title="App preview"]').waitFor({ state: "detached" });
+    await until(() => resume, "The reconnect didn't start");
+    hold = false;
+    resume();
+    await until(async () => (await rows(found)).length === 2, "The other app never sent its edit");
+    await until(async () => (await rows()).length === 5, "The selected app never sent its edit");
+    await goTo(page, /^Desk/);
+    await out("Ready");
+
     // Removing the copy takes its data too, and leaves the Hub's.
     const kept = () => page.evaluate(async () => ({
         databases: (await indexedDB.databases()).filter(({ name }) => name.startsWith("agex-replica-")).length,
@@ -286,11 +326,29 @@ await withStudio({ model, worker: true, seed, args: apps.args }, async ({ runtim
     await remove("found");
     await remove("home");
     await until(async () => { const left = await kept(); return !left.databases && !left.saved; }, "The app's data stayed on the device");
-    assert.equal((await rows()).length, 4);
+    assert.equal((await rows()).length, 5);
+    assert.equal((await rows(found)).length, 2);
 
-    // So does forgetting the Hub, which says what would be lost.
+    // Conflicting edits leave a recovery copy, even across a reconnect.
     await download(page, "home");
     await out("Ready");
+    await hangUp();
+    await page.locator("nav").getByText("Offline", { exact: true }).waitFor();
+    await click("edit");
+    await out("Edited");
+    await data.query("UPDATE notes SET text = 'Only there' WHERE id = 1");
+    await listen();
+    await connect();
+    await page.keyboard.press("Escape");
+    const saving = page.waitForEvent("download");
+    await button("Download this device’s data").click();
+    const recovery = await saving;
+    assert.ok((await readFile(await recovery.path())).includes("Only here"));
+    assert.equal((await rows())[0], "Only there");
+    await button("Go on with the Hub’s copy").click();
+    await note("Only there");
+
+    // Forgetting the Hub says what would be lost.
     await hangUp();
     await page.getByText(/^Offline/).first().waitFor({ state: "attached" });
     await click("add");

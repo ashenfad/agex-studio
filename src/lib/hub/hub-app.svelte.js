@@ -71,11 +71,15 @@ export class HubApp {
             const { remote } = session;
             if (!remote?.capabilities.includes("apps")) return;
             let active = true;
-            void remote.appPort(session.name).then((port) => {
+            void remote.appPort(session.name).then(async (port) => {
                 const calls = appPortClient(port, { onQuestion: (question) => { if (active) this.#question = question; } });
                 if (!active) return calls.close();
                 this.#calls = calls;
-                this.#db.connect(remote, calls);
+                // Reconnect may already be sending this app's changes.
+                // Follow the database once it finishes, even on failure.
+                const pending = session.pendingEdits(remote);
+                if (pending) await pending.catch(() => {});
+                if (active) this.#db.connect(remote, calls);
             }).catch((error) => console.warn("the app couldn't reach its Hub:", error));
             return () => {
                 active = false;
@@ -107,8 +111,9 @@ export class HubApp {
         };
     }
 
-    /** Send what the app wrote here, without waiting for it to pause. */
-    sendEdits() { return this.#db.sync(); }
+    /** Send on this preview's port only if it is ready on this connection.
+     *  @param {import("./remote.js").RemoteHub} remote */
+    sendEdits(remote) { return this.#db.connectedTo(remote) ? this.#db.sync() : null; }
 
     /** A turn begun since holds back what the last one changed too: the
      *  copy here has its files as it writes them. */
