@@ -22,7 +22,8 @@
         try {
             if (refresh) await remote.modelList('chatgpt').catch(() => { note = 'Couldn’t refresh the list.' })
             plan = await remote.chatgptStatus()
-            if (refresh && !note) note = plan.state === 'unavailable' ? 'Keeping the last list.' : 'Model list refreshed.'
+            if (refresh && !note && plan.state === 'unavailable') note = 'Keeping the last list.'
+            if (refresh && !note && plan.state === 'ready') note = 'Model list refreshed.'
         } catch {
             note = 'Couldn’t check ChatGPT status.'
         } finally {

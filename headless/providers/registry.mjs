@@ -285,28 +285,31 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch, fitImage }
     const providers = Array.from(factories.keys(), id => ({ id, label: labels[id], models: /** @type {string[]} */ ([]) }));
     const secrets = Object.entries(env).filter(([name, value]) => name.endsWith("_API_KEY") && value)
         .map(([, value]) => value.trim()).filter(Boolean);
-    /** @param {string} spec */
-    function suggest(spec) {
+    /** @param {string} spec @param {boolean} [include] */
+    function suggest(spec, include = true) {
         const [id, ...rest] = spec.split(":");
         const slug = rest.join(":");
         if (!isModelSpec(spec) || !Object.hasOwn(labels, id) ||
             secrets.some(secret => slug === secret || (secret.length >= 8 && slug.includes(secret)))) {
             throw new Error("Invalid model suggestion in Hub configuration");
         }
+        if (!include) return;
         const provider = providers.find(p => p.id === id);
         if (!provider || provider.models.includes(slug)) return;
         if (provider.models.length >= 64) throw new Error("Too many model suggestions");
         provider.models.push(slug);
     }
-    suggest(defaultModel);
+    // For a live plan only HUB_MODELS are permanent suggestions. Validate
+    // the default and login cache too, but let the catalog replace them.
+    suggest(defaultModel, !plan?.list || !defaultModel.startsWith("chatgpt:"));
     for (const entry of env.HUB_MODELS?.split(",") ?? []) {
         if (entry.trim()) suggest(entry.trim());
     }
     if (factories.has("chatgpt")) {
         const chatgpt = providers.find(p => p.id === "chatgpt");
         for (const id of plan.models) {
-            if (chatgpt.models.length >= 64) break;
-            suggest(`chatgpt:${id}`);
+            if (!plan.list && chatgpt.models.length >= 64) break;
+            suggest(`chatgpt:${id}`, !plan.list);
         }
     }
 
@@ -336,12 +339,13 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch, fitImage }
             stale = false;
         } catch (error) {
             stale = true;
-            if (error.status === 401 || error.status === 403) {
-                lastList = [];
-                health.blocked = new StreamError("ChatGPT access denied", {
-                    type: error.status === 401 ? "sign-in" : "permission", isRetryable: false,
-                });
-            }
+            const status = error?.status;
+            const refusal = chatGPTFailure({ code: error?.code }, status ?? null)
+                ?? (status === 401 || status === 403 ? new StreamError("ChatGPT access denied", {
+                    type: status === 401 ? "sign-in" : "permission", isRetryable: false,
+                }) : null);
+            if (refusal?.type) health.blocked = refusal;
+            if (refusal?.type === "sign-in" || refusal?.type === "permission") lastList = [];
             if (!lastList.length) throw new Error("Model list unavailable");
         }
         return lastList;

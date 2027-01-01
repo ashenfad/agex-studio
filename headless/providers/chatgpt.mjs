@@ -47,8 +47,12 @@ function suggestions(slugs) {
 async function listModels(api) {
     const response = await api.get("/v1/models", AbortSignal.timeout(10_000));
     if (!response.ok) {
-        await response.body?.cancel().catch(() => {});
-        throw Object.assign(new Error("ChatGPT model list unavailable"), { status: response.status });
+        // The helper also reports usage limits as 403. Retain the refusal
+        // code for the registry's classifier, never the provider message.
+        const body = await response.json().catch(() => null);
+        const raw = typeof body?.error === "string" ? body.error : body?.error?.code;
+        const code = typeof raw === "string" && /^[a-z0-9_]{1,80}$/.test(raw) ? raw : null;
+        throw Object.assign(new Error("ChatGPT model list unavailable"), { status: response.status, code });
     }
     const { models } = await response.json();
     if (!Array.isArray(models)) throw new Error("Invalid ChatGPT model list");

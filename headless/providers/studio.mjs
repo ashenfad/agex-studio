@@ -224,7 +224,7 @@ test("a second Studio sees a model switch and continues the same conversation", 
 
 test("refreshes the Hub's plan picker on a phone without replacing a stale selection", { timeout: 45000 }, async () => {
     let catalog = [{ id: "new", name: "New model" }];
-    const registry = createRegistry({ CHATGPT_ENABLED: "true", HUB_MODEL: "chatgpt:old" }, {
+    const registry = createRegistry({ CHATGPT_ENABLED: "true", HUB_MODEL: "chatgpt:old", HUB_MODELS: "chatgpt:custom" }, {
         plan: {
             models: ["old"], model() { throw new Error("unexpected inference"); },
             async list() {
@@ -243,6 +243,8 @@ test("refreshes the Hub's plan picker on a phone without replacing a stale selec
         await button("Download home").click();
         await button("Model: old").click();
         await page.getByRole("option", { name: /New model/ }).waitFor();
+        assert.match(await page.getByRole("option").first().innerText(), /custom/);
+        assert.equal(await page.getByRole("option", { name: /old/ }).count(), 0);
         await page.getByText(/old is no longer listed/).waitFor();
         await page.keyboard.press("Escape");
         await button("Settings").click();
@@ -258,6 +260,7 @@ test("refreshes the Hub's plan picker on a phone without replacing a stale selec
         await page.keyboard.press("Escape");
         await button("Model: old").click();
         await page.getByRole("option", { name: /Next model/ }).waitFor();
+        assert.match(await page.getByRole("option").first().innerText(), /custom/);
         assert.equal(await page.getByRole("option", { name: /New model/ }).count(), 0);
         await capture(page, "plan-models");
     });
