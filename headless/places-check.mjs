@@ -32,7 +32,21 @@ own.listen(0, "127.0.0.1");
 await once(own, "listening");
 const baseUrl = "http://127.0.0.1:" + own.address().port + "/v1";
 
-await withStudio({ model }, async ({ origin, storage, newPage, connect, token }) => {
+let delayNextConnection = false;
+let waitingForRoster = false;
+function serve(port, start) {
+    if (delayNextConnection) {
+        delayNextConnection = false;
+        port.addEventListener("message", event => {
+            if (event.data.method !== "replicaRoster") return;
+            waitingForRoster = true;
+            event.stopImmediatePropagation();
+        });
+    }
+    return start(port);
+}
+
+await withStudio({ model, serve }, async ({ origin, storage, newPage, connect, token }) => {
     const page = await newPage();
     await page.addInitScript(baseUrl => {
         localStorage.setItem("agex-studio-settings", JSON.stringify({
@@ -157,6 +171,16 @@ await withStudio({ model }, async ({ origin, storage, newPage, connect, token })
     await settings.getByText("Connected", { exact: true }).waitFor();
     await page.keyboard.press("Escape");
     assert.equal(await page.evaluate(t => JSON.stringify(sessionStorage).includes(t) || JSON.stringify(localStorage).includes(t), token), false);
+
+    // A second reload after authentication but before the roster arrives
+    // can still hand off the new ticket.
+    delayNextConnection = true;
+    await page.reload();
+    await until(() => waitingForRoster, "the reloading page never asked for the roster");
+    await page.reload();
+    await button("Settings").click();
+    await settings.getByText("Connected", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
 
     // A reload can rejoin a running turn. Neither the prompt nor the
     // draft is submitted again. Loopback also works without internet.
