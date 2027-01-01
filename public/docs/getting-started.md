@@ -46,8 +46,9 @@ default explicitly keeps that model when the default changes. Choose
 
 With several sources, **All** shows a few models from each. Open a
 source tab to browse more or enter a custom ID. Search carries over
-between tabs. The source beside **Send** tells you which service
-will receive the next turn, even if two services list the same model.
+between tabs. Beside **Send**, Studio shows the source and model when
+there's room, then just the model, then a chip icon. Open the picker
+to check which service will receive the next turn.
 
 Local choices stay in this browser. A Hub shares the session's choice
 across connected devices. Switching services can send previous messages
