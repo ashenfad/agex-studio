@@ -44,9 +44,9 @@ it for this session, including its scheduled work. Even choosing today's
 default explicitly keeps that model when the default changes. Choose
 **Use default** to follow future changes again.
 
-With several sources, **All** shows a few models from each. Open a
-source tab to browse more or enter a custom ID. Search carries over
-between tabs. Beside **Send**, Studio shows the source and model when
+With several sources, **All providers** shows a few models from each.
+Filter by provider to browse more or enter a custom ID. Filtering
+keeps your search and leaves the session’s model unchanged. Beside **Send**, Studio shows the source and model when
 there's room, then just the model, then a chip icon. Open the picker
 to check which service will receive the next turn.
 
