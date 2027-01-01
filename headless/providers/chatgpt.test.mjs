@@ -34,7 +34,7 @@ beforeEach(async () => {
             });
         }
         if (url === RESOURCE + "/models") return Response.json({
-            models: [{ slug: "visible", visibility: "list" }, { slug: "internal", visibility: "hide" },
+            models: [{ slug: "visible", display_name: "Visible model", visibility: "list" }, { slug: "internal", visibility: "hide" },
                 { slug: "https://elsewhere", visibility: "list" }, { slug: "x".repeat(249), visibility: "list" }],
         });
         if (url === RESOURCE + "/responses") return Response.json({ error: { message: "fixture stop" } }, { status: 400 });
@@ -89,6 +89,7 @@ it("only serves the temporary callback, reopens offline and shares one token rot
     expect(plan.model("visible", "left").provider).toBe("chatgpt.responses");
     const options = { prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }], providerOptions: { openai: { store: true } } };
     await Promise.all([
+        expect(plan.list()).resolves.toEqual([expect.objectContaining({ id: "visible", name: "Visible model" })]),
         expect(plan.model("visible", "left").doStream(options)).rejects.toThrow("fixture stop"),
         expect(plan.model("custom", "right").doGenerate(options)).rejects.toThrow("fixture stop"),
     ]);

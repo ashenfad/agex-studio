@@ -4,6 +4,7 @@
     import { errorText } from '../errors.js'
     import { offline } from '../offline-shell.svelte.js'
     import { places } from '../places.svelte.js'
+    import HubPlan from './HubPlan.svelte'
     import HubConnect from './HubConnect.svelte'
 
     /** @type {import('../places.svelte.js').Connection} */
@@ -147,6 +148,14 @@
         <HubConnect {link} />
     {/if}
 </section>
+
+{#if sync.remote?.capabilities.includes('chatgpt')}
+    <section>
+        {#key sync.remote}
+            <HubPlan remote={sync.remote} />
+        {/key}
+    </section>
+{/if}
 
 {#if paused !== null || mail !== null}
     <section>

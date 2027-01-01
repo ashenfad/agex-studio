@@ -310,3 +310,33 @@ it("fits a history's images to what a model takes, on their way out", async () =
         expect(body).not.toContain("bGFyZ2U=");
     }
 });
+
+it("refreshes ChatGPT in plan order, falls back only within the same account and keeps the selected model", async () => {
+    const enabled = { ...env, CHATGPT_ENABLED: "true", HUB_MODEL: "chatgpt:old" };
+    const plan = { models: ["old"], model: vi.fn(), list: vi.fn() };
+    expect(createRegistry(env, { plan }).chatgptStatus().state).toBe("disabled");
+    expect(createRegistry({ ...env, CHATGPT_ENABLED: "true" }).chatgptStatus().state).toBe("sign-in");
+    const hub = createRegistry(enabled, { plan });
+    expect(hub.chatgptStatus()).toEqual({ state: "ready", lastSuccess: null });
+    const fresh = [{ id: "z", name: "Zed" }, { id: "a", name: "Alpha" }];
+    plan.list.mockResolvedValueOnce([...fresh, { id: "x", name: "secret-router" }]);
+    const all = await Promise.all([hub.catalog("chatgpt"), hub.catalog("chatgpt")]);
+    expect(all).toEqual([fresh, fresh]);
+    expect(plan.list).toHaveBeenCalledOnce();
+    expect(hub.defaultModel).toBe("chatgpt:old");
+    expect(hub.supports("chatgpt:old")).toBe(true);
+    plan.list.mockRejectedValueOnce(new Error("private"));
+    expect(await hub.catalog("chatgpt")).toEqual(fresh);
+    expect(hub.chatgptStatus().state).toBe("unavailable");
+    plan.list.mockResolvedValueOnce(fresh.slice(1));
+    expect(await hub.catalog("chatgpt")).toEqual(fresh.slice(1));
+    expect(hub.chatgptStatus().state).toBe("ready");
+    plan.list.mockRejectedValueOnce(Object.assign(new Error("private"), { status: 401 }));
+    await expect(hub.catalog("chatgpt")).rejects.toThrow(/^Model list unavailable$/);
+    expect(hub.chatgptStatus().state).toBe("sign-in");
+    expect(hub.canWake("chatgpt:z")).toBe(false);
+    const restarted = createRegistry(enabled, { plan: { ...plan, models: ["b"] } });
+    plan.list.mockRejectedValueOnce(new Error("private"));
+    expect((await restarted.catalog("chatgpt")).map(m => m.id)).toEqual(["b"]);
+    expect(plan.model).not.toHaveBeenCalled();
+});

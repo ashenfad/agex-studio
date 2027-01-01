@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { ATTEMPT_MS, CALLBACK_PATH, PLAN_SCOPE, createChatGPTHandler } from "../../minter/chatgpt.js";
 import { createSockets } from "../../minter/chatgpt-ws.js";
 import { jsonFile } from "../../minter/json-file.mjs";
+import { bare } from "../../src/lib/model-catalog.js";
 import { planResponses } from "../../src/lib/plan-responses.js";
 
 /** The helper's own record, with the models listed at sign-in beside it.
@@ -40,6 +41,26 @@ function suggestions(slugs) {
         && !id.includes("..")))].slice(0, 64);
 }
 
+/** The picker only needs the display name and slug. Ask through
+ * the same handler as inference so refresh-token rotation is serialized.
+ * @param {ReturnType<typeof helper>} api */
+async function listModels(api) {
+    const response = await api.get("/v1/models", AbortSignal.timeout(10_000));
+    if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        throw Object.assign(new Error("ChatGPT model list unavailable"), { status: response.status });
+    }
+    const { models } = await response.json();
+    if (!Array.isArray(models)) throw new Error("Invalid ChatGPT model list");
+    const names = new Map();
+    for (const row of models) {
+        if (row?.visibility !== "list" || names.has(row.slug)) continue;
+        const label = typeof row.display_name === "string" ? row.display_name.trim() : "";
+        names.set(row.slug, label && label.length <= 200 && !/[\x00-\x1f\x7f]/.test(label) ? label : row.slug);
+    }
+    return suggestions([...names.keys()]).map(id => ({ ...bare(id), name: names.get(id) }));
+}
+
 // Called under the Hub directory lock, once per running Hub. All sessions
 // share a single refresh queue, including across model changes.
 /** @param {string} directory */
@@ -49,15 +70,16 @@ export async function openChatGPT(directory) {
     if (!hasPlan(saved)) return null;
 
     const sockets = createSockets({ url: "wss://api.openai.com/v1/responses" });
-    const { handle } = helper(store, { sockets });
+    const api = helper(store, { sockets });
     return {
         models: suggestions(saved.models),
+        list: () => listModels(api),
         /** @param {string} modelId @param {string} [session] */
         model(modelId, session) {
             return planResponses(modelId, internal + "/v1", (_input, init) => {
                 const headers = new Headers({ "content-type": "application/json" });
                 if (session) headers.set("x-agex-session", session);
-                return handle(new Request(internal + "/v1/responses", {
+                return api.handle(new Request(internal + "/v1/responses", {
                     method: "POST", headers, body: init.body, signal: init.signal,
                 }));
             }, "chatgpt");
@@ -114,12 +136,7 @@ async function cacheModels(api, store) {
     /** @type {string[]} */
     let models = [];
     try {
-        const list = await api.get("/v1/models", AbortSignal.timeout(10_000));
-        if (list.ok) {
-            /** @type {{ models: { visibility?: string, slug?: unknown }[] }} */
-            const body = await list.json();
-            models = suggestions(body.models.filter(m => m?.visibility === "list").map(m => m.slug));
-        }
+        models = (await listModels(api)).map(row => row.id);
     } catch {
         // Suggestions can also be provided by HUB_MODELS.
     }

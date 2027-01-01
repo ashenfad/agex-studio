@@ -75,3 +75,5 @@ export function sendFailure(type, cause) {
 // Only this fixed recovery hint is shown for a temporary ChatGPT outage.
 // The live turn error may also contain a wrapper added by the agent.
 export const PLAN_OUTAGE = "ChatGPT plan access is temporarily unavailable. Try again later.";
+
+/** @typedef {{state: "disabled" | "sign-in" | "permission" | "limit" | "ready" | "unavailable", lastSuccess: number | null}} PlanStatus */

@@ -160,6 +160,7 @@ export async function openRuntime(options) {
                 return studio.opened(name).changeModel(() => choices.chooseModel(name, spec, revision));
             },
             modelList: options.registry.catalog,
+            chatgptStatus: options.registry.chatgptStatus,
         };
         /** @type {import("../src/lib/hub/port-host.js").Calls} */
         const voice = { ...calls.starts, join: (...line) => calls.join(...line), recap: studio.recap, recordCall: studio.recordCall };

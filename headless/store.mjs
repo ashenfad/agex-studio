@@ -48,14 +48,20 @@ export async function readConfig(directory) {
     };
 }
 
-/** The Hub's directory, held so that no other process opens it.
- *  @param {string} path */
-export async function holdHub(path) {
+/** Validate the directory even for a read-only status check. @param {string} path */
+export async function privateDirectory(path) {
     const directory = resolve(path);
     const stat = await lstat(directory);
     if (!stat.isDirectory() || (process.getuid && (stat.uid !== process.getuid() || stat.mode & 0o077))) {
         throw new Error("Expected a private Hub directory owned by this user (0700)");
     }
+    return directory;
+}
+
+/** The Hub's directory, held so that no other process opens it.
+ *  @param {string} path */
+export async function holdHub(path) {
+    const directory = await privateDirectory(path);
     const owner = lock(directory);
     return { directory, release: () => owner.close() };
 }

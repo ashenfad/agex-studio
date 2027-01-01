@@ -30,6 +30,7 @@ import { readModel, searchModels } from "./openrouter-models.js";
  *
  * @typedef {object} ModelSource
  * @property {readonly { id: string, label: string, models: readonly string[] }[]} providers  `models`: those suggested
+ * @property {object | null} [planSource]  the connection offering account-specific ChatGPT discovery
  * @property {string} current  the one in use, or empty
  * @property {boolean} available  whether it can be used
  * @property {string} why  why it can't change now, or empty

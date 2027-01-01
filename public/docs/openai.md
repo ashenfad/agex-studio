@@ -25,6 +25,20 @@ other apps that use the plan; Pro has no five-hour limit. You can see
 and limit what agex studio uses in
 [ChatGPT's usage settings](https://chatgpt.com/settings/usage).
 
+### With a Studio Hub
+
+The Hub has its own sign-in. In a connected Studio open **Settings →
+ChatGPT plan**. On the Hub computer, stop the Hub and set
+`CHATGPT_ENABLED=true` in its `.env`. From the Studio checkout run
+`node headless/cli.mjs chatgpt login` with the same `--dir` if you use one.
+Open the private link on that computer and grant plan access. Restart
+the Hub, reconnect and pick a ChatGPT model beside **Send**. The default
+model can stay as it was.
+
+Use **Refresh models** in Settings to refresh the choices without
+another sign-in. These steps apply to the Hub. For sessions that run
+in this browser, follow the local helper instructions below.
+
 ### Why a helper
 
 The studio is a webpage with no server behind it, and OpenAI's

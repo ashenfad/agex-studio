@@ -20,7 +20,7 @@ import { MemoryLog, readMemoryLog, summary, watchMemory } from "./memory.mjs";
 import { Python } from "./python/program.mjs";
 import { findPython, installPython } from "./python/setup.mjs";
 import { openRuntime } from "./runtime.mjs";
-import { openHubStore, readConfig } from "./store.mjs";
+import { openHubStore, privateDirectory, readConfig } from "./store.mjs";
 
 const usage = `init NAME [--dir PATH]
 chatgpt login|status|logout [--dir PATH]
@@ -126,6 +126,14 @@ export async function main(argv) {
     if (opts.command === "python") return installPython(opts.directory);
     // Only reads, so the Hub may be running.
     if (opts.command === "memory") return console.log(summary(await readMemoryLog(opts.directory)));
+    // chatgpt.json is replaced atomically. Status reads it without
+    // opening the workspace, renewing a token or competing for the lock.
+    if (opts.command === "chatgpt" && opts.action === "status") {
+        const directory = await privateDirectory(opts.directory);
+        const { providers } = await readConfig(directory);
+        console.log(providers.CHATGPT_ENABLED === "true" ? "ChatGPT enabled in .env." : "ChatGPT disabled in .env.");
+        return chatgptCommand(directory, "status");
+    }
     const hub = await openHubStore(opts.directory, { init: opts.command === "init", name: opts.name });
     try {
         if (opts.command === "init") {

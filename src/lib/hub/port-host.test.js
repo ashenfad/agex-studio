@@ -291,3 +291,18 @@ it("offers news only with a list to read again", async () => {
     expect(remote.capabilities).not.toContain("news");
     await expect(remote.listen(() => {})).rejects.toThrow("capability");
 });
+
+it("negotiates ChatGPT status separately and projects only known states and timestamps", async () => {
+    const models = { modelOptions: vi.fn(), chooseModel: vi.fn(), modelList: vi.fn() };
+    expect((await open({}, { models })).capabilities).not.toContain("chatgpt");
+    const chatgptStatus = vi.fn()
+        .mockReturnValueOnce({ state: "ready", lastSuccess: 123, token: "secret", email: "private" })
+        .mockReturnValueOnce({ state: "sign-in", lastSuccess: "secret" })
+        .mockReturnValueOnce({ state: "secret" })
+        .mockImplementationOnce(() => { throw new Error("secret"); });
+    const remote = await open({}, { models: { ...models, chatgptStatus } });
+    expect(remote.capabilities).toContain("chatgpt");
+    expect(await remote.chatgptStatus()).toStrictEqual({ state: "ready", lastSuccess: 123 });
+    expect(await remote.chatgptStatus()).toStrictEqual({ state: "sign-in", lastSuccess: null });
+    for (let i = 0; i < 2; i++) await expect(remote.chatgptStatus()).rejects.toThrow(/^ChatGPT status unavailable$/);
+});
