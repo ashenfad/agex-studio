@@ -12,7 +12,7 @@ Run Python on this computer's Python, with numpy, pandas, pyarrow, matplotlib, p
 - your own modules import by their path from /workspace, where they use \`from host import cache, db\`
 - no network (fetch with curl or run_ts first), no subprocess and no pip; each call stops after ${CODE_TIMEOUT}s of its own time
 
-Make ONE call per turn; put all the code for a step in a single call.`;
+Keep related calculations together. Wait for results before issuing dependent calls.`;
 
 /** Printed, these would read as the lines that name the charts. */
 const UI_LINE = /^(?=\[ui (?:artifacts|note):)/gm;
