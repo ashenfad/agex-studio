@@ -6,6 +6,7 @@
      *  host keeps them until its own Save (`updateSettings`). Its fields
      *  stand in a column of their own, so it needs no frame around it. */
     import { USAGE_URL, loadPlanModels, notePlanNoticeSeen, planCatalogStore, planModelInfo, planNoticeSeen, planSignOut, planStatus, startPlanSignIn } from './chatgpt-plan.js'
+    import { FOLD_PRESETS } from './folding.js'
     import { errorText } from './errors.js'
     import HelperPairing from './HelperPairing.svelte'
     import ModelPicker from './ModelPicker.svelte'
@@ -172,7 +173,7 @@
     let keyStatus = $state(/** @type {'empty' | 'checking' | 'accepted' | 'rejected' | 'unknown'} */ ('empty'))
 
     /** The fold sizes offered; another saved value is offered too. */
-    const FOLD_PRESETS = [0, 50_000, 100_000, 150_000, 250_000, 500_000]
+    const thresholds = [...FOLD_PRESETS, 0]
     /** @param {number} n */
     const foldLabel = (n) => (n === 0 ? 'Never' : `Past ${contextLabel(n)} tokens`)
 
@@ -181,7 +182,6 @@
 
     /** What Advanced holds, in a line, so it needn't be opened to know. */
     const summary = $derived.by(() => {
-        void windowSize
         /** @type {string[]} */
         const parts = []
         if (s.accessMode === 'openrouter') {
@@ -194,8 +194,6 @@
         // where the catalog doesn't say, the setting does
         if (s.accessMode !== 'scripted' && info === null && planInfo === null) parts.push(s.vision ? 'takes images' : 'text only')
         if (s.accessMode === 'custom' || s.accessMode === 'chatgpt') parts.push(s.routerKey.trim() !== '' ? 'web & media on' : 'web & media off')
-        const fold = foldBudgetOf(s)
-        parts.push(fold === 0 ? 'never folds' : `folds at ${contextLabel(fold)}`)
         return parts.join(' · ')
     })
 </script>
@@ -333,6 +331,19 @@
             {/if}
         </label>
 
+        <label class="row">
+            <span class="name">Auto-fold</span>
+            <select class="input" bind:value={s.foldBudget} title="Summarize earlier turns for the model while keeping the full chat visible.">
+                {#each thresholds as n (n)}<option value={n}>{foldLabel(n)}</option>{/each}
+                {#if !thresholds.includes(s.foldBudget)}<option value={s.foldBudget}>{foldLabel(s.foldBudget)}</option>{/if}
+            </select>
+        </label>
+        {#if windowSize !== null && s.foldBudget > 0 && foldBudgetOf(s) < s.foldBudget}
+            <p class="hint under">Folds by {contextLabel(foldBudgetOf(s))} with this model: {Math.round(WINDOW_SHARE * 100)}% of its {contextLabel(windowSize)} window.</p>
+        {:else}
+            <p class="hint under">Default for local sessions. Change it for one session in the model picker.</p>
+        {/if}
+
         <details class="advanced">
             <summary><span class="label">Advanced</span><span class="sum">{summary}</span></summary>
             <div class="inner">
@@ -390,16 +401,6 @@
                         <input type="checkbox" bind:checked={s.vision} />
                         The model takes images (screenshots of its apps)
                     </label>
-                {/if}
-                <label class="row">
-                    <span class="name">Fold</span>
-                    <select class="input" bind:value={s.foldBudget} title="Past this size, the conversation's earlier part is folded into a summary for the model; the chat still shows all of it.">
-                        {#each FOLD_PRESETS as n (n)}<option value={n}>{foldLabel(n)}</option>{/each}
-                        {#if !FOLD_PRESETS.includes(s.foldBudget)}<option value={s.foldBudget}>{foldLabel(s.foldBudget)}</option>{/if}
-                    </select>
-                </label>
-                {#if windowSize !== null && s.foldBudget > 0 && foldBudgetOf(s) < s.foldBudget}
-                    <p class="hint under">Folds by {contextLabel(foldBudgetOf(s))} with this model: {Math.round(WINDOW_SHARE * 100)}% of its {contextLabel(windowSize)} window.</p>
                 {/if}
                 {#if s.accessMode === 'chatgpt'}
                     <label class="row">

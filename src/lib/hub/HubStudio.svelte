@@ -211,7 +211,7 @@
 
 {#snippet browserPane()}{#if session}<HubBrowser view={browser} {session} onShared={() => { if (layout.fullscreen) layout.chatOver = true; else if (layout.narrow) layout.show('chat') }} />{/if}{/snippet}
 {#snippet callChip()}<CallChip bar view={call.holder} />{/snippet}
-{#snippet extras()}{#if session}<ModelButton source={session.model} bind:open={choosing} />{/if}<CallButton view={call} source={calls} />{/snippet}
+{#snippet extras()}{#if session}{#key session}<ModelButton {session} source={session.model} bind:open={choosing} />{/key}{/if}<CallButton view={call} source={calls} />{/snippet}
 
 <style>
     .welcome { margin: auto; width: min(30rem, 85%); text-align: center; }
