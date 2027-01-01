@@ -55,6 +55,7 @@ test("session choices survive concurrent views, restart and provider removal", {
     const first = await connect();
     const second = await connect();
     const initial = await first.modelOptions("home");
+    assert.equal(initial.inherited, true);
     assert.doesNotMatch(JSON.stringify(initial), /localhost|private-/);
     const ended = Promise.withResolvers();
     first.watch("home", update => {
@@ -67,6 +68,7 @@ test("session choices survive concurrent views, restart and provider removal", {
     assert.equal(await ended.promise, "completed");
     const saved = await second.chooseModel("home", next, initial.revision, "switch");
     assert.equal(saved.current, next);
+    assert.equal(saved.inherited, false);
     assert.deepEqual(await first.modelOptions("home"), saved);
     await assert.rejects(first.chooseModel("home", "compatible:old", initial.revision), /changed/);
     await first.openSession("other");
@@ -83,7 +85,9 @@ test("session choices survive concurrent views, restart and provider removal", {
     assert.equal(refused.type, "error");
     assert.match(refused.message, /unavailable/);
     assert.deepEqual(calls, [["compatible:base", "home"]]);
-    const restored = await restarted.chooseModel("home", missing.defaultModel, missing.revision);
+    const restored = await restarted.chooseModel("home", null, missing.revision);
+    assert.equal(restored.inherited, true);
+    assert.equal(restored.current, missing.defaultModel);
     assert.equal(restored.available, true);
     assert.equal((await restarted.send("home", "Continue")).type, "started");
 });

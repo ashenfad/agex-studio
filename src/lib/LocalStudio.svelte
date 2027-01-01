@@ -159,7 +159,7 @@
         if (wasOpen && !open) untrack(() => void calls.look())
         wasOpen = open
     })
-    const model = new LocalModel()
+    const model = new LocalModel(() => studio.current)
     model.follow()
 </script>
 
@@ -191,7 +191,7 @@
 {/if}
 
 {#snippet callChip()}<CallChip bar view={call.holder} />{/snippet}
-{#snippet extras()}<ModelButton source={model} /><CallButton view={call} source={calls} />{/snippet}
+{#snippet extras()}{#key studio.current}<ModelButton source={model} />{/key}<CallButton view={call} source={calls} />{/snippet}
 
 <style>
     .note {

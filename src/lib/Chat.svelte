@@ -34,7 +34,7 @@
     import PeerNote from './PeerNote.svelte'
     import RunView from './RunView.svelte'
     import { endOf, furthest, newSince, readSeen, writeSeen } from './seen.js'
-    import { isConfigured, settingsStore } from './settings.js'
+    import { isConfigured, settingsStore, sessionSettings } from './settings.js'
     import { ChatSession } from './session.svelte.js'
     import { studio } from './studio.svelte.js'
     import UserBubble from './UserBubble.svelte'
@@ -44,7 +44,7 @@
 
     /** The session when this page runs it, for what only that has. */
     const local = $derived(session instanceof ChatSession ? session : null)
-    const configured = $derived(session.configured ?? isConfigured($settingsStore))
+    const configured = $derived(session.configured ?? isConfigured(sessionSettings(session.name, $settingsStore)))
 
     // The keyed chat owns only its subscription. A delegate still gets its
     // transcript and live events from the runner that opened it.

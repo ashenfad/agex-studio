@@ -15,7 +15,7 @@ import { uploadParts } from "./uploads.js";
 /** @typedef {typeof operations} Operations */
 /** @typedef {{
  *   providers: {id: string, label: string, models: string[]}[],
- *   defaultModel: string, current: string, revision: string, available: boolean
+ *   defaultModel: string, current: string, inherited?: boolean, revision: string, available: boolean
  * }} ModelOptions */
 
 /** @typedef {ReturnType<typeof import("./schedule-view.js").scheduleView>} ScheduleView */

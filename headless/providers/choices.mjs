@@ -40,11 +40,14 @@ function choices(db, registry) {
     function selection(name) {
         if (typeof name !== "string" || !name || name.includes(".")) throw new Error("Expected a top-level session");
         const row = read.get(name);
-        const current = row?.model ?? defaultModel;
+        // An empty model records a reset. Keep its revision so a stale
+        // pre-pin request cannot succeed after a pin and reset.
+        const inherited = !row || row.model === "";
+        const current = inherited ? defaultModel : row.model;
         const revision = createHash("sha256")
             .update(JSON.stringify([name, defaultRevision, row?.revision]))
             .digest("base64url");
-        return { current, revision, available: registry.supports(current) };
+        return { current, inherited, revision, available: registry.supports(current) };
     }
 
     /** @param {string} name @returns {ModelOptions} */
@@ -56,11 +59,11 @@ function choices(db, registry) {
     // The runtime checks chat admission first. Keep the revision check and
     // write synchronous under the same Hub lock, even for an explicit pin
     // to today's default.
-    /** @param {string} name @param {string} spec @param {string} revision */
+    /** @param {string} name @param {string | null} spec @param {string} revision */
     function chooseModel(name, spec, revision) {
         if (selection(name).revision !== revision) throw new Error("The model choice changed. Refresh and try again.");
-        if (typeof spec !== "string" || !registry.supports(spec)) throw new Error("Model unavailable on this Hub.");
-        write.run(name, spec, randomUUID());
+        if (spec !== null && (typeof spec !== "string" || !registry.supports(spec))) throw new Error("Model unavailable on this Hub.");
+        write.run(name, spec ?? "", randomUUID());
         return modelOptions(name);
     }
 
@@ -74,7 +77,7 @@ function choices(db, registry) {
     /** A fork runs on its parent's model. @param {string} from @param {string} to */
     function copyChoice(from, to) {
         const row = read.get(from);
-        if (row) write.run(to, row.model, randomUUID());
+        if (row?.model) write.run(to, row.model, randomUUID());
     }
 
     /** The empty key is the default's. @param {string} name */

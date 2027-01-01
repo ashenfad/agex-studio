@@ -25,28 +25,24 @@ import { browserHost } from "./browser-host.js";
 /** esbuild-wasm loads on its first use. */
 const esbuild = esbuildCommand(async (args) => (await import("./esbuild-bridge.js")).runEsbuild(args));
 
-/**
- * The model agent-defined tasks run on: whatever the settings say when
- * each request goes, since one agent serves every session's tasks for
- * the page's life and the settings may change meanwhile. A provider
- * built per request from the settings now, its thinking theirs too.
- *
- * @type {import("agex-ts").Provider}
- */
-const currentModel = {
-    name: "agex-studio:current",
-    stream(messages, tools, settings, opts) {
-        const s = getSettings();
-        return providerNow(s).stream(messages, tools, { ...settings, thinking: thinkingOf(s) }, opts);
-    },
-    transient(error) {
-        return providerNow(getSettings()).transient(error);
-    },
-    describe(error) {
-        const now = /** @type {import("agex-ts").Provider} */ (providerNow(getSettings()));
-        return now.describe?.(error) ?? null;
-    },
-};
+/** Resolve each agent-defined task against its owning session.
+ * @param {string} name @returns {import("agex-ts").Provider} */
+function currentModel(name) {
+    return {
+        name: "agex-studio:current",
+        stream(messages, tools, settings, opts) {
+            const s = getSettings(name);
+            return providerNow(s).stream(messages, tools, { ...settings, thinking: thinkingOf(s) }, opts);
+        },
+        transient(error) {
+            return providerNow(getSettings(name)).transient(error);
+        },
+        describe(error) {
+            const now = /** @type {import("agex-ts").Provider} */ (providerNow(getSettings(name)));
+            return now.describe?.(error) ?? null;
+        },
+    };
+}
 
 /** The provider the settings name now (in dev, possibly the scripted
  *  one the driver fills). @param {import("./settings.js").Settings} s */
@@ -58,8 +54,8 @@ function providerNow(s) {
  * `agex` in the agent's code: tasks it defines (`agex.task`) and calls,
  * each run by a helper agent on the person's model, in a scratch world
  * of its own (not a delegate: no branch, no strip, no waking).
- */
-const agex = agentTasks(new Agent({ model: currentModel, settings: { maxTokens: 16000 } }), { scratch: true });
+ * @param {string} name */
+const tasks = (name) => agentTasks(new Agent({ model: currentModel(name), settings: { maxTokens: 16000 } }), { scratch: true });
 
 /**
  * What a turn's tools are told, beside the world's own: whether the
@@ -68,8 +64,8 @@ const agex = agentTasks(new Agent({ model: currentModel, settings: { maxTokens: 
  * the session is held only to start and to land one. A change that no
  * longer applies by then is held on the fork, and the call says where.
  */
-export function toolOptionsNow() {
-    return { vision: visionOf(getSettings()), codePrimer: AGEX_GUIDE, calls: /** @type {const} */ ("fork") };
+export function toolOptionsNow(name = "") {
+    return { vision: visionOf(getSettings(name)), codePrimer: AGEX_GUIDE, calls: /** @type {const} */ ("fork") };
 }
 
 /**
@@ -101,7 +97,7 @@ export const PROFILE = {
         ui: true,
         timeout: CODE_TIMEOUT,
     },
-    hostObjects: { web: webHost(), media: mediaHost(), pdf: pdfHost(), db: dbHost(), http: httpHost({ fetch: agentFetch }), browser: browserHost(() => browser), agex },
+    hostObjects: { web: webHost(), media: mediaHost(), pdf: pdfHost(), db: dbHost(), http: httpHost({ fetch: agentFetch }), browser: browserHost(() => browser), agex: tasks("") },
     // ws-git: the agent's own git, which brings a delegate's work back;
     // ws-ps: its calls still running (a test, a delegate), to list and kill
     commands: {
@@ -120,5 +116,5 @@ export const PROFILE = {
  * @param {string} name
  */
 export function profileFor(name) {
-    return { ...PROFILE, variables: () => liveVariables(name) };
+    return { ...PROFILE, hostObjects: { ...PROFILE.hostObjects, agex: tasks(name) }, variables: () => liveVariables(name) };
 }

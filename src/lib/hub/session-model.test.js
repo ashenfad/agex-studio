@@ -98,3 +98,21 @@ it("asks the current Hub for fresh ChatGPT choices without changing a stale sele
     expect(model.current).toBe("chatgpt:previous");
     expect(remote.chooseModel).not.toHaveBeenCalled();
 });
+
+it("distinguishes a pin from inheritance on readback and hides reset on older Hubs", async () => {
+    const { remote, model } = setup();
+    await model.refresh();
+    expect(model.inherited).toBeUndefined();
+    await expect(model.choose(null)).rejects.toThrow(/cannot reset/);
+    remote.modelOptions.mockResolvedValue({ ...original, inherited: true });
+    await model.refresh();
+    remote.chooseModel.mockRejectedValue(new Error("The model choice changed. Refresh and try again."));
+    await expect(model.choose(original.current)).rejects.toThrow(/changed somewhere else/);
+    remote.chooseModel.mockResolvedValue({ ...original, inherited: false });
+    await model.choose(original.current);
+    expect(model.inherited).toBe(false);
+    remote.chooseModel.mockRejectedValue(new Error("Disconnected"));
+    await model.choose(null);
+    expect(remote.chooseModel).toHaveBeenLastCalledWith("chat", null, original.revision, expect.any(String));
+    expect(model.inherited).toBe(true);
+});

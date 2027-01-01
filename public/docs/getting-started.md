@@ -38,9 +38,16 @@ it.
 
 ## Settings
 
-The model in use shows beside **Send**. Click it to search the models of
-every service you've set up and switch. The rest is in Settings: click
-the **⚙** at the top right.
+Local sessions follow the model in **Settings → Model**. A Hub session
+follows the Hub owner's default. Choose a model beside **Send** to keep
+it for this session, including its scheduled work. Even choosing today's
+default explicitly keeps that model when the default changes. Choose
+**Use default** to follow future changes again.
+
+Local choices stay in this browser. A Hub shares the session's choice
+across connected devices. Switching services can send previous messages
+to the new service on the next turn. A fork starts with its parent's
+choice and can change independently.
 
 **Model** holds what you need to start, with the rest under
 **Advanced**, whose header sums up what's set ("Auto provider · folds

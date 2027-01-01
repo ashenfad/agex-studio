@@ -1,32 +1,44 @@
 import { loadPlanModels } from "./chatgpt-plan.js";
 import { helperKey } from "./helper-client.js";
+import { isModelSpec } from "./hub/protocol.js";
 import { modelOf } from "./model.js";
 import { endpointList, listModels } from "./model-catalog.js";
 import { loadModels } from "./openrouter-models.js";
-import { getSettings, isConfigured, settingsStore, updateSettings } from "./settings.js";
+import { getSettings, isConfigured, settingsStore, pinnedModel, setPinnedModel, sessionSettings } from "./settings.js";
 
 /** @typedef {import("./model-catalog.js").CatalogModel} CatalogModel */
 /** @typedef {import("./model-catalog.js").ModelSource} ModelSource */
 /** @typedef {import("./settings.js").Settings} Settings */
 
-/** Which setting holds each service's model.
- *  @type {Record<string, "routerModel" | "endpointModel" | "chatgptModel">} */
-const FIELDS = { openrouter: "routerModel", custom: "endpointModel", chatgpt: "chatgptModel" };
-
 /** @param {Settings} settings */
 export const endpointModels = (settings) => listModels(endpointList(settings), (url, init) => fetch(url, { ...init, credentials: "omit" }));
 
 /**
- * The model this device's sessions run on, among the services set up in
+ * The model this local session runs on, among the services set up in
  * the settings.
  *
  * @implements {ModelSource}
  */
 export class LocalModel {
     #settings = $state.raw(getSettings());
-    note = "For every session on this device.";
-    why = "";
-    available = true;
+    /** @param {() => {name: string, busy: boolean, interrupted: boolean} | null} session */
+    constructor(session) { this.session = session; }
+    note = "For this session’s next turns and its scheduled work.";
+    get why() {
+        const session = this.session();
+        if (!session || session.name.includes(".")) return "Choose the model in the parent session.";
+        if (session.busy) return "The model can change once this turn ends.";
+        return session.interrupted ? "Resume or abandon the interrupted turn first." : "";
+    }
+    get available() { return isConfigured(sessionSettings(this.session()?.name ?? "", this.#settings)); }
+    get inherited() {
+        void this.#settings;
+        return pinnedModel(this.session()?.name ?? "") === null;
+    }
+    get defaultModel() {
+        const s = this.#settings;
+        return isConfigured(s) ? s.accessMode + ":" + modelOf(s) : "";
+    }
     providers = $derived.by(() => {
         const { routerKey, baseUrl, helperUrl, chatgptModel, accessMode } = this.#settings;
         return [
@@ -37,8 +49,8 @@ export class LocalModel {
     });
 
     get current() {
-        const settings = this.#settings;
-        return isConfigured(settings) && FIELDS[settings.accessMode] ? settings.accessMode + ":" + modelOf(settings) : "";
+        void this.#settings;
+        return pinnedModel(this.session()?.name ?? "") ?? this.defaultModel;
     }
 
     async refresh() {}
@@ -51,11 +63,14 @@ export class LocalModel {
         return (await loadPlanModels(settings.helperUrl)).map(({ slug, ...facts }) => ({ input: null, output: null, tools: true, ...facts, id: slug }));
     }
 
-    /** @param {string} spec */
+    /** @param {string | null} spec */
     async choose(spec) {
-        const at = spec.indexOf(":");
-        const mode = /** @type {Settings["accessMode"]} */ (spec.slice(0, at));
-        updateSettings({ accessMode: mode, [FIELDS[mode]]: spec.slice(at + 1) });
+        const session = this.session();
+        if (!session || this.why) throw new Error(this.why);
+        if (spec !== null && (!isModelSpec(spec) || !this.providers.some(p => spec.startsWith(p.id + ":")))) {
+            throw new Error("Model unavailable on this device.");
+        }
+        setPinnedModel(session.name, spec);
     }
 
     /** Keep up with the settings. Call from a component. */

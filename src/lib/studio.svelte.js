@@ -28,7 +28,7 @@ import { MediaSweeper, horizonOf } from "./media-sweep.js";
 import { RetentionSweeper, holdOpen } from "./retention.js";
 import { Sweeper, noTurnsRunning } from "./store-sweep.js";
 import { IMAGES_BY_REFERENCE } from "./image-compact.js";
-import { getSettings } from "./settings.js";
+import { getSettings, pinnedModel, setPinnedModel } from "./settings.js";
 
 /** @typedef {import("@agex-ts/world").Workspace} Workspace */
 /** @typedef {import("./store.js").SessionInfo} SessionInfo */
@@ -59,8 +59,13 @@ async function forkSharing(from, make, { ownDb = false } = {}) {
     // with nothing to copy, the fork names a database of its own on first use
     if (ownDb) copied = await appDbs.copyTo(from, name);
     else await appDbs.share(from, name);
+    const pin = pinnedModel(from);
+    if (pin !== null) setPinnedModel(name, pin);
     const made = await make(name);
-    if (made === null) await appDbs.forget(name, { drop: copied });
+    if (made === null) {
+        if (pin !== null) setPinnedModel(name, null);
+        await appDbs.forget(name, { drop: copied });
+    }
     return made;
 }
 
@@ -593,6 +598,7 @@ export class Studio {
         const below = (await store.sessions()).filter((other) => other.startsWith(`${name}.`));
         for (const other of below) await this.#closeHere(other);
         await store.delete([name, ...below]);
+        if (!name.includes(".") && pinnedModel(name) !== null) setPinnedModel(name, null);
         removeAppStorage(name);
         appAgent.forget(name);
         // so does the copy of its app data GitHub sync kept, when Studio had that

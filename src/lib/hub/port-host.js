@@ -26,7 +26,7 @@ import { workspaceActions } from "./workspace.js";
 /** @typedef {import("../model-catalog.js").CatalogModel} CatalogModel */
 /** @typedef {{
  *   modelOptions(name: string): ModelOptions | Promise<ModelOptions>,
- *   chooseModel(name: string, spec: string, revision: string): ModelOptions | Promise<ModelOptions>,
+ *   chooseModel(name: string, spec: string | null, revision: string): ModelOptions | Promise<ModelOptions>,
  *   chatgptStatus?(): import("./contract.js").PlanStatus,
  *   modelList?(provider: string): Promise<CatalogModel[]>
  * }} Models */
@@ -143,7 +143,7 @@ import { workspaceActions } from "./workspace.js";
  * @returns {Promise<ModelOptions>} */
 async function publicOptions(read) {
     try {
-        const { providers, defaultModel, current, revision, available } = await read();
+        const { providers, defaultModel, current, inherited, revision, available } = await read();
         if (!Array.isArray(providers) || !isModelSpec(defaultModel) || !isModelSpec(current)
             || !isModelRevision(revision) || typeof available !== "boolean") throw new Error();
         const choices = providers.map(({ id, label, models }) => {
@@ -153,7 +153,7 @@ async function publicOptions(read) {
             }
             return { id, label, models: [...models] };
         });
-        return { providers: choices, defaultModel, current, revision, available };
+        return { providers: choices, defaultModel, current, revision, available, ...(typeof inherited === "boolean" && { inherited }) };
     } catch (error) {
         const safe = [
             "Session busy", "Session unavailable", "Resume or abandon the interrupted turn first",

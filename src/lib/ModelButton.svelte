@@ -88,11 +88,11 @@
         }
     })
 
-    /** @param {string} spec */
+    /** @param {string | null} spec */
     async function pick(spec) {
         if (choosing) return
         problem = ''
-        if (spec !== source.current) {
+        if (spec !== source.current || source.inherited) {
             choosing = true
             try {
                 await source.choose(spec)
@@ -173,6 +173,14 @@
                 {/each}
                 {#if typed && rows.length === 0}<p>No model matches.</p>{/if}
             </div>
+            {#if source.inherited !== undefined}
+                <div class="default">
+                    <span>{source.inherited ? 'Following default' : 'Session override'}</span>
+                    {#if !source.inherited}
+                        <button type="button" class="btn secondary small" disabled={choosing} onclick={() => pick(null)}>Use default</button>
+                    {/if}
+                </div>
+            {/if}
             <p>{source.note}</p>
         </div>
     </Flyout>
@@ -239,6 +247,13 @@
         flex-direction: column;
         gap: 0.5rem;
         min-height: 0;
+    }
+    .default {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: var(--size-sm);
+        padding: 0 .5rem;
     }
     .list {
         overflow-y: auto;
