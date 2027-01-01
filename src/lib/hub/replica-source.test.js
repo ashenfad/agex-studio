@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { applyWire, cborCodec } from "@agex-ts/kvgit";
 import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store } from "@agex-ts/world";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { PortHost } from "./port-host.js";
 import { RemoteHub } from "./remote.js";
 import { replicaSource } from "./replica-source.js";
@@ -118,9 +118,15 @@ it("sends a device the current state, then only what changed", async () => {
 it("sends everything to a device whose revision has expired", async () => {
     const { ws, connect } = await fixture();
     const { client } = await connect();
+    // Two empty sessions can share their initial commit. The other
+    // session's parent stays protected even when home has moved on.
+    await ws.files.write("note", "original");
     const first = ws.head;
     for (const text of ["one", "two", "three"]) await ws.files.write("note", text);
-    await ws.store.expire({ olderThan: 0, minAge: 0 });
+    // Expiration is strictly after the replacement commit's timestamp.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+    try { await ws.store.expire({ olderThan: 0, minAge: 0 }); }
+    finally { clock.mockRestore(); }
     expect((await ws.store.repo.getCommit(first)).expired).toBe(true);
     const [header, ...blocks] = await Array.fromAsync(client.replicaChanges("home", ws.head, first));
     expect(header).toMatchObject({ base: null, count: blocks.flat().length, removed: [] });
