@@ -34,10 +34,10 @@
 
     const groups = $derived(source.providers.map((provider) => {
         const list = lists[provider.id]
-        // Current and login-time suggestions can both outlive plan access.
-        // Keep the selection visible above the list without re-offering it.
+        // Keep explicit Hub suggestions even if the account list is down.
+        // A stale selection stays visible without becoming a suggestion.
         const live = provider.id === 'chatgpt' && source.planSource
-        const found = matching(live ? { ...provider, models: [] } : provider, list?.models ?? [], typed, !live && provider.id === using.provider ? using.id : '')
+        const found = matching(provider, list?.models ?? [], typed, !live && provider.id === using.provider ? using.id : '')
         return { provider, problem: list?.problem ?? '', loading: !list, shown: found.slice(0, limit), more: Math.max(0, found.length - limit) }
     }))
     /** An id that isn't listed, on each provider it could be. */

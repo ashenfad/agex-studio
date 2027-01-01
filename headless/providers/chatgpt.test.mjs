@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GRANTED, ISSUED, KEYS, idToken } from "../../minter/chatgpt-fixture.mjs";
 import { ISSUER, RESOURCE } from "../../minter/chatgpt.js";
 import { chatgptCommand, openChatGPT } from "./chatgpt.mjs";
+import { createRegistry } from "./registry.mjs";
 
 let dir, file, output, nonce;
 const read = async () => JSON.parse(await readFile(file, "utf8"));
@@ -106,6 +107,30 @@ it("only serves the temporary callback, reopens offline and shares one token rot
     expect(fetch.mock.calls.find(([url]) => url === ISSUER + "/revoke")[1].body.get("token")).toBe("refresh-2");
     expect(JSON.stringify(await read())).not.toMatch(/private-|refresh-|a@example|visible/);
     expect(await openChatGPT(dir)).toBeNull();
+});
+
+it("distinguishes a model-list limit rewritten to 403 from denied access", async () => {
+    await writeFile(file, JSON.stringify({
+        version: 1, hostId: `urn:uuid:${crypto.randomUUID()}`,
+        accessToken: "access", clientId: ISSUED, expiresAt: Date.now() + 3600_000,
+        scopes: GRANTED.split(" "), models: ["cached"],
+    }));
+    const plan = await openChatGPT(dir);
+    const hub = createRegistry({ CHATGPT_ENABLED: "true", HUB_MODEL: "chatgpt:old", HUB_MODELS: "chatgpt:custom" }, { plan });
+    const refuse = (status, code) => fetch.mockResolvedValueOnce(Response.json({ error: { code, message: "private" } }, { status }));
+    try {
+        refuse(429, "subscription_sharing_usage_limit_exceeded");
+        expect((await hub.catalog("chatgpt")).map(m => m.id)).toEqual(["cached"]);
+        expect(fetch.mock.calls[0][0]).toBe(RESOURCE + "/models");
+        expect(hub.chatgptStatus()).toEqual({ state: "limit", lastSuccess: null });
+        expect(hub.canWake("chatgpt:old")).toBe(false);
+        refuse(403, "chatpass_v2_scope_not_authorized");
+        await expect(hub.catalog("chatgpt")).rejects.toThrow(/^Model list unavailable$/);
+        expect(hub.chatgptStatus().state).toBe("permission");
+        expect(hub.providers[0].models).toEqual(["custom"]);
+    } finally {
+        plan.close();
+    }
 });
 
 it("omits a sign-in without plan scope or an expired token without refresh", async () => {
