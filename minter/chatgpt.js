@@ -540,7 +540,7 @@ export function createChatGPTHandler(options) {
         const error = url.searchParams.get("error");
         if (error !== null) {
             lastError = error;
-            log(`sign-in: OpenAI answered ${error}`);
+            log("sign-in: authorization was not granted");
             return callbackPage("ChatGPT wasn't connected", error === "access_denied" ? "You declined. The studio won't use your ChatGPT plan." : `OpenAI said: ${error}`);
         }
         const code = url.searchParams.get("code");
@@ -582,14 +582,14 @@ export function createChatGPTHandler(options) {
                 const plan = tokens.scopes.includes(PLAN_SCOPE);
                 // connections opened with another sign-in's token carry no request of this one's
                 resetSignIn();
-                log(`sign-in: ${claims.email ?? claims.sub}, plan usage ${plan ? "granted" : "NOT granted"}, scopes ${tokens.scopes.join(" ")}`);
+                log(`sign-in: plan usage ${plan ? "granted" : "NOT granted"}`);
                 return callbackPage(
                     plan ? "ChatGPT connected" : "Signed in, without plan usage",
                     plan ? "The studio can use your ChatGPT plan now. You can close this tab." : "You signed in but didn't allow the studio to use your ChatGPT plan.",
                 );
             } catch (e) {
                 lastError = e instanceof AuthError ? e.code : "sign_in_failed";
-                log(`sign-in: failed: ${e instanceof Error ? e.message : e}`);
+                log("sign-in: failed");
                 return callbackPage("ChatGPT wasn't connected", "The sign-in didn't complete. Start it again from the studio.");
             }
         });
@@ -626,12 +626,12 @@ export function createChatGPTHandler(options) {
                 return next;
             } catch (e) {
                 if (e instanceof AuthError && (REAUTH_CODES.has(e.code) || e.code === "account_mismatch")) {
-                    log(`refresh: ${e.message}; signing in again is needed`);
+                    log("refresh: signing in again is needed");
                     await store.write(forget(saved));
                     resetSignIn();
                     throw e;
                 }
-                log(`refresh: ${e instanceof Error ? e.message : e}`);
+                log("refresh: temporarily unavailable");
                 // a network or server failure keeps the credentials; a later request tries again
                 if ((saved.expiresAt ?? 0) > at) return saved;
                 throw e;
@@ -709,7 +709,7 @@ export function createChatGPTHandler(options) {
             });
         } catch (e) {
             if (signal.aborted) return cancelled(signal, cors);
-            log(`${path}: unreachable: ${e}`);
+            log(`${path}: unreachable`);
             return json(502, { error: "unreachable", detail: String(e) }, cors);
         }
         /** @type {Record<string, string>} */
@@ -722,7 +722,7 @@ export function createChatGPTHandler(options) {
         if (cors["access-control-allow-origin"]) headers["access-control-expose-headers"] = "x-request-id";
         if (!upstream.ok) {
             const text = await upstream.text();
-            log(`${path}: OpenAI answered ${upstream.status}: ${text.slice(0, 300)}`);
+            log(`${path}: OpenAI answered ${upstream.status}`);
             let parsed;
             try {
                 parsed = JSON.parse(text);
@@ -853,8 +853,8 @@ export function createChatGPTHandler(options) {
                         });
                         revoked = response.status === 200;
                     }
-                } catch (e) {
-                    log(`sign-out: revocation failed: ${e instanceof Error ? e.message : e}`);
+                } catch {
+                    log("sign-out: revocation failed");
                 }
             }
             // the account and its registration go too: OpenAI binds an issued
@@ -921,7 +921,7 @@ export function createChatGPTHandler(options) {
                     return json(502, { error: "discovery", detail: e instanceof Error ? e.message : String(e) }, cors);
                 }
                 if (isObject(body) && body.open === true && openBrowser) {
-                    await openBrowser(authorizeUrl).catch((e) => log(`sign-in: couldn't open the browser: ${e}`));
+                    await openBrowser(authorizeUrl).catch(() => log("sign-in: couldn't open the browser"));
                 }
                 log("sign-in: started");
                 return json(200, { authorize_url: authorizeUrl }, cors);

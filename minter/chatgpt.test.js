@@ -30,6 +30,7 @@ function helper(fake = {}) {
     /** What reached OpenAI's API: each request's URL, headers and JSON body. */
     const api = /** @type {{ url: string, headers: Headers, body: any }[]} */ ([]);
     const memory = memoryStore();
+    const log = vi.fn();
     let rotation = 0;
     let subject = "user-1";
     const defaultToken = async (/** @type {URLSearchParams} */ form) => {
@@ -79,7 +80,7 @@ function helper(fake = {}) {
         return new Response("not found", { status: 404 });
     };
     const handle = createChatGPTHandler({
-        store: memory.store,
+        store: memory.store, log,
         callbackHost: "127.0.0.1:8791",
         hosts: ["127.0.0.1:8791", "localhost:8791"],
         fetch: /** @type {typeof globalThis.fetch} */ (fetch),
@@ -99,7 +100,7 @@ function helper(fake = {}) {
         const params = await signIn();
         await handle(callback({ code: "c1", state: /** @type {string} */ (params.get("state")), client_id: ISSUED }));
     }
-    return { handle, posts, api, memory, signIn, signedIn };
+    return { handle, posts, api, memory, signIn, signedIn, log };
 }
 
 /**
@@ -452,11 +453,12 @@ describe("the ChatGPT helper", () => {
     });
 
     it("puts OpenAI's bare refusal into words", async () => {
-        const { handle, signedIn } = helper({ responses: () => Response.json({ detail: "Unsupported parameter: x" }, { status: 400 }) });
+        const { handle, signedIn, log } = helper({ responses: () => Response.json({ detail: "Unsupported parameter: x" }, { status: 400 }) });
         await signedIn();
         const answer = await handle(request("/v1/responses", { method: "POST", json: { model: "gpt-x", input: "hi" } }));
         expect(answer.status).toBe(400);
         expect(answer.headers.get("access-control-allow-origin")).toBe(STUDIO);
+        expect(JSON.stringify(log.mock.calls)).not.toContain("Unsupported parameter");
         expect(await answer.json()).toEqual({ error: { message: "ChatGPT refused the request: Unsupported parameter: x.", type: "invalid_request_error", code: "plan_refused", param: null } });
     });
 

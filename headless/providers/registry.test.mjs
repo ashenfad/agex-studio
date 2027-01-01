@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULTS } from "../../src/lib/settings.js";
 import { Media } from "../../src/lib/media.js";
 import { Web } from "../../src/lib/web.js";
+import { planResponses } from "../../src/lib/plan-responses.js";
 import { createRegistry, openaiKey } from "./registry.mjs";
 
 const prompt = [{ role: "user", content: [{ type: "text", text: "hello" }] }];
@@ -193,6 +194,50 @@ it("redacts exceptions, streamed error events and failed stream reads", async ()
     expect(JSON.stringify(value)).not.toContain("secret");
     const broken = await registry.model("chatgpt:read", "home").doStream({ prompt });
     await expect(broken.stream.getReader().read()).rejects.toThrow(/^Provider request failed$/);
+});
+
+// Pass real SDK errors through the Hub boundary, including the different
+// shapes produced by the first event and by errors after text has arrived.
+async function planFailure(response) {
+    const plan = { models: [], model: id => planResponses(id, "https://fake.invalid", async () => response, "chatgpt") };
+    const registry = createRegistry({ HUB_MODEL: "chatgpt:mock", CHATGPT_ENABLED: "true" }, { plan });
+    const model = registry.model("chatgpt:mock", "home");
+    const provider = aiSdk(model);
+    try {
+        await Array.fromAsync(provider.stream([{ role: "user", parts: [{ kind: "text", text: "hello" }] }], [], {}));
+    } catch (error) {
+        expect(error.message).not.toContain("secret");
+        expect(JSON.stringify(error)).not.toContain("secret");
+        return [error.message, provider.transient(error)];
+    }
+    throw new Error("expected a plan error");
+}
+
+it.each([
+    ["sign_in_required", 401, /chatgpt login/, false],
+    ["plan_not_enabled", 403, /permissions/, false],
+    ["refresh_unavailable", 503, /temporarily unavailable/, true],
+    ["sign_in_changed", 400, /sign-in changed/, false],
+    ["plan_refused", 401, /chatgpt login/, false],
+    ["plan_refused", 503, /temporarily unavailable/, true],
+    ["subscription_sharing_usage_limit_exceeded", 403, /chatgpt.com\/settings\/usage/, false],
+    ["subscription_sharing_usage_unavailable", 503, /temporarily unavailable/, true],
+    ["subscription_sharing_unsupported_capability", 400, /does not support/, false],
+    ["secret", 400, /^Provider request failed \(HTTP 400\)$/, false],
+])("redacts ChatGPT refusal %s while retaining its recovery action", async (code, status, action, retry) => {
+    const helper = ["sign_in_required", "plan_not_enabled", "refresh_unavailable"].includes(code);
+    const error = helper ? code : { code, type: "invalid_request_error", message: "secret", param: "secret" };
+    const response = Response.json({ error, detail: "secret" }, { status });
+    expect(await planFailure(response)).toEqual([expect.stringMatching(action), retry]);
+});
+
+it.each([false, true])("redacts ChatGPT stream interruptions (text already received: %s)", async started => {
+    const delta = { type: "response.output_text.delta", item_id: "demo", delta: "hi", output_index: 0, content_index: 0, sequence_number: 0 };
+    const end = { type: "error", error: { code: "stream_interrupted", message: "secret" } };
+    const events = started ? [delta, end] : [end];
+    const body = events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
+    const response = new Response(body, { headers: { "content-type": "text/event-stream" } });
+    expect(await planFailure(response)).toEqual([expect.stringMatching(/interrupted/), false]);
 });
 
 it("passes successful streamed replies through to an agex-ts run", async () => {
