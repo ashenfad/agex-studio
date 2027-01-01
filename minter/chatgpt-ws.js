@@ -318,7 +318,7 @@ export function createSockets(options) {
                 }
                 if (message.type === "error" && !started) {
                     // a refusal before the response began: an HTTP error, as over HTTP
-                    log(`socket ${key}: refused: ${JSON.stringify(message).slice(0, 300)}`);
+                    log(`socket ${key}: request refused`);
                     const refused = planError(typeof message.status === "number" ? message.status : 400, message.error ? { error: message.error } : message);
                     resolve({ status: refused.status, error: refused.body });
                     end();

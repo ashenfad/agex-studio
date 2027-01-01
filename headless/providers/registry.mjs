@@ -3,6 +3,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { aiSdk, Policy, streamError, StreamError } from "agex-ts";
+import { USAGE_URL } from "../../minter/chatgpt.js";
 import { isModelSpec } from "../../src/lib/hub/protocol.js";
 import { anthropicBaseUrl, conversationKey } from "../../src/lib/affinity.js";
 import { fittingImages } from "../../src/lib/image-fit.js";
@@ -54,6 +55,53 @@ function foldPolicy(value) {
     return new Policy(budget);
 }
 
+// The SDK surfaces refusals as API errors or stream events. The helper's
+// own admission checks use a short string code in the JSON response.
+// Treat every field as private, including messages, parameters and URLs.
+/** @param {any} raw @param {number | null} statusCode */
+function chatGPTFailure(raw, statusCode) {
+    const event = raw?.value ?? raw;
+    let code = raw?.data?.error?.code ?? event?.response?.error?.code ?? event?.error?.code ?? event?.code;
+    if (code == null && typeof raw?.responseBody === "string") {
+        try {
+            const body = JSON.parse(raw.responseBody);
+            code = typeof body?.error === "string" ? body.error : body?.error?.code ?? body?.code;
+        } catch {
+            return;
+        }
+    }
+    /** @param {string} message */
+    const failure = (message, isRetryable = false) => new StreamError(message, { statusCode, isRetryable });
+    // A bare admission refusal has no specific code beyond its status.
+    if (code === "plan_refused" && statusCode === 401) code = "sign_in_required";
+    if (code === "plan_refused" && statusCode === 503) code = "subscription_sharing_usage_unavailable";
+    switch (code) {
+        case "sign_in_changed":
+            return failure("The Hub's ChatGPT sign-in changed. Check the account before sending again.");
+        case "sign_in_required":
+        case "subscription_sharing_invalid_user":
+            return failure("ChatGPT needs a new sign-in. Ask the Hub owner to stop the Hub, run chatgpt login and restart the Hub.");
+        case "plan_not_enabled":
+        case "chatpass_v2_scope_not_authorized":
+        case "chatpass_v2_invalid_authorization_context":
+            return failure("ChatGPT plan access was denied. Ask the Hub owner to check the permissions granted to Studio.");
+        case "subscription_sharing_user_not_eligible":
+            return failure("This ChatGPT account cannot share plan usage. Ask the Hub owner to check account eligibility.");
+        case "subscription_sharing_usage_limit_exceeded":
+            return failure(`ChatGPT usage limit reached. Ask the Hub owner to check ${USAGE_URL} or wait for the limit to reset.`);
+        case "refresh_unavailable":
+        case "subscription_sharing_user_unavailable":
+        case "subscription_sharing_usage_unavailable":
+            return failure("ChatGPT plan access is temporarily unavailable. Try again later.", true);
+        case "subscription_sharing_unsupported_capability":
+        case "subscription_sharing_route_not_supported":
+            return failure("The ChatGPT plan does not support this request. Change the request before trying again.");
+        case "stream_interrupted":
+        case "stream_incomplete":
+            return failure("The ChatGPT response was interrupted. Check the conversation before sending again.");
+    }
+}
+
 // agex-ts records errors in session history. Preserve its retry decision,
 // never provider messages, response bodies, request details or causes.
 /** @param {any} raw  whatever was thrown @param {LanguageModel} [model] */
@@ -62,6 +110,10 @@ export function safeProviderError(raw, model) {
     const error = /** @type {Error & { statusCode?: number }} */ (streamError(raw));
     const status = error.statusCode;
     const statusCode = Number.isInteger(status) && status >= 100 && status <= 599 ? status : null;
+    if (model?.provider === "chatgpt.responses") {
+        const known = chatGPTFailure(raw, statusCode);
+        if (known) return known;
+    }
     return new StreamError(statusCode ? `Provider request failed (HTTP ${statusCode})` : "Provider request failed", {
         statusCode, isRetryable: model ? aiSdk(model).transient(error) : null,
     });

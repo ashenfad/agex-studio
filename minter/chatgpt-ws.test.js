@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SocketUnavailable } from "./chatgpt.js";
 import { createSockets } from "./chatgpt-ws.js";
 
@@ -138,8 +138,10 @@ describe("the helper's WebSockets", () => {
 
     it("answers a refusal before the response began as an HTTP error", async () => {
         const { WebSocket } = fakeSockets((_request, socket) => socket.emit({ type: "error", status: 400, error: { code: "invalid_parameter", message: "no" } }));
-        const sockets = createSockets({ url: URL, WebSocket });
+        const log = vi.fn();
+        const sockets = createSockets({ url: URL, WebSocket, log });
         const started = await sockets.run("s1", "at", BODY, new AbortController().signal);
+        expect(JSON.stringify(log.mock.calls)).not.toContain("invalid_parameter");
         expect(started).toEqual({ status: 400, error: { error: { code: "invalid_parameter", message: "no", type: "invalid_request_error", param: null } } });
         // the connection stays for the next request
         expect(sockets.size).toBe(1);
