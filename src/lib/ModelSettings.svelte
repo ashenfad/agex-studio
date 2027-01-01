@@ -10,8 +10,7 @@
     import HelperPairing from './HelperPairing.svelte'
     import ModelPicker from './ModelPicker.svelte'
     import RouterKeyCheck from './RouterKeyCheck.svelte'
-    import { WINDOW_SHARE, contextOf, foldBudgetOf } from './model.js'
-    import { endpointModels } from './local-model.svelte.js'
+    import { WINDOW_SHARE, endpointModels, contextOf, foldBudgetOf, endpointCatalog } from './model.js'
     import { catalogStore, contextLabel, loadModels, modelInfo, priceLabel } from './openrouter-models.js'
     import { endpointLabel, loadEndpoints, routeOf, withRoute } from './openrouter-routing.js'
 
@@ -178,11 +177,11 @@
     const foldLabel = (n) => (n === 0 ? 'Never' : `Past ${contextLabel(n)} tokens`)
 
     /** The model's context window, when its service's list says: again when a list arrives. */
-    const windowSize = $derived((void $catalogStore, void $planCatalogStore, contextOf(s)))
+    const windowSize = $derived((void $catalogStore, void $planCatalogStore, void $endpointCatalog, contextOf(s)))
 
     /** What Advanced holds, in a line, so it needn't be opened to know. */
     const summary = $derived.by(() => {
-        void $planCatalogStore
+        void windowSize
         /** @type {string[]} */
         const parts = []
         if (s.accessMode === 'openrouter') {

@@ -163,3 +163,18 @@ describe('local catalog preload', () => {
         }
     })
 })
+
+it('limits local folding to the selected endpoint’s own context window', async () => {
+    const { preloadEndpoint, pendingCatalog, foldBudgetOf } = await import('./model.js')
+    vi.stubGlobal('fetch', async () => Response.json({ data: [{ id: 'small', context_length: 32000 }] }))
+    try {
+        const s = custom({ wire: 'openai', endpointModel: 'small', foldBudget: 100000 })
+        preloadEndpoint(s)
+        await pendingCatalog(s)
+        expect(foldBudgetOf(s)).toBe(24000)
+        expect(foldBudgetOf({ ...s, endpointKey: 'different' })).toBe(100000)
+        expect(foldBudgetOf({ ...s, foldBudget: 0 })).toBe(0)
+    } finally {
+        vi.unstubAllGlobals()
+    }
+})

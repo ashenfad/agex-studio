@@ -116,3 +116,22 @@ it("distinguishes a pin from inheritance on readback and hides reset on older Hu
     expect(remote.chooseModel).toHaveBeenLastCalledWith("chat", null, original.revision, expect.any(String));
     expect(model.inherited).toBe(true);
 });
+
+it("reads window limits after catalog discovery and gates edits on Hub support", async () => {
+    const folding = { defaultBudget: 150000, override: null, effective: 150000, window: null };
+    const { model, remote } = setup({
+        modelOptions: vi.fn(async () => ({ ...original, folding })),
+        chooseFold: vi.fn(async () => ({ ...original, folding: { ...folding, override: 0, effective: 0 } })),
+    });
+    await model.refresh();
+    expect(model.folding).toBeUndefined();
+    await expect(model.chooseFold(0)).rejects.toThrow(/unavailable/);
+    remote.capabilities.push("autoFold");
+    remote.modelList.mockResolvedValueOnce([{ id: "one/base:free", context: 32000 }]);
+    remote.modelOptions.mockResolvedValueOnce({ ...original, folding: { ...folding, effective: 24000, window: 32000 } });
+    await model.list("openrouter");
+    expect(model.folding.effective).toBe(24000);
+    await model.chooseFold(0);
+    expect(remote.chooseFold).toHaveBeenCalledWith("chat", 0, original.revision, expect.any(String));
+    expect(model.folding.override).toBe(0);
+});

@@ -211,10 +211,13 @@ and is hidden in scripted mode.
 
 Long chats fold. Once a request reaches `HUB_FOLD_BUDGET` tokens (150000
 by default), the selected model summarizes earlier turns and continues
-from the summary. The full history stays readable. The budget applies to
-every session and scheduled delegate, and the Hub doesn't look up context
-windows, so set it below the smallest window you plan to use. Folding
-adds model calls. Set 0 to turn it off.
+from the summary. The full history stays readable. Set the default in the Hub's private
+`.env` and restart. Use 0 to disable automatic folding or at least
+10000 tokens to enable it. Each session can override this independently
+of its model, including for scheduled delegates. The Hub caps the
+threshold at 75% of a known context window. If the provider omits the
+window or discovery fails, the requested threshold applies. Choose a
+safe size for unlisted models. Folding adds model calls.
 
 Sessions follow `HUB_MODEL` until explicitly changed. Choices persist in
 `models.sqlite` across restarts. Keep this file with the Hub. If a saved

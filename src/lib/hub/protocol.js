@@ -1,3 +1,4 @@
+import { isFoldBudget } from "../folding.js";
 import { isCallRecord } from "../call-record.js";
 import { isMailChoice } from "./mail.js";
 import { isUpload, isUploadPart } from "./uploads.js";
@@ -24,6 +25,7 @@ export const capabilities = {
     recovery: { needs: "turns" },
     models: { needs: "sessions" },
     catalog: { needs: "models" },
+    autoFold: { needs: "models" },
     chatgpt: { needs: "catalog" },
     manage: { needs: "sessions" },
     context: { needs: "sessions" },
@@ -190,6 +192,10 @@ export const operations = /** @type {const} @satisfies {Record<string, Operation
     chooseModel: {
         capability: "models", service: "models", about: "open", changes: true,
         takes: [argument("model or revision", value => value === null || isModelSpec(value)), argument("model or revision", isModelRevision)],
+    },
+    chooseFold: {
+        capability: "autoFold", service: "models", about: "open", changes: true,
+        takes: [argument("auto-fold threshold", value => value === null || isFoldBudget(value)), argument("model revision", isModelRevision)],
     },
     chatgptStatus: { capability: "chatgpt", service: "models", about: "hub", takes: [] },
     modelList: { capability: "catalog", service: "models", about: "hub", takes: [id("provider")] },

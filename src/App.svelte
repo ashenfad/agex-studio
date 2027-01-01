@@ -16,7 +16,7 @@
     import SettingsDialog from './lib/SettingsDialog.svelte'
     import { pressing } from './lib/status.js'
 
-    import { MODEL_KEY, STORAGE_KEY, reloadSettings } from './lib/settings.js'
+    import { FOLD_KEY, MODEL_KEY, STORAGE_KEY, reloadSettings } from './lib/settings.js'
 
     places.open(location)
     if (location.pathname === '/hub/') history.replaceState(null, '', '/')
@@ -26,7 +26,7 @@
 
     onMount(() => {
         const other = (/** @type {StorageEvent} */ event) => {
-            if (event.key === null || event.key === STORAGE_KEY || event.key.startsWith(MODEL_KEY)) reloadSettings()
+            if (event.key === null || event.key === STORAGE_KEY || event.key.startsWith(MODEL_KEY) || event.key.startsWith(FOLD_KEY)) reloadSettings()
             places.reread()
         }
         window.addEventListener('storage', other)

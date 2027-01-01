@@ -1,3 +1,4 @@
+import { DEFAULT_FOLD_BUDGET, MIN_FOLD_BUDGET, isFoldBudget } from "../../src/lib/folding.js";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
@@ -44,13 +45,11 @@ function endpoint(env, name) {
 
 // Local Studio's default. The loop spends part of every request on tools
 // and instructions, so a much smaller budget would fold on every step.
-const FOLD_BUDGET = 150_000;
-const MIN_FOLD_BUDGET = 10_000;
 /** @param {string | undefined} value */
 function foldPolicy(value) {
-    const budget = value?.trim() ? Number(value) : FOLD_BUDGET;
+    const budget = value?.trim() ? Number(value) : DEFAULT_FOLD_BUDGET;
     if (budget === 0) return null;
-    if (!Number.isSafeInteger(budget) || budget < MIN_FOLD_BUDGET) {
+    if (!isFoldBudget(budget)) {
         throw new Error(`Expected HUB_FOLD_BUDGET to be 0 or at least ${MIN_FOLD_BUDGET} tokens`);
     }
     return new Policy(budget);
@@ -196,7 +195,7 @@ export function openaiKey(env) {
 }
 
 /** The Hub's private .env and optional signed-in ChatGPT adapter. Only
- * defaultModel, providers and what catalog lists are public. compaction applies to every model. Suggestions are not an allowlist.
+ * defaultModel, providers and what catalog lists are public. compaction supplies the default. Suggestions are not an allowlist.
  * `fitImage` makes an image one a model takes, before it's sent.
  * @param {Env} env @param {{ plan?: (Pick<Plan, "models" | "model"> & Partial<Pick<Plan, "list">>) | null, fetch?: typeof fetch, fitImage?: import("../chromium/index.js").Runner["fitImage"] }} [options] */
 export function createRegistry(env, { plan, fetch = globalThis.fetch, fitImage } = {}) {
@@ -351,9 +350,45 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch, fitImage }
         return lastList;
     }
     /** @param {string} id */
-    function catalog(id) {
+    function listCatalog(id) {
         if (id !== "chatgpt" || !factories.has(id) || !plan?.list) return ordinary(id);
         return listing ??= refreshPlan().finally(() => { listing = null; });
+    }
+    // Only the Hub's own catalog can limit a session's folding policy.
+    // Warm it before the first turn even when nobody has opened a picker.
+    /** @type {Map<string, Map<string, number>>} */
+    const windows = new Map();
+    /** @type {Map<string, number>} */
+    const nextLookup = new Map();
+    /** @param {string} id */
+    async function catalog(id) {
+        const rows = await listCatalog(id);
+        const sizes = new Map();
+        for (const row of rows) {
+            if (Number.isSafeInteger(row.context) && row.context > 0) sizes.set(row.id, row.context);
+        }
+        windows.set(id, sizes);
+        nextLookup.set(id, Date.now() + 24 * 60 * 60 * 1000);
+        return rows;
+    }
+    /** @param {string} spec */
+    function contextOf(spec) {
+        const [id, ...rest] = spec.split(":");
+        return windows.get(id)?.get(rest.join(":")) ?? null;
+    }
+    /** @param {string} spec */
+    async function prepareWindow(spec) {
+        const id = spec.split(":")[0];
+        if (id === "openai" || !supports(spec) || Date.now() < (nextLookup.get(id) ?? 0)) return;
+        let timer;
+        try {
+            await Promise.race([
+                catalog(id).catch(() => nextLookup.set(id, Date.now() + 60_000)),
+                new Promise(resolve => { timer = setTimeout(resolve, 2000); }),
+            ]);
+        } finally {
+            clearTimeout(timer);
+        }
     }
     /** @returns {import("../../src/lib/hub/contract.js").PlanStatus} */
     function chatgptStatus() {
@@ -364,5 +399,5 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch, fitImage }
         return { state, lastSuccess: health.lastSuccess };
     }
     const canWake = (/** @type {string} */ spec) => !spec.startsWith("chatgpt:") || !health.blocked;
-    return { defaultModel, providers, catalog, chatgptStatus, canWake, compaction, supports, model, router: routerFor(key("OPENROUTER_API_KEY"), send) };
+    return { defaultModel, providers, catalog, contextOf, prepareWindow, chatgptStatus, canWake, compaction, supports, model, router: routerFor(key("OPENROUTER_API_KEY"), send) };
 }

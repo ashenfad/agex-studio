@@ -41,6 +41,10 @@ export class SessionModel {
     get available() { return this.#options?.available ?? true; }
     // Older Hubs cannot distinguish a pin matching the default from inheritance.
     get inherited() { return this.#options?.inherited; }
+    defaultLabel = "Hub default";
+    get folding() {
+        return this.#session.remote?.capabilities.includes("autoFold") ? this.#options?.folding : undefined;
+    }
     get defaultModel() { return this.#options?.defaultModel ?? ""; }
     get current() { return this.#options?.current ?? this.#kept()[this.#session.name] ?? ""; }
 
@@ -80,7 +84,7 @@ export class SessionModel {
     async list(provider) {
         const { remote } = this.#session;
         if (!remote?.capabilities.includes("catalog")) return [];
-        if (provider === "chatgpt" && this.planSource) return remote.modelList(provider);
+        if (provider === "chatgpt" && this.planSource) return this.#listed(provider, await remote.modelList(provider));
         const listed = lists.get(remote) ?? new Map();
         lists.set(remote, listed);
         if (!listed.has(provider)) {
@@ -88,7 +92,39 @@ export class SessionModel {
             listed.set(provider, asked);
             asked.catch(() => listed.delete(provider));
         }
-        return listed.get(provider);
+        return this.#listed(provider, await listed.get(provider));
+    }
+
+    /** A list can supply the Hub's first window measurement for this model.
+     * Re-read the authoritative policy without superseding an edit.
+     * @param {string} provider @param {CatalogModel[]} rows */
+    async #listed(provider, rows) {
+        const { remote, name } = this.#session;
+        const policy = this.folding;
+        if (remote && policy && this.current.startsWith(provider + ":")) {
+            const id = this.current.slice(provider.length + 1);
+            if ((rows.find(row => row.id === id)?.context ?? null) !== policy.window) {
+                const previous = this.#options;
+                const options = await remote.modelOptions(name).catch(() => null);
+                if (options && previous === this.#options && remote === this.#session.remote) this.#take(options);
+            }
+        }
+        return rows;
+    }
+
+    /** @param {number | null} budget */
+    async chooseFold(budget) {
+        const { remote, name } = this.#session;
+        if (!this.folding || !remote || !this.#options) throw new Error("Auto-fold settings unavailable.");
+        const mine = ++this.#asked;
+        try {
+            const options = await remote.chooseFold(name, budget, this.#options.revision, crypto.randomUUID());
+            if (mine === this.#asked) this.#take(options);
+        } catch (error) {
+            await this.refresh().catch(() => {});
+            if (this.folding?.override === budget) return;
+            throw error;
+        }
     }
 
     /** @param {string | null} spec  `provider:model`, or null to follow the default */

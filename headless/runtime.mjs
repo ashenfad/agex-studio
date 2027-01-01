@@ -82,7 +82,7 @@ export async function openRuntime(options) {
         const choices = options.registry && openChoices(directory, options.registry);
         if (choices) resources.defer(() => choices.close());
         const { modelFor, modelReady } = choices ?? {};
-        const compaction = options.registry?.compaction ?? null;
+        const folding = choices && { compactionFor: choices.compactionFor, prepareWindow: choices.prepareWindow };
         const agent = new HubAppAgent({
             store: options.store, worker: options.runner.worker, now,
             modelFor: modelFor ?? (() => model), modelOf: name => choices?.modelOptions(name).current ?? "",
@@ -94,7 +94,7 @@ export async function openRuntime(options) {
         // On the session's own model, as its turns are.
         const titler = modelFor && ((/** @type {string} */ name, /** @type {string} */ transcript, /** @type {AbortSignal} */ signal) =>
             generateTitle(modelFor(name, `${name}:title`), transcript, { signal, thinking: null }));
-        const studio = await openSessions({ ...options, calls, live, network, router: options.registry?.router ?? options.router, appAgent: agent, modelFor, modelReady, compaction, ledger, apps, approvals, background, trash, titler, news });
+        const studio = await openSessions({ ...options, calls, live, network, router: options.registry?.router ?? options.router, appAgent: agent, modelFor, modelReady, ...folding, ledger, apps, approvals, background, trash, titler, news });
         resources.defer(() => studio.close());
         resources.defer(() => approvals.close());
         const previews = new HubPreviews({ apps, agent, studio, store: options.store, identity: options.identity });
@@ -111,7 +111,7 @@ export async function openRuntime(options) {
                 open = await studio.workspaces();
                 return open;
             },
-            scheduledRunner: scheduledRunner({ model, modelFor, modelReady, compaction, allowance, hold, open: scheduled }),
+            scheduledRunner: scheduledRunner({ model, modelFor, modelReady, ...folding, allowance, hold, open: scheduled }),
             onWake: name => studio.opened(name)?.checkWake(),
             onRan: () => news.changed(),
             async afterTick() {
@@ -158,6 +158,9 @@ export async function openRuntime(options) {
             modelOptions: choices.modelOptions,
             chooseModel(name, spec, revision) {
                 return studio.opened(name).changeModel(() => choices.chooseModel(name, spec, revision));
+            },
+            chooseFold(name, budget, revision) {
+                return studio.opened(name).changeModel(() => choices.chooseFold(name, budget, revision));
             },
             modelList: options.registry.catalog,
             chatgptStatus: options.registry.chatgptStatus,

@@ -306,3 +306,15 @@ it("negotiates ChatGPT status separately and projects only known states and time
     expect(await remote.chatgptStatus()).toStrictEqual({ state: "sign-in", lastSuccess: null });
     for (let i = 0; i < 2; i++) await expect(remote.chatgptStatus()).rejects.toThrow(/^ChatGPT status unavailable$/);
 });
+
+it("validates fold overrides and returns only public threshold fields", async () => {
+    const policy = { defaultBudget: 100000, override: 50000, window: 32000, effective: 24000 };
+    const chooseFold = vi.fn(() => ({ ...options, folding: { ...policy, token: "secret" } }));
+    const remote = await open({}, { models: { modelOptions: () => options, chooseModel: () => options, chooseFold } });
+    expect(remote.capabilities).toContain("autoFold");
+    await expect(remote.chooseFold("chat", 50000, "r1")).resolves.toEqual({ ...options, folding: policy });
+    for (const invalid of [1, -1, 9999, 10000.1, "20000"]) {
+        await expect(remote.chooseFold("chat", invalid, "r1")).rejects.toThrow(/threshold/);
+    }
+    expect(chooseFold).toHaveBeenCalledTimes(1);
+});

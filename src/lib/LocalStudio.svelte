@@ -8,7 +8,7 @@
     import { onMount, untrack } from 'svelte'
     import { errorText } from './errors.js'
     import { layout } from './layout.svelte.js'
-    import { preloadCatalog } from './model.js'
+    import { preloadCatalog, preloadEndpoint } from './model.js'
     import { sessionSettings, settingsStore } from './settings.js'
     import { appDbs } from './app-db-clients.js'
     import AppPreview from './AppPreview.svelte'
@@ -88,11 +88,16 @@
     /** What went wrong opening a published link. @type {string | null} */
     let opening = $state(null)
 
-    // Include sessions still working in the background. Track the two
+    // Include sessions still working in the background. Track the
     // sources independently so opening another chat shares an existing load.
     const modes = $derived(studio.openSessions().map(s => sessionSettings(s.name, $settingsStore).accessMode))
     const usesRouter = $derived(modes.includes('openrouter'))
     const planUrl = $derived(modes.includes('chatgpt') ? $settingsStore.helperUrl : null)
+    const custom = $derived(modes.includes('custom') && $settingsStore.baseUrl.trim() !== '')
+    const url = $derived($settingsStore.baseUrl)
+    const wire = $derived($settingsStore.wire)
+    const endpointKey = $derived($settingsStore.endpointKey)
+    $effect(() => { if (custom) preloadEndpoint({ baseUrl: url, wire, endpointKey }) })
     $effect(() => { if (usesRouter) preloadCatalog('openrouter') })
     $effect(() => { if (planUrl !== null) preloadCatalog('chatgpt', planUrl) })
 

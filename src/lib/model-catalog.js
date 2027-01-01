@@ -37,6 +37,9 @@ import { readModel, searchModels } from "./openrouter-models.js";
  * @property {boolean} available  whether it can be used
  * @property {string} why  why it can't change now, or empty
  * @property {string} note  what a change applies to
+ * @property {ReturnType<typeof import("./folding.js").folding> | undefined} folding
+ * @property {string} defaultLabel
+ * @property {(budget: number | null) => Promise<void>} chooseFold
  * @property {() => Promise<void>} refresh
  * @property {(provider: string) => Promise<CatalogModel[]>} list
  * @property {(spec: string | null) => Promise<void>} choose
@@ -119,7 +122,7 @@ export function matching({ label, models }, listed, query, first = "") {
 }
 
 /** What the person's own endpoint lists, asked as its requests go.
- *  @param {import("./settings.js").Settings} settings @returns {ModelList} */
+ *  @param {Pick<import("./settings.js").Settings, "wire" | "baseUrl" | "endpointKey">} settings @returns {ModelList} */
 export function endpointList({ wire, baseUrl, endpointKey }) {
     const key = endpointKey.trim();
     if (wire === "anthropic") return anthropicList(anthropicBaseUrl(baseUrl), { "anthropic-dangerous-direct-browser-access": "true", ...(key && { "x-api-key": key }) });

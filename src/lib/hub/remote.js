@@ -15,6 +15,7 @@ import { uploadParts } from "./uploads.js";
 /** @typedef {typeof operations} Operations */
 /** @typedef {{
  *   providers: {id: string, label: string, models: string[]}[],
+ *   folding?: ReturnType<typeof import("../folding.js").folding>,
  *   defaultModel: string, current: string, inherited?: boolean, revision: string, available: boolean
  * }} ModelOptions */
 

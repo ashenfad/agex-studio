@@ -37,6 +37,7 @@ it("keeps choices per chat and passes the actual conversation to the adapter", (
     const original = modelOptions("a");
     expect(original).toEqual({
         providers: [local, remote], defaultModel: "local:base",
+        folding: { defaultBudget: 0, override: null, window: null, effective: 0 },
         current: "local:base", inherited: true, revision: expect.any(String), available: true,
     });
     const other = modelOptions("b");
@@ -107,4 +108,24 @@ it("resets without reviving an earlier revision and forks keep their own choices
     const next = open("remote:other");
     expect(next.modelOptions("pinned")).toMatchObject({ inherited: false, current: initial.current });
     for (const name of ["a", "following"]) expect(next.modelOptions(name)).toMatchObject({ inherited: true, current: "remote:other" });
+});
+
+it("keeps a fork’s threshold independent of its model and rejects stale edits", () => {
+    const { open } = setup();
+    const hub = open();
+    const initial = hub.modelOptions("a");
+    const pin = hub.chooseFold("a", 50000, initial.revision);
+    expect(pin.inherited).toBe(true);
+    expect(() => hub.chooseModel("a", null, initial.revision)).toThrow(/changed/);
+    expect(() => hub.chooseFold("a", 9999, pin.revision)).toThrow(/Invalid/);
+    hub.copyChoice("a", "fork");
+    const changed = hub.chooseModel("a", "remote:other", pin.revision);
+    expect(changed.folding.effective).toBe(50000);
+    expect(() => hub.chooseFold("a", null, pin.revision)).toThrow(/changed/);
+    hub.chooseFold("a", null, changed.revision);
+    const next = open();
+    expect(next.compactionFor("fork").budget).toBe(50000);
+    expect(next.compactionFor("a")).toBeNull();
+    next.forgetChoice("fork");
+    expect(next.modelOptions("fork").folding.override).toBeNull();
 });

@@ -7,6 +7,7 @@ beforeEach(() => {
     vi.stubGlobal('localStorage', {
         getItem: (k) => items.get(k) ?? null,
         setItem: (k, v) => items.set(k, String(v)),
+        removeItem: k => items.delete(k),
         clear: () => items.clear(),
     })
     vi.resetModules()
@@ -88,3 +89,19 @@ describe('settings', () => {
     })
 })
 
+
+it('persists folding independently of model pins and shares it with delegates', async () => {
+    const { getSettings, setPinnedFold, setPinnedModel, updateSettings } = await import('./settings.js')
+    setPinnedFold('home', 0)
+    setPinnedModel('home', 'custom:example')
+    updateSettings({ foldBudget: 80000 })
+    expect(getSettings('home.child').foldBudget).toBe(0)
+    expect(getSettings('other').foldBudget).toBe(80000)
+    expect(() => setPinnedFold('home', 9000)).toThrow()
+    expect(() => setPinnedFold('home.child', null)).toThrow()
+    vi.resetModules()
+    const reloaded = await import('./settings.js')
+    expect(reloaded.getSettings('home').foldBudget).toBe(0)
+    reloaded.setPinnedFold('home', null)
+    expect(reloaded.getSettings('home')).toMatchObject({ foldBudget: 80000, endpointModel: 'example' })
+})
