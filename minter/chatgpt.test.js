@@ -23,7 +23,7 @@ function memoryStore() {
 /**
  * A helper over a fake OpenAI, and the form posts that reached it.
  *
- * @param {{ token?: (form: URLSearchParams) => Response | Promise<Response>, responses?: () => Response, now?: () => number, sockets?: any }} [fake]
+ * @param {{ keys?: () => Response, token?: (form: URLSearchParams) => Response | Promise<Response>, responses?: () => Response, now?: () => number, sockets?: any }} [fake]
  */
 function helper(fake = {}) {
     const posts = /** @type {{ url: string, form: URLSearchParams }[]} */ ([]);
@@ -58,7 +58,7 @@ function helper(fake = {}) {
                 jwks_uri: `${ISSUER}/.well-known/jwks.json`,
             });
         }
-        if (url === `${ISSUER}/.well-known/jwks.json`) return Response.json({ keys: [KEYS.jwk] });
+        if (url === `${ISSUER}/.well-known/jwks.json`) return fake.keys?.() ?? Response.json({ keys: [KEYS.jwk] });
         if (url.startsWith(`${RESOURCE}/`)) {
             api.push({ url, headers: new Headers(init.headers), body: init.body ? JSON.parse(String(init.body)) : undefined });
             if (url.endsWith("/models")) {
@@ -348,6 +348,55 @@ describe("the ChatGPT helper", () => {
         expect(refreshes[0].form.get("client_id")).toBe(ISSUED);
         expect(refreshes[0].form.get("scope")).toBeNull();
         expect(memory.saved.refreshToken).toBe("rt_2");
+    });
+
+    it("holds a rotated access token until the refreshed identity is verified, even on a later request", async () => {
+        let clock = Date.now(), offline = false;
+        const fake = helper({ now: () => clock, keys: () => {
+            if (offline) throw new Error("private network failure");
+            return Response.json({ keys: [KEYS.jwk] });
+        } });
+        await fake.signedIn();
+        clock += 56 * 60_000;
+        offline = true;
+        for (let i = 0; i < 2; i++) {
+            const answer = await fake.handle(request("/v1/models"));
+            expect(answer.status).toBe(200);
+            expect(fake.api.at(-1).headers.get("authorization")).toBe("Bearer at_1");
+            expect(fake.memory.saved.refreshToken).toBe("rt_2");
+        }
+        offline = false;
+        expect((await fake.handle(request("/v1/models"))).status).toBe(200);
+        expect(fake.api.at(-1).headers.get("authorization")).toBe("Bearer at_2");
+        expect(fake.posts.filter(p => p.form.get("grant_type") === "refresh_token")).toHaveLength(1);
+    });
+
+    it.each(["expired", "changed"])("never activates a pending refresh with an %s identity", async fault => {
+        let clock = Date.now(), nonce;
+        const fake = helper({
+            now: () => clock,
+            token: async form => {
+                const fresh = form.get("grant_type") === "authorization_code";
+                const claims = fresh ? { nonce } : fault === "expired" ? { exp: 1 } : { sub: "another" };
+                return Response.json({
+                    token_type: "Bearer", scope: GRANTED, expires_in: 3600,
+                    access_token: fresh ? "old" : "unverified", refresh_token: "private",
+                    id_token: await idToken(claims),
+                });
+            },
+        });
+        const params = await fake.signIn();
+        nonce = params.get("nonce");
+        await fake.handle(callback({ code: "c1", state: params.get("state"), client_id: ISSUED }));
+        expect(fake.memory.saved.accessToken).toBe("old");
+        clock += 56 * 60_000;
+        for (let i = 0; i < 2; i++) {
+            const answer = await fake.handle(request("/v1/models"));
+            expect(answer.status).toBe(401);
+            expect((await answer.json()).error).toBe("sign_in_required");
+        }
+        expect(fake.api).toEqual([]);
+        expect(JSON.stringify(fake.memory.saved)).not.toMatch(/unverified|private|pendingRefresh/);
     });
 
     it("asks for a new sign-in when the refresh token is spent", async () => {

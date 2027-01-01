@@ -177,6 +177,7 @@ const REFRESH_MARGIN_MS = 5 * 60_000;
 const REAUTH_CODES = new Set([
     "invalid_grant",
     "invalid_refresh_token",
+    "invalid_refreshed_identity",
     "token_expired",
     "refresh_token_expired",
     "refresh_token_invalidated",
@@ -195,6 +196,7 @@ const REAUTH_CODES = new Set([
  * @property {string} [email]
  * @property {string} [name]
  * @property {string} [idToken]  kept for a later sign-in's identity check; never sent anywhere
+ * @property {{accessToken: string, idToken: string, expiresAt: number, earliestRefreshAt?: number, scopes: string[]}} [pendingRefresh]  quarantined until identity verification succeeds
  * @property {string} [accessToken]
  * @property {string} [refreshToken]
  * @property {number} [expiresAt]  the access token's expiry, ms
@@ -415,7 +417,14 @@ export function createChatGPTHandler(options) {
         const claims = JSON.parse(decoder.decode(fromBase64url(body)));
         if (header.alg !== "RS256") throw new Error(`the ID token is signed ${header.alg}, not RS256`);
         const config = await discovery();
-        const keys = await (await fetchImpl(config.jwks_uri)).json();
+        let keys;
+        try {
+            const response = await fetchImpl(config.jwks_uri);
+            if (!response.ok) throw new Error();
+            keys = await response.json();
+        } catch {
+            throw new AuthError("keys_unavailable", null, "the sign-in keys are temporarily unavailable");
+        }
         const jwk = Array.isArray(keys?.keys) ? keys.keys.find((k) => k.kid === header.kid && k.kty === "RSA") : undefined;
         if (!jwk) throw new Error(`no OpenAI key ${header.kid}`);
         const key = await crypto.subtle.importKey("jwk", { kty: "RSA", n: jwk.n, e: jwk.e }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
@@ -572,6 +581,7 @@ export function createChatGPTHandler(options) {
                 const tokens = tokensOf(data);
                 await store.write({
                     ...saved,
+                    pendingRefresh: undefined,
                     subject: claims.sub,
                     ...(typeof claims.email === "string" && { email: claims.email }),
                     ...(typeof claims.name === "string" && { name: claims.name }),
@@ -603,25 +613,43 @@ export function createChatGPTHandler(options) {
             const at = now();
             const due = (saved.expiresAt ?? 0) - at < REFRESH_MARGIN_MS;
             const allowed = (saved.earliestRefreshAt ?? 0) <= at || (saved.expiresAt ?? 0) <= at;
-            if (!due || !allowed || !saved.refreshToken) return saved;
+            if (!saved.pendingRefresh && (!due || !allowed || !saved.refreshToken)) return saved;
             try {
-                const data = await tokenRequest({
-                    grant_type: "refresh_token",
-                    client_id: saved.clientId,
-                    refresh_token: saved.refreshToken,
-                    resource: RESOURCE,
-                });
-                const tokens = tokensOf(data, saved.scopes, { refreshing: true });
-                /** @type {Saved} */
-                let next = { ...saved, ...tokens, refreshToken: tokens.refreshToken ?? saved.refreshToken, savedAt: new Date(now()).toISOString() };
-                // the rotated refresh token is written before anything else can fail
-                await store.write(next);
-                if (typeof data.id_token === "string") {
-                    const claims = await verifyIdToken(data.id_token, saved.clientId);
-                    if (claims.sub !== saved.subject) throw new AuthError("account_mismatch", null, "the refreshed identity isn't the saved account");
-                    next = { ...next, idToken: data.id_token };
-                    await store.write(next);
+                let pending = saved.pendingRefresh;
+                let refreshToken = saved.refreshToken;
+                if (!pending) {
+                    const data = await tokenRequest({
+                        grant_type: "refresh_token",
+                        client_id: saved.clientId,
+                        refresh_token: refreshToken,
+                        resource: RESOURCE,
+                    });
+                    const { refreshToken: rotated, ...tokens } = tokensOf(data, saved.scopes, { refreshing: true });
+                    refreshToken = rotated ?? refreshToken;
+                    if (data.id_token == null) {
+                        const renewed = { ...saved, ...tokens, refreshToken, savedAt: new Date(now()).toISOString() };
+                        await store.write(renewed);
+                        return renewed;
+                    }
+                    if (typeof data.id_token !== "string") throw new AuthError("invalid_refreshed_identity", null);
+                    // Save the replacement refresh token immediately, but keep
+                    // the last verified access token active until this check
+                    // succeeds. A restart retries verification, not rotation.
+                    pending = { ...tokens, idToken: data.id_token };
+                    await store.write({ ...saved, refreshToken, pendingRefresh: pending });
                 }
+                await discovery();
+                let claims;
+                try {
+                    claims = await verifyIdToken(pending.idToken, saved.clientId);
+                } catch (error) {
+                    if (error instanceof AuthError && error.code === "keys_unavailable") throw error;
+                    throw new AuthError("invalid_refreshed_identity", null);
+                }
+                if (claims.sub !== saved.subject) throw new AuthError("account_mismatch", null, "the refreshed identity isn't the saved account");
+                if (pending.expiresAt <= now()) throw new AuthError("token_expired", null);
+                const next = { ...saved, ...pending, refreshToken, pendingRefresh: undefined, savedAt: new Date(now()).toISOString() };
+                await store.write(next);
                 log(`refreshed: expires ${new Date(next.expiresAt ?? 0).toISOString()}`);
                 return next;
             } catch (e) {
@@ -633,7 +661,7 @@ export function createChatGPTHandler(options) {
                 }
                 log("refresh: temporarily unavailable");
                 // a network or server failure keeps the credentials; a later request tries again
-                if ((saved.expiresAt ?? 0) > at) return saved;
+                if ((saved.expiresAt ?? 0) > now()) return saved;
                 throw e;
             }
         });
@@ -642,7 +670,7 @@ export function createChatGPTHandler(options) {
     /** `saved` without its tokens: the registration, account and host id stay.
      *  @param {Saved} saved @returns {Saved} */
     function forget(saved) {
-        const { idToken: _i, accessToken: _a, refreshToken: _r, expiresAt: _e, earliestRefreshAt: _ea, scopes: _s, ...rest } = saved;
+        const { pendingRefresh: _p, idToken: _i, accessToken: _a, refreshToken: _r, expiresAt: _e, earliestRefreshAt: _ea, scopes: _s, ...rest } = saved;
         return { ...rest, savedAt: new Date(now()).toISOString() };
     }
 
@@ -675,7 +703,7 @@ export function createChatGPTHandler(options) {
             if (e instanceof AuthError && (REAUTH_CODES.has(e.code) || e.code === "account_mismatch")) {
                 return { saved: null, refusal: json(401, { error: "sign_in_required", detail: "the ChatGPT sign-in expired; sign in again" }, cors) };
             }
-            return { saved: null, refusal: json(503, { error: "refresh_unavailable", detail: e instanceof Error ? e.message : String(e) }, cors) };
+            return { saved: null, refusal: json(503, { error: "refresh_unavailable", detail: "the ChatGPT sign-in could not be renewed" }, cors) };
         }
         if (!saved.accessToken) return { saved: null, refusal: json(401, { error: "sign_in_required", detail: "no one is signed in with ChatGPT" }, cors) };
         if (!(saved.scopes ?? []).includes(PLAN_SCOPE)) {
