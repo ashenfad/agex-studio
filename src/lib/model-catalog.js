@@ -32,12 +32,14 @@ import { readModel, searchModels } from "./openrouter-models.js";
  * @property {readonly { id: string, label: string, models: readonly string[] }[]} providers  `models`: those suggested
  * @property {object | null} [planSource]  the connection offering account-specific ChatGPT discovery
  * @property {string} current  the one in use, or empty
+ * @property {string} defaultModel  the configured default, or empty
+ * @property {boolean | undefined} inherited  absent on older Hubs
  * @property {boolean} available  whether it can be used
  * @property {string} why  why it can't change now, or empty
  * @property {string} note  what a change applies to
  * @property {() => Promise<void>} refresh
  * @property {(provider: string) => Promise<CatalogModel[]>} list
- * @property {(spec: string) => Promise<void>} choose
+ * @property {(spec: string | null) => Promise<void>} choose
  */
 
 /** A model known by its id alone. @param {string} id @returns {CatalogModel} */

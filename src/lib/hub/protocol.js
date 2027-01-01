@@ -189,7 +189,7 @@ export const operations = /** @type {const} @satisfies {Record<string, Operation
     modelOptions: { capability: "models", service: "models", about: "open", takes: [] },
     chooseModel: {
         capability: "models", service: "models", about: "open", changes: true,
-        takes: [argument("model or revision", isModelSpec), argument("model or revision", isModelRevision)],
+        takes: [argument("model or revision", value => value === null || isModelSpec(value)), argument("model or revision", isModelRevision)],
     },
     chatgptStatus: { capability: "chatgpt", service: "models", about: "hub", takes: [] },
     modelList: { capability: "catalog", service: "models", about: "hub", takes: [id("provider")] },

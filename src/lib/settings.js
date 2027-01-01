@@ -4,7 +4,7 @@
  * service it is for).
  */
 
-import { readLocalJson, writeLocalJson } from "./local.js";
+import { readLocal, readLocalJson, writeLocalJson } from "./local.js";
 
 export const STORAGE_KEY = "agex-studio-settings";
 
@@ -196,8 +196,40 @@ export function reloadSettings() {
 
 /** The settings now: a snapshot, replaced (never changed) by updates.
  *  @returns {Settings} */
-export function getSettings() {
-    return settings;
+export function getSettings(name = "") {
+    return name ? sessionSettings(name, settings) : settings;
+}
+
+// Keep pins out of session content, exports and the global settings write.
+// Each top-level session has its own key so tabs editing different sessions
+// cannot overwrite one another. Delegates share the parent's choice.
+export const MODEL_KEY = "agex-studio-model:";
+const fields = /** @type {const} */ ({ openrouter: "routerModel", custom: "endpointModel", chatgpt: "chatgptModel" });
+
+/** @param {string} name */
+export function pinnedModel(name) {
+    return name ? readLocal(MODEL_KEY + name.split(".")[0]) : null;
+}
+
+/** @param {string} name @param {Settings} base @returns {Settings} */
+export function sessionSettings(name, base) {
+    const spec = pinnedModel(name);
+    if (spec === null || base.accessMode === "scripted") return base;
+    const at = spec.indexOf(":");
+    const mode = /** @type {keyof typeof fields} */ (spec.slice(0, at));
+    if (at < 1 || !Object.hasOwn(fields, mode) || !spec.slice(at + 1).trim()) throw new Error("Invalid session model");
+    return { ...base, accessMode: mode, [fields[mode]]: spec.slice(at + 1) };
+}
+
+/** @param {string} name @param {string | null} spec */
+export function setPinnedModel(name, spec) {
+    if (!name || name.includes(".")) throw new Error("Choose a top-level session");
+    const key = MODEL_KEY + name;
+    if (spec === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, spec);
+    // Signal a new snapshot to readers of the effective model.
+    settings = { ...settings };
+    for (const fn of subscribers) fn(settings);
 }
 
 /** Whether the settings can reach a model.

@@ -39,6 +39,9 @@ export class SessionModel {
     get providers() { return this.#options?.providers ?? []; }
     /** Whether the Hub can run it, until it says otherwise. */
     get available() { return this.#options?.available ?? true; }
+    // Older Hubs cannot distinguish a pin matching the default from inheritance.
+    get inherited() { return this.#options?.inherited; }
+    get defaultModel() { return this.#options?.defaultModel ?? ""; }
     get current() { return this.#options?.current ?? this.#kept()[this.#session.name] ?? ""; }
 
     /** Why it can't change now, or empty. */
@@ -88,10 +91,11 @@ export class SessionModel {
         return listed.get(provider);
     }
 
-    /** @param {string} spec  `provider:model` */
+    /** @param {string | null} spec  `provider:model`, or null to follow the default */
     async choose(spec) {
         const { remote, name } = this.#session;
         if (!remote || !this.#options) throw new Error("Reconnect to the Hub to change the model.");
+        if (spec === null && this.inherited === undefined) throw new Error("This Hub cannot reset model choices.");
         const mine = ++this.#asked;
         try {
             const options = await remote.chooseModel(name, spec, this.#options.revision, crypto.randomUUID());
@@ -100,7 +104,7 @@ export class SessionModel {
             // A change refused may be one made elsewhere, and one whose
             // answer was lost may have been made.
             await this.refresh().catch(() => {});
-            if (this.current === spec) return;
+            if (spec === null ? this.inherited : this.current === spec && !this.inherited) return;
             const text = errorText(error);
             throw new Error(text.startsWith("The model choice changed") ? "The model was changed somewhere else. Choose again." : text);
         }

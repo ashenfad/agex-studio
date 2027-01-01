@@ -122,14 +122,15 @@ function queuedBy(id) {
 }
 
 /** What a session's tools and its delegates' run with. */
-function delegatingOptions() {
-    return { ...toolOptionsNow(), ...delegationOptions(getSettings().retentionHours) };
+/** @param {string} name */
+function delegatingOptions(name) {
+    return { ...toolOptionsNow(name), ...delegationOptions(getSettings().retentionHours) };
 }
 
 /** What only the session's own have: the other sessions here.
  *  @param {ChatSession} owner */
 function interactiveOptions(owner) {
-    return { ...delegatingOptions(), ...peerOptions(() => owner.studio.sessions ?? [], async (name) => await owner.studio.wakePeer?.(name) ?? "waiting") };
+    return { ...delegatingOptions(owner.name), ...peerOptions(() => owner.studio.sessions ?? [], async (name) => await owner.studio.wakePeer?.(name) ?? "waiting") };
 }
 
 /**
@@ -148,7 +149,7 @@ function runnerHost(owner) {
         agent: (opts) => owner.delegateAgent(opts),
         tools: delegateTools,
         observe: (name) => owner.studio.opened(name),
-        toolOptions: delegatingOptions,
+        toolOptions: () => delegatingOptions(owner.name),
         // a delegate's run keeps the browser extension's port up, as a turn does
         hold: () => browserExtension.hold(),
         allowance: owner.allowance,
@@ -787,7 +788,7 @@ export class ChatSession {
      *  delegate's agent caps its tool calls per turn, and its model is
      *  its own session's (`session`, which names its affinity key) */
     #agent(opts = {}) {
-        const s = getSettings();
+        const s = getSettings(this.name);
         return new Agent({
             model: scriptedNow(s) ?? buildModel(s, { session: opts.session ?? this.name }),
             primer: opts.scheduled
@@ -862,7 +863,7 @@ export class ChatSession {
             // a test, a command or code (each run on a fork of the session)
             // runs on in the background once the person speaks, and its
             // end, a note, wakes the session as a delegate's answer does
-            toolOptions: { ...(helper ? interactiveOptions(this) : toolOptionsNow()), ...(this.inbox !== null && { detach: true, wakes: true }) },
+            toolOptions: { ...(helper ? interactiveOptions(this) : toolOptionsNow(this.name)), ...(this.inbox !== null && { detach: true, wakes: true }) },
             // its tools' images by reference, once that's on
             ...sessionMedia(),
         });
@@ -1428,7 +1429,7 @@ export class ChatSession {
         // the last turn may be another tab's
         await this.edit(() => this.#followBranch());
         if (this.busy) return "waking";
-        if (this.#watching === null || this.#leaving() || !isConfigured(getSettings())) return "waiting";
+        if (this.#watching === null || this.#leaving() || !isConfigured(getSettings(this.name))) return "waiting";
         if (this.#stopped) return "waiting";
         if (this.#asleep) {
             this.#asleep = false;
@@ -1448,7 +1449,7 @@ export class ChatSession {
         this.#retryAt = Infinity;
         // a sync or an edit of this session finishes first; a turn or a
         // fold nudges the watcher when it ends
-        const taken = await this.#gate.take("turn", ["turn", "fold"], () => this.ws !== null && this.helper !== null && this.#watching !== null && isConfigured(getSettings()) && !this.#leaving());
+        const taken = await this.#gate.take("turn", ["turn", "fold"], () => this.ws !== null && this.helper !== null && this.#watching !== null && isConfigured(getSettings(this.name)) && !this.#leaving());
         const ws = this.ws;
         const inbox = this.inbox;
         if (taken === null || ws === null || inbox === null) {
@@ -1521,7 +1522,7 @@ export class ChatSession {
             /** @type {string} */
             let text;
             try {
-                [text] = await this.#wake.take(inbox, decision, { vision: toolOptionsNow().vision });
+                [text] = await this.#wake.take(inbox, decision, { vision: toolOptionsNow(this.name).vision });
             } catch (e) {
                 release();
                 throw e;
@@ -1670,7 +1671,7 @@ export class ChatSession {
      */
     async #retitle() {
         const ws = this.ws;
-        const s = getSettings();
+        const s = getSettings(this.name);
         if (ws === null || this.readonly || !isConfigured(s) || s.accessMode === "scripted") return;
         const plane = ws.plane(PLANE);
         const turns = personTurns(this.runs);

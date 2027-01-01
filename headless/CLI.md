@@ -192,6 +192,10 @@ and starts without it, or refuses to start when it is the default.
 In [connected Studio](REPLICAS.md), open a downloaded chat while connected.
 Click its current model beside **Send**, then search every configured
 provider's models and pick one, or type any model ID.
+Sessions follow `HUB_MODEL` until someone chooses a model beside Send.
+That pins the session even if the model matches today's default. **Use default**
+restores inheritance. Forks copy the parent's choice. The selection applies
+to future turns and scheduled work across all trusted Spokes.
 All trusted Spokes can change it. Future turns can send existing history
 to the new provider. Changes during an active or interrupted turn are
 refused. Wait for it to finish or resume or abandon the interrupted turn.

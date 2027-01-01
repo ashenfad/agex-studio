@@ -202,6 +202,7 @@
 </script>
 
 <div class="model">
+    <p class="hint">The model you choose here is the default for local sessions. A model chosen beside Send stays with that session until you select Use default.</p>
     <div class="row">
         <span class="name" id="service">Service</span>
         <div class="segments" role="radiogroup" aria-labelledby="service">

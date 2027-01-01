@@ -11,7 +11,7 @@
     import { contextOf, foldBudgetOf } from './model.js'
     import { catalogStore } from './openrouter-models.js'
     import { ChatSession } from './session.svelte.js'
-    import { settingsStore } from './settings.js'
+    import { settingsStore, sessionSettings } from './settings.js'
 
     /** @type {{ session: import('./session-view.js').SessionView }} */
     let { session } = $props()
@@ -21,9 +21,9 @@
     /** Whether this page runs the session. */
     const local = $derived(session instanceof ChatSession)
     // both read OpenRouter's catalog or the plan's model list: again when one arrives
-    const budget = $derived((void $catalogStore, void $planCatalogStore, local ? foldBudgetOf($settingsStore) : session.foldBudget ?? 0))
+    const budget = $derived((void $catalogStore, void $planCatalogStore, local ? foldBudgetOf(sessionSettings(session.name, $settingsStore)) : session.foldBudget ?? 0))
     /** What it fills: without folding, the model's window when its service's list says. */
-    const limit = $derived(budget || ((void $catalogStore, void $planCatalogStore, local && contextOf($settingsStore)) || 0))
+    const limit = $derived(budget || ((void $catalogStore, void $planCatalogStore, local && contextOf(sessionSettings(session.name, $settingsStore))) || 0))
     const tokens = $derived(budget > 0 || session.can.fold ? session.context ?? null : null)
     const share = $derived(limit > 0 && tokens !== null ? Math.min(1, tokens / limit) : 0)
     const level = $derived(share >= 0.9 ? 'high' : share >= 0.6 ? 'mid' : 'low')

@@ -235,7 +235,7 @@ class AppAgent {
         if (inputs === null || typeof inputs !== "object" || Array.isArray(inputs)) {
             throw new Error(`agex.task ${task.name}: call it with an object of its inputs`);
         }
-        const s = getSettings();
+        const s = getSettings(session);
         if (!isConfigured(s)) throw new Error(NO_MODEL);
         if (s.accessMode === "chatgpt") throw new Error(ON_PLAN);
         const generation = this.#generations.get(session) ?? 0;
@@ -296,7 +296,7 @@ class AppAgent {
     async model(session, call, opts) {
         const { prompt = true, signal, onEvent } = opts;
         const { messages, tools, settings } = checkModelCall(call);
-        const s = getSettings();
+        const s = getSettings(session);
         if (!isConfigured(s)) throw new Error(NO_MODEL);
         if (s.accessMode === "chatgpt") throw new Error(ON_PLAN);
         const generation = this.#generations.get(session) ?? 0;

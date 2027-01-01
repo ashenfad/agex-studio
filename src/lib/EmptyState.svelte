@@ -4,7 +4,7 @@
      * studio is and the one step to start (a key); after, a few things to
      * ask for, each filling the message box.
      */
-    import { isConfigured, settingsStore } from './settings.js'
+    import { isConfigured, settingsStore, sessionSettings } from './settings.js'
 
     /** @type {{ session: import('./session-view.js').SessionView, onSettings: () => void }} */
     let { session, onSettings } = $props()
@@ -29,7 +29,7 @@
     {#if session.configured === false}
         <h2>This session needs a model</h2>
         <div class="start"><button class="primary" onclick={onSettings}>Choose a model</button></div>
-    {:else if session.configured === undefined && !isConfigured($settingsStore)}
+    {:else if session.configured === undefined && !isConfigured(sessionSettings(session.name, $settingsStore))}
         <h1>agex studio</h1>
         <p class="lead">An AI agent in your browser tab. Ask it for an app, a chart, a report, and it builds it here, in a workspace of its own you can see, undo and share.</p>
         <ul>

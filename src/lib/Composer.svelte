@@ -20,7 +20,7 @@
     import { readFiles } from './read-files.js'
     import { sendDraft } from './send-draft.js'
     import { studio } from './studio.svelte.js'
-    import { isConfigured, settingsStore } from './settings.js'
+    import { isConfigured, settingsStore, sessionSettings } from './settings.js'
 
     /** @type {{ session: import('./session-view.js').SessionView, spoke: import('./session-view.js').ChatView, extras?: import('svelte').Snippet, onSent?: () => void }} */
     let { session, spoke, extras, onSent = () => {} } = $props()
@@ -35,7 +35,7 @@
     const attachable = $derived(session.can.attach || session.offline !== undefined)
     const drive = isDriveImportAvailable()
 
-    const configured = $derived(session.configured ?? isConfigured($settingsStore))
+    const configured = $derived(session.configured ?? isConfigured(sessionSettings(session.name, $settingsStore)))
     /** A turn runs, and the session takes no notes meanwhile. */
     const waiting = $derived(spoke.busy && !session.can.queue)
     const written = $derived(session.draft.trim() !== '' || session.attached.length > 0 || session.sharedTabs.length > 0)

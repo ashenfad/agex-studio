@@ -37,7 +37,7 @@ it("keeps choices per chat and passes the actual conversation to the adapter", (
     const original = modelOptions("a");
     expect(original).toEqual({
         providers: [local, remote], defaultModel: "local:base",
-        current: "local:base", revision: expect.any(String), available: true,
+        current: "local:base", inherited: true, revision: expect.any(String), available: true,
     });
     const other = modelOptions("b");
     expect(() => chooseModel("b", "remote:other", original.revision)).toThrow(/changed/);
@@ -91,4 +91,20 @@ it("uses a private database and refuses to reset a damaged one", () => {
     close();
     writeFileSync(file, "");
     expect(() => open()).toThrow();
+});
+
+it("resets without reviving an earlier revision and forks keep their own choices", () => {
+    const { open } = setup();
+    const hub = open();
+    const initial = hub.modelOptions("a");
+    const pin = hub.chooseModel("a", initial.current, initial.revision);
+    expect(pin.inherited).toBe(false);
+    hub.copyChoice("a", "pinned");
+    const reset = hub.chooseModel("a", null, pin.revision);
+    expect(reset.inherited).toBe(true);
+    hub.copyChoice("a", "following");
+    for (const stale of [initial, pin]) expect(() => hub.chooseModel("a", null, stale.revision)).toThrow(/changed/);
+    const next = open("remote:other");
+    expect(next.modelOptions("pinned")).toMatchObject({ inherited: false, current: initial.current });
+    for (const name of ["a", "following"]) expect(next.modelOptions(name)).toMatchObject({ inherited: true, current: "remote:other" });
 });

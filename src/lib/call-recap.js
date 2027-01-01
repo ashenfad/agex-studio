@@ -205,7 +205,7 @@ export async function recapFor(session, { model, thinking = false, timeoutMs = R
  * @param {RecapSession} session
  */
 export function recapNow(session) {
-    const s = getSettings();
+    const s = getSettings(session.name);
     if (!isConfigured(s) || s.accessMode === "scripted") return recapFor(session);
     return recapFor(session, { model: buildModel(s, { session: session.name }), thinking: thinkingOf(s) });
 }
