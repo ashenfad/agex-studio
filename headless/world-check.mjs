@@ -115,6 +115,22 @@ test("an agent's code and terminal", { timeout: 80000 }, async (t) => {
     }
     const code = (text) => use("run_ts", { code: text });
 
+    await t.test("find and test a workspace module through the terminal and run_ts", async () => {
+        const found = await use("terminal", { command: [
+            "mkdir -p checks",
+            "echo 'export const first = 1, second = 2' > checks/pair.js",
+            "echo 'export const third = 3' > checks/extra.ts",
+            "echo 'export nothing' > checks/notes.md",
+            "grep -rn 'export' checks --include='*.ts' --include='*.js'",
+        ].join(" && ") });
+        assert.match(found, /pair\.js:1:/);
+        assert.match(found, /extra\.ts:1:/);
+        assert.doesNotMatch(found, /notes\.md/);
+        assert.match(await code(`const { first, second } = await import('./checks/pair.js');
+            const { third } = await import('./checks/extra.ts');
+            if (first + second !== third) throw new Error('wrong sum');
+            return 'verified sum';`), /verified sum/);
+    });
     await t.test("http and curl", async () => {
         assert.match(await code(`return (await http.fetch("https://shop.example/stock", { as: "json" })).body.available`), /3/);
         assert.match(await use("terminal", { command: "curl -s https://shop.example/stock" }), /"available":3/);

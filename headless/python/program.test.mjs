@@ -252,7 +252,10 @@ it("is a tool too, which works on the session as run_ts does", async () => {
         reach.cache?.set("n", 1);
         return { exit: 0, stderr: "", error: "", notes: "", cut: false, ...outcome, stdout: Buffer.from(outcome.stdout ?? "") };
     } } });
-    const [run] = worldTools(ws, { calls: "fork", extra: [tool] }).slice(-1);
+    const tools = worldTools(ws, { calls: "fork", extra: [tool] });
+    const run = tools.at(-1);
+    expect(run.description).toContain("Wait for results");
+    for (const { description } of tools) expect(description).not.toMatch(/one (terminal )?call per turn/i);
     const answer = async (/** @type {any} */ next, args = {}) => { outcome = next; const { text, isError } = await run.call({ code: "1", ...args }); return [text, isError]; };
 
     expect(await answer({ stdout: "1\n\n" }, { cwd: "a" })).toEqual(["1", false]);

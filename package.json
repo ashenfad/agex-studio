@@ -34,8 +34,8 @@
   "dependencies": {
     "@agex-ts/kvgit": "^0.7.0",
     "@agex-ts/kvsql": "^0.4.0",
-    "@agex-ts/termish": "^0.10.0",
-    "@agex-ts/world": "^0.23.0",
+    "@agex-ts/termish": "^0.10.1",
+    "@agex-ts/world": "^0.23.2",
     "@ai-sdk/anthropic": "4.0.79",
     "@ai-sdk/openai": "4.0.94",
     "@ai-sdk/openai-compatible": "3.0.68",
