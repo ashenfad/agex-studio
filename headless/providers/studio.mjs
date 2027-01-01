@@ -377,3 +377,50 @@ test("identical IDs on the plan and API stay distinct in search, tabs and the co
         await plan.waitFor();
     });
 });
+
+test("reloading a local plan pin loads its context budget before the first turn without opening the picker", { timeout: 45000 }, async () => {
+    const registry = createRegistry({ HUB_MODEL: "compatible:test", COMPATIBLE_BASE_URL: "http://localhost:1/v1" });
+    await withStudio({ hub: { registry } }, async ({ newPage, origin }) => {
+        const page = await newPage();
+        await page.goto(origin, { waitUntil: "domcontentloaded" });
+        await page.getByLabel("Message", { exact: true }).waitFor();
+        await page.evaluate(() => {
+            const name = localStorage.getItem("agex-studio-current");
+            if (!name) throw new Error("Missing local session");
+            const helperUrl = location.origin + "/fixture";
+            localStorage.setItem("agex-studio-settings", JSON.stringify({
+                accessMode: "custom", baseUrl: location.origin + "/default", endpointModel: "default",
+                helperUrl, chatgptModel: "gpt-test", vision: false, foldBudget: 150000,
+            }));
+            localStorage.setItem("agex-studio-helper-keys", JSON.stringify({ [helperUrl]: "fixture" }));
+            localStorage.setItem("agex-studio-model:" + name, "chatgpt:gpt-test");
+        });
+        const listing = Promise.withResolvers();
+        const requests = [];
+        await page.route("**/fixture/v1/models", async route => {
+            await listing.promise;
+            requests.push("models");
+            await route.fulfill({ json: { models: [
+                { slug: "gpt-test", visibility: "list", context_window: 32000, input_modalities: ["text", "image"] },
+            ] } });
+        });
+        await page.route("**/fixture/v1/responses", route => {
+            requests.push(route.request().postDataJSON().model);
+            const events = [
+                { type: "response.output_item.added", output_index: 0, item: { type: "message", id: "demo" } },
+                { type: "response.output_text.delta", item_id: "demo", delta: "From the plan", output_index: 0, content_index: 0, sequence_number: 0 },
+                { type: "response.output_item.done", output_index: 0, item: { type: "message", id: "demo" } },
+                { type: "response.completed", response: { id: "demo", status: "completed", usage: { input_tokens: 100, output_tokens: 3 } } },
+            ];
+            return route.fulfill({ contentType: "text/event-stream", body: events.map(e => "data: " + JSON.stringify(e) + "\n\n").join("") });
+        });
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.getByRole("button", { name: "Model: gpt-test via ChatGPT plan" }).waitFor();
+        await page.getByLabel("Message", { exact: true }).fill("Check the pin");
+        await page.getByRole("button", { name: "Send", exact: true }).click();
+        listing.resolve();
+        await page.getByText("From the plan", { exact: true }).waitFor();
+        assert.deepEqual(requests.slice(0, 2), ["models", "gpt-test"]);
+        await page.getByRole("button", { name: /Context: .* of 24k tokens/ }).waitFor();
+    });
+});

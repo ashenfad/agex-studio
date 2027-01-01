@@ -140,3 +140,26 @@ describe('a ChatGPT plan', () => {
         expect(model.modelId).toBe('gpt-x')
     })
 })
+
+describe('local catalog preload', () => {
+    it('only holds the matching provider and releases the first turn if discovery stalls', async () => {
+        const { pendingCatalog, preloadCatalog } = await import('./model.js')
+        const s = { ...DEFAULTS, accessMode: 'chatgpt' }
+        const response = Promise.withResolvers()
+        vi.useFakeTimers()
+        vi.stubGlobal('fetch', () => response.promise)
+        try {
+            preloadCatalog('chatgpt', s.helperUrl)
+            expect(pendingCatalog(custom())).toBeUndefined()
+            const ready = pendingCatalog(s)
+            expect(ready).toBeDefined()
+            await vi.advanceTimersByTimeAsync(2000)
+            expect(pendingCatalog(s)).toBeUndefined()
+            await ready
+        } finally {
+            response.reject(new Error('offline'))
+            vi.unstubAllGlobals()
+            vi.useRealTimers()
+        }
+    })
+})
