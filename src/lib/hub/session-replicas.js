@@ -207,7 +207,11 @@ export async function openReplicas(id) {
             if (before.prior?.head === head) return download(before.prior);
             /** @param {string | null} have */
             const attempt = async (have) => {
+                // A full retry has a different size. Even a removal-only
+                // change with no values left to send still needs publishing.
+                if (refresh) progress?.(0);
                 const update = await receive(remote, name, head, have, progress);
+                if (refresh) progress?.(1);
                 return locked(async () => {
                     // The session may have moved on since. This is still a
                     // complete revision, and the next refresh catches up.

@@ -5,6 +5,7 @@
      * folded away.
      */
     import CloudSessions from '../CloudSessions.svelte'
+    import UpdateProgress from './UpdateProgress.svelte'
     import CallMark from '../CallMark.svelte'
     import { errorText } from '../errors.js'
     import PlaceMenu from '../PlaceMenu.svelte'
@@ -88,7 +89,10 @@
                 onOpen={() => { hub.switchTo(s.name); onPicked() }}
                 onRename={hub.manage ? (title) => act(() => hub.rename(s.name, title)) : undefined}
             >
-                {#snippet badges()}<CallMark name={s.name} view={call} />{/snippet}
+                {#snippet badges()}
+                    <UpdateProgress compact done={hub.sync.updating.get(s.name)} />
+                    <CallMark name={s.name} view={call} />
+                {/snippet}
                 {#snippet tools()}
                     {#if hub.manage}<button class="tool" aria-label="Fork {s.title}" title="Create a fork with history" onclick={() => fork(s.name)}>⑂</button>{/if}
                     <button class="tool" aria-label="More for {s.title}" title={hub.manage ? 'Rename, fork, delete' : 'More for this session'} onclick={() => (dialogFor = s.name)}>⋯</button>

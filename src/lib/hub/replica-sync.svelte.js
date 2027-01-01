@@ -1,3 +1,4 @@
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { errorText } from "../errors.js";
 import { readLocal, writeLocal } from "../local.js";
 import { openReplicas } from "./session-replicas.js";
@@ -74,6 +75,14 @@ export class ReplicaSync {
      *  while it waits its turn or for the Hub to prepare it.
      *  @type {Record<string, number | null>} */
     downloading = $state({});
+    /** Refreshes worth showing. Null until the Hub gives a size.
+     *  @type {SvelteMap<string, number | null>} */
+    updating = new SvelteMap();
+    /** A transfer cut short, including a chat ahead of the saved roster.
+     *  @type {SvelteSet<string>} */
+    interrupted = new SvelteSet();
+    /** @type {Map<string, { head: string, work: Promise<void> }>} */
+    #pulls = new Map();
 
     /** @type {Remote | null} */
     #connection = null;
@@ -226,6 +235,50 @@ export class ReplicaSync {
         return this.#update(library, remote, roster);
     }
 
+    /** An open chat and a scan often ask for the same revision. Only the
+     *  latest request for a session may report progress or clear it.
+     *  @param {Library} library @param {Remote} remote @param {Roster["sessions"][number]} row */
+    #pull(library, remote, row) {
+        if (remote !== this.#connection) return;
+        const { name, head } = row;
+        const existing = this.#pulls.get(name);
+        if (existing?.head === head) return existing.work;
+
+        /** @type {number | null} */
+        let fraction = null;
+        const current = () => this.#pulls.get(name)?.work === work;
+        /** @type {ReturnType<typeof setTimeout> | undefined} */
+        let timer;
+        const work = library.pull(remote, row, {
+            refresh: true,
+            progress: done => {
+                fraction = done || null;
+                // A no-op never reports progress, even if its local check is slow.
+                timer ??= setTimeout(() => {
+                    if (current()) this.updating.set(name, fraction);
+                }, 300);
+                if (this.updating.has(name) && current()) this.updating.set(name, fraction);
+            },
+        }).then(copy => {
+            // Publish this one now. The scan still reconciles other tabs at the end.
+            if (!current()) return;
+            this.interrupted.delete(name);
+            if (!copy || !this.copies.some(c => c.name === name && c.head !== head)) return;
+            this.copies = this.copies.map(c => c.name === name ? copy : c);
+        }, error => {
+            if (current()) this.interrupted.add(name);
+            throw error;
+        }).finally(() => {
+            clearTimeout(timer);
+            if (current()) {
+                this.#pulls.delete(name);
+                this.updating.delete(name);
+            }
+        });
+        this.#pulls.set(name, { head, work });
+        return work;
+    }
+
     /** Bring one downloaded session up to date beside the others' scan,
      * so a turn that ended shows without waiting for them. They follow.
      * @param {string} name */
@@ -239,7 +292,7 @@ export class ReplicaSync {
                 if (remote !== this.#connection || roster.id !== this.#id || !row) return this.refresh();
                 await library.saveRoster(roster);
                 try {
-                    await library.pull(remote, row, { refresh: true });
+                    await this.#pull(library, remote, row);
                     break;
                 } catch (error) {
                     // It moved on, or a scan brought it here first.
@@ -292,13 +345,18 @@ export class ReplicaSync {
     async #update(library, remote, roster) {
         const copies = await library.downloads();
         const saved = new Map(copies.map(row => [row.name, row.head]));
+        for (const name of this.interrupted) {
+            if (!saved.has(name) || roster.sessions.some(row => row.name === name && row.head === saved.get(name))) {
+                this.interrupted.delete(name);
+            }
+        }
         let problem = "";
         let moved = false;
         for (const row of roster.sessions) {
             if (remote !== this.#connection) break;
             if (!saved.has(row.name) || saved.get(row.name) === row.head) continue;
             try {
-                await library.pull(remote, row, { refresh: true });
+                await this.#pull(library, remote, row);
             } catch (error) {
                 // `bring` was ahead of this scan.
                 const now = (await library.downloads()).find(copy => copy.name === row.name);
@@ -385,6 +443,9 @@ export class ReplicaSync {
     disconnect() {
         const remote = this.#connection;
         this.#connection = this.remote = null;
+        for (const name of this.#pulls.keys()) this.interrupted.add(name);
+        this.#pulls.clear();
+        this.updating.clear();
         this.told = false;
         this.#pending = null;
         this.trash = [];
@@ -406,6 +467,7 @@ export class ReplicaSync {
             await this.library?.close();
             this.library = this.roster = null;
             this.copies = [];
+            this.interrupted.clear();
             this.problem = "";
         });
     }
