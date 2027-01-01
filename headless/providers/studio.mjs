@@ -164,9 +164,11 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await desktop.keyboard.press("Enter");
         await modelOf(desktop, "custom").waitFor();
         await picker(desktop).waitFor({ state: "detached" });
-        // Both composer widths keep the source visible.
+        // A phone keeps the full accessible name even with only an icon.
         assert.equal(await modelOf(desktop, "custom").getByText("Meridian").isVisible(), true);
-        assert.equal(await modelOf(phone, "local").getByText("OpenAI-compatible").isVisible(), true);
+        const phoneModel = phone.getByRole("button", { name: "Model: local via OpenAI-compatible", exact: true });
+        assert.equal(await phoneModel.locator(".chip").isVisible(), true);
+        assert.equal(await phoneModel.locator("span:visible").count(), 0);
         await modelOf(phone, "local").click();
         await modelOf(phone, "custom").waitFor();
         assert.equal(await search(phone).evaluate(input => input === document.activeElement), false);
@@ -369,6 +371,19 @@ test("identical IDs on the plan and API stay distinct in search, tabs and the co
         await api.waitFor();
         await capture(page, "composer-phone");
         await page.setViewportSize({ width: 1200, height: 850 });
+        // Resize just the composer, as happens when the workbench takes
+        // more space. The model and source stay in the accessible name.
+        const composer = page.locator(".card").filter({ has: api });
+        for (const [width, mode] of [["40rem", "full"], ["30rem", "model"], ["22rem", "icon"], ["40rem", "full"]]) {
+            await composer.evaluate((node, width) => { node.style.width = width; }, width);
+            assert.equal(await api.locator(".provider").isVisible(), mode === "full");
+            assert.equal(await api.locator(".name").isVisible(), mode !== "icon");
+            assert.equal(await api.locator(".arrow").isVisible(), mode !== "icon");
+            assert.equal(await api.locator(".chip").isVisible(), mode === "icon");
+            assert.equal(await api.getAttribute("title"), "OpenAI API · gpt-5.4");
+            if (process.env.SHOT) await composer.screenshot({ path: join(process.env.SHOT, "composer-" + mode + ".png") });
+        }
+        await composer.evaluate(node => node.style.removeProperty("width"));
         await api.click();
         await button("Use default").waitFor();
         await picker.getByRole("group", { name: "ChatGPT plan" }).getByText("gpt-5.4-mini", { exact: true }).waitFor();

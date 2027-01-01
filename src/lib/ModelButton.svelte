@@ -184,11 +184,16 @@
 {#if source.current || source.providers.length > 0}
     <Flyout label="Choose a model" wide sheet={phone.current} bind:open>
         {#snippet button(props)}
-            <button bind:this={trigger} class="model" class:missing={!source.available} {...props} disabled={source.why !== ''}
+            <button bind:this={trigger} class="model" class:named={!!name} class:missing={!source.available} {...props} disabled={source.why !== ''}
                 aria-label={name ? `Model: ${name} via ${label}` : 'Choose a model'}
                 title={source.why || (source.available ? describe(source.current) : 'This model is unavailable. Choose another.')}>
                 {#if label}<span class="provider">{label}</span>{/if}
                 <span class="name">{name || 'Choose a model'}</span>
+                <svg class="chip" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="5" y="5" width="14" height="14" rx="2"></rect>
+                    <rect x="9.5" y="9.5" width="5" height="5" rx="0.5"></rect>
+                    <path d="M9 5V2M15 5V2M9 22v-3M15 22v-3M5 9H2M5 15H2M22 9h-3M22 15h-3"></path>
+                </svg>
                 <svg class="arrow" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </button>
         {/snippet}
@@ -301,11 +306,26 @@
         flex-shrink: 0;
         max-width: min(9rem, 75%);
     }
-    .model .provider + .name::before { content: '· '; }
     .model svg { flex-shrink: 0; }
+    .chip { display: none; }
+    /* A split desktop pane can be as narrow as a phone. Keep the initial
+       "Choose a model" prompt visible until a model has been chosen. */
+    @container composer (width > 34rem) {
+        .model .provider + .name::before { content: '· '; }
+    }
+    @container composer (max-width: 34rem) {
+        .model .provider { display: none; }
+    }
     @container composer (max-width: 24rem) {
-        .model { padding: 0 .2rem; min-height: 2.3rem; }
-        .model .provider { max-width: 65%; }
+        .model.named {
+            flex-shrink: 0;
+            justify-content: center;
+            width: 2.3rem;
+            height: 2.3rem;
+            padding: 0;
+        }
+        .named .name, .named .arrow { display: none; }
+        .named .chip { display: block; }
     }
     .model:hover:enabled {
         color: var(--text);
