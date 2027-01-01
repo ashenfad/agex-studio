@@ -340,3 +340,22 @@ it("refreshes ChatGPT in plan order, falls back only within the same account and
     expect((await restarted.catalog("chatgpt")).map(m => m.id)).toEqual(["b"]);
     expect(plan.model).not.toHaveBeenCalled();
 });
+
+it("bounds window discovery and applies a late result only to its provider", async () => {
+    vi.useFakeTimers();
+    const response = Promise.withResolvers();
+    try {
+        const registry = createRegistry({ HUB_MODEL: "compatible:small", COMPATIBLE_BASE_URL: "https://example.com/v1" },
+            { fetch: () => response.promise });
+        const ready = registry.prepareWindow("compatible:small");
+        await vi.advanceTimersByTimeAsync(2000);
+        await ready;
+        expect(registry.contextOf("compatible:small")).toBeNull();
+        response.resolve(Response.json({ data: [{ id: "small", context_length: 32000 }] }));
+        await vi.advanceTimersByTimeAsync(1);
+        expect(registry.contextOf("compatible:small")).toBe(32000);
+        expect(registry.contextOf("openai:small")).toBeNull();
+    } finally {
+        vi.useRealTimers();
+    }
+});

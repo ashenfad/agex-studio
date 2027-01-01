@@ -1,3 +1,4 @@
+import { folding, isFoldBudget } from "../folding.js";
 import { errorText } from "../errors.js";
 import { RequestLedger } from "./admission.js";
 import { replicaTransfers } from "./replica-source.js";
@@ -27,6 +28,7 @@ import { workspaceActions } from "./workspace.js";
 /** @typedef {{
  *   modelOptions(name: string): ModelOptions | Promise<ModelOptions>,
  *   chooseModel(name: string, spec: string | null, revision: string): ModelOptions | Promise<ModelOptions>,
+ *   chooseFold?(name: string, budget: number | null, revision: string): ModelOptions | Promise<ModelOptions>,
  *   chatgptStatus?(): import("./contract.js").PlanStatus,
  *   modelList?(provider: string): Promise<CatalogModel[]>
  * }} Models */
@@ -143,7 +145,7 @@ import { workspaceActions } from "./workspace.js";
  * @returns {Promise<ModelOptions>} */
 async function publicOptions(read) {
     try {
-        const { providers, defaultModel, current, inherited, revision, available } = await read();
+        const { providers, defaultModel, current, inherited, revision, available, folding: policy } = await read();
         if (!Array.isArray(providers) || !isModelSpec(defaultModel) || !isModelSpec(current)
             || !isModelRevision(revision) || typeof available !== "boolean") throw new Error();
         const choices = providers.map(({ id, label, models }) => {
@@ -153,7 +155,14 @@ async function publicOptions(read) {
             }
             return { id, label, models: [...models] };
         });
-        return { providers: choices, defaultModel, current, revision, available, ...(typeof inherited === "boolean" && { inherited }) };
+        let threshold;
+        if (policy) {
+            const { defaultBudget, override, window } = policy;
+            if (!isFoldBudget(defaultBudget) || (override !== null && !isFoldBudget(override))
+                || (window !== null && (!Number.isSafeInteger(window) || window <= 0))) throw new Error();
+            threshold = folding(defaultBudget, override, window);
+        }
+        return { providers: choices, defaultModel, current, revision, available, ...(threshold && { folding: threshold }), ...(typeof inherited === "boolean" && { inherited }) };
     } catch (error) {
         const safe = [
             "Session busy", "Session unavailable", "Resume or abandon the interrupted turn first",
@@ -180,10 +189,11 @@ async function publicModelList(provider, read) {
 }
 
 /** Models as a device may have them. @param {Models} models @returns {Models} */
-function publicModels({ modelOptions, chooseModel, modelList, chatgptStatus }) {
+function publicModels({ modelOptions, chooseModel, chooseFold, modelList, chatgptStatus }) {
     return {
         modelOptions: modelOptions && ((name) => publicOptions(() => modelOptions(name))),
         chooseModel: chooseModel && ((name, spec, revision) => publicOptions(() => chooseModel(name, spec, revision))),
+        chooseFold: chooseFold && ((name, budget, revision) => publicOptions(() => chooseFold(name, budget, revision))),
         chatgptStatus: chatgptStatus && (() => {
             try {
                 const { state, lastSuccess } = chatgptStatus();

@@ -1,3 +1,4 @@
+import { DEFAULT_FOLD_BUDGET, isFoldBudget } from "./folding.js";
 /**
  * Settings: the model the studio talks to, and how, persisted to
  * localStorage on this device (each key never leaves it except to the
@@ -102,7 +103,7 @@ export const DEFAULTS = {
     wire: "anthropic",
     baseUrl: "",
     thinking: "medium",
-    foldBudget: 150000,
+    foldBudget: DEFAULT_FOLD_BUDGET,
     mediaRuns: 20,
     retentionHours: 24,
     vision: true,
@@ -204,6 +205,7 @@ export function getSettings(name = "") {
 // Each top-level session has its own key so tabs editing different sessions
 // cannot overwrite one another. Delegates share the parent's choice.
 export const MODEL_KEY = "agex-studio-model:";
+export const FOLD_KEY = "agex-studio-fold:";
 const fields = /** @type {const} */ ({ openrouter: "routerModel", custom: "endpointModel", chatgpt: "chatgptModel" });
 
 /** @param {string} name */
@@ -211,8 +213,22 @@ export function pinnedModel(name) {
     return name ? readLocal(MODEL_KEY + name.split(".")[0]) : null;
 }
 
+/** @param {string} name */
+export function pinnedFold(name) {
+    const raw = name ? readLocal(FOLD_KEY + name.split(".")[0]) : null;
+    return raw !== null && isFoldBudget(Number(raw)) ? Number(raw) : null;
+}
+
+/** @param {string} name @param {number | null} budget */
+export function setPinnedFold(name, budget) {
+    if (budget !== null && !isFoldBudget(budget)) throw new Error("Invalid auto-fold threshold");
+    savePin(name, FOLD_KEY, budget === null ? null : String(budget));
+}
+
 /** @param {string} name @param {Settings} base @returns {Settings} */
 export function sessionSettings(name, base) {
+    const budget = pinnedFold(name);
+    if (budget !== null) base = { ...base, foldBudget: budget };
     const spec = pinnedModel(name);
     if (spec === null || base.accessMode === "scripted") return base;
     const at = spec.indexOf(":");
@@ -223,8 +239,13 @@ export function sessionSettings(name, base) {
 
 /** @param {string} name @param {string | null} spec */
 export function setPinnedModel(name, spec) {
+    savePin(name, MODEL_KEY, spec);
+}
+
+/** @param {string} name @param {string} prefix @param {string | null} spec */
+function savePin(name, prefix, spec) {
     if (!name || name.includes(".")) throw new Error("Choose a top-level session");
-    const key = MODEL_KEY + name;
+    const key = prefix + name;
     if (spec === null) localStorage.removeItem(key);
     else localStorage.setItem(key, spec);
     // Signal a new snapshot to readers of the effective model.

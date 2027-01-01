@@ -21,6 +21,9 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { anthropicBaseUrl, conversationKey } from "./affinity.js";
 import { loadPlanModels, planModel, planModelInfo } from "./chatgpt-plan.js";
+import { writable } from "svelte/store";
+import { endpointList, listModels } from "./model-catalog.js";
+import { folding } from "./folding.js";
 import { fittingImages } from "./image-fit.js";
 import { ROUTER_HEADERS } from "./openrouter-api.js";
 import { loadModels, modelInfo } from "./openrouter-models.js";
@@ -37,6 +40,11 @@ const pending = new Map();
 /** @param {"openrouter" | "chatgpt"} source @param {string} [helperUrl] */
 export function preloadCatalog(source, helperUrl = "") {
     const listing = source === "chatgpt" ? loadPlanModels(helperUrl) : loadModels();
+    trackCatalog(source, listing);
+}
+
+/** @param {string} source @param {Promise<unknown>} listing */
+function trackCatalog(source, listing) {
     const ready = new Promise(resolve => {
         const timer = setTimeout(resolve, 2000);
         const done = () => { clearTimeout(timer); resolve(); };
@@ -54,6 +62,34 @@ export function pendingCatalog(settings) {
 }
 
 /** @typedef {import("./settings.js").Settings} Settings */
+
+// A custom endpoint can reuse another service's model IDs. Scope the
+// in-memory metadata to this connection and keep credentials out of stores.
+/** @typedef {Pick<Settings, "wire" | "baseUrl" | "endpointKey">} Endpoint */
+export const endpointCatalog = writable(0);
+/** @type {Endpoint & { rows: import("./model-catalog.js").CatalogModel[] } | undefined} */
+let endpoint;
+/** @param {Endpoint} s */
+const sameEndpoint = s => endpoint && endpoint.wire === s.wire && endpoint.baseUrl === s.baseUrl && endpoint.endpointKey === s.endpointKey;
+
+/** @param {Endpoint} s */
+export async function endpointModels(s) {
+    const current = sameEndpoint(s) ? endpoint : null;
+    const rows = await listModels(endpointList(s),
+        (url, init) => fetch(url, { ...init, credentials: "omit", redirect: "error" }), AbortSignal.timeout(10000));
+    if (current && current === endpoint) {
+        current.rows = rows;
+        endpointCatalog.update(n => n + 1);
+    }
+    return rows;
+}
+
+/** @param {Endpoint} s */
+export function preloadEndpoint({ wire, baseUrl, endpointKey }) {
+    endpoint = { wire, baseUrl, endpointKey, rows: [] };
+    endpointCatalog.update(n => n + 1);
+    trackCatalog("custom", endpointModels(endpoint));
+}
 
 /** Anthropic-shaped traffic to a custom endpoint other than Anthropic's
  *  own: a proxy like Meridian, which keys its sessions by
@@ -177,23 +213,21 @@ export function visionOf(s) {
 }
 
 /** The model's context window, when its service's list says: OpenRouter's
- *  catalog, or a ChatGPT plan's model list. @param {Settings} s */
+ *  catalog, an endpoint or a ChatGPT plan. @param {Settings} s */
 export function contextOf(s) {
+    if (s.accessMode === "custom" && sameEndpoint(s)) return endpoint.rows.find(row => row.id === s.endpointModel)?.context ?? null;
     if (s.accessMode === "openrouter") return modelInfo(s.routerModel)?.context ?? null;
     if (s.accessMode === "chatgpt") return planModelInfo(s.chatgptModel)?.context ?? null;
     return null;
 }
 
-/** How much of a model's context window a conversation may fill before
- *  it's folded, past the setting: room for the reply and the next steps. */
-export const WINDOW_SHARE = 0.75;
+export { WINDOW_SHARE } from "./folding.js";
 
 /** The size past which a conversation folds: the setting, kept within
  *  the model's window when its service says how large that is; 0,
  *  folding off, stays 0. @param {Settings} s */
 export function foldBudgetOf(s) {
     if (s.foldBudget <= 0) return 0;
-    const window = contextOf(s);
-    return window === null ? s.foldBudget : Math.min(s.foldBudget, Math.floor(window * WINDOW_SHARE));
+    return folding(s.foldBudget, null, contextOf(s)).effective;
 }
 

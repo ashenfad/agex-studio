@@ -185,7 +185,7 @@ export class HubSession {
         const live = this.turn.context;
         return live !== null && (this.busy || live !== this.#context.live) ? live : this.#context.tokens;
     }
-    get foldBudget() { return this.#context?.budget ?? 0; }
+    get foldBudget() { return this.model.folding?.effective ?? this.#context?.budget ?? 0; }
     get foldable() { return this.#context?.foldable ?? false; }
     /** Whether it's being folded, from here or another device. */
     get folding() { return this.remote !== null && (this.#folding || (this.#current && (this.#activity.folding ?? false))); }
@@ -243,6 +243,7 @@ export class HubSession {
         try {
             const read = await remote.context(this.name);
             if (measuring !== this.#measuring) return;
+            if (this.model.folding && this.model.folding.effective !== read.budget) this.checkModel();
             this.#context = { ...read, tokens: read.tokens ?? (this.busy ? this.context : null), live: this.turn.context };
         } catch {
             // The next turn's end tries again.

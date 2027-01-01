@@ -84,6 +84,8 @@ import { thumbnailFolded } from "./thumbnails.mjs";
  *   modelFor?: (name: string, session?: string) => Model,
  *   modelReady?: (name: string) => boolean,
  *   compaction?: import("agex-ts").Policy | null,
+ *   compactionFor?: (name: string) => import("agex-ts").Policy | null,
+ *   prepareWindow?: (name: string) => Promise<void>,
  *   ledger: import("./ledger.mjs").DurableRequestLedger,
  *   runner: import("./chromium/index.js").Runner,
  *   router?: import("./agent.mjs").Router,
@@ -159,6 +161,8 @@ class Chat {
     #wake;
     #background;
     #bindModel;
+    #policy;
+    #prepareWindow;
     #modelReady;
     #readVariables;
     #setVariables;
@@ -198,6 +202,8 @@ class Chat {
      * @param {import("@agex-ts/world").CallTable} calls
      * @param {SessionsOptions["ledger"]} ledger @param {Background | undefined} background
      * @param {{
+     *   policy: () => import("agex-ts").Policy | null,
+     *   prepareWindow: () => Promise<void> | undefined,
      *   bindModel: (now: { heard: boolean }) => Session,
      *   modelReady?: () => boolean,
      *   delegates: Delegates,
@@ -210,7 +216,7 @@ class Chat {
      *   news?: SessionsOptions["news"],
      * }} options
      */
-    constructor(ws, session, calls, ledger, background, { bindModel, modelReady, delegates, answers, readVariables, setVariables, approvals, titler, shrinking, news }) {
+    constructor(ws, session, calls, ledger, background, { bindModel, policy, prepareWindow, modelReady, delegates, answers, readVariables, setVariables, approvals, titler, shrinking, news }) {
         this.#news = news;
         this.#titler = titler;
         this.#shrinking = shrinking;
@@ -218,6 +224,8 @@ class Chat {
         this.delegates = delegates;
         this.answers = answers;
         this.#bindModel = bindModel;
+        this.#policy = policy;
+        this.#prepareWindow = prepareWindow;
         this.#modelReady = modelReady;
         this.#readVariables = readVariables;
         this.#setVariables = setVariables;
@@ -413,7 +421,7 @@ class Chat {
         const [runs, folds] = await Promise.all([this.session.runs(), this.ws.compaction.folds()]);
         return {
             tokens: idle && runs.length > 0 ? (await this.session.context()).tokens : null,
-            budget: this.session.agent.compaction?.budget ?? 0,
+            budget: this.#policy()?.budget ?? 0,
             folds: folds.length,
             foldable: hasUnfolded(runs, folds),
         };
@@ -426,6 +434,7 @@ class Chat {
         const fold = new AbortController();
         try {
             await this.hold(async () => {
+                await this.#prepareWindow();
                 // The model chosen now writes it.
                 this.session = this.#bindModel({ heard: heardByVoice(await this.session.runs()) });
                 const made = await this.session.fold({ signal: fold.signal });
@@ -787,6 +796,8 @@ class Chat {
             let mailSaved = await this.#savedMailTurns();
             this.#mailTurns ??= mailSaved;
             if (this.#closing) throw new Error("Hub closing");
+            await this.#prepareWindow();
+            if (this.#closing) throw new Error("Hub closing");
             // Bind once for all model calls in this run. An unavailable
             // selection must leave the inbox and wake allowance intact.
             this.session = this.#bindModel({ heard: heardByVoice(runs) });
@@ -883,7 +894,7 @@ class Chat {
 }
 
 /** @param {SessionsOptions} options */
-export async function openSessions({ store, model, modelFor, modelReady, compaction = null, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, live, approvals, background, trash, calls: voice, titler, python, news }) {
+export async function openSessions({ store, model, modelFor, modelReady, compaction = null, compactionFor, prepareWindow, ledger, runner, router, network = createPublicFetch(), browser, allowedSites = [], apps, appAgent, live, approvals, background, trash, calls: voice, titler, python, news }) {
     if (typeof Session.prototype.recover !== "function") throw new Error("Session recovery requires agex-ts 0.15.2 or newer");
     const worker = runner?.worker;
     if (worker?.target !== "browser" || typeof worker.factory !== "function") throw new Error("Missing Chromium worker");
@@ -968,11 +979,12 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             /** Whether a voice call's words are in its history, which its delegates share. */
             let heard = false;
             const primer = (/** @type {Parameters<typeof hubPrimer>[2]} */ more) => hubPrimer(profile, tools, { router: router?.ready, heard, ...more });
+            const policy = () => compactionFor ? compactionFor(name) : compaction;
             const delegates = new Delegates({
                 ws, inbox, calls, toolOptions, media, tools: child => toolsFor(child),
                 agent: child => new Agent({
                     model: modelFor ? modelFor(name, child) : model, settings: { maxTokens: 16000 },
-                    primer: primer({ delegate: true }), compaction, maxToolCalls: DELEGATE_TOOL_CALLS,
+                    primer: primer({ delegate: true }), compaction: policy(), maxToolCalls: DELEGATE_TOOL_CALLS,
                 }),
                 onCollect: answer => answers.collect(answer),
                 onAnswer: () => chats.get(name)?.checkWake(),
@@ -991,7 +1003,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
                 },
                 checkpoint: snapshot => chat.checkpoint(snapshot),
             };
-            const agentFor = (/** @type {Model} */ model) => new Agent({ model, settings: { maxTokens: 16000 }, primer: primer({ voice: voice?.voice(name) ?? null }), compaction });
+            const agentFor = (/** @type {Model} */ model) => new Agent({ model, settings: { maxTokens: 16000 }, primer: primer({ voice: voice?.voice(name) ?? null }), compaction: policy() });
             // Keep an idle session for history, recovery and abandon even when
             // the selected provider is gone. Only bindModel supplies live turns.
             const agent = agentFor(modelFor ? new ScriptedProvider([]) : model);
@@ -1001,7 +1013,7 @@ export async function openSessions({ store, model, modelFor, modelReady, compact
             };
             /** @type {Chat} */
             const chat = new Chat(ws, agent.session(ws, options), calls, ledger, background, {
-                bindModel, modelReady: modelReady && (() => modelReady(name)), delegates, answers, readVariables, setVariables, approvals, titler,
+                bindModel, policy, prepareWindow: () => prepareWindow?.(name), modelReady: modelReady && (() => modelReady(name)), delegates, answers, readVariables, setVariables, approvals, titler,
                 shrinking: runner.shrinking, news,
             });
             chats.set(name, chat);

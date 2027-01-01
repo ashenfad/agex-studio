@@ -1,17 +1,17 @@
-import { loadPlanModels } from "./chatgpt-plan.js";
+import { fromStore } from "svelte/store";
+import { folding } from "./folding.js";
+import { loadPlanModels, planCatalogStore } from "./chatgpt-plan.js";
 import { helperKey } from "./helper-client.js";
 import { isModelSpec } from "./hub/protocol.js";
-import { modelOf } from "./model.js";
-import { endpointList, listModels } from "./model-catalog.js";
-import { loadModels } from "./openrouter-models.js";
-import { getSettings, isConfigured, settingsStore, pinnedModel, setPinnedModel, sessionSettings } from "./settings.js";
+import { contextOf, endpointCatalog, endpointModels, modelOf } from "./model.js";
+import { catalogStore, loadModels } from "./openrouter-models.js";
+import { getSettings, isConfigured, settingsStore, pinnedFold, setPinnedFold, pinnedModel, setPinnedModel, sessionSettings } from "./settings.js";
 
 /** @typedef {import("./model-catalog.js").CatalogModel} CatalogModel */
 /** @typedef {import("./model-catalog.js").ModelSource} ModelSource */
-/** @typedef {import("./settings.js").Settings} Settings */
-
-/** @param {Settings} settings */
-export const endpointModels = (settings) => listModels(endpointList(settings), (url, init) => fetch(url, { ...init, credentials: "omit" }));
+const plan = fromStore(planCatalogStore);
+const router = fromStore(catalogStore);
+const endpoint = fromStore(endpointCatalog);
 
 /**
  * The model this local session runs on, among the services set up in
@@ -51,6 +51,20 @@ export class LocalModel {
     get current() {
         void this.#settings;
         return pinnedModel(this.session()?.name ?? "") ?? this.defaultModel;
+    }
+
+    defaultLabel = "device default";
+    get folding() {
+        void [plan.current, router.current, endpoint.current];
+        const name = this.session()?.name ?? "";
+        return folding(this.#settings.foldBudget, pinnedFold(name), contextOf(sessionSettings(name, this.#settings)));
+    }
+
+    /** @param {number | null} budget */
+    async chooseFold(budget) {
+        const session = this.session();
+        if (!session || this.why) throw new Error(this.why);
+        setPinnedFold(session.name, budget);
     }
 
     async refresh() {}

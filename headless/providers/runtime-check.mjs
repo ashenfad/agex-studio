@@ -33,7 +33,7 @@ test("session choices survive concurrent views, restart and provider removal", {
         const registry = createRegistry({
             HUB_MODEL: "compatible:base", COMPATIBLE_BASE_URL: "http://localhost:9999/v1",
             COMPATIBLE_API_KEY: "private-token", OPENROUTER_API_KEY: init ? "private-router" : "",
-        });
+        }, { fetch: async () => Response.json({ data: [{ id: "base", max_model_len: 32000 }] }) });
         registry.model = (spec, name) => new ScriptedProvider(async () => {
             calls.push([spec, name]);
             await reply.promise;
@@ -64,9 +64,17 @@ test("session choices survive concurrent views, restart and provider removal", {
     assert.equal((await first.send("home", "Hold open")).type, "started");
     const next = "openrouter:org/model:free";
     await assert.rejects(second.chooseModel("home", next, initial.revision), /busy/);
+    await assert.rejects(second.chooseFold("home", 0, initial.revision), /busy/);
     reply.resolve();
     assert.equal(await ended.promise, "completed");
-    const saved = await second.chooseModel("home", next, initial.revision, "switch");
+    assert.equal((await first.context("home")).budget, 24000);
+    const pin = await second.chooseFold("home", 50000, initial.revision, "pin");
+    assert.deepEqual(pin.folding, { defaultBudget: 150000, override: 50000, window: 32000, effective: 24000 });
+    assert.deepEqual(await first.chooseFold("home", 50000, initial.revision, "pin"), pin);
+    await assert.rejects(first.chooseFold("home", 0, initial.revision), /changed/);
+    const saved = await second.chooseModel("home", next, pin.revision, "switch");
+    assert.equal(saved.folding.effective, 50000);
+    assert.equal((await first.context("home")).budget, 50000);
     assert.equal(saved.current, next);
     assert.equal(saved.inherited, false);
     assert.deepEqual(await first.modelOptions("home"), saved);
@@ -79,6 +87,7 @@ test("session choices survive concurrent views, restart and provider removal", {
     const restarted = await connect();
     const missing = await restarted.modelOptions("home");
     assert.equal(missing.current, next);
+    assert.equal(missing.folding.override, 50000);
     assert.equal(missing.available, false);
     assert.equal((await restarted.getRuns("home")).length, 1);
     const refused = await restarted.send("home", "No fallback");
@@ -89,5 +98,9 @@ test("session choices survive concurrent views, restart and provider removal", {
     assert.equal(restored.inherited, true);
     assert.equal(restored.current, missing.defaultModel);
     assert.equal(restored.available, true);
+    const off = await restarted.chooseFold("home", 0, restored.revision);
+    assert.equal((await restarted.context("home")).budget, 0);
+    const follow = await restarted.chooseFold("home", null, off.revision);
+    assert.equal(follow.folding.override, null);
     assert.equal((await restarted.send("home", "Continue")).type, "started");
 });
