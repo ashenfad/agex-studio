@@ -29,7 +29,7 @@ async function fixture(t, model) {
         const spoke = new RemoteHub();
         await spoke.connect(port2);
         // This fixture has one scripted model and no provider registry, browser or GitHub.
-        const unavailable = ["models", "catalog", "chatgpt", "browser", "publish", "publishApp"];
+        const unavailable = ["models", "catalog", "autoFold", "chatgpt", "browser", "publish", "publishApp"];
         assert.deepEqual(spoke.capabilities, CAPABILITIES.filter(name => !unavailable.includes(name)));
         await spoke.openSession("home");
         return spoke;
