@@ -37,6 +37,7 @@ const checks = {
     fullscreen: [["headless/fullscreen-check.mjs"]],
     places: [["headless/places-check.mjs"]],
     reading: [["headless/reading-check.mjs"]],
+    catchup: [["headless/catchup-check.mjs"]],
     replicas: [["headless/replicas-check.mjs"]],
     models: [test("headless/providers/studio.mjs")],
     worker: [test("headless/chromium/check.mjs")],

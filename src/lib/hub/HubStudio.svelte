@@ -12,6 +12,7 @@
     import { getSettings } from '../settings.js'
     import { overall } from '../status.js'
     import { CallView } from '../call-view.svelte.js'
+    import UpdateProgress from './UpdateProgress.svelte'
     import CallButton from '../CallButton.svelte'
     import CallChip from '../CallChip.svelte'
     import ModelButton from '../ModelButton.svelte'
@@ -162,7 +163,15 @@
 {:else if ready && sync.roster}
     <Shell title={session?.title ?? hub.name} {mark} onSettings={() => (places.settings = 'hub')} settingsTitle="Settings: the Hub, notifications and this browser" bind:drawer home={!session && !problem && !call.expanded}>
         {#snippet list(onPicked)}<HubSessionList {hub} {call} {onPicked} />{/snippet}
-        {#snippet actions()}{#if call.inHeader}<CallChip view={call.holder} />{/if}{/snippet}
+        {#snippet actions()}
+            {#if session}
+                <UpdateProgress
+                    done={sync.updating.get(session.name)}
+                    behind={sync.interrupted.has(session.name)}
+                />
+            {/if}
+            {#if call.inHeader}<CallChip view={call.holder} />{/if}
+        {/snippet}
         {#if call.expanded}<PersonaPane view={call} />{/if}
         {#if delegate}
             {#key delegate}<Chat session={delegate} />{/key}

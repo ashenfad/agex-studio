@@ -14,12 +14,16 @@ function hub(id = "desktop") {
 function cache() {
     const rows = new Map();
     let roster = null;
+    function keep(row) {
+        rows.set(row.name, row);
+        return row;
+    }
     return {
         downloads: async () => [...rows.values()],
         roster: async () => roster,
         saveRoster: async value => { roster = value; },
-        pull: vi.fn(async (_, row) => rows.set(row.name, row)),
-        keep: row => rows.set(row.name, row),
+        pull: vi.fn(async (_, row) => keep(row)),
+        keep,
         remove: async name => rows.delete(name),
         close: vi.fn(),
     };
@@ -61,7 +65,7 @@ it("remembers a roster, follows only downloaded sessions and reopens without a c
     await reopened.attach(restarted);
     expect(reopened.roster.name).toBe("Office");
     expect(reopened.copies).toEqual([row("b","two")]);
-    expect(library.pull).toHaveBeenLastCalledWith(restarted, row("b","two"), { refresh: true });
+    expect(library.pull).toHaveBeenLastCalledWith(restarted, row("b","two"), { refresh: true, progress: expect.any(Function) });
     await reopened.remove("b");
     await reopened.refresh();
     expect(reopened.copies).toEqual([]);
@@ -158,6 +162,7 @@ function held(library) {
     const pulls = new Map();
     library.pull.mockImplementation((_, row, options) => {
         const end = Promise.withResolvers();
+        if (options.refresh) options.progress(0);
         pulls.set(row.name, { ...end, options });
         return end.promise.then(() => library.keep(row));
     });
@@ -333,10 +338,10 @@ it("brings the session being looked at up to date without waiting for a large on
     const large = Promise.withResolvers();
     library.pull.mockImplementation(async (_, next) => {
         if (next.name === "a") await large.promise;
-        library.keep(next);
+        return library.keep(next);
     });
     const scan = device.refresh();
-    await vi.waitFor(() => expect(library.pull).toHaveBeenLastCalledWith(remote, row("a", "two"), { refresh: true }));
+    await vi.waitFor(() => expect(library.pull).toHaveBeenLastCalledWith(remote, row("a", "two"), { refresh: true, progress: expect.any(Function) }));
     await device.bring("b");
     expect(device.copies).toContainEqual(row("b", "two"));
     // The same again leaves the chat's subscription alone.
@@ -410,4 +415,72 @@ it("asks again when the Hub says something changed, even while it's still connec
     // One that never says is asked as often as before.
     await device.attach(hub());
     expect(device.told).toBe(false);
+});
+
+it("shares a transfer with the open chat and shows each published copy before the next finishes", async () => {
+    const library = cache();
+    const device = new ReplicaSync(async () => library);
+    const remote = hub();
+    await device.attach(remote);
+    await device.download("a");
+    await device.download("b");
+    remote.replicaRoster.mockResolvedValue({ id: "desktop", name: "Home", sessions: [row("a", "two"), row("b", "two")] });
+    library.pull.mockClear();
+    const pulls = held(library);
+    const scan = device.refresh();
+    await vi.waitFor(() => expect(pulls.has("a")).toBe(true));
+    const chat = device.bring("a");
+    const first = pulls.get("a");
+    await vi.waitFor(() => expect(device.updating.get("a")).toBeNull());
+    expect(library.pull).toHaveBeenCalledOnce();
+    expect(device.downloading).toEqual({});
+    first.options.progress(0.42);
+    expect(device.updating.get("a")).toBe(0.42);
+    first.options.progress(1);
+    expect(device.updating.get("a")).toBe(1);
+    expect(device.copies).toEqual([row("a"), row("b")]);
+    first.resolve();
+    await chat;
+    await vi.waitFor(() => expect(device.updating.get("b")).toBeNull());
+    expect(device.copies).toEqual([row("a", "two"), row("b")]);
+    expect(device.updating.has("a")).toBe(false);
+    device.disconnect();
+    pulls.get("b").options.progress(1);
+    expect(device.updating.size).toBe(0);
+    expect(device.interrupted.has("b")).toBe(true);
+    pulls.get("b").reject(new Error("Disconnected"));
+    await scan;
+    library.pull.mockImplementation(async (_, next) => library.keep(next));
+    await device.attach(remote);
+    expect(device.copies).toEqual([row("a", "two"), row("b", "two")]);
+    expect(device.interrupted.size).toBe(0);
+    expect(device.updating.size).toBe(0);
+    await device.close();
+});
+
+it("keeps progress for a turn that ended while a previous revision was still arriving", async () => {
+    const library = cache();
+    const device = new ReplicaSync(async () => library);
+    const remote = hub();
+    await device.attach(remote);
+    await device.download("a");
+    const pulls = held(library);
+    remote.replicaRoster.mockResolvedValue({ id: "desktop", name: "Home", sessions: [row("a", "two")] });
+    const scan = device.refresh();
+    await vi.waitFor(() => expect(pulls.has("a")).toBe(true));
+    const earlier = pulls.get("a");
+    remote.replicaRoster.mockResolvedValue({ id: "desktop", name: "Home", sessions: [row("a", "three")] });
+    const chat = device.bring("a");
+    await vi.waitFor(() => expect(device.updating.has("a")).toBe(true));
+    const latest = pulls.get("a");
+    latest.options.progress(0.5);
+    earlier.options.progress(0.9);
+    earlier.resolve();
+    await scan;
+    expect(device.updating.get("a")).toBe(0.5);
+    latest.resolve();
+    await chat;
+    expect(device.copies).toEqual([row("a", "three")]);
+    expect(device.updating.size).toBe(0);
+    await device.close();
 });

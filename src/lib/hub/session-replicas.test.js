@@ -232,7 +232,12 @@ it("records a new revision even when it changed nothing a device keeps", async (
     await home.cache.set("only", 1);
     await home.commit({ tool: "test" });
     const next = await save();
-    await store.pull(source, next);
+    const steps = [];
+    const refresh = { refresh: true, progress: done => steps.push(done) };
+    await store.pull(source, next, refresh);
+    expect(steps).toEqual([0, 1]);
+    await store.pull(source, next, refresh);
+    expect(steps).toEqual([0, 1]);
     expect((await store.downloads())[0].head).toBe(next.head);
 });
 
@@ -304,7 +309,10 @@ it("replaces a copy that has come apart from the Hub's, and refuses a wrong one"
     await tree.delete((await tree.keys()).find(key => key.includes("docs/note")));
     await tree.commit();
     await home.files.write("docs/other", "new");
-    await store.pull(source, await save());
+    const steps = [];
+    await store.pull(source, await save(), { refresh: true, progress: done => steps.push(done) });
+    expect(steps.filter(done => done === 0)).toHaveLength(2);
+    expect(steps.at(-1)).toBe(1);
     expect(source.replicaChanges.mock.calls.slice(-2).map(call => call[2])).toEqual([first.head, null]);
     expect(await store.files("home")).toEqual(["docs", "docs/note", "docs/other"]);
 
