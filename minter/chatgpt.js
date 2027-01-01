@@ -27,6 +27,11 @@
 
 import { DEFAULT_ORIGINS } from "./handler.js";
 
+/** Only a connection failure before submission permits HTTP fallback. */
+export class SocketUnavailable extends Error {
+    name = "SocketUnavailable";
+}
+
 export const ISSUER = "https://auth.openai.com";
 /** The audience every access token is for: the public API. */
 export const RESOURCE = "https://api.openai.com/v1";
@@ -333,6 +338,26 @@ export function createChatGPTHandler(options) {
     } = options;
     const redirectUri = `http://${callbackHost}${CALLBACK_PATH}`;
 
+    // Bind requests to a sign-in before reading their bodies or waiting
+    // for credentials. A token refresh keeps this identity. A new sign-in
+    // ends the old queue even when both accounts have the same subject.
+    let signIn = new AbortController();
+    const changed = new DOMException("The ChatGPT sign-in changed.", "AbortError");
+
+    function resetSignIn() {
+        signIn.abort(changed);
+        signIn = new AbortController();
+        sockets?.close();
+    }
+
+    /** @param {AbortSignal} signal @param {Record<string, string>} cors */
+    function cancelled(signal, cors) {
+        return signal.reason === changed
+            ? json(400, { error: { code: "sign_in_changed", type: "invalid_request_error", param: null,
+                message: "The ChatGPT sign-in changed. Check the account before sending again." } }, cors)
+            : json(499, { error: "cancelled" }, cors);
+    }
+
     /** @type {Promise<unknown>} */
     let queue = Promise.resolve();
     /**
@@ -556,7 +581,7 @@ export function createChatGPTHandler(options) {
                 });
                 const plan = tokens.scopes.includes(PLAN_SCOPE);
                 // connections opened with another sign-in's token carry no request of this one's
-                sockets?.close();
+                resetSignIn();
                 log(`sign-in: ${claims.email ?? claims.sub}, plan usage ${plan ? "granted" : "NOT granted"}, scopes ${tokens.scopes.join(" ")}`);
                 return callbackPage(
                     plan ? "ChatGPT connected" : "Signed in, without plan usage",
@@ -603,6 +628,7 @@ export function createChatGPTHandler(options) {
                 if (e instanceof AuthError && (REAUTH_CODES.has(e.code) || e.code === "account_mismatch")) {
                     log(`refresh: ${e.message}; signing in again is needed`);
                     await store.write(forget(saved));
+                    resetSignIn();
                     throw e;
                 }
                 log(`refresh: ${e instanceof Error ? e.message : e}`);
@@ -671,6 +697,7 @@ export function createChatGPTHandler(options) {
     async function forward(path, init, cors, signal) {
         const { saved, refusal } = await usable(cors);
         if (refusal) return refusal;
+        if (signal.aborted) return cancelled(signal, cors);
         let upstream;
         try {
             upstream = await fetchImpl(`${apiUrl}${path}`, {
@@ -681,7 +708,7 @@ export function createChatGPTHandler(options) {
                 signal,
             });
         } catch (e) {
-            if (signal.aborted) return json(499, { error: "cancelled" }, cors);
+            if (signal.aborted) return cancelled(signal, cors);
             log(`${path}: unreachable: ${e}`);
             return json(502, { error: "unreachable", detail: String(e) }, cors);
         }
@@ -710,6 +737,7 @@ export function createChatGPTHandler(options) {
 
     /** @param {Request} request @param {Record<string, string>} cors */
     async function responses(request, cors) {
+        const signal = AbortSignal.any([request.signal, signIn.signal]);
         if (!(request.headers.get("content-type") ?? "").startsWith("application/json")) {
             return json(415, { error: "content_type", detail: "a Responses request is JSON" }, cors);
         }
@@ -736,23 +764,30 @@ export function createChatGPTHandler(options) {
         if (sockets && key !== null) {
             const { saved, refusal } = await usable(cors);
             if (refusal) return refusal;
+            if (signal.aborted) return cancelled(signal, cors);
             try {
-                const started = await sockets.run(key, /** @type {string} */ (saved.accessToken), shaped, request.signal);
+                const started = await sockets.run(key, /** @type {string} */ (saved.accessToken), shaped, signal);
+                if (signal.aborted) return cancelled(signal, cors);
                 if ("stream" in started) {
                     const streamed = new Response(started.stream, { headers: { ...cors, "content-type": "text/event-stream", "cache-control": "no-store" } });
                     return whole ? collected(streamed, cors) : streamed;
                 }
                 return json(started.status, started.error, cors);
             } catch (e) {
-                // no connection to be had: over HTTP, uncached, rather than not at all
-                log(`responses: no socket for ${key} (${e instanceof Error ? e.message : e}); going over HTTP`);
+                if (signal.aborted) return cancelled(signal, cors);
+                if (!(e instanceof SocketUnavailable)) {
+                    return json(400, { error: { code: "stream_interrupted", type: "invalid_request_error", param: null,
+                        message: "The ChatGPT connection failed. Check the conversation before sending again." } }, cors);
+                }
+                // No connection to be had. Try HTTP under the original sign-in.
+                log(`responses: no socket for ${key} (${e.message}); going over HTTP`);
             }
         }
         const forwarded = await forward("/responses", {
             method: "POST",
             headers: { "content-type": "application/json", accept: "text/event-stream" },
             body: JSON.stringify(shaped),
-        }, cors, request.signal);
+        }, cors, signal);
         return whole && forwarded.ok ? collected(forwarded, cors) : forwarded;
     }
 
@@ -786,7 +821,7 @@ export function createChatGPTHandler(options) {
             const { status, body } = planError(typeof last.status === "number" ? last.status : 400, { error: last.error ?? {} });
             return json(status, body, cors);
         }
-        return json(502, { error: { message: "OpenAI's stream ended without a response.", type: "server_error", code: "stream_incomplete", param: null } }, cors);
+        return json(400, { error: { message: "OpenAI's stream ended without a response.", type: "invalid_request_error", code: "stream_incomplete", param: null } }, cors);
     }
 
     /**
@@ -826,7 +861,7 @@ export function createChatGPTHandler(options) {
             // client to its account, so the next sign-in may be anyone's
             await store.write({ version: 1, hostId: saved.hostId, savedAt: new Date(now()).toISOString() });
             // the sessions' connections were opened as that account: none outlives it
-            sockets?.close();
+            resetSignIn();
             log(`signed out${revoked ? "" : " (remote revocation unconfirmed)"}`);
             return json(200, { revoked, usage_url: USAGE_URL }, cors);
         });

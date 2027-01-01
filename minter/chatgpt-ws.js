@@ -19,7 +19,7 @@
  * each get a connection of their own, up to a few per session.
  */
 
-import { planError, planEvent } from "./chatgpt.js";
+import { planError, planEvent, SocketUnavailable } from "./chatgpt.js";
 
 /** OpenAI closes a connection at 60 minutes; one this old isn't started on. */
 const MAX_AGE_MS = 55 * 60_000;
@@ -32,10 +32,6 @@ const PER_SESSION = 4;
 /** How long a connection may take to open before the request goes over HTTP instead. */
 const OPEN_MS = 15_000;
 
-/** Why a request gave up its socket: the caller goes over HTTP, with the sign-in as it is now. */
-export class SocketUnavailable extends Error {
-    name = "SocketUnavailable";
-}
 /** The events that end a response. */
 const TERMINAL = new Set(["response.completed", "response.failed", "response.incomplete", "error"]);
 
@@ -121,7 +117,12 @@ export function createSockets(options) {
     /** @param {string} key @param {string} token @returns {Promise<Connection>} */
     async function connect(key, token) {
         // Node's WebSocket takes headers; a browser's never could
-        const ws = new Socket(url, /** @type {any} */ ({ headers: { authorization: `Bearer ${token}` } }));
+        let ws;
+        try {
+            ws = new Socket(url, /** @type {any} */ ({ headers: { authorization: `Bearer ${token}` } }));
+        } catch {
+            throw new SocketUnavailable("the WebSocket to OpenAI couldn't be created");
+        }
         /** @type {Connection} */
         const connection = { ws, openedAt: now(), usedAt: now(), closed: false, busy: false, listener: null };
         ws.addEventListener("message", (event) => {
@@ -157,22 +158,16 @@ export function createSockets(options) {
      * A connection of `key`'s to run on, marked busy: its first idle one,
      * a new one while it has fewer than `PER_SESSION`, or else the first
      * to come free. Null when the page goes while it waits. Throws
-     * `SocketUnavailable` when a new one can't be opened, or when the
-     * sign-in changes meanwhile (`close()`): the request then goes over
-     * HTTP with the sign-in as it is now, never on a connection of the
-     * last one's.
+     * `SocketUnavailable` only if a connection could not be obtained.
+     * A change of sign-in cancels a queued request.
      *
      * @param {string} key @param {string} token @param {AbortSignal} signal
      * @returns {Promise<Connection | null>}
      */
     async function acquire(key, token, signal) {
         const admitted = generation;
-        const current = () => {
-            if (generation !== admitted) throw new SocketUnavailable("the ChatGPT sign-in changed");
-        };
         for (;;) {
-            current();
-            if (signal.aborted) return null;
+            if (signal.aborted || generation !== admitted) return null;
             sweep();
             const pool = open.get(key) ?? [];
             const idle = pool.find((c) => !c.busy && !c.closed);
@@ -228,7 +223,7 @@ export function createSockets(options) {
                     }, () => {});
                     return null;
                 }
-                current();
+                if (generation !== admitted) return null;
                 if (connection.closed) continue;
                 return connection;
             }
@@ -309,8 +304,11 @@ export function createSockets(options) {
             const write = (message) => controller.enqueue(encoder.encode(`event: ${message.type}\ndata: ${JSON.stringify(message)}\n\n`));
             mine.listener = (message) => {
                 if (message.type === "__closed") {
-                    log(`socket ${key}: closed by OpenAI (${message.code} ${message.reason})`);
-                    if (!started) resolve({ status: 502, error: { error: "socket_closed", detail: `OpenAI closed the connection (${message.code} ${message.reason})` } });
+                    log(`socket ${key}: closed by OpenAI (${message.code})`);
+                    // response.create has already been sent. A 5xx could
+                    // make the caller submit it a second time.
+                    if (!started) resolve({ status: 400, error: { error: { code: "stream_interrupted", type: "invalid_request_error", param: null,
+                        message: "ChatGPT closed the connection before replying. Check the conversation before sending again." } } });
                     else {
                         write({ type: "error", error: { code: "stream_interrupted", message: "OpenAI closed the connection mid-response" } });
                         controller.close();
@@ -348,7 +346,13 @@ export function createSockets(options) {
                 return;
             }
             signal.addEventListener("abort", stop, { once: true });
-            mine.ws.send(JSON.stringify({ type: "response.create", ...payload }));
+            try {
+                mine.ws.send(JSON.stringify({ type: "response.create", ...payload }));
+            } catch (error) {
+                end();
+                drop(key, mine);
+                throw error;
+            }
         });
     }
 
