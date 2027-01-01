@@ -180,8 +180,7 @@
         {/if}
         {#if session.composerProblem}<span class="problem">{session.composerProblem}</span>{:else if spoke.hold}<span class="hold">{spoke.hold}</span>{/if}
         <span class="gap"></span>
-        <ContextMeter {session} />
-        {@render extras?.()}
+        {#if extras}{@render extras()}{:else}<ContextMeter {session} />{/if}
         {#if (spoke.busy || session.folding) && (!written || waiting)}
             <button class="send stop" onclick={stop} title={session.folding ? 'Stop folding (nothing is folded)' : 'Stop this turn (the work so far is kept)'} aria-label="Stop">
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>

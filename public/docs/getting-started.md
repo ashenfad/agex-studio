@@ -55,9 +55,14 @@ across connected devices. Switching services can send previous messages
 to the new service on the next turn. A fork starts with its parent's
 choice and can change independently.
 
-**Model** holds what you need to start, with the rest under
-**Advanced**, whose header sums up what's set ("Auto provider · folds
-at 150k").
+Choose **Auto-fold** in the model picker or **Configure auto-fold**
+in the context meter. Follow the device or Hub default, set a token
+threshold for this session, or choose **Never**. The model and threshold
+follow their defaults independently. The same settings apply to delegates.
+**Fold now** remains available in the meter.
+
+**Settings → Model** holds the local defaults, with additional options
+under **Advanced**. Hub Settings shows the defaults set by the Hub owner.
 
 - **Service**: OpenRouter, an endpoint of your own (then its
   **URL**, its **Shape**, Anthropic or OpenAI-compatible, and its
@@ -97,10 +102,10 @@ Under **Advanced**:
   images, so it can look at screenshots of the apps it builds and at
   images you give it. Untick it for one that doesn't; the agent then
   checks its work by text. On OpenRouter, its list says.
-- **Fold**: once a conversation is longer than this, its earlier part
-  is folded into a summary for the model (the chat still shows all of
-  it), or Never. On OpenRouter, it folds by three quarters of the
-  model's context window at the latest.
+- **Auto-fold** sets when to summarize earlier turns for the model.
+  The full chat stays visible. When the model reports a context window,
+  the threshold is capped at 75% of it. The original setting still
+  applies when you switch to a larger model.
 - **Web search and media**, with an endpoint of your own: an
   OpenRouter key for the agent's web search and its images, speech and
   music, which run on OpenRouter whatever the model. It goes only to

@@ -6,16 +6,31 @@
     import { untrack, tick } from 'svelte'
     import { MediaQuery } from 'svelte/reactivity'
     import { errorText } from './errors.js'
+    import AutoFold from './AutoFold.svelte'
+    import ContextMeter from './ContextMeter.svelte'
+    import { foldLabel } from './folding.js'
     import Flyout from './Flyout.svelte'
     import { isModelSpec } from './hub/protocol.js'
     import { matching } from './model-catalog.js'
     import ModelOption from './ModelOption.svelte'
 
-    /** @type {{ source: import('./model-catalog.js').ModelSource, open?: boolean }} */
-    let { source, open = $bindable(false) } = $props()
+    /** @type {{ session: import('./session-view.js').SessionView, source: import('./model-catalog.js').ModelSource, open?: boolean }} */
+    let { session, source, open = $bindable(false) } = $props()
     const uid = $props.id()
 
     const phone = new MediaQuery('(max-width: 600px)')
+    let editing = $state(false)
+    const canEdit = $derived(!!source.folding && !source.why && !!(source.current || source.providers.length))
+    function edit() {
+        open = true
+        editing = true
+    }
+    async function back() {
+        editing = false
+        await tick()
+        const button = panel?.querySelector('.threshold')
+        if (button instanceof HTMLElement) button.focus({ preventScroll: true })
+    }
     let scope = $state('')
     const providers = $derived(source.providers.map(p => ({
         ...p, label: p.id === 'chatgpt' ? 'ChatGPT plan' : p.id === 'openai' ? 'OpenAI API' : p.label,
@@ -83,13 +98,13 @@
     }
 
     $effect(() => {
-        if (!open) return
+        if (!open) { editing = false; return }
         untrack(() => {
             scope = ''
             query = ''
             resetView()
             problem = ''
-            if (!phone.current) panel?.querySelector('input')?.focus()
+            if (!editing && !phone.current) panel?.querySelector('input')?.focus()
             source.refresh().catch((e) => (problem = `Couldn’t check the model. ${errorText(e)}`))
         })
     })
@@ -161,8 +176,9 @@
     }
 </script>
 
+<ContextMeter {session} configure={canEdit ? edit : undefined} />
 {#if source.current || source.providers.length > 0}
-    <Flyout label="Choose a model" wide sheet={phone.current} bind:open>
+    <Flyout label={editing && source.folding ? 'Auto-fold' : 'Choose a model'} wide sheet={phone.current} bind:open>
         {#snippet button(props)}
             <button bind:this={trigger} class="model" class:named={!!name} class:missing={!source.available} {...props} disabled={source.why !== ''}
                 aria-label={name ? `Model: ${name} via ${label}` : 'Choose a model'}
@@ -177,6 +193,14 @@
                 <svg class="arrow" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </button>
         {/snippet}
+        {#if editing && source.folding}
+            <AutoFold {source} policy={source.folding} {back} />
+        {:else}
+            {@render models()}
+        {/if}
+    </Flyout>
+
+    {#snippet models()}
         <div class="panel" bind:this={panel}>
             <input
                 class="input"
@@ -251,9 +275,16 @@
                     {/if}
                 </div>
             {/if}
+            {#if source.folding}
+                <button type="button" class="threshold" disabled={!canEdit || choosing} onclick={edit}>
+                    <strong>Auto-fold</strong>
+                    <span>{source.folding.override === null ? 'Default · ' : ''}{foldLabel(source.folding.effective)}</span>
+                    <span aria-hidden="true">›</span>
+                </button>
+            {/if}
             <p>{source.note}</p>
         </div>
-    </Flyout>
+    {/snippet}
 {/if}
 
 <style>
@@ -350,6 +381,23 @@
         gap: .5rem;
         border-top: 1px solid var(--border);
     }
+    .threshold {
+        display: flex;
+        align-items: center;
+        gap: .6rem;
+        padding: .48rem .5rem;
+        background: none;
+        border: 0;
+        border-top: 1px solid var(--border);
+        color: var(--text);
+        font: inherit;
+        font-size: var(--size-sm);
+        cursor: pointer;
+    }
+    .threshold:hover { background: var(--surface-hover); }
+    .threshold span { color: var(--text-muted); }
+    .threshold strong { margin-right: auto; }
+    .threshold span:last-child { color: var(--accent); font-size: 1.25rem; line-height: 1; }
     .default div { min-width: 0; }
     .default span {
         display: block;
@@ -386,7 +434,7 @@
     @media (max-width: 600px) {
         .panel, .results, .list { flex: 1; }
         .input { font-size: 1rem; flex-shrink: 0; min-height: 44px; }
-        .reset, h3 button, .panel .typed { min-height: 44px; }
+        .threshold, .reset, h3 button, .panel .typed { min-height: 44px; }
     }
     p {
         color: var(--text-muted);

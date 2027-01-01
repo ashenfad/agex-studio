@@ -164,7 +164,8 @@ studio's. See [app-preview.md](app-preview.md).
   list's Escape closes the list first). **Model**: the service (a
   toggle: OpenRouter or an endpoint of the person's own, each keeping
   its own model), its key and model (picked from the
-  service's list with `ModelPicker`), and thinking up front; under the
+  service's list with `ModelPicker`), thinking and the default auto-fold
+  threshold up front. Under the
   OpenRouter key, whether OpenRouter accepts it and what it has spent
   today and this month, with a "more" toggle for a limit, the free
   tier and spending through the person's own provider keys
@@ -174,7 +175,7 @@ studio's. See [app-preview.md](app-preview.md).
   **Advanced**, collapsed, its header summing up what's set: provider
   routing and privacy (OpenRouter), whether the model takes images (when
   OpenRouter's catalog doesn't say: an endpoint's model, or an unlisted
-  one), the fold budget (presets), and an endpoint's optional
+  one), and an endpoint's optional
   OpenRouter key for web search and media. The scripted model has no
   control here: the dev driver sets it. **General**: the theme and
   turn notifications. **Sharing**: this browser's name, a token for

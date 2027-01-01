@@ -13,8 +13,8 @@
     import { ChatSession } from './session.svelte.js'
     import { settingsStore, sessionSettings } from './settings.js'
 
-    /** @type {{ session: import('./session-view.js').SessionView }} */
-    let { session } = $props()
+    /** @type {{ session: import('./session-view.js').SessionView, configure?: () => void }} */
+    let { session, configure } = $props()
 
     let open = $state(false)
 
@@ -72,6 +72,9 @@
                 When full, earlier turns fold into a summary.
             {/if}
         </p>
+        {#if configure}
+            <button class="configure" type="button" onclick={() => { open = false; configure?.() }}>Configure auto-fold</button>
+        {/if}
     </Flyout>
 {/if}
 
@@ -129,6 +132,15 @@
         margin: 0;
         color: var(--text-muted);
         font-size: var(--size-sm);
+    }
+    .configure {
+        border: none;
+        background: none;
+        text-align: left;
+        color: var(--accent);
+        cursor: pointer;
+        font: inherit;
+        padding: .35rem 0;
     }
     .fold {
         background: var(--text);

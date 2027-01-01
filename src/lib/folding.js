@@ -16,3 +16,10 @@ export function folding(defaultBudget, override, window) {
     const effective = window === null ? requested : Math.min(requested, Math.max(1, Math.floor(window * WINDOW_SHARE)));
     return { defaultBudget, override, window, effective };
 }
+
+export const FOLD_PRESETS = [50_000, 100_000, 150_000, 250_000, 500_000];
+
+/** Keep custom thresholds exact. @param {number} n */
+export function foldLabel(n) {
+    return n === 0 ? "Never" : n % 1000 === 0 ? (n / 1000) + "k" : n.toLocaleString();
+}

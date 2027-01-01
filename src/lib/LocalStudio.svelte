@@ -197,7 +197,7 @@
 {/if}
 
 {#snippet callChip()}<CallChip bar view={call.holder} />{/snippet}
-{#snippet extras()}{#key studio.current}<ModelButton source={model} />{/key}<CallButton view={call} source={calls} />{/snippet}
+{#snippet extras()}{#key studio.current}{#if studio.current}<ModelButton session={studio.current} source={model} />{/if}{/key}<CallButton view={call} source={calls} />{/snippet}
 
 <style>
     .note {

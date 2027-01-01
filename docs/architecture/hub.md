@@ -250,9 +250,12 @@ allowance (`allowance.js`), the primer's text (`primer-text.js`) and
 - **Names.** The session's own model names it as in local Studio
   (`titles.js`), but beside the turn, not after it, so the name is in the
   turn's commits and an undo right after finds the head it expects.
-- **Model settings.** There is no thinking level, every model is taken to
-  see images, and one fold budget, `HUB_FOLD_BUDGET`, covers the whole
-  Hub.
+- **Model settings.** The Hub assumes every model can see images and
+  has no thinking level control. Each session inherits `HUB_MODEL` and
+  `HUB_FOLD_BUDGET` independently until pinned. `autoFold` lets a Spoke
+  change the session threshold using the same revision and admission
+  checks as model selection. The Hub applies the 75% cap from its own
+  catalog, including for delegates and scheduled runs.
 - **Recovery.** Checkpoints and a ledger, below. A page that closes loses
   its delegates.
 - **Browser tabs** are in the Hub's own browser, signed in only where the
@@ -451,7 +454,7 @@ and be closed to others (0700).
 | `databases/<id>/` | each app's database |
 | `admissions.sqlite` | the request ledger, message text included |
 | `schedules.sqlite` | pauses |
-| `models.sqlite` | each session's model |
+| `models.sqlite` | each session's model and auto-fold overrides |
 | `pairing.sqlite` | the Hub's signing key, approved and revoked devices |
 | `chatgpt.json` | the ChatGPT plan's sign-in |
 | `browser/` | the Hub's own browser: its profile, with any sign-ins made there, and what it blocks |

@@ -1,6 +1,7 @@
 <script>
     /** This browser's connection to its Hub, and what applies to all of
      *  the Hub's sessions. */
+    import { foldLabel } from '../folding.js'
     import { errorText } from '../errors.js'
     import { offline } from '../offline-shell.svelte.js'
     import { places } from '../places.svelte.js'
@@ -148,6 +149,15 @@
         <HubConnect {link} />
     {/if}
 </section>
+
+{#if session?.model.folding}
+    <section>
+        <h3>Hub defaults</h3>
+        <p>Model · {session.model.defaultModel}</p>
+        <p>Auto-fold · {foldLabel(session.model.folding.defaultBudget)}</p>
+        <p>Use the model picker to override either setting for this session. The owner can change <code>HUB_MODEL</code> and <code>HUB_FOLD_BUDGET</code> in the Hub’s <code>.env</code> and restart it.</p>
+    </section>
+{/if}
 
 {#if sync.remote?.capabilities.includes('chatgpt')}
     <section>

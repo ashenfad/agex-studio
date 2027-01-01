@@ -244,7 +244,12 @@ chips. Sending waits until every file attached is in.
 
 ## Folding
 
-With a fold budget (`foldBudget`, 150,000 tokens by default; 0 turns
+The model picker and context meter open the same auto-fold editor.
+The local session's override lives in a separate browser key. A delegate
+reads its parent's setting and a fork copies the override. A known context
+window caps the effective value at 75% without overwriting the pin.
+
+With a fold budget (`foldBudget`, 150,000 tokens by default, 0 turns
 it off), agex-ts's `Policy` folds earlier turns into a summary once a
 request would pass it. The world records each fold; the chat shows a
 band after the last message a fold covers ("The conversation up to

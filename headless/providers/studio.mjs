@@ -89,7 +89,7 @@ test("a second Studio sees a model switch and continues the same conversation", 
         };
         // The composer names the session's model, and opens the choice of another.
         const modelOf = (page, name) => page.getByRole("button", { name: "Model: " + name + " via" });
-        const picker = page => page.getByRole("dialog", { name: "Choose a model" });
+        const picker = page => page.getByRole("dialog", { name: /^(Choose a model|Auto-fold)$/ });
         const search = page => picker(page).getByRole("combobox", { name: "Search models" });
         const option = (page, name) => picker(page).getByRole("option", { name });
         const shot = async (page, name) => { if (process.env.SHOT) await page.screenshot({ path: join(process.env.SHOT, name + ".png") }); };
@@ -118,6 +118,7 @@ test("a second Studio sees a model switch and continues the same conversation", 
         const [desktop, phone] = await Promise.all([open(1400), open(390)]);
         // Setup is discoverable even when the provider isn't offered.
         await desktop.getByRole("button", { name: "Settings", exact: true }).click();
+        await settings(desktop).getByText("Auto-fold · 150k").waitFor();
         const setup = settings(desktop).getByRole("region", { name: "ChatGPT on the Hub" });
         await setup.getByText("Disabled on this Hub").waitFor();
         await setup.getByText("Set up ChatGPT on the Hub computer").click();
@@ -133,8 +134,31 @@ test("a second Studio sees a model switch and continues the same conversation", 
         const foldNow = page => page.getByRole("button", { name: "Fold now" });
         assert.equal(await foldNow(desktop).isEnabled(), true);
         await shot(desktop, "meter");
+        await desktop.getByRole("button", { name: "Configure auto-fold" }).click();
+        const save = page => picker(page).getByRole("button", { name: "Save for this session" });
+        const threshold = page => picker(page).getByRole("button", { name: /^Auto-fold/ });
+        const follow = picker(desktop).getByRole("radio", { name: /Follow Hub default/ });
+        assert.equal(await follow.isChecked(), true);
+        await follow.press("ArrowRight");
+        assert.equal(await picker(desktop).getByRole("radio", { name: "50k", exact: true }).isChecked(), true);
+        await picker(desktop).getByRole("radio", { name: "Custom" }).check();
+        const custom = picker(desktop).getByLabel("Custom threshold in tokens");
+        await custom.fill("9999");
+        assert.equal(await save(desktop).isDisabled(), true);
+        await custom.fill("64000");
+        await shot(desktop, "auto-fold-desktop");
+        await save(desktop).click();
+        await threshold(desktop).filter({ hasText: "64k" }).waitFor();
         await desktop.keyboard.press("Escape");
         await foldNow(desktop).waitFor({ state: "detached" });
+        await modelOf(phone, "local").click();
+        await threshold(phone).filter({ hasText: "64k" }).click();
+        assert.equal(await picker(phone).getByLabel("Custom threshold in tokens").inputValue(), "64000");
+        await picker(phone).getByRole("radio", { name: /Follow Hub default/ }).check();
+        await shot(phone, "auto-fold-phone");
+        await save(phone).click();
+        await threshold(phone).filter({ hasText: "Default · 150k" }).waitFor();
+        await phone.keyboard.press("Escape");
         await meter(phone).click();
         await foldNow(phone).waitFor();
         await shot(phone, "meter-phone");
@@ -151,6 +175,9 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await filter(desktop).selectOption({ label: "Meridian" });
         await search(desktop).fill("big");
         assert.equal(await option(desktop, /^bigger/).count(), 0);
+        await threshold(desktop).click();
+        await picker(desktop).getByRole("button", { name: "Back to models" }).click();
+        assert.equal(await filter(desktop).inputValue(), "meridian");
         await filter(desktop).selectOption({ label: "OpenAI-compatible" });
         assert.equal(await search(desktop).inputValue(), "big");
         await option(desktop, /^bigger/).waitFor();
@@ -285,7 +312,7 @@ test("local choices survive reload, a changed default and switching sessions", {
         const page = await newPage();
         const button = name => page.getByRole("button", { name, exact: true });
         const model = id => button("Model: " + id + " via My endpoint");
-        const picker = page.getByRole("dialog", { name: "Choose a model" });
+        const picker = page.getByRole("dialog", { name: /^(Choose a model|Auto-fold)$/ });
         const settings = "agex-studio-settings";
         await page.addInitScript(key => {
             if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
@@ -310,10 +337,15 @@ test("local choices survive reload, a changed default and switching sessions", {
             await page.getByText("Reply from " + id, { exact: true }).waitFor();
             await button("Send").waitFor();
         };
-        await page.route("**/fixture/v1/models", route => route.fulfill({ json: { data: [{ id: "one" }, { id: "two" }] } }));
+        await page.route("**/fixture/v1/models", route => route.fulfill({ json: { data: [{ id: "one", context_length: 32000 }, { id: "two" }] } }));
         await page.goto(origin, { waitUntil: "domcontentloaded" });
         await model("one").click();
         await picker.getByText("Following default").waitFor();
+        await picker.getByRole("button", { name: /Auto-fold.*24k/ }).click();
+        await picker.getByText(/Limited to 75%/).waitFor();
+        await picker.getByRole("radio", { name: "Never" }).check();
+        await picker.getByRole("button", { name: "Save for this session" }).click();
+        await picker.getByRole("button", { name: /Auto-fold.*Never/ }).waitFor();
         assert.equal(await picker.getByRole("combobox", { name: "Filter by provider" }).count(), 0);
         await picker.getByRole("option", { name: "one" }).click();
         await picker.waitFor({ state: "detached" });
@@ -326,6 +358,7 @@ test("local choices survive reload, a changed default and switching sessions", {
         await turn("one");
         await model("one").click();
         await picker.getByText("My endpoint · two").waitFor();
+        await picker.getByRole("button", { name: /Auto-fold.*Never/ }).waitFor();
         await button("Use default").click();
         await model("two").waitFor();
         await turn("two");
@@ -358,7 +391,7 @@ test("identical IDs on the plan and API stay distinct in search, filtering and t
         const plan = button("Model: gpt-5.4 via ChatGPT plan");
         await plan.click();
         await button("All models from OpenAI API").waitFor();
-        const picker = page.getByRole("dialog", { name: "Choose a model" });
+        const picker = page.getByRole("dialog", { name: /^(Choose a model|Auto-fold)$/ });
         await picker.getByRole("group", { name: "ChatGPT plan" }).getByRole("option", { selected: true }).waitFor();
         await capture(page, "sources-phone");
         await button("All models from OpenAI API").click();
