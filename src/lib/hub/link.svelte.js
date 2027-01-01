@@ -67,7 +67,7 @@ export class HubLink {
     #spare = $state.raw(null);
     /** @type {Live | null} */
     #live = null;
-    /** @type {({ url: string } & import("../../../headless/transport/client.js").Reload) | null} */
+    /** @type {({ url: string, hubId?: string, processId?: string } & import("../../../headless/transport/client.js").Reload) | null} */
     #local = null;
 
     #sync;
@@ -99,8 +99,10 @@ export class HubLink {
         const hide = () => {
             // Save only on departure, so a duplicate tab doesn't inherit
             // the live tab's ticket. Disconnect and Forget never release it.
-            const hubId = this.#sync.roster?.id;
-            const processId = this.#sync.remote?.hubId;
+            // A resumed socket already has a new ticket before the roster
+            // arrives. Keep the original identity checks across another reload.
+            const hubId = this.#local?.hubId ?? this.#sync.roster?.id;
+            const processId = this.#local?.processId ?? this.#sync.remote?.hubId;
             if (this.#local && processId && hubId && hubId === rememberedHub()) {
                 const { url, ticket, release } = this.#local;
                 try {
@@ -297,7 +299,11 @@ export class HubLink {
             this.status = "Connecting…";
             return connectHub({
                 url: url.trim(), token: token.trim(), resume: !!expected,
-                onReload: reload => { if (!signal.aborted) this.#local = { ...reload, url: url.trim() }; },
+                onReload: reload => {
+                    if (!signal.aborted) this.#local = {
+                        ...reload, url: url.trim(), hubId: expected?.hubId, processId: expected?.processId,
+                    };
+                },
             });
         }, undefined, expected);
     }
