@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createSockets } from "./chatgpt-ws.js";
 import { planModel, planModels } from "../src/lib/chatgpt-plan.js";
-import { ISSUER, RESOURCE, SCOPES, TOOL_NAMESPACE, createChatGPTHandler, planBody } from "./chatgpt.js";
+import { ISSUER, RESOURCE, SocketUnavailable, SCOPES, TOOL_NAMESPACE, createChatGPTHandler, planBody } from "./chatgpt.js";
 import { ISSUED, GRANTED, KEYS, keyPair, idToken } from "./chatgpt-fixture.mjs";
 
 const BASE = "http://127.0.0.1:8791";
@@ -30,13 +31,14 @@ function helper(fake = {}) {
     const api = /** @type {{ url: string, headers: Headers, body: any }[]} */ ([]);
     const memory = memoryStore();
     let rotation = 0;
+    let subject = "user-1";
     const defaultToken = async (/** @type {URLSearchParams} */ form) => {
         const nonce = form.get("grant_type") === "authorization_code" ? lastNonce : undefined;
         rotation += 1;
         return Response.json({
             access_token: `at_${rotation}`,
             refresh_token: `rt_${rotation}`,
-            id_token: await idToken(nonce === undefined ? {} : { nonce }),
+            id_token: await idToken({ nonce, sub: subject }),
             token_type: "Bearer",
             expires_in: 3600,
             scope: GRANTED,
@@ -92,7 +94,8 @@ function helper(fake = {}) {
         return url.searchParams;
     }
     /** Signs in, as the browser's round trip would. */
-    async function signedIn() {
+    async function signedIn(user = "user-1") {
+        subject = user;
         const params = await signIn();
         await handle(callback({ code: "c1", state: /** @type {string} */ (params.get("state")), client_id: ISSUED }));
     }
@@ -114,7 +117,115 @@ function request(path, { method = "GET", origin = STUDIO, json, host = "127.0.0.
 /** The callback OpenAI sends the browser to. @param {Record<string, string>} params */
 const callback = (params) => request(`/auth/callback?${new URLSearchParams(params)}`, { origin: null });
 
+/** A session call with a real socket pool and controlled handshakes. */
+function pendingCalls(now = Date.now) {
+    const pending = [];
+    const sent = [];
+    class Socket extends EventTarget {
+        constructor() {
+            super();
+            pending.push(this);
+        }
+        send(text) { sent.push(text); }
+        close() { this.dispatchEvent(new Event("close")); }
+    }
+    const sockets = createSockets({ url: "wss://fake.invalid", WebSocket: Socket });
+    const client = helper({ sockets, now });
+    const submit = (signal) => client.handle(new Request(`${BASE}/v1/responses`, {
+        method: "POST", signal,
+        headers: { origin: STUDIO, "content-type": "application/json", "x-agex-session": "s1" },
+        body: JSON.stringify({ model: "gpt-x", input: "private prompt", stream: true }),
+    }));
+    return { ...client, sockets, pending, sent, submit };
+}
+
 describe("the ChatGPT helper", () => {
+    it("never forwards a waiting prompt under a replacement account", async () => {
+        const { handle, signedIn, pending, submit, api, sent, memory } = pendingCalls();
+        await signedIn();
+        const response = submit();
+        await vi.waitFor(() => expect(pending).toHaveLength(1));
+        await handle(request("/chatgpt/sign-out", { method: "POST", json: {} }));
+        await signedIn("user-2");
+        expect(memory.saved.subject).toBe("user-2");
+        pending[0].dispatchEvent(new Event("open"));
+        const answer = await response;
+        expect(sent).toHaveLength(0);
+        expect(api.map(call => call.headers.get("authorization"))).toEqual([]);
+        expect(answer.status).toBe(400);
+        expect((await answer.json()).error.code).toBe("sign_in_changed");
+    });
+
+    it("ends handshakes and queued calls on sign-out, even before the handshakes finish", async () => {
+        const { handle, signedIn, sockets, pending, submit, api, sent } = pendingCalls();
+        await signedIn();
+        const run = vi.spyOn(sockets, "run");
+        const answers = Array.from({ length: 5 }, () => submit());
+        await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(5));
+        expect(pending).toHaveLength(4);
+        await handle(request("/chatgpt/sign-out", { method: "POST", json: {} }));
+        for (const answer of await Promise.all(answers)) {
+            expect(answer.status).toBe(400);
+            expect((await answer.json()).error.code).toBe("sign_in_changed");
+        }
+        for (const socket of pending) socket.dispatchEvent(new Event("open"));
+        expect(api).toHaveLength(0);
+        expect(sent).toHaveLength(0);
+    });
+
+    it("doesn't fall back when cancelled during a handshake", async () => {
+        const { signedIn, pending, submit, api, sent } = pendingCalls();
+        await signedIn();
+        const caller = new AbortController();
+        const answer = submit(caller.signal);
+        await vi.waitFor(() => expect(pending).toHaveLength(1));
+        caller.abort();
+        pending[0].dispatchEvent(new Event("error"));
+        expect((await answer).status).toBe(499);
+        expect(api).toHaveLength(0);
+        expect(sent).toHaveLength(0);
+    });
+
+    it("can fall back under the same sign-in after a token rotation", async () => {
+        let clock = Date.now();
+        const { signedIn, pending, submit, api } = pendingCalls(() => clock);
+        await signedIn();
+        const answer = submit();
+        await vi.waitFor(() => expect(pending).toHaveLength(1));
+        clock += 58 * 60_000;
+        pending[0].dispatchEvent(new Event("error"));
+        expect((await answer).status).toBe(200);
+        expect(api.map(call => call.headers.get("authorization"))).toEqual(["Bearer at_2"]);
+    });
+
+    it("stops after a submitted request loses the socket before its first event", async () => {
+        const { signedIn, pending, submit, api, sent } = pendingCalls();
+        await signedIn();
+        const answer = submit();
+        await vi.waitFor(() => expect(pending).toHaveLength(1));
+        pending[0].dispatchEvent(new Event("open"));
+        await vi.waitFor(() => expect(sent).toHaveLength(1));
+        pending[0].close();
+        const result = await answer;
+        expect(result.status).toBe(400);
+        expect((await result.json()).error.code).toBe("stream_interrupted");
+        expect(api).toHaveLength(0);
+    });
+
+    it("doesn't try HTTP or keep a socket when submission throws", async () => {
+        const { signedIn, pending, submit, api, sockets } = pendingCalls();
+        await signedIn();
+        const answer = submit();
+        await vi.waitFor(() => expect(pending).toHaveLength(1));
+        pending[0].send = () => { throw new Error("private details"); };
+        pending[0].dispatchEvent(new Event("open"));
+        const result = await answer;
+        expect(result.status).toBe(400);
+        expect(await result.text()).not.toContain("private details");
+        expect(api).toHaveLength(0);
+        expect(sockets.size).toBe(0);
+    });
+
     it("answers only its own host and the studio's pages", async () => {
         const { handle } = helper();
         expect((await handle(request("/chatgpt/status", { host: "evil.example:8791" }))).status).toBe(421);
@@ -465,7 +576,7 @@ describe("the ChatGPT helper", () => {
     });
 
     it("goes over HTTP when a session's socket can't be opened", async () => {
-        const sockets = { run: async () => Promise.reject(new Error("the WebSocket to OpenAI didn't open")) };
+        const sockets = { close() {}, run: async () => Promise.reject(new SocketUnavailable("the WebSocket to OpenAI didn't open")) };
         const { handle, signedIn, api } = helper({ sockets });
         await signedIn();
         const answer = await handle(new Request(`${BASE}/v1/responses`, { method: "POST", headers: { origin: STUDIO, "content-type": "application/json", "x-agex-session": "s1" }, body: JSON.stringify({ model: "gpt-x", input: "hi" }) }));

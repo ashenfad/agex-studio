@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SocketUnavailable, createSockets } from "./chatgpt-ws.js";
+import { SocketUnavailable } from "./chatgpt.js";
+import { createSockets } from "./chatgpt-ws.js";
 
 const URL = "wss://api.openai.com/v1/responses";
 
@@ -224,7 +225,7 @@ describe("the helper's WebSockets", () => {
         // an account signs out, or another signs in, mid-handshake
         sockets.close();
         made[0].finishOpen();
-        await expect(running).rejects.toBeInstanceOf(SocketUnavailable);
+        expect(await running).toEqual({ status: 499, error: { error: "cancelled" } });
         expect(made[0].closed).toBe(true);
         expect(made[0].sent).toHaveLength(0);
         expect(sockets.size).toBe(0);
