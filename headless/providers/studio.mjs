@@ -142,18 +142,19 @@ test("a second Studio sees a model switch and continues the same conversation", 
         // Each provider's own list, after what the Hub's owner suggests.
         await modelOf(desktop, "local").click();
         await option(desktop, /Claude One/).getByText("1M").waitFor();
-        assert.deepEqual(await picker(desktop).getByRole("option").evaluateAll(rows => rows.map(row => row.querySelector(".name").textContent)),
+        assert.deepEqual(await picker(desktop).getByRole("listbox").getByRole("option").evaluateAll(rows => rows.map(row => row.querySelector(".name").textContent)),
             ["local", "bigger", "example", "Claude One"]);
         assert.equal(await option(desktop, "local").getAttribute("aria-selected"), "true");
         await shot(desktop, "models");
-        const tab = name => picker(desktop).getByRole("tab", { name, exact: true });
-        await tab("Meridian").click();
+        const filter = page => picker(page).getByRole("combobox", { name: "Filter by provider" });
+        assert.equal(await filter(desktop).inputValue(), "");
+        await filter(desktop).selectOption({ label: "Meridian" });
         await search(desktop).fill("big");
         assert.equal(await option(desktop, /^bigger/).count(), 0);
-        await tab("Meridian").press("ArrowLeft");
+        await filter(desktop).selectOption({ label: "OpenAI-compatible" });
         assert.equal(await search(desktop).inputValue(), "big");
-        assert.equal(await tab("OpenAI-compatible").getAttribute("aria-selected"), "true");
-        await tab("All").click();
+        await option(desktop, /^bigger/).waitFor();
+        await filter(desktop).selectOption("");
         await search(desktop).focus();
         await option(desktop, /^bigger/).waitFor();
         assert.equal(await option(desktop, /Claude/).count(), 0);
@@ -172,7 +173,7 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await modelOf(phone, "local").click();
         await modelOf(phone, "custom").waitFor();
         assert.equal(await search(phone).evaluate(input => input === document.activeElement), false);
-        await picker(phone).getByRole("tab", { name: "Meridian" }).click();
+        await filter(phone).selectOption({ label: "Meridian" });
         await option(phone, /Claude One/).waitFor();
         await shot(phone, "models-phone");
         await phone.keyboard.press("Escape");
@@ -313,7 +314,7 @@ test("local choices survive reload, a changed default and switching sessions", {
         await page.goto(origin, { waitUntil: "domcontentloaded" });
         await model("one").click();
         await picker.getByText("Following default").waitFor();
-        assert.equal(await picker.getByRole("tab").count(), 0);
+        assert.equal(await picker.getByRole("combobox", { name: "Filter by provider" }).count(), 0);
         await picker.getByRole("option", { name: "one" }).click();
         await picker.waitFor({ state: "detached" });
         const setDefault = id => page.evaluate(({ key, id }) => {
@@ -338,7 +339,7 @@ test("local choices survive reload, a changed default and switching sessions", {
     });
 });
 
-test("identical IDs on the plan and API stay distinct in search, tabs and the composer", { timeout: 45000 }, async () => {
+test("identical IDs on the plan and API stay distinct in search, filtering and the composer", { timeout: 45000 }, async () => {
     const registry = createRegistry({
         CHATGPT_ENABLED: "true", HUB_MODEL: "chatgpt:gpt-5.4", OPENAI_API_KEY: "fixture",
     }, {
@@ -362,9 +363,11 @@ test("identical IDs on the plan and API stay distinct in search, tabs and the co
         await capture(page, "sources-phone");
         await button("All models from OpenAI API").click();
         await picker.getByText("gpt-5.4-nano", { exact: true }).waitFor();
-        const search = picker.getByRole("combobox");
+        const search = picker.getByRole("combobox", { name: "Search models" });
         await search.fill("gpt-5.4");
-        await picker.getByRole("tab", { name: "All", exact: true }).click();
+        const filter = picker.getByRole("combobox", { name: "Filter by provider" });
+        assert.equal(await filter.inputValue(), "openai");
+        await filter.selectOption("");
         assert.equal(await picker.getByText("gpt-5.4", { exact: true }).count(), 2);
         await picker.getByRole("group", { name: /OpenAI API/ }).getByText("gpt-5.4", { exact: true }).click();
         const api = button("Model: gpt-5.4 via OpenAI API");

@@ -20,7 +20,6 @@
     const providers = $derived(source.providers.map(p => ({
         ...p, label: p.id === 'chatgpt' ? 'ChatGPT plan' : p.id === 'openai' ? 'OpenAI API' : p.label,
     })))
-    const tabs = $derived([{ id: '', label: 'All' }, ...providers])
     const scoped = $derived(providers.find(p => p.id === scope))
     const visible = $derived(scoped ? [scoped] : providers)
     /** @param {string} spec */
@@ -123,26 +122,7 @@
         scope = id
         resetView()
         await tick()
-        const tab = panel?.querySelector('button[aria-selected=true]')
-        if (tab instanceof HTMLElement) {
-            tab.focus({ preventScroll: true })
-            tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-        }
-    }
-
-    /** @param {KeyboardEvent} e @param {number} i */
-    function tabKey(e, i) {
-        const n = tabs.length
-        const to = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i + n - 1) % n
-            : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1
-        if (to >= 0) {
-            e.preventDefault()
-            void show(tabs[to].id)
-        } else if (e.key === 'ArrowDown') {
-            e.preventDefault()
-            panel?.querySelector('input')?.focus()
-            move(0)
-        }
+        panel?.querySelector('select')?.focus({ preventScroll: true })
     }
 
     /** @param {string | null} spec */
@@ -214,20 +194,18 @@
                 spellcheck="false"
             />
             {#if providers.length > 1}
-                <div role="tablist" aria-label="Model sources" class="tabs">
-                    {#each tabs as tab, i (tab.id)}
-                        {@const selected = (scoped?.id ?? '') === tab.id}
-                        <button type="button" role="tab" aria-selected={selected} tabindex={selected ? 0 : -1}
-                            id="{uid}-tab-{i}" aria-controls="{uid}-panel" onclick={() => show(tab.id)}
-                            onkeydown={e => tabKey(e, i)}>{tab.label}</button>
+                <select class="input" aria-label="Filter by provider" value={scoped?.id ?? ''}
+                    onchange={e => show(e.currentTarget.value)}>
+                    <option value="">All providers</option>
+                    {#each providers as provider (provider.id)}
+                        <option value={provider.id}>{provider.label}</option>
                     {/each}
-                </div>
+                </select>
             {/if}
             {#if !source.available && source.current}<p class="warn" role="alert">{source.current} is unavailable. Choose another to continue.</p>{/if}
             {#if unlisted && source.available}<p class="warn" role="status">{using.id} is no longer listed by ChatGPT. Your selection is unchanged.</p>{/if}
             {#if problem}<p class="warn" role="alert">{problem}</p>{/if}
-            <div class="results" id="{uid}-panel" role={providers.length > 1 ? 'tabpanel' : undefined}
-                aria-labelledby={providers.length > 1 ? `${uid}-tab-${tabs.findIndex(t => t.id === (scoped?.id ?? ''))}` : undefined}>
+            <div class="results">
                 <div class="list" id="{uid}-list" role="listbox" tabindex="-1" aria-label="Models" aria-busy={choosing}>
                     {#each groups as { provider, shown, more, loading, problem: missing }, g (provider.id)}
                         {@const before = groups.slice(0, g).reduce((n, group) => n + group.shown.length, 0)}
@@ -344,19 +322,17 @@
         gap: 0.5rem;
         min-height: 0;
     }
-    .tabs, h3, .default {
+    h3, .default {
         display: flex;
         align-items: center;
         font-size: var(--size-sm);
     }
-    .tabs {
-        overflow-x: auto;
-        scrollbar-width: thin;
-        flex-shrink: 0;
-        gap: .15rem;
-        border-bottom: 1px solid var(--border);
+    select.input {
+        width: 100%;
+        min-width: 0;
+        cursor: pointer;
     }
-    .tabs button, .reset, h3 button {
+    .reset, h3 button {
         border: none;
         background: none;
         padding: .4rem .55rem;
@@ -367,9 +343,7 @@
         cursor: pointer;
         outline-offset: -2px;
     }
-    .tabs button { color: var(--text-muted); border-bottom: 2px solid transparent; }
-    .tabs button[aria-selected="true"] { color: var(--accent); border-color: currentColor; }
-    .tabs button:hover, .reset:hover, h3 button:hover { background: var(--surface-hover); }
+    .reset:hover, h3 button:hover { background: var(--surface-hover); }
     .default {
         padding: .55rem .5rem 0;
         justify-content: space-between;
@@ -412,8 +386,7 @@
     @media (max-width: 600px) {
         .panel, .results, .list { flex: 1; }
         .input { font-size: 1rem; flex-shrink: 0; min-height: 44px; }
-        .tabs button, .reset, h3 button, .panel .typed { min-height: 44px; }
-        .tabs { scrollbar-width: none; }
+        .reset, h3 button, .panel .typed { min-height: 44px; }
     }
     p {
         color: var(--text-muted);
