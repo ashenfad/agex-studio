@@ -1,5 +1,5 @@
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
-import { WebSocket as Socket } from "ws";
+import { WebSocket as Socket, WebSocketServer } from "ws";
 import { PortHost } from "../../src/lib/hub/port-host.js";
 import { RemoteHub } from "../../src/lib/hub/remote.js";
 import { connectHub } from "./client.js";
@@ -12,8 +12,8 @@ const token = crypto.randomUUID();
 // real loopback sockets, including the upgrade headers checked by Node.
 function from(origin, headers = {}) {
     vi.stubGlobal("WebSocket", class extends Socket {
-        constructor(url) {
-            super(url, { origin, headers });
+        constructor(url, protocols) {
+            super(url, protocols ?? [], { origin, headers });
         }
     });
 }
@@ -25,7 +25,10 @@ async function setup(serve) {
     return server;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+});
 
 it("rejects invalid peers before exposing a port", async () => {
     const serve = vi.fn();
@@ -39,6 +42,87 @@ it("rejects invalid peers before exposing a port", async () => {
     from(origin, { Host: "untrusted.example" });
     await expect(connectHub({ url, token })).rejects.toThrow(/failed/);
     expect(serve).not.toHaveBeenCalled();
+});
+
+async function reloadable(url, credential = token) {
+    let issued;
+    const port = await connectHub({
+        url, token: credential, resume: credential !== token,
+        onReload: reload => { issued = reload; },
+    });
+    onTestFinished(() => port.close());
+    return { port, ...issued };
+}
+
+it("hands off a released socket only once, rotating the ticket after each reload", async () => {
+    const serve = vi.fn();
+    const { url } = await setup(serve);
+    const first = await reloadable(url);
+    expect(first.ticket).toBeTruthy();
+    expect(first.ticket).not.toBe(token);
+    const attempts = [reloadable(url, first.ticket), reloadable(url, first.ticket)];
+    // A reload can reach the listener before it sees the old page close.
+    await new Promise(resolve => setTimeout(resolve, 60));
+    expect(serve).toHaveBeenCalledOnce();
+    first.release();
+    const both = await Promise.allSettled(attempts);
+    expect(both.map(x => x.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const second = both.find(x => x.status === "fulfilled").value;
+    expect(second.ticket).not.toBe(first.ticket);
+    second.release();
+    await expect(reloadable(url, first.ticket)).rejects.toThrow(/failed/);
+    await reloadable(url, second.ticket);
+    expect(serve).toHaveBeenCalledTimes(3);
+});
+
+it("a normal disconnect revokes its ticket, even if another tab is waiting", async () => {
+    const serve = vi.fn();
+    const { url } = await setup(serve);
+    const first = await reloadable(url);
+    const waiting = reloadable(url, first.ticket);
+    first.port.postMessage({ type: "disconnect" });
+    await expect(waiting).rejects.toThrow(/failed/);
+    expect(serve).toHaveBeenCalledOnce();
+});
+
+it("limits a handoff to this listener, origin and the minute after release", async () => {
+    const serve = vi.fn();
+    const { url } = await setup(serve);
+    const other = await setup(serve);
+    const first = await reloadable(url);
+    const disposed = Promise.withResolvers();
+    first.port.onmessage = ({ data }) => { if (data.type === "disconnect") disposed.resolve(); };
+    first.release();
+    await disposed.promise;
+    await expect(reloadable(other.url, first.ticket)).rejects.toThrow(/failed/);
+    from("https://untrusted.example");
+    await expect(reloadable(url, first.ticket)).rejects.toThrow(/failed/);
+    from(origin);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+    await expect(reloadable(url, first.ticket)).rejects.toThrow(/failed/);
+    expect(serve).toHaveBeenCalledOnce();
+});
+
+it("can still sign in to an older listener without sending it a ticket", async () => {
+    from(origin);
+    const old = new WebSocketServer({
+        host: "127.0.0.1", port: 0, path: "/hub",
+        verifyClient: ({ req }) => !req.headers["sec-websocket-protocol"],
+    });
+    onTestFinished(() => {
+        for (const ws of old.clients) ws.terminate();
+        old.close();
+    });
+    await new Promise(resolve => old.once("listening", resolve));
+    const received = [];
+    old.on("connection", ws => ws.once("message", bytes => {
+        received.push(bytes.toString());
+        ws.send("connected");
+    }));
+    const url = "ws://127.0.0.1:" + old.address().port + "/hub";
+    expect((await reloadable(url)).ticket).toBeUndefined();
+    await expect(reloadable(url, crypto.randomUUID())).rejects.toThrow(/failed/);
+    expect(received).toEqual([token]);
 });
 
 it("passes sessions, bytes and ordered turn events through the existing Hub protocol", async () => {

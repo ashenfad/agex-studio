@@ -138,7 +138,12 @@
                 <button class="btn secondary" onclick={() => (editing = true)}>Update token</button>
             </div>
         {/if}
-    {:else if !link.online && !link.damaged}
+    {:else if link.online}
+        <div class="tools">
+            <button class="btn secondary" onclick={() => link.stop()}>Disconnect</button>
+        </div>
+        <p>Disconnecting keeps this device’s copies. You’ll need the Hub’s URL and token to connect again.</p>
+    {:else if !link.damaged}
         <HubConnect {link} />
     {/if}
 </section>
@@ -178,7 +183,7 @@
         <p>
             Forget {hub.name} and the saved credentials?
             {#if sync.copies.length}This also removes {sync.copies.length === 1 ? 'the downloaded session' : `the ${sync.copies.length} downloaded sessions`} from this device.{/if}
-            To stop the device from pairing again, revoke it in the Hub’s terminal.
+            {#if link.profile}To stop the device from pairing again, revoke it in the Hub’s terminal.{/if}
         </p>
         {#if orphans}<p role="alert">{orphans === 1 ? 'One of them is' : `${orphans} of them are`} no longer on the Hub, and will be gone for good.</p>{/if}
         {#if hub.unsent()}<p role="alert">Apps here have changes the Hub doesn’t have yet. Those will be gone for good.</p>{/if}

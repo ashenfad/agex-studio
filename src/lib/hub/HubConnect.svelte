@@ -24,10 +24,10 @@
     <details open={!pairing}>
         <summary>Use a Hub on this computer</summary>
         <form autocomplete="off" onsubmit={connect}>
-            <p>The Hub prints both when it starts. The token stays in memory, so you enter it again after a reload.</p>
+            <p>The Hub prints both when it starts. This tab can reconnect on reload while the Hub keeps running. After a Hub restart, enter the new URL and token.</p>
             <label>Hub URL<input class="input" placeholder="ws://127.0.0.1:8877/hub" bind:value={url} required spellcheck="false" /></label>
             <label>Token<input class="input" type="password" bind:value={token} required autocomplete="off" /></label>
-            <button class="btn secondary" disabled={link.connecting}>{link.connecting ? 'Connecting…' : 'Connect'}</button>
+            <button class="btn secondary" disabled={!link.ready || link.connecting || !!link.profile || link.damaged}>{link.connecting ? 'Connecting…' : 'Connect'}</button>
         </form>
     </details>
 {/if}

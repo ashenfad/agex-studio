@@ -32,7 +32,7 @@ own.listen(0, "127.0.0.1");
 await once(own, "listening");
 const baseUrl = "http://127.0.0.1:" + own.address().port + "/v1";
 
-await withStudio({ model }, async ({ origin, storage, newPage, connect }) => {
+await withStudio({ model }, async ({ origin, storage, newPage, connect, token }) => {
     const page = await newPage();
     await page.addInitScript(baseUrl => {
         localStorage.setItem("agex-studio-settings", JSON.stringify({
@@ -153,6 +153,34 @@ await withStudio({ model }, async ({ origin, storage, newPage, connect }) => {
     await menu.getByText("Desk").waitFor();
     assert.deepEqual(await shown(), chosen);
     await reply("From the Hub").waitFor();
+    await button("Settings").click();
+    await settings.getByText("Connected", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(await page.evaluate(t => JSON.stringify(sessionStorage).includes(t) || JSON.stringify(localStorage).includes(t), token), false);
+
+    // A reload can rejoin a running turn. Neither the prompt nor the
+    // draft is submitted again. Loopback also works without internet.
+    hubTurn = Promise.withResolvers();
+    const calls = model.seen.length;
+    await send("Still here");
+    await button("Stop").waitFor();
+    await message.fill("Draft after reload");
+    await until(() => model.seen.length === calls + 1, "the Hub didn't start the turn");
+    await page.addInitScript(() => Object.defineProperty(navigator, "onLine", { value: false }));
+    await page.reload();
+    await reply("Still here").waitFor();
+    await page.locator("nav li.current").getByLabel("Working").waitFor();
+    assert.equal(await message.inputValue(), "Draft after reload");
+    hubTurn.resolve();
+    await until(async () => await reply("From the Hub").count() === 2, "the resumed turn didn't finish");
+    assert.equal(model.seen.length, calls + 1);
+
+    // An opened copy of the tab inherits its storage but not a ticket.
+    const next = page.waitForEvent("popup");
+    await page.evaluate(() => { window.open(location.href); });
+    const duplicate = await next;
+    await duplicate.getByTitle("Where these sessions run").getByText("Offline").waitFor();
+    await duplicate.close();
     await goTo(page, /^This browser/);
     await reply("From this browser").waitFor();
     await page.reload();
@@ -162,6 +190,46 @@ await withStudio({ model }, async ({ origin, storage, newPage, connect }) => {
     await page.setViewportSize({ width: 390, height: 780 });
     await button("Show the sessions").click();
     await menu.click();
+    await page.getByRole("dialog", { name: "Where sessions run" }).getByText("Connected").waitFor();
     await shot(page, "phone");
+    await page.getByRole("dialog", { name: "Where sessions run" }).getByRole("button", { name: /^Desk/ }).click();
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await button("Settings").click();
+    await button("Disconnect").click();
+    await settings.getByText(/Offline\./).waitFor();
+    await page.reload();
+    await reply("From the Hub").first().waitFor();
+    await button("Settings").click();
+    await settings.getByText(/Offline\./).waitFor();
+    assert.equal(await message.inputValue(), "Draft after reload");
+
+    // Storage may not accept a ticket. Manual connection still works.
+    await connect(page);
+    await settings.getByText("Connected", { exact: true }).waitFor();
+    await page.evaluate(() => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+            if (this === sessionStorage) throw new DOMException("Denied", "SecurityError");
+            set.call(this, key, value);
+        };
+    });
+    await page.reload();
+    await reply("From the Hub").first().waitFor();
+    await button("Settings").click();
+    await settings.getByText(/Offline\./).waitFor();
+
+    // Forget in another tab also tears down a live local connection.
+    await connect(page);
+    await settings.getByText("Connected", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    const other = await page.context().newPage();
+    await other.goto(origin);
+    await other.getByRole("button", { name: "Settings", exact: true }).click();
+    await other.getByRole("button", { name: "Forget Hub…", exact: true }).click();
+    await other.getByRole("button", { name: "Forget Hub", exact: true }).click();
+    await page.getByRole("heading", { name: "Connect to a Studio Hub" }).waitFor();
+    await page.reload();
+    await menu.getByText("This browser").waitFor();
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("agex-hub-reload")), null);
     console.log("Connecting, switching, marks, notifications, Settings and where Studio opens passed.");
 }).finally(() => { own.closeAllConnections(); own.close(); });
