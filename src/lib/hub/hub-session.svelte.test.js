@@ -804,3 +804,55 @@ it("reads how full the context is between turns, and from the turn while one run
     expect(session.context).toBeNull();
     stop();
 });
+
+it("sends both apps while elsewhere, including the last selection, but nothing for a missing session", async () => {
+    const { hub, session, sync, remote, stop } = await online(appsHub());
+    sync.roster.sessions.push({ name: "two", title: "Second", updatedAt: 4 });
+    hub.away = true;
+    expect(hub.current).toBe(session);
+    for (const name of ["one", "two", "missing"]) {
+        localStorage.setItem(`agex-hub-db:["hub","${name}"]`, JSON.stringify({ id: name, unsent: true }));
+    }
+    const deliver = vi.spyOn(hub, "sendEdits").mockResolvedValue();
+    await hub.sendUnsent(remote);
+    expect(deliver.mock.calls.map(([name]) => name).sort()).toEqual(["one", "two"]);
+    stop();
+});
+
+it("shares a reconnect delivery with a prompt while the preview is starting", async () => {
+    wrote();
+    const { hub, session, remote, view, stop } = await online(appsHub());
+    const ready = Promise.withResolvers();
+    const deliver = vi.spyOn(hub, "sendEdits").mockReturnValue(ready.promise);
+    // A mounted preview without a port can't send anything yet.
+    session.showing = session.app();
+    const reconnect = hub.sendUnsent(remote);
+    const prompt = view.send("go");
+    await settle();
+    expect(session.pendingEdits(remote)).toBeDefined();
+    expect(remote.send).not.toHaveBeenCalled();
+    ready.resolve();
+    await Promise.all([reconnect, prompt]);
+    expect(deliver).toHaveBeenCalledExactlyOnceWith("one", remote);
+    expect(remote.send).toHaveBeenCalledOnce();
+    expect(session.pendingEdits(remote)).toBeUndefined();
+    stop();
+});
+
+it("takes over a failed preview delivery on the same connection only", async () => {
+    wrote();
+    const { hub, session, sync, remote, stop } = await online(appsHub());
+    const deliver = vi.spyOn(hub, "sendEdits").mockResolvedValue();
+    for (const connected of [true, false]) {
+        const port = Promise.withResolvers();
+        session.showing = { sendEdits: () => port.promise };
+        const reconnect = hub.sendUnsent(remote);
+        session.showing = null;
+        if (!connected) sync.remote = null;
+        port.reject(new Error("Preview closed"));
+        await reconnect;
+        expect(deliver).toHaveBeenCalledTimes(connected ? 1 : 0);
+        deliver.mockClear();
+    }
+    stop();
+});

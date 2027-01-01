@@ -438,12 +438,15 @@ export class HubSession {
     /** What its app runs on, while a preview shows it. */
     app() { return new HubApp(this, this.#hub.id, () => this.#hub.sync.library); }
 
+    /** @param {RemoteHub} remote */
+    pendingEdits(remote) { return this.#hub.pendingEdits(this.name, remote); }
+
     /** Send what its app wrote here, so that a turn starts with it. The
      *  turn doesn't wait long for it, or fail with it. */
     async sendEdits() {
         const { remote } = this;
         if (!remote?.capabilities.includes("apps") || !hasUnsent(this.#hub.id, this.name)) return;
-        const sent = (this.showing ? this.showing.sendEdits() : this.#hub.sendEdits(this.name, remote))
+        const sent = this.#hub.flushEdits(this.name, remote)
             .catch((error) => console.warn(`sending ${this.name}'s app data failed:`, error));
         await Promise.race([sent, new Promise((resolve) => setTimeout(resolve, EDITS_MS))]);
     }

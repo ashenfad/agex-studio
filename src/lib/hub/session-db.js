@@ -112,6 +112,9 @@ export class SessionDb {
         if (this.#known || this.#opening) void this.#meet().catch((error) => console.warn("app data sync failed:", error));
     }
 
+    /** @param {RemoteHub} remote */
+    connectedTo(remote) { return this.#link?.remote === remote; }
+
     /** Connect without a preview. @param {RemoteHub} remote */
     async attach(remote) {
         this.#own = appPortClient(await remote.appPort(this.#session));

@@ -9,7 +9,7 @@ import { HubDrafts } from "./drafts.svelte.js";
 import { appStorageName } from "./hub-app.svelte.js";
 import { HubSession } from "./hub-session.svelte.js";
 import { ReplicaSync, rememberedHub } from "./replica-sync.svelte.js";
-import { SessionDb, knownDbs } from "./session-db.js";
+import { SessionDb, hasUnsent, knownDbs } from "./session-db.js";
 import { titleOf } from "./title.js";
 
 /** What a session's row says while it's forked, which leaves it as it is. */
@@ -114,15 +114,55 @@ export class HubSessions {
     /** How many sessions' apps have changes here that the Hub doesn't. */
     unsent() { return knownDbs(this.id).filter((row) => row.unsent).length; }
 
-    /** Send what apps wrote offline, but for the one showing, which does
-     *  its own. @param {import("./remote.js").RemoteHub} remote */
+    /** @type {Map<string, { remote: import("./remote.js").RemoteHub, work: Promise<void> }>} */
+    #sending = new Map();
+
+    /** Selection can outlive a preview, for example while reading a
+     *  delegate or working in This browser. Check every app on reconnect.
+     *  @param {import("./remote.js").RemoteHub} remote */
     async sendUnsent(remote) {
         if (!remote.capabilities.includes("apps")) return;
         for (const { session, unsent } of knownDbs(this.id)) {
-            if (!unsent || session === this.#selected) continue;
+            if (remote !== this.sync.remote) break;
+            if (!unsent || !hasUnsent(this.id, session)) continue;
             if (!this.sync.roster?.sessions.some((row) => row.name === session)) continue;
-            await this.sendEdits(session, remote).catch((error) => console.warn(`sending ${session}'s app data failed:`, error));
+            await this.flushEdits(session, remote).catch((error) => console.warn(`sending ${session}'s app data failed:`, error));
         }
+    }
+
+    /** A preview opening while the session is sending joins that work.
+     *  @param {string} name @param {import("./remote.js").RemoteHub} remote */
+    pendingEdits(name, remote) {
+        const sending = this.#sending.get(name);
+        return sending?.remote === remote ? sending.work : undefined;
+    }
+
+    /** A prompt and a reconnect may ask at once.
+     *  @param {string} name @param {import("./remote.js").RemoteHub} remote */
+    flushEdits(name, remote) {
+        const pending = this.pendingEdits(name, remote);
+        if (pending) return pending;
+        const work = this.#deliver(name, remote).finally(() => {
+            if (this.#sending.get(name)?.work === work) this.#sending.delete(name);
+        });
+        this.#sending.set(name, { remote, work });
+        return work;
+    }
+
+    /** Only an attached preview can take responsibility. If its port
+     *  fails or it closes during sync, finish on a dedicated port.
+     *  @param {string} name @param {import("./remote.js").RemoteHub} remote */
+    async #deliver(name, remote) {
+        const sending = this.#open.get(name)?.showing?.sendEdits(remote);
+        if (sending) {
+            try {
+                await sending;
+                return;
+            } catch {
+                if (remote !== this.sync.remote || !hasUnsent(this.id, name)) return;
+            }
+        }
+        await this.sendEdits(name, remote);
     }
 
     /** Send what session `name`'s app wrote, while no preview shows it.
