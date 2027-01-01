@@ -25,7 +25,7 @@
         {#if m.input !== null}<span title="Per million tokens, in / out">{priceLabel(m.input)} / {priceLabel(m.output)}</span>{/if}
         {#if m.images}<span class="tag" title="Takes images">images</span>{/if}
         {#if m.tools === false}<span class="tag warn" title="Can't call tools: the agent can't work with it">no tools</span>{/if}
-        {#if selected}<span title="In use" aria-hidden="true">✓</span>{/if}
+        {#if selected}<span class="check" title="In use" aria-hidden="true">✓</span>{/if}
     </span>
 </button>
 
@@ -44,7 +44,15 @@
         padding: 0.35rem 0.5rem;
         cursor: pointer;
     }
-    .option.active {
+    .option[aria-selected="true"] {
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 10%, transparent);
+    }
+    .check { color: var(--accent); font-weight: 700; }
+    @media (max-width: 600px) {
+        .option { min-height: 44px; align-content: center; }
+    }
+    .option.active:not([aria-selected="true"]) {
         background: var(--surface-hover);
     }
     .name {
