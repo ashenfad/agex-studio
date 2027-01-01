@@ -27,6 +27,7 @@
      *   width?: string,
      *   fill?: boolean,
      *   tall?: boolean,
+     *   sheet?: boolean,
      *   heading?: import('svelte').Snippet,
      *   head?: import('svelte').Snippet,
      *   children: import('svelte').Snippet,
@@ -38,7 +39,7 @@
      *   of the screen's height (a file to read); `fill`, all of a
      *   phone's screen.
      */
-    let { label, onClose, title = label, width = '31rem', fill = false, tall = false, heading, head, children, actions } = $props()
+    let { label, onClose, title = label, width = '31rem', fill = false, tall = false, sheet = false, heading, head, children, actions } = $props()
 
     /** @type {HTMLDialogElement | undefined} */
     let dialog = $state()
@@ -80,6 +81,7 @@
     bind:this={dialog}
     class:fill
     class:tall
+    class:sheet
     style:--width={width}
     aria-label={label}
     tabindex="-1"
@@ -120,6 +122,18 @@
         box-shadow: var(--lift-high);
         overflow: hidden;
         outline: none;
+    }
+    dialog.sheet {
+        margin: auto auto 0;
+        width: 100%;
+        max-height: min(86dvh, 44rem);
+        border-radius: var(--round-lg) var(--round-lg) 0 0;
+    }
+    .sheet header { padding: .35rem .75rem .35rem 1rem; }
+    .sheet .close { width: 44px; height: 44px; }
+    .sheet .body {
+        padding: .75rem .75rem calc(.75rem + env(safe-area-inset-bottom));
+        height: 40rem;
     }
     dialog.tall {
         margin: 1.5rem auto;

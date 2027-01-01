@@ -1,10 +1,10 @@
 <script>
     /**
      * The composer's model button: the model in use, and over it a search
-     * of every provider's models. Any id can be typed. In a narrow
-     * composer the model in use is an icon.
+     * of every provider's models. Any id can be typed within a source.
      */
-    import { untrack } from 'svelte'
+    import { untrack, tick } from 'svelte'
+    import { MediaQuery } from 'svelte/reactivity'
     import { errorText } from './errors.js'
     import Flyout from './Flyout.svelte'
     import { isModelSpec } from './hub/protocol.js'
@@ -15,8 +15,25 @@
     let { source, open = $bindable(false) } = $props()
     const uid = $props.id()
 
+    const phone = new MediaQuery('(max-width: 600px)')
+    let scope = $state('')
+    const providers = $derived(source.providers.map(p => ({
+        ...p, label: p.id === 'chatgpt' ? 'ChatGPT plan' : p.id === 'openai' ? 'OpenAI API' : p.label,
+    })))
+    const tabs = $derived([{ id: '', label: 'All' }, ...providers])
+    const scoped = $derived(providers.find(p => p.id === scope))
+    const visible = $derived(scoped ? [scoped] : providers)
+    /** @param {string} spec */
+    function describe(spec) {
+        if (!spec) return 'Not configured'
+        const [id, ...parts] = spec.split(':')
+        return (providers.find(p => p.id === id)?.label ?? id) + ' · ' + parts.join(':')
+    }
+
     let query = $state('')
-    let active = $state(0)
+    // Keep the keyboard target tied to its source as other catalogs arrive.
+    let highlighted = $state('')
+    let pageSize = $state(60)
     let choosing = $state(false)
     let problem = $state('')
     /** What each provider lists, or why it couldn't. Missing while asked.
@@ -24,15 +41,18 @@
     let lists = $state.raw({})
     /** @type {HTMLElement | undefined} */
     let panel = $state()
+    /** @type {HTMLButtonElement | undefined} */
+    let trigger = $state()
 
     const at = $derived(source.current.indexOf(':'))
     const using = $derived({ provider: source.current.slice(0, at), id: source.current.slice(at + 1) })
     const name = $derived(using.id.split('/').at(-1))
     const typed = $derived(query.trim())
-    /** With nothing typed, a few of each provider's. */
-    const limit = $derived(typed ? 40 : source.providers.length > 1 ? 6 : 40)
+    const label = $derived(providers.find(p => p.id === using.provider)?.label ?? using.provider)
+    const compact = $derived(!typed && !scoped && providers.length > 1)
+    const limit = $derived(compact ? 2 : pageSize)
 
-    const groups = $derived(source.providers.map((provider) => {
+    const groups = $derived(visible.map((provider) => {
         const list = lists[provider.id]
         // Keep explicit Hub suggestions even if the account list is down.
         // A stale selection stays visible without becoming a suggestion.
@@ -42,10 +62,10 @@
     }))
     /** An id that isn't listed, on each provider it could be. */
     const asTyped = $derived.by(() => {
-        const named = source.providers.find(({ id }) => typed.startsWith(id + ':'))
+        const named = visible.find(({ id }) => typed.startsWith(id + ':'))
         const id = named ? typed.slice(named.id.length + 1) : typed
-        if (id === '' || groups.some(({ shown }) => shown.some((model) => model.id === id))) return []
-        return (named ? [named] : source.providers).map((provider) => ({ provider, id })).filter(({ provider, id }) => isModelSpec(provider.id + ':' + id))
+        if (id === '' || (!named && providers.some(p => typed.startsWith(p.id + ':'))) || groups.some(({ shown }) => shown.some((model) => model.id === id))) return []
+        return (named ? [named] : visible).map((provider) => ({ provider, id })).filter(({ provider, id }) => isModelSpec(provider.id + ':' + id))
     })
     const unlisted = $derived(source.planSource && using.provider === 'chatgpt' && lists.chatgpt &&
         !lists.chatgpt.problem && !lists.chatgpt.models.some(m => m.id === using.id))
@@ -54,13 +74,23 @@
         ...asTyped.map(({ provider, id }) => provider.id + ':' + id),
     ])
 
+    const active = $derived(highlighted ? rows.indexOf(highlighted) : typed ? 0 : rows.indexOf(source.current))
+
+    function resetView() {
+        highlighted = ''
+        pageSize = 60
+        const list = panel?.querySelector('.list')
+        if (list) list.scrollTop = 0
+    }
+
     $effect(() => {
         if (!open) return
         untrack(() => {
+            scope = ''
             query = ''
-            active = 0
+            resetView()
             problem = ''
-            panel?.querySelector('input')?.focus()
+            if (!phone.current) panel?.querySelector('input')?.focus()
             source.refresh().catch((e) => (problem = `Couldn’t check the model. ${errorText(e)}`))
         })
     })
@@ -88,6 +118,33 @@
         }
     })
 
+    /** @param {string} id */
+    async function show(id) {
+        scope = id
+        resetView()
+        await tick()
+        const tab = panel?.querySelector('button[aria-selected=true]')
+        if (tab instanceof HTMLElement) {
+            tab.focus({ preventScroll: true })
+            tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }
+    }
+
+    /** @param {KeyboardEvent} e @param {number} i */
+    function tabKey(e, i) {
+        const n = tabs.length
+        const to = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i + n - 1) % n
+            : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1
+        if (to >= 0) {
+            e.preventDefault()
+            void show(tabs[to].id)
+        } else if (e.key === 'ArrowDown') {
+            e.preventDefault()
+            panel?.querySelector('input')?.focus()
+            move(0)
+        }
+    }
+
     /** @param {string | null} spec */
     async function pick(spec) {
         if (choosing) return
@@ -104,11 +161,13 @@
             }
         }
         open = false
+        await tick()
+        trigger?.focus({ preventScroll: true })
     }
 
     /** @param {number} to */
     function move(to) {
-        active = Math.max(0, Math.min(to, rows.length - 1))
+        highlighted = rows[Math.max(0, Math.min(to, rows.length - 1))] ?? ''
         document.getElementById(`${uid}-${active}`)?.scrollIntoView({ block: 'nearest' })
     }
 
@@ -123,11 +182,13 @@
 </script>
 
 {#if source.current || source.providers.length > 0}
-    <Flyout label="Choose a model" wide bind:open>
+    <Flyout label="Choose a model" wide sheet={phone.current} bind:open>
         {#snippet button(props)}
-            <button class="model" class:named={name} class:missing={!source.available} {...props} disabled={source.why !== ''} aria-label="Model: {name || 'none'}" title={source.why || (source.available ? `Model: ${source.current}` : 'This model is unavailable. Choose another.')}>
-                <span>{name || 'Choose a model'}</span>
-                <svg class="chip" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"></rect><rect x="9.5" y="9.5" width="5" height="5" rx="0.5"></rect><path d="M9 5V2M15 5V2M9 22v-3M15 22v-3M5 9H2M5 15H2M22 9h-3M22 15h-3"></path></svg>
+            <button bind:this={trigger} class="model" class:missing={!source.available} {...props} disabled={source.why !== ''}
+                aria-label={name ? `Model: ${name} via ${label}` : 'Choose a model'}
+                title={source.why || (source.available ? describe(source.current) : 'This model is unavailable. Choose another.')}>
+                {#if label}<span class="provider">{label}</span>{/if}
+                <span class="name">{name || 'Choose a model'}</span>
                 <svg class="arrow" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </button>
         {/snippet}
@@ -135,49 +196,75 @@
             <input
                 class="input"
                 bind:value={query}
-                oninput={() => (active = 0)}
+                oninput={resetView}
                 {onkeydown}
-                placeholder="Search models or enter an ID"
+                placeholder={scoped ? `Search ${scoped.label} or enter an ID` : 'Search models or enter an ID'}
                 aria-label="Search models"
                 role="combobox"
                 aria-expanded="true"
                 aria-controls="{uid}-list"
-                aria-activedescendant="{uid}-{active}"
+                aria-activedescendant={rows[active] ? `${uid}-${active}` : undefined}
                 autocomplete="off"
                 autocapitalize="off"
                 spellcheck="false"
             />
-            {#if !source.available}<p class="warn" role="alert">{source.current} is unavailable on this Hub. Choose another to continue.</p>{/if}
+            {#if providers.length > 1}
+                <div role="tablist" aria-label="Model sources" class="tabs">
+                    {#each tabs as tab, i (tab.id)}
+                        {@const selected = (scoped?.id ?? '') === tab.id}
+                        <button type="button" role="tab" aria-selected={selected} tabindex={selected ? 0 : -1}
+                            id="{uid}-tab-{i}" aria-controls="{uid}-panel" onclick={() => show(tab.id)}
+                            onkeydown={e => tabKey(e, i)}>{tab.label}</button>
+                    {/each}
+                </div>
+            {/if}
+            {#if !source.available && source.current}<p class="warn" role="alert">{source.current} is unavailable. Choose another to continue.</p>{/if}
             {#if unlisted && source.available}<p class="warn" role="status">{using.id} is no longer listed by ChatGPT. Your selection is unchanged.</p>{/if}
             {#if problem}<p class="warn" role="alert">{problem}</p>{/if}
-            <div class="list" id="{uid}-list" role="listbox" tabindex="-1" aria-label="Models" aria-busy={choosing}>
-                {#each groups as { provider, shown, more, loading, problem: missing }, g (provider.id)}
-                    {@const before = groups.slice(0, g).reduce((n, group) => n + group.shown.length, 0)}
-                    {#if shown.length > 0 || !typed}
-                        <div role="group" aria-labelledby="{uid}-{provider.id}">
-                            <h3 id="{uid}-{provider.id}">{provider.label}</h3>
-                            {#each shown as model, i (model.id)}
-                                {@const spec = provider.id + ':' + model.id}
-                                <ModelOption {model} id="{uid}-{before + i}" active={active === before + i} selected={spec === source.current} onActive={() => (active = before + i)} onPick={() => void pick(spec)} />
-                            {/each}
-                            {#if missing}<p>{missing}</p>{:else if loading}<p>Loading its models…</p>{:else if more}<p>{more} more. Type to search.</p>{/if}
-                        </div>
-                    {/if}
-                {/each}
-                {#each asTyped as { provider, id }, i (provider.id)}
-                    {@const row = rows.length - asTyped.length + i}
-                    <button type="button" class="typed" class:active={active === row} id="{uid}-{row}" role="option" aria-selected="false" tabindex="-1"
-                        onmousedown={(e) => e.preventDefault()} onmousemove={() => (active = row)} onclick={() => void pick(provider.id + ':' + id)}>
-                        Use “{id}” on {provider.label}
-                    </button>
-                {/each}
-                {#if typed && rows.length === 0}<p>No model matches.</p>{/if}
+            <div class="results" id="{uid}-panel" role={providers.length > 1 ? 'tabpanel' : undefined}
+                aria-labelledby={providers.length > 1 ? `${uid}-tab-${tabs.findIndex(t => t.id === (scoped?.id ?? ''))}` : undefined}>
+                <div class="list" id="{uid}-list" role="listbox" tabindex="-1" aria-label="Models" aria-busy={choosing}>
+                    {#each groups as { provider, shown, more, loading, problem: missing }, g (provider.id)}
+                        {@const before = groups.slice(0, g).reduce((n, group) => n + group.shown.length, 0)}
+                        {#if shown.length > 0 || !typed}
+                            <div role="group" aria-label={provider.label}>
+                                {#if !scoped}
+                                    <h3>
+                                        {provider.label}
+                                        {#if compact && more}
+                                            <button type="button" aria-label="All models from {provider.label}" onclick={() => show(provider.id)}>All {more + shown.length} ›</button>
+                                        {/if}
+                                    </h3>
+                                {/if}
+                                {#each shown as model, i (model.id)}
+                                    {@const spec = provider.id + ':' + model.id}
+                                    <ModelOption {model} id="{uid}-{before + i}" active={active === before + i} selected={spec === source.current} onActive={() => (highlighted = spec)} onPick={() => void pick(spec)} />
+                                {/each}
+                                {#if missing}<p>{missing}</p>{:else if loading}<p>Loading its models…</p>{:else if !shown.length}<p>No models listed. Enter a model ID.</p>{/if}
+                            </div>
+                        {/if}
+                    {/each}
+                    {#each asTyped as { provider, id }, i (provider.id)}
+                        {@const row = rows.length - asTyped.length + i}
+                        <button type="button" class="typed" class:active={active === row} id="{uid}-{row}" role="option" aria-selected="false" tabindex="-1"
+                            onmousedown={(e) => e.preventDefault()} onmousemove={() => (highlighted = rows[row])} onclick={() => void pick(provider.id + ':' + id)}>
+                            Use “{id}” on {provider.label}
+                        </button>
+                    {/each}
+                    {#if typed && rows.length === 0}<p>No model matches.</p>{/if}
+                </div>
+                {#if !compact && groups.some(group => group.more)}
+                    <button class="reset" type="button" onclick={() => (pageSize += 60)}>Show more models</button>
+                {/if}
             </div>
             {#if source.inherited !== undefined}
                 <div class="default">
-                    <span>{source.inherited ? 'Following default' : 'Session override'}</span>
+                    <div>
+                        <strong>{source.inherited ? 'Following default' : 'Default'}</strong>
+                        <span title={source.defaultModel}>{describe(source.defaultModel)}</span>
+                    </div>
                     {#if !source.inherited}
-                        <button type="button" class="btn secondary small" disabled={choosing} onclick={() => pick(null)}>Use default</button>
+                        <button type="button" class="reset" disabled={choosing} onclick={() => pick(null)}>Use default</button>
                     {/if}
                 </div>
             {/if}
@@ -203,33 +290,22 @@
         cursor: pointer;
     }
     .model span {
-        max-width: 11rem;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+        max-width: 11rem;
     }
-    .model svg {
+    .model .provider {
+        color: var(--text);
+        font-weight: 550;
         flex-shrink: 0;
+        max-width: min(9rem, 75%);
     }
-    .chip {
-        display: none;
-    }
-    /* a phone's width, or a chat dragged as narrow. With no model chosen it keeps its words */
+    .model .provider + .name::before { content: '· '; }
+    .model svg { flex-shrink: 0; }
     @container composer (max-width: 24rem) {
-        .model.named {
-            flex-shrink: 0;
-            justify-content: center;
-            width: 1.9rem;
-            height: 1.9rem;
-            padding: 0;
-        }
-        .named span,
-        .named .arrow {
-            display: none;
-        }
-        .named .chip {
-            display: block;
-        }
+        .model { padding: 0 .2rem; min-height: 2.3rem; }
+        .model .provider { max-width: 65%; }
     }
     .model:hover:enabled {
         color: var(--text);
@@ -239,7 +315,7 @@
         opacity: 0.6;
         cursor: default;
     }
-    .model.missing {
+    .model.missing, .model.missing .provider {
         color: var(--caution);
     }
     .panel {
@@ -248,22 +324,76 @@
         gap: 0.5rem;
         min-height: 0;
     }
-    .default {
+    .tabs, h3, .default {
         display: flex;
-        justify-content: space-between;
         align-items: center;
         font-size: var(--size-sm);
-        padding: 0 .5rem;
     }
-    .list {
-        overflow-y: auto;
+    .tabs {
+        overflow-x: auto;
+        scrollbar-width: thin;
+        flex-shrink: 0;
+        gap: .15rem;
+        border-bottom: 1px solid var(--border);
+    }
+    .tabs button, .reset, h3 button {
+        border: none;
+        background: none;
+        padding: .4rem .55rem;
+        color: var(--accent);
+        font: inherit;
+        font-weight: 550;
+        white-space: nowrap;
+        cursor: pointer;
+        outline-offset: -2px;
+    }
+    .tabs button { color: var(--text-muted); border-bottom: 2px solid transparent; }
+    .tabs button[aria-selected="true"] { color: var(--accent); border-color: currentColor; }
+    .tabs button:hover, .reset:hover, h3 button:hover { background: var(--surface-hover); }
+    .default {
+        padding: .55rem .5rem 0;
+        justify-content: space-between;
+        gap: .5rem;
+        border-top: 1px solid var(--border);
+    }
+    .default div { min-width: 0; }
+    .default span {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--text-muted);
+    }
+    .results {
+        display: flex;
+        flex-direction: column;
         min-height: 0;
     }
+    .list {
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scroll-padding-top: 2.5rem;
+    }
+    .list > div + div {
+        border-top: 1px solid var(--border);
+        margin-top: .35rem;
+    }
     h3 {
-        font: inherit;
-        font-size: var(--size-xs);
-        color: var(--text-muted);
-        padding: 0.4rem 0.5rem 0.15rem;
+        position: sticky;
+        top: 0;
+        background: var(--surface);
+        justify-content: space-between;
+        padding: 0 .5rem;
+        min-height: 2rem;
+        font-family: inherit;
+        font-weight: 650;
+    }
+    @media (max-width: 600px) {
+        .panel, .results, .list { flex: 1; }
+        .input { font-size: 1rem; flex-shrink: 0; min-height: 44px; }
+        .tabs button, .reset, h3 button, .panel .typed { min-height: 44px; }
+        .tabs { scrollbar-width: none; }
     }
     p {
         color: var(--text-muted);

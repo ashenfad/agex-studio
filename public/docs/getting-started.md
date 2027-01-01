@@ -44,6 +44,11 @@ it for this session, including its scheduled work. Even choosing today's
 default explicitly keeps that model when the default changes. Choose
 **Use default** to follow future changes again.
 
+With several sources, **All** shows a few models from each. Open a
+source tab to browse more or enter a custom ID. Search carries over
+between tabs. The source beside **Send** tells you which service
+will receive the next turn, even if two services list the same model.
+
 Local choices stay in this browser. A Hub shares the session's choice
 across connected devices. Switching services can send previous messages
 to the new service on the next turn. A fork starts with its parent's

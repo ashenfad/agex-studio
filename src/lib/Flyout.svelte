@@ -1,4 +1,6 @@
 <script>
+    import Dialog from './Dialog.svelte'
+
     /**
      * A button and the panel it opens: over it, in the composer's row, or
      * `below` it, as wide as it is. Escape, a click elsewhere, or the focus leaving closes it.
@@ -6,18 +8,19 @@
      * @type {{
      *   label: string,
      *   wide?: boolean,
+     *   sheet?: boolean,
      *   below?: boolean,
      *   open?: boolean,
      *   button: import('svelte').Snippet<[{ 'aria-haspopup': 'dialog', 'aria-expanded': boolean, onclick: () => void }]>,
      *   children: import('svelte').Snippet,
      * }} */
-    let { label, wide = false, below = false, open = $bindable(false), button, children } = $props()
+    let { label, wide = false, sheet = false, below = false, open = $bindable(false), button, children } = $props()
     /** @type {HTMLElement | undefined} */
     let root = $state()
 
     /** @param {KeyboardEvent} e */
     function onKey(e) {
-        if (!open || e.key !== 'Escape') return
+        if (!open || sheet || e.key !== 'Escape') return
         e.stopPropagation()
         open = false
         root?.querySelector('button')?.focus()
@@ -25,7 +28,7 @@
 
     /** @param {Event} e */
     function elsewhere(e) {
-        if (open && e.target instanceof Node && !root?.contains(e.target)) open = false
+        if (open && !sheet && e.target instanceof Node && !root?.contains(e.target)) open = false
     }
 </script>
 
@@ -34,7 +37,11 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="flyout" class:under={below} bind:this={root} onkeydown={onKey}>
     {@render button({ 'aria-haspopup': 'dialog', 'aria-expanded': open, onclick: () => (open = !open) })}
-    {#if open}<div class="panel" class:wide class:below role="dialog" aria-label={label}>{@render children()}</div>{/if}
+    {#if open && sheet}
+        <Dialog {label} sheet onClose={() => (open = false)}>{@render children()}</Dialog>
+    {:else if open}
+        <div class="panel" class:wide class:below role="dialog" aria-label={label}>{@render children()}</div>
+    {/if}
 </div>
 
 <style>
@@ -63,7 +70,8 @@
         font-size: var(--size-md);
     }
     .panel.wide {
-        width: 26rem;
+        width: 28rem;
+        max-height: min(34rem, 72dvh);
     }
     .under {
         position: relative;

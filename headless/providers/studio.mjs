@@ -88,7 +88,7 @@ test("a second Studio sees a model switch and continues the same conversation", 
             await page.getByRole("button", { name: "Connect", exact: true }).click();
         };
         // The composer names the session's model, and opens the choice of another.
-        const modelOf = (page, name) => page.getByRole("button", { name: "Model: " + name, exact: true });
+        const modelOf = (page, name) => page.getByRole("button", { name: "Model: " + name + " via" });
         const picker = page => page.getByRole("dialog", { name: "Choose a model" });
         const search = page => picker(page).getByRole("combobox", { name: "Search models" });
         const option = (page, name) => picker(page).getByRole("option", { name });
@@ -146,7 +146,15 @@ test("a second Studio sees a model switch and continues the same conversation", 
             ["local", "bigger", "example", "Claude One"]);
         assert.equal(await option(desktop, "local").getAttribute("aria-selected"), "true");
         await shot(desktop, "models");
+        const tab = name => picker(desktop).getByRole("tab", { name, exact: true });
+        await tab("Meridian").click();
         await search(desktop).fill("big");
+        assert.equal(await option(desktop, /^bigger/).count(), 0);
+        await tab("Meridian").press("ArrowLeft");
+        assert.equal(await search(desktop).inputValue(), "big");
+        assert.equal(await tab("OpenAI-compatible").getAttribute("aria-selected"), "true");
+        await tab("All").click();
+        await search(desktop).focus();
         await option(desktop, /^bigger/).waitFor();
         assert.equal(await option(desktop, /Claude/).count(), 0);
         // One that isn't listed, from the keyboard.
@@ -156,11 +164,13 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await desktop.keyboard.press("Enter");
         await modelOf(desktop, "custom").waitFor();
         await picker(desktop).waitFor({ state: "detached" });
-        // A narrow composer has room for an icon, a wide one for the name.
-        const named = page => page.getByRole("button", { name: /^Model: / }).locator("span").isVisible();
-        assert.deepEqual([await named(desktop), await named(phone)], [true, false]);
+        // Both composer widths keep the source visible.
+        assert.equal(await modelOf(desktop, "custom").getByText("Meridian").isVisible(), true);
+        assert.equal(await modelOf(phone, "local").getByText("OpenAI-compatible").isVisible(), true);
         await modelOf(phone, "local").click();
         await modelOf(phone, "custom").waitFor();
+        assert.equal(await search(phone).evaluate(input => input === document.activeElement), false);
+        await picker(phone).getByRole("tab", { name: "Meridian" }).click();
         await option(phone, /Claude One/).waitFor();
         await shot(phone, "models-phone");
         await phone.keyboard.press("Escape");
@@ -197,9 +207,9 @@ test("a second Studio sees a model switch and continues the same conversation", 
         await setup.getByText("node headless/cli.mjs chatgpt login").waitFor();
         await desktop.keyboard.press("Escape");
         await desktop.getByRole("button", { name: "Choose", exact: true }).click();
-        await picker(desktop).getByText("meridian:custom is unavailable on this Hub. Choose another to continue.").waitFor();
+        await picker(desktop).getByText("meridian:custom is unavailable. Choose another to continue.").waitFor();
         await shot(desktop, "models-missing");
-        await option(desktop, "local").click();
+        await picker(desktop).getByRole("button", { name: "Use default" }).click();
         await modelOf(desktop, "local").waitFor();
         await desktop.getByRole("button", { name: "Choose", exact: true }).waitFor({ state: "detached" });
         assert.equal(first.calls.length, 1);
@@ -241,7 +251,7 @@ test("refreshes the Hub's plan picker on a phone without replacing a stale selec
         await open(page);
         await page.locator("li", { hasText: "home" }).hover();
         await button("Download home").click();
-        await button("Model: old").click();
+        await button("Model: old via ChatGPT plan").click();
         await page.getByRole("option", { name: /New model/ }).waitFor();
         assert.match(await page.getByRole("option").first().innerText(), /custom/);
         assert.equal(await page.getByRole("option", { name: /old/ }).count(), 0);
@@ -258,10 +268,112 @@ test("refreshes the Hub's plan picker on a phone without replacing a stale selec
         await button("Refresh models").click();
         await setup.getByText(/Model list refreshed/).waitFor();
         await page.keyboard.press("Escape");
-        await button("Model: old").click();
+        await button("Model: old via ChatGPT plan").click();
         await page.getByRole("option", { name: /Next model/ }).waitFor();
         assert.match(await page.getByRole("option").first().innerText(), /custom/);
         assert.equal(await page.getByRole("option", { name: /New model/ }).count(), 0);
         await capture(page, "plan-models");
+    });
+});
+
+test("local choices survive reload, a changed default and switching sessions", { timeout: 45000 }, async () => {
+    const registry = createRegistry({ HUB_MODEL: "compatible:test", COMPATIBLE_BASE_URL: "http://localhost:1/v1" });
+    await withStudio({ hub: { registry } }, async ({ newPage, origin }) => {
+        const page = await newPage();
+        const button = name => page.getByRole("button", { name, exact: true });
+        const model = id => button("Model: " + id + " via My endpoint");
+        const picker = page.getByRole("dialog", { name: "Choose a model" });
+        const settings = "agex-studio-settings";
+        await page.addInitScript(key => {
+            if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+                accessMode: "custom", wire: "openai", baseUrl: location.origin + "/fixture/v1", endpointModel: "one",
+            }));
+        }, settings);
+        const requests = [];
+        await page.route("**/fixture/v1/chat/completions", route => {
+            const { model, stream } = route.request().postDataJSON();
+            if (!stream) return route.fulfill({ json: { choices: [{ message: { role: "assistant", content: "Local test" }, finish_reason: "stop" }] } });
+            requests.push(model);
+            const delta = { role: "assistant", content: "Reply from " + model };
+            const events = [{ delta, finish_reason: null }, { delta: {}, finish_reason: "stop" }];
+            return route.fulfill({
+                contentType: "text/event-stream",
+                body: events.map(event => "data: " + JSON.stringify({ choices: [{ index: 0, ...event }] }) + "\n\n").join("") + "data: [DONE]\n\n",
+            });
+        });
+        const turn = async id => {
+            await page.getByLabel("Message", { exact: true }).fill("Check this session");
+            await button("Send").click();
+            await page.getByText("Reply from " + id, { exact: true }).waitFor();
+            await button("Send").waitFor();
+        };
+        await page.route("**/fixture/v1/models", route => route.fulfill({ json: { data: [{ id: "one" }, { id: "two" }] } }));
+        await page.goto(origin, { waitUntil: "domcontentloaded" });
+        await model("one").click();
+        await picker.getByText("Following default").waitFor();
+        assert.equal(await picker.getByRole("tab").count(), 0);
+        await picker.getByRole("option", { name: "one" }).click();
+        await picker.waitFor({ state: "detached" });
+        const setDefault = id => page.evaluate(({ key, id }) => {
+            localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), endpointModel: id }));
+        }, { key: settings, id });
+        await setDefault("two");
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await model("one").waitFor();
+        await turn("one");
+        await model("one").click();
+        await picker.getByText("My endpoint · two").waitFor();
+        await button("Use default").click();
+        await model("two").waitFor();
+        await turn("two");
+        assert.deepEqual(requests, ["one", "two"]);
+        await model("two").click();
+        await picker.getByRole("option", { name: "one" }).click();
+        await model("one").waitFor();
+        await button("+ New session").click();
+        await model("two").waitFor();
+        assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).endpointModel, settings), "two");
+    });
+});
+
+test("identical IDs on the plan and API stay distinct in search, tabs and the composer", { timeout: 45000 }, async () => {
+    const registry = createRegistry({
+        CHATGPT_ENABLED: "true", HUB_MODEL: "chatgpt:gpt-5.4", OPENAI_API_KEY: "fixture",
+    }, {
+        fetch: async () => Response.json({ data: ["gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano"].map(id => ({ id })) }),
+        plan: {
+            models: [], model() { throw new Error("unexpected inference"); },
+            list: async () => ["gpt-5.4", "gpt-5.4-mini"].map(id => ({ id, name: id })),
+        },
+    });
+    await withStudio({ hub: { registry }, seed: async store => (await store.open("home")).close() }, async ({ newPage, open }) => {
+        const page = await newPage({ viewport: { width: 390, height: 850 } });
+        const button = name => page.getByRole("button", { name, exact: true });
+        await open(page);
+        await page.locator("li", { hasText: "home" }).hover();
+        await button("Download home").click();
+        const plan = button("Model: gpt-5.4 via ChatGPT plan");
+        await plan.click();
+        await button("All models from OpenAI API").waitFor();
+        const picker = page.getByRole("dialog", { name: "Choose a model" });
+        await picker.getByRole("group", { name: "ChatGPT plan" }).getByRole("option", { selected: true }).waitFor();
+        await capture(page, "sources-phone");
+        await button("All models from OpenAI API").click();
+        await picker.getByText("gpt-5.4-nano", { exact: true }).waitFor();
+        const search = picker.getByRole("combobox");
+        await search.fill("gpt-5.4");
+        await picker.getByRole("tab", { name: "All", exact: true }).click();
+        assert.equal(await picker.getByText("gpt-5.4", { exact: true }).count(), 2);
+        await picker.getByRole("group", { name: /OpenAI API/ }).getByText("gpt-5.4", { exact: true }).click();
+        const api = button("Model: gpt-5.4 via OpenAI API");
+        await api.waitFor();
+        await capture(page, "composer-phone");
+        await page.setViewportSize({ width: 1200, height: 850 });
+        await api.click();
+        await button("Use default").waitFor();
+        await picker.getByRole("group", { name: "ChatGPT plan" }).getByText("gpt-5.4-mini", { exact: true }).waitFor();
+        await capture(page, "sources-desktop");
+        await button("Use default").click();
+        await plan.waitFor();
     });
 });
