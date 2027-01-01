@@ -18,6 +18,24 @@ const LOST = "Connection lost. Check the saved conversation before repeating an 
 const HEAR_MS = 1000;
 const DROP_MS = 2000;
 
+const RELOAD = "agex-hub-reload";
+/** @typedef {{ url: string, ticket: string, hubId: string, processId: string }} Handoff */
+
+/** Consume once, including on failure. This is tab storage, never shared
+ *  with worker code, other windows' localStorage or the session store.
+ *  @returns {Handoff | null} */
+function takeReload() {
+    try {
+        const raw = sessionStorage.getItem(RELOAD);
+        if (!raw) return null;
+        sessionStorage.removeItem(RELOAD);
+        const saved = JSON.parse(raw);
+        if (saved?.hubId && saved.hubId === rememberedHub() && typeof saved.processId === "string"
+            && saved.processId && typeof saved.url === "string" && typeof saved.ticket === "string") return saved;
+    } catch { /* Tab storage is optional. */ }
+    return null;
+}
+
 /** @param {number} ms @returns {Promise<false>} */
 const pause = (ms) => new Promise((resolve) => setTimeout(() => resolve(false), ms));
 
@@ -49,6 +67,8 @@ export class HubLink {
     #spare = $state.raw(null);
     /** @type {Live | null} */
     #live = null;
+    /** @type {({ url: string } & import("../../../headless/transport/client.js").Reload) | null} */
+    #local = null;
 
     #sync;
     #connected;
@@ -73,13 +93,27 @@ export class HubLink {
     get online() { return this.#sync.remote !== null && this.#spare === null; }
     get connecting() { return !this.online && (this.#attempt ?? this.#spare) !== null; }
 
-    /** Connect a paired device, and keep it connected. Returns what stops it. */
+    /** Restore a paired device or a local tab. Returns what stops it. */
     start() {
         const resume = () => this.#resume();
-        const hide = () => this.stop();
+        const hide = () => {
+            // Save only on departure, so a duplicate tab doesn't inherit
+            // the live tab's ticket. Disconnect and Forget never release it.
+            const hubId = this.#sync.roster?.id;
+            const processId = this.#sync.remote?.hubId;
+            if (this.#local && processId && hubId && hubId === rememberedHub()) {
+                const { url, ticket, release } = this.#local;
+                try {
+                    sessionStorage.setItem(RELOAD, JSON.stringify({ url, ticket, hubId, processId }));
+                    release();
+                } catch { /* Fall back to a manual connection. */ }
+            }
+            this.stop();
+        };
         /** @param {PageTransitionEvent} event */
         const show = (event) => {
-            if (!event.persisted || !this.profile) return;
+            if (!event.persisted) return;
+            if (!this.profile) return this.#resumeLocal(takeReload());
             this.#retry = true;
             this.#resume();
         };
@@ -109,14 +143,19 @@ export class HubLink {
     }
 
     async #restore() {
+        const local = takeReload();
         try {
             const saved = await loadDevice();
             if (this.#closed) return;
             this.profile = saved;
+            // A pairing saved in another tab takes precedence over a
+            // one-use local ticket. Never dial both or retry a ticket.
             if (saved) {
                 this.status = "Waiting for a network…";
                 this.#retry = true;
                 this.#resume();
+            } else if (/** @type {PerformanceNavigationTiming} */ (performance.getEntriesByType("navigation")[0])?.type === "reload") {
+                this.#resumeLocal(local);
             }
         } catch (error) {
             this.damaged = true;
@@ -138,6 +177,7 @@ export class HubLink {
     /** End the connection, but not one being dialled beside it. */
     #drop() {
         const prior = this.#attempt;
+        this.#local = null;
         this.#attempt = this.#live = null;
         prior?.abort();
         this.#sync.disconnect();
@@ -246,15 +286,25 @@ export class HubLink {
         return this.#connect(async () => pairing, controller);
     }
 
-    /** To a Hub on this computer, for as long as the page is open.
-     *  @param {string} url @param {string} token */
-    connectLocal(url, token) {
-        this.status = "Connecting…";
-        return this.#connect(() => connectHub({ url: url.trim(), token: token.trim() }));
+    /** A reload gets one try, even without internet access. @param {Handoff | null} local */
+    #resumeLocal(local) {
+        if (local) void this.connectLocal(local.url, local.ticket, local);
     }
 
-    /** @param {(signal: AbortSignal) => Promise<Pairing | MessagePort | null>} dial */
-    async #connect(dial, controller = new AbortController()) {
+    /** @param {string} url @param {string} token @param {Handoff} [expected] on reload */
+    connectLocal(url, token, expected) {
+        return this.#connect(signal => {
+            this.status = "Connecting…";
+            return connectHub({
+                url: url.trim(), token: token.trim(), resume: !!expected,
+                onReload: reload => { if (!signal.aborted) this.#local = { ...reload, url: url.trim() }; },
+            });
+        }, undefined, expected);
+    }
+
+    /** @param {(signal: AbortSignal) => Promise<Pairing | MessagePort | null>} dial
+     *  @param {AbortController} [controller] @param {Handoff} [expectedLocal] */
+    async #connect(dial, controller = new AbortController(), expectedLocal) {
         if (this.#attempt || this.#spare || this.#closed) return controller.abort();
         clearTimeout(this.#timer);
         this.#retry = false;
@@ -268,7 +318,7 @@ export class HubLink {
         const attach = async (port, expected, joined) => {
             port.addEventListener("close", dropped, { once: true });
             port.addEventListener("message", ({ data }) => { if (data?.type === "disconnect") dropped(); });
-            await remote.connect(port, { requires: ["replicas", "sessions", "turns"] });
+            await remote.connect(port, { hubId: expectedLocal?.processId, requires: ["replicas", "sessions", "turns"] });
             joined?.();
             if (!signal.aborted) await this.#sync.attach(remote, expected);
         };
@@ -279,7 +329,7 @@ export class HubLink {
                 return;
             }
             if (found === null) return;
-            if (found instanceof MessagePort) await attach(found);
+            if (found instanceof MessagePort) await attach(found, expectedLocal?.hubId);
             else {
                 const { profile, name, ports, link, steps } = found;
                 // A first pairing waits for the person, so its time says little.
@@ -312,7 +362,9 @@ export class HubLink {
             this.status = "";
             this.#connected();
         } catch (error) {
-            if (!signal.aborted) this.#failed(error);
+            if (!signal.aborted) this.#failed(expectedLocal
+                ? new Error("Couldn’t reconnect to this computer’s Hub. Enter its current URL and token in Settings.")
+                : error);
         }
     }
 

@@ -129,9 +129,19 @@ Both end in a `MessagePort` that carries CBOR frames, 16 MB at most.
 Past its backlog a transport closes. It never drops a frame silently.
 
 **Loopback** (`headless/transport/`). A WebSocket on 127.0.0.1 only. The
-Hub checks the exact `Host` and `Origin`, then takes a token as the
-first frame, before it decodes anything else. The token is new at each
-launch and the page keeps it in memory only.
+Hub checks the exact `Host` and `Origin`, then takes the secret in the
+first frame, before it decodes anything else. The launch token is new
+each time and the page keeps it in memory only.
+
+With the `studio-reload-v1` subprotocol the Hub also issues a one-use
+ticket. On `pagehide` the tab puts it in `sessionStorage` with the URL
+and both IDs, then closes the socket with a special code. Only this close
+releases the ticket, for one minute on that listener. An ordinary close
+invalidates it. The next page removes it from storage and only tries it on
+reload or return from the browser's back/forward cache. It checks the Hub
+process at the handshake and the installation when it receives the roster.
+An older Hub refuses this subprotocol before any secret is sent, so the
+page can still connect manually using the original handshake.
 
 **WebRTC** (`headless/pairing/`, `src/lib/hub/pairing/`). A data channel
 straight between the device and the Hub. It uses STUN to find a route.

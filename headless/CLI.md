@@ -24,8 +24,10 @@ and without a trailing slash. This one is the dev server's
 with the WebSocket URL and a new secret token. Open that origin, choose
 **Connect a Hub** in the menu above the sessions and enter them under
 **Use a Hub on this computer**. Keep the
-token out of URLs and shared logs. This connection works on the Hub's
-computer only. [Pair](pairing/README.md) any other device.
+token out of URLs and shared logs. Reloading this tab reconnects it to
+the running Hub. A new tab or Hub restart needs the current URL and
+token. This connection works on the Hub's computer only.
+[Pair](pairing/README.md) any other device.
 [REPLICAS.md](REPLICAS.md) covers what the page keeps for offline use.
 
 With `--scripted` the model is a local fixture. Pairing still reads the Hub's

@@ -87,8 +87,12 @@ every download too. These controls do not revoke
 credentials, remove installed apps or erase their pending database edits.
 Browser storage can be cleared or evicted. Keep the Hub's own backups.
 
-The loopback token stays in memory. Enter it again on a fresh connection.
-For paired access, see [Hub pairing](pairing/README.md).
+The loopback token stays in memory. On reload this tab uses a separate
+one-use ticket, good for a minute while the same Hub keeps running.
+Choose **Settings → Disconnect** to stop it reconnecting and keep
+downloads here. In a new tab, after a Hub restart, or if the reload
+fails, enter the current URL and token. For paired access, see
+[Hub pairing](pairing/README.md).
 
 A session's app opens here too. The app has a copy of its database here,
 which syncs with the Hub. Once one app has opened online, they open with

@@ -4,6 +4,10 @@ import { cborCodec } from "@agex-ts/kvgit";
 // must be chunked by the application protocol. Never silently drop a
 // frame or retry a mutation when a peer can't keep up.
 export const MAX_FRAME = 16 * 1024 * 1024;
+// Peers that can hand off a local connection on reload. The first
+// message still carries the secret, never the WebSocket headers.
+export const RELOAD_PROTOCOL = "studio-reload-v1";
+export const RELOAD_CLOSE = 4001;
 
 /** @param {unknown} token */
 export function checkToken(token) {
