@@ -14,7 +14,7 @@ import { dbRestores } from "./db-restore.svelte.js";
 import { DelegateAnswers } from "./delegate-answers.js";
 import { CollectingSessions, DELEGATE_TOOL_CALLS, WAKES, cancelRunning, delegationOptions, keepEvent, listed, unreadOf } from "./delegates.js";
 import { StudioRunner, openings, turnSoFar } from "./delegation.svelte.js";
-import { buildModel, foldBudgetOf, thinkingOf } from "./model.js";
+import { buildModel, foldBudgetOf, pendingCatalog, thinkingOf } from "./model.js";
 import { gathered, wordsOf } from "./notes.js";
 import { peerNotes, peerOptions, wakesFromPeer } from "./peers.js";
 import { lastReply, lastWords, notifyTurnEnded } from "./notify.js";
@@ -1295,6 +1295,7 @@ export class ChatSession {
     async #followHolding(release) {
         try {
             await this.#followBranch();
+            await pendingCatalog(getSettings(this.name));
         } catch (e) {
             release();
             this.error = `couldn't catch up with the session: ${errorText(e)}`;

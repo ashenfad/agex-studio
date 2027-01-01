@@ -20,13 +20,38 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { anthropicBaseUrl, conversationKey } from "./affinity.js";
-import { planModel, planModelInfo } from "./chatgpt-plan.js";
+import { loadPlanModels, planModel, planModelInfo } from "./chatgpt-plan.js";
 import { fittingImages } from "./image-fit.js";
 import { ROUTER_HEADERS } from "./openrouter-api.js";
-import { modelInfo } from "./openrouter-models.js";
+import { loadModels, modelInfo } from "./openrouter-models.js";
 import { routingOf } from "./openrouter-routing.js";
 
 export { anthropicBaseUrl, conversationKey };
+
+// Start loading alongside the workspace. A fast first turn can join the
+// lookup before constructing its agent, but an offline catalog must never
+// block the session. Late results still update the meter and future turns.
+/** @type {Map<string, Promise<void>>} */
+const pending = new Map();
+
+/** @param {"openrouter" | "chatgpt"} source @param {string} [helperUrl] */
+export function preloadCatalog(source, helperUrl = "") {
+    const listing = source === "chatgpt" ? loadPlanModels(helperUrl) : loadModels();
+    const ready = new Promise(resolve => {
+        const timer = setTimeout(resolve, 2000);
+        const done = () => { clearTimeout(timer); resolve(); };
+        listing.then(done, done);
+    });
+    pending.set(source, ready);
+    void ready.then(() => {
+        if (pending.get(source) === ready) pending.delete(source);
+    });
+}
+
+/** @param {Settings} settings */
+export function pendingCatalog(settings) {
+    return pending.get(settings.accessMode);
+}
 
 /** @typedef {import("./settings.js").Settings} Settings */
 

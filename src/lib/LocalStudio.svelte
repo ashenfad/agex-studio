@@ -8,9 +8,8 @@
     import { onMount, untrack } from 'svelte'
     import { errorText } from './errors.js'
     import { layout } from './layout.svelte.js'
-    import { loadModels } from './openrouter-models.js'
-    import { loadPlanModels } from './chatgpt-plan.js'
-    import { getSettings } from './settings.js'
+    import { preloadCatalog } from './model.js'
+    import { sessionSettings, settingsStore } from './settings.js'
     import { appDbs } from './app-db-clients.js'
     import AppPreview from './AppPreview.svelte'
     import { installDevHook } from './dev-hook.js'
@@ -89,13 +88,15 @@
     /** What went wrong opening a published link. @type {string | null} */
     let opening = $state(null)
 
+    // Include sessions still working in the background. Track the two
+    // sources independently so opening another chat shares an existing load.
+    const modes = $derived(studio.openSessions().map(s => sessionSettings(s.name, $settingsStore).accessMode))
+    const usesRouter = $derived(modes.includes('openrouter'))
+    const planUrl = $derived(modes.includes('chatgpt') ? $settingsStore.helperUrl : null)
+    $effect(() => { if (usesRouter) preloadCatalog('openrouter') })
+    $effect(() => { if (planUrl !== null) preloadCatalog('chatgpt', planUrl) })
+
     onMount(() => {
-        // what the studio reads off the OpenRouter model (whether it takes
-        // images, its window) is at hand before a turn needs it; on
-        // another service nothing is asked of OpenRouter
-        if (getSettings().accessMode === 'openrouter') loadModels().catch(() => {})
-        // and the ChatGPT plan's model list, from the local helper
-        if (getSettings().accessMode === 'chatgpt') loadPlanModels(getSettings().helperUrl).catch(() => {})
         void (async () => {
             try {
                 // with a published link, no blank session first: it is the first
