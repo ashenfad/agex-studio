@@ -5,6 +5,9 @@ import { Memory } from "@agex-ts/kvgit/backends/memory";
 import { Store } from "@agex-ts/world";
 import { Policy, ScriptedProvider } from "agex-ts";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { planResponses } from "../src/lib/plan-responses.js";
+import { createRegistry } from "./providers/registry.mjs";
+import { openChoices } from "./providers/choices.mjs";
 import { SiteApprovals } from "./approvals.mjs";
 import { noWorker, step as reply, use } from "./check/scripted.mjs";
 import { DurableRequestLedger } from "./ledger.mjs";
@@ -303,4 +306,78 @@ it("waits for the owner past that in a turn they started", async () => {
     await f.answer("home", ask.id, true);
     expect(await done).toBe("completed");
     expect((await f.results())[0]).toContain("Owner allowed");
+});
+
+// Exercise admission, the SDK and agex's actual run loop together.
+const delta = { type: "response.output_text.delta", item_id: "demo", delta: "hi", output_index: 0, content_index: 0, sequence_number: 0 };
+const sse = (...events) => new Response(events.map(event => "data: " + JSON.stringify(event) + "\n\n").join(""),
+    { headers: { "content-type": "text/event-stream" } });
+
+async function planFixture(send) {
+    const root = mkdtempSync(join(tmpdir(), "hub-wake-plan-"));
+    const registry = createRegistry({ HUB_MODEL: "chatgpt:demo", CHATGPT_ENABLED: "true", OPENAI_API_KEY: "private" }, {
+        plan: { models: [], model: id => planResponses(id, "https://fake.invalid", send, "chatgpt") },
+    });
+    const choices = openChoices(root, registry);
+    onTestFinished(() => {
+        choices.close();
+        rmSync(root, { recursive: true, force: true });
+    });
+    return { ...await fixture([], choices.modelFor, { modelReady: choices.modelReady }), choices, registry };
+}
+
+it.each([
+    ["missing final event", () => sse(delta), "failed", /interrupted/],
+    ["empty stream", () => sse(), "failed", /interrupted/],
+    ["broken read", () => new Response(new ReadableStream({ start(c) { c.error(new Error("secret")); } }),
+        { headers: { "content-type": "text/event-stream" } }), "failed", /interrupted/],
+    ["temporary outage", () => Response.json({ error: { code: "subscription_sharing_usage_unavailable", message: "secret" } },
+        { status: 503 }), "interrupted", /temporarily unavailable/],
+    ["new login", () => Response.json({ error: "sign_in_required", detail: "secret" }, { status: 401 }), "failed", /chatgpt login/],
+])("records %s safely and never replays the request", async (_, respond, status, hint) => {
+    const send = vi.fn(respond);
+    const f = await planFixture(send);
+    const end = f.ended();
+    const events = [];
+    const leave = f.chat.watch(event => events.push(event));
+    await f.send("once");
+    expect(await end).toBe(status);
+    expect(send).toHaveBeenCalledOnce();
+    const history = JSON.stringify(await f.studio.hub.getRuns("home"));
+    leave();
+    expect(JSON.stringify(events.at(-1))).toMatch(hint);
+    if (status !== "interrupted") expect(history).toMatch(hint);
+    expect(JSON.stringify(events)).not.toMatch(/secret|private|fake.invalid/);
+    expect(history).not.toMatch(/secret|private|fake.invalid/);
+});
+
+it("holds later scheduled notes on a ChatGPT limit until an owner turn succeeds", async () => {
+    const send = vi.fn()
+        .mockResolvedValueOnce(Response.json({ error: { code: "subscription_sharing_usage_limit_exceeded", message: "secret" } }, { status: 429 }))
+        .mockImplementation(() => sse(delta, { type: "response.completed", response: {} }));
+    const f = await planFixture(send);
+    await f.note("first");
+    const refused = f.ended();
+    await f.wake();
+    expect(await refused).toBe("failed");
+    expect(f.choices.modelReady("home")).toBe(false);
+    expect(f.registry.canWake("openai:other")).toBe(true);
+    const history = JSON.stringify(await f.studio.hub.getRuns("home"));
+    expect(history).toContain("chatgpt.com/settings/usage");
+    expect(history).not.toContain("secret");
+    f.credit();
+    await f.note("pending");
+    for (let i = 0; i < 3; i++) {
+        f.advance(3600_000);
+        await f.wake();
+    }
+    expect(f.left()).toBe(1);
+    expect((await f.inbox.pending()).length).toBeGreaterThan(0);
+    expect(send).toHaveBeenCalledOnce();
+    const resumed = f.ended();
+    await f.send("explicit");
+    expect(await resumed).toBe("completed");
+    expect(f.choices.modelReady("home")).toBe(true);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(await f.inbox.pending()).toEqual([]);
 });

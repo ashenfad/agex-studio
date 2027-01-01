@@ -1,3 +1,4 @@
+import { PLAN_OUTAGE } from "./contract.js";
 import { errorText } from "../errors.js";
 import { appendPart, contextFrom } from "../live-parts.js";
 import { keepUnchanged } from "../runs.js";
@@ -19,6 +20,7 @@ export class Spoke {
     runs = $state.raw([]);
     ready = $state(false);
     problem = $state("");
+    recovery = $state("");
     busy = $state(false);
     /** Whether the Hub has said how the session stands. */
     heard = $state(false);
@@ -71,6 +73,7 @@ export class Spoke {
                     this.#apply(update.event);
                     break;
                 case "ended":
+                    this.recovery = update.status === "interrupted" && update.error?.endsWith(PLAN_OUTAGE) ? PLAN_OUTAGE : "";
                     this.#end();
                     break;
             }
@@ -103,6 +106,7 @@ export class Spoke {
 
     /** @param {string} prompt */
     #start(prompt) {
+        this.recovery = "";
         this.#finishing = false;
         this.busy = true;
         this.#runId = null;

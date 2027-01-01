@@ -684,6 +684,12 @@ export function createChatGPTHandler(options) {
         return { saved, refusal: null };
     }
 
+    /** @param {Record<string, string>} cors */
+    function interrupted(cors) {
+        return json(400, { error: { code: "stream_interrupted", type: "invalid_request_error", param: null,
+            message: "The ChatGPT connection failed. Check the conversation before sending again." } }, cors);
+    }
+
     /**
      * A request to OpenAI with the plan's token, its answer passed back
      * as it comes (a stream stays a stream), with the CORS headers the
@@ -710,7 +716,9 @@ export function createChatGPTHandler(options) {
         } catch (e) {
             if (signal.aborted) return cancelled(signal, cors);
             log(`${path}: unreachable`);
-            return json(502, { error: "unreachable", detail: String(e) }, cors);
+            // The POST may already have reached the service.
+            if (path === "/responses") return interrupted(cors);
+            return json(502, { error: "unreachable" }, cors);
         }
         /** @type {Record<string, string>} */
         const headers = { ...cors, "cache-control": "no-store" };
@@ -770,15 +778,12 @@ export function createChatGPTHandler(options) {
                 if (signal.aborted) return cancelled(signal, cors);
                 if ("stream" in started) {
                     const streamed = new Response(started.stream, { headers: { ...cors, "content-type": "text/event-stream", "cache-control": "no-store" } });
-                    return whole ? collected(streamed, cors) : streamed;
+                    return whole ? collected(streamed, cors, signal) : streamed;
                 }
                 return json(started.status, started.error, cors);
             } catch (e) {
                 if (signal.aborted) return cancelled(signal, cors);
-                if (!(e instanceof SocketUnavailable)) {
-                    return json(400, { error: { code: "stream_interrupted", type: "invalid_request_error", param: null,
-                        message: "The ChatGPT connection failed. Check the conversation before sending again." } }, cors);
-                }
+                if (!(e instanceof SocketUnavailable)) return interrupted(cors);
                 // No connection to be had. Try HTTP under the original sign-in.
                 log(`responses: no socket for ${key} (${e.message}); going over HTTP`);
             }
@@ -788,7 +793,7 @@ export function createChatGPTHandler(options) {
             headers: { "content-type": "application/json", accept: "text/event-stream" },
             body: JSON.stringify(shaped),
         }, cors, signal);
-        return whole && forwarded.ok ? collected(forwarded, cors) : forwarded;
+        return whole && forwarded.ok ? collected(forwarded, cors, signal) : forwarded;
     }
 
     /**
@@ -798,9 +803,15 @@ export function createChatGPTHandler(options) {
      * comes back as an error, in words.
      *
      * @param {Response} streamed @param {Record<string, string>} cors
+     * @param {AbortSignal} signal
      */
-    async function collected(streamed, cors) {
-        const text = await streamed.text();
+    async function collected(streamed, cors, signal) {
+        let text;
+        try {
+            text = await streamed.text();
+        } catch {
+            return signal.aborted ? cancelled(signal, cors) : interrupted(cors);
+        }
         let last = null;
         for (const line of text.split("\n")) {
             if (!line.startsWith("data: ")) continue;

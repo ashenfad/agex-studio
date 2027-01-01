@@ -5,6 +5,7 @@ import { Agent } from "agex-ts";
 // World owns the child branch, the per-occurrence scope and quiet answers.
 // Each new ask or resume enters run once. There are no child wake loops.
 /** @param {{
+ *   modelReady?: (name: string) => boolean,
  *   model?: Model, modelFor?: (name: string, session?: string) => Model,
  *   compaction?: import("agex-ts").Policy | null,
  *   allowance: (name: string) => import("../src/lib/allowance.js").Allowance,
@@ -13,7 +14,7 @@ import { Agent } from "agex-ts";
  * }} options `modelFor` in place of `model`, where sessions choose theirs.
  *   `open` holds the workspaces of those at work.
  * @returns {import("@agex-ts/world").ScheduledRunner} */
-export function scheduledRunner({ model, modelFor, compaction = null, allowance, hold, open }) {
+export function scheduledRunner({ model, modelFor, modelReady, compaction = null, allowance, hold, open }) {
     const agentFor = (/** @type {Model} */ model) => new Agent({
         model, settings: { maxTokens: 16000 }, maxToolCalls: 60, compaction,
         primer: "You are running an unattended check. Report findings in your reply. File changes stay on your branch. Database writes are live. You have no browser, approval tools, scheduling or further delegation.",
@@ -35,6 +36,7 @@ export function scheduledRunner({ model, modelFor, compaction = null, allowance,
             if (reason) throw new Error(reason);
             // Inherit the home choice, with separate provider affinity
             // for the child. Pin it before opening the child branch.
+            if (modelReady && !modelReady(home.session)) throw new Error("Selected model unavailable for background work");
             const agent = fixed ?? agentFor(modelFor(home.session, name));
             allowance(home.session).spend();
             const child = await home.store.open(name, {

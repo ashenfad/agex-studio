@@ -22,7 +22,7 @@ function setup() {
         close();
         const model = vi.fn((spec, session) => ({ spec, session }));
         choices = openChoices(directory, {
-            defaultModel, model,
+            defaultModel, model, canWake: () => true,
             providers: providers.map(p => ({ ...p, apiKey: "private" })),
             supports: spec => providers.some(p => spec.startsWith(p.id + ":")),
         });

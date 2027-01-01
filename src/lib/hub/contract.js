@@ -71,3 +71,7 @@ export function sessionSummary({ name, title, createdAt, updatedAt }) {
 export function sendFailure(type, cause) {
     return { type, message: errorText(cause) };
 }
+
+// Only this fixed recovery hint is shown for a temporary ChatGPT outage.
+// The live turn error may also contain a wrapper added by the agent.
+export const PLAN_OUTAGE = "ChatGPT plan access is temporarily unavailable. Try again later.";

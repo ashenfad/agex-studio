@@ -48,7 +48,10 @@ export class HubSession {
     readonly = false;
     historyStamp = 0;
     appStamp = 0;
-    interruption = "The last turn was interrupted. Things it did outside the session may have gone through, so check before resuming.";
+    get interruption() {
+        const reason = this.turn.recovery || "The last turn was interrupted.";
+        return reason + " Things it did outside the session may have gone through, so check before resuming.";
+    }
     /** @type {string | null} */
     error = $state(null);
     /** @type {string | null} */
