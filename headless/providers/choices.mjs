@@ -7,7 +7,7 @@ import { openPrivateDb } from "../private-db.mjs";
 
 /** Silently recreating a damaged file could route future turns to the
  *  wrong provider.
- *  @param {string} directory @param {Pick<Registry, "defaultModel" | "providers" | "supports" | "model">} registry */
+ *  @param {string} directory @param {Pick<Registry, "defaultModel" | "providers" | "supports" | "model" | "canWake">} registry */
 export function openChoices(directory, registry) {
     const db = openPrivateDb(directory, "models.sqlite", "model", `
         CREATE TABLE choices (
@@ -82,7 +82,10 @@ function choices(db, registry) {
         if (name) db.prepare("DELETE FROM choices WHERE session = ?").run(name);
     }
 
-    const modelReady = (/** @type {string} */ name) => selection(name).available;
+    const modelReady = (/** @type {string} */ name) => {
+        const { available, current } = selection(name);
+        return available && registry.canWake(current);
+    };
 
     return { modelOptions, chooseModel, modelFor, modelReady, copyChoice, forgetChoice, close: () => db.close() };
 }

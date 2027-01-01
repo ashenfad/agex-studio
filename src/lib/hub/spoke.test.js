@@ -147,3 +147,15 @@ it("refreshes a replica in place and hides any record still being streamed", asy
     detach();
     expect(leave).toHaveBeenCalledOnce();
 });
+
+it("keeps only the safe outage hint through the interrupted turn's refresh", async () => {
+    const { view, hub, tell, detach } = connect();
+    hub.getRuns.mockResolvedValue([{ ...run, status: "interrupted" }]);
+    const hint = "ChatGPT plan access is temporarily unavailable. Try again later.";
+    tell({ ...ended, status: "interrupted", error: "private: " + hint });
+    await vi.waitFor(() => expect(view.ready).toBe(true));
+    expect(view.recovery).toBe(hint);
+    tell({ type: "started", prompt: "retry" });
+    expect(view.recovery).toBe("");
+    detach();
+});

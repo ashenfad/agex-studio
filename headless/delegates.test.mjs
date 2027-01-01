@@ -180,3 +180,13 @@ it("shows the workspaces of delegates at work", async () => {
     expect(seen).toEqual(["home.first"]);
     expect(open.size).toBe(0);
 });
+
+it("holds an unavailable model before opening a scheduled delegate or spending a start", async () => {
+    const { home, budget } = await fixture("echo ok", []);
+    const modelFor = vi.fn();
+    const runner = scheduledRunner({ modelReady: () => false, modelFor, allowance: () => budget });
+    await expect(runner(home, { name: "check" }).run("home.child", "check", { signal: new AbortController().signal }))
+        .rejects.toThrow(/unavailable/);
+    expect(modelFor).not.toHaveBeenCalled();
+    expect(budget.status().left).toBe(1);
+});

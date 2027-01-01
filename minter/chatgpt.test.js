@@ -437,6 +437,20 @@ describe("the ChatGPT helper", () => {
         expect(api.at(-1)?.headers.get("authorization")).toBe("Bearer at_1");
     });
 
+    it.each(["post", "collect"])("does not invite replay after a failed HTTP %s", async phase => {
+        const { handle, signedIn, api } = helper({ responses: () => {
+            if (phase === "post") throw new Error("private details");
+            return new Response(new ReadableStream({ start(c) { c.error(new Error("private details")); } }));
+        } });
+        await signedIn();
+        const answer = await handle(request("/v1/responses", { method: "POST", json: { model: "gpt-x", input: "hi", stream: phase === "post" } }));
+        expect(answer.status).toBe(400);
+        const body = await answer.json();
+        expect(body.error.code).toBe("stream_interrupted");
+        expect(JSON.stringify(body)).not.toContain("private");
+        expect(api).toHaveLength(1);
+    });
+
     it("forwards a Responses request reshaped, its stream typed", async () => {
         const { handle, signedIn, api } = helper();
         await signedIn();

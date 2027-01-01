@@ -111,7 +111,7 @@ export async function openRuntime(options) {
                 open = await studio.workspaces();
                 return open;
             },
-            scheduledRunner: scheduledRunner({ model, modelFor, compaction, allowance, hold, open: scheduled }),
+            scheduledRunner: scheduledRunner({ model, modelFor, modelReady, compaction, allowance, hold, open: scheduled }),
             onWake: name => studio.opened(name)?.checkWake(),
             onRan: () => news.changed(),
             async afterTick() {

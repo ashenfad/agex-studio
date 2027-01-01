@@ -4,6 +4,7 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { aiSdk, Policy, streamError, StreamError } from "agex-ts";
 import { USAGE_URL } from "../../minter/chatgpt.js";
+import { PLAN_OUTAGE } from "../../src/lib/hub/contract.js";
 import { isModelSpec } from "../../src/lib/hub/protocol.js";
 import { anthropicBaseUrl, conversationKey } from "../../src/lib/affinity.js";
 import { fittingImages } from "../../src/lib/image-fit.js";
@@ -72,27 +73,30 @@ function chatGPTFailure(raw, statusCode) {
     }
     /** @param {string} message */
     const failure = (message, isRetryable = false) => new StreamError(message, { statusCode, isRetryable });
+    /** An account-wide refusal should hold unattended turns until a
+     * person gets a reply again. @param {string} type @param {string} message */
+    const blocked = (type, message) => new StreamError(message, { statusCode, isRetryable: false, type });
     // A bare admission refusal has no specific code beyond its status.
-    if (code === "plan_refused" && statusCode === 401) code = "sign_in_required";
+    if (statusCode === 401 && (code == null || code === "plan_refused")) code = "sign_in_required";
     if (code === "plan_refused" && statusCode === 503) code = "subscription_sharing_usage_unavailable";
     switch (code) {
         case "sign_in_changed":
-            return failure("The Hub's ChatGPT sign-in changed. Check the account before sending again.");
+            return blocked("sign-in", "The Hub's ChatGPT sign-in changed. Check the account before sending again.");
         case "sign_in_required":
         case "subscription_sharing_invalid_user":
-            return failure("ChatGPT needs a new sign-in. Ask the Hub owner to stop the Hub, run chatgpt login and restart the Hub.");
+            return blocked("sign-in", "ChatGPT needs a new sign-in. Ask the Hub owner to stop the Hub, run chatgpt login and restart the Hub.");
         case "plan_not_enabled":
         case "chatpass_v2_scope_not_authorized":
         case "chatpass_v2_invalid_authorization_context":
-            return failure("ChatGPT plan access was denied. Ask the Hub owner to check the permissions granted to Studio.");
+            return blocked("permission", "ChatGPT plan access was denied. Ask the Hub owner to check the permissions granted to Studio.");
         case "subscription_sharing_user_not_eligible":
-            return failure("This ChatGPT account cannot share plan usage. Ask the Hub owner to check account eligibility.");
+            return blocked("permission", "This ChatGPT account cannot share plan usage. Ask the Hub owner to check account eligibility.");
         case "subscription_sharing_usage_limit_exceeded":
-            return failure(`ChatGPT usage limit reached. Ask the Hub owner to check ${USAGE_URL} or wait for the limit to reset.`);
+            return blocked("limit", `ChatGPT usage limit reached. Ask the Hub owner to check ${USAGE_URL} or wait for the limit to reset.`);
         case "refresh_unavailable":
         case "subscription_sharing_user_unavailable":
         case "subscription_sharing_usage_unavailable":
-            return failure("ChatGPT plan access is temporarily unavailable. Try again later.", true);
+            return failure(PLAN_OUTAGE, true);
         case "subscription_sharing_unsupported_capability":
         case "subscription_sharing_route_not_supported":
             return failure("The ChatGPT plan does not support this request. Change the request before trying again.");
@@ -119,9 +123,15 @@ export function safeProviderError(raw, model) {
     });
 }
 
-/** @param {LanguageModel} model @returns {LanguageModel} */
-function protectedModel(model) {
-    const failure = (/** @type {unknown} */ raw) => safeProviderError(raw, model);
+/** @typedef {{ blocked: StreamError | null, lastSuccess: number | null }} PlanHealth */
+/** @param {LanguageModel} model @param {PlanHealth} [health] @returns {LanguageModel} */
+function protectedModel(model, health) {
+    // A reply already in flight when access was denied cannot unpause it.
+    const failure = (/** @type {unknown} */ raw) => {
+        const error = safeProviderError(raw, model);
+        if (health && error instanceof StreamError && error.type) health.blocked = error;
+        return error;
+    };
     const wrapped = Object.create(model);
     wrapped.doGenerate = async (/** @type {Parameters<LanguageModel["doGenerate"]>[0]} */ options) => {
         try {
@@ -132,6 +142,7 @@ function protectedModel(model) {
     };
     wrapped.doStream = async (/** @type {Parameters<LanguageModel["doStream"]>[0]} */ options) => {
         try {
+            const prior = health?.blocked;
             const result = await model.doStream(options);
             const reader = result.stream.getReader();
             const stream = new ReadableStream({
@@ -140,7 +151,13 @@ function protectedModel(model) {
                         const { value, done } = await reader.read();
                         if (done) controller.close();
                         else if (value.type === "error") controller.enqueue({ type: "error", error: failure(value.error) });
-                        else controller.enqueue(value);
+                        else {
+                            if (health && value.type === "finish" && value.finishReason.unified !== "error") {
+                                health.lastSuccess = Date.now();
+                                if (health.blocked === prior) health.blocked = null;
+                            }
+                            controller.enqueue(value);
+                        }
                     } catch (error) {
                         controller.error(failure(error));
                     }
@@ -246,6 +263,8 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch, fitImage }
         factories.set("chatgpt", (id, session) => plan.model(id, session));
     }
 
+    /** Shared by this Hub's ChatGPT sessions only. @type {PlanHealth} */
+    const health = { blocked: null, lastSuccess: null };
     const compaction = foldPolicy(env.HUB_FOLD_BUDGET);
     const supports = (/** @type {string} */ spec) => isModelSpec(spec) && factories.has(spec.split(":", 1)[0]);
     const configured = env.HUB_MODEL?.trim();
@@ -297,11 +316,12 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch, fitImage }
         const [provider, ...rest] = spec.split(":");
         try {
             const model = factories.get(provider)(rest.join(":"), session);
-            return protectedModel(fitImage ? fittingImages(model, { fit: fitImage }) : model);
+            return protectedModel(fitImage ? fittingImages(model, { fit: fitImage }) : model, provider === "chatgpt" ? health : undefined);
         } catch (error) {
             throw safeProviderError(error);
         }
     }
     const catalog = createCatalog(lists, { fetch: send });
-    return { defaultModel, providers, catalog, compaction, supports, model, router: routerFor(key("OPENROUTER_API_KEY"), send) };
+    const canWake = (/** @type {string} */ spec) => !spec.startsWith("chatgpt:") || !health.blocked;
+    return { defaultModel, providers, catalog, canWake, compaction, supports, model, router: routerFor(key("OPENROUTER_API_KEY"), send) };
 }
