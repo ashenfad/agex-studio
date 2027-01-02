@@ -1,0 +1,104 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Latch timing bench</title>
+<style>
+  body { background:#152633; color:#ecede4; font:16px system-ui; max-width:720px; margin:8vh auto; padding:1rem }
+  canvas { display:block; width:100% }
+  nav { margin-top:18px; display:flex; gap:14px; align-items:center }
+  input { flex:1; min-width:0; accent-color:#78e7bf }
+  button { border:0; background:#78e7bf; padding:10px 18px; border-radius:4px; font:inherit }
+  output { font:14px monospace }
+</style>
+<canvas width="480" height="270" id="stage" aria-label="A sliding bolt beside a spinning wheel"></canvas>
+<nav>
+  <button>Play</button>
+  <input aria-label="Time in milliseconds" type="range" min="0" max="10000" value="0">
+  <output></output>
+</nav>
+<script>
+const ctx = document.querySelector('canvas').getContext('2d')
+const scrub = document.querySelector('input')
+const play = document.querySelector('button')
+let timer
+function rect(x, y, w, h, r, color) {
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, r)
+    ctx.fill()
+}
+function disc(x, y, r, color) {
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+}
+function draw(t) {
+    const ink = '#142c38', brass = '#efb662', mint = '#7beacc'
+    rect(0, 0, 480, 270, 0, '#d2d5c5')
+    rect(10, 10, 460, 250, 12, '#294957')
+    for (const x of [28, 452]) for (const y of [28, 242]) {
+        disc(x, y, 6, '#93acaa')
+        rect(x-4, y-1, 8, 2, 1, ink)
+    }
+    ctx.font = 'bold 14px monospace'
+    ctx.fillStyle = '#dae7e1'
+    ctx.fillText('01   /   BOLT', 56, 56)
+    ctx.fillText('02   /   ROTOR', 318, 56)
+    rect(278, 34, 1, 202, 0, '#70878a')
+    rect(49, 98, 193, 72, 12, ink)
+    for (let i=0; i<=16; i++) rect(65+10*i, 79, 2, i%4 ? 6 : 12, 0, '#ced9ce')
+    const ramp = (a, b) => Math.max(0, Math.min(1, (t-a)/(b-a)))
+    const x = 60 + 110 * (ramp(3500, 4250) - ramp(5750, 6125) + ramp(8500, 9250))
+    rect(x, 108, 61, 55, 8, '#9c5b27')
+    rect(x, 105, 61, 53, 8, brass)
+    for (let i=0; i<4; i++) rect(x+18+8*i, 117, 3, 29, 2, '#ad6b31')
+    const flash = t >= 2625 && t < 2875
+    rect(52, 194, 186, 23, 5, ink)
+    rect(58, 200, 174, 11, 3, flash ? '#ff7466' : t >= 9250 ? mint : '#395662')
+
+    // A passing shutter hides the bolt. Outside the bolt region a wheel
+    // turns continuously, with a deliberate hitch and jump near 7 s.
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(40, 95, 212, 80)
+    ctx.clip()
+    const shutter = -145 + 475 * ramp(3100, 4750)
+    rect(shutter, 95, 165, 80, 6, '#789394')
+    for (let i=0; i<6; i++) rect(shutter+20+24*i, 105, 5, 60, 2, '#536f76')
+    ctx.restore()
+    disc(374, 145, 67, ink)
+    disc(374, 145, 59, '#496873')
+    ctx.save()
+    ctx.translate(374, 145)
+    ctx.rotate((t >= 6750 && t < 7250 ? 6750 : t) * 0.003)
+    for (let i=0; i<8; i++) {
+        rect(-6, -54, 12, 52, 5, i === 0 ? mint : ink)
+        ctx.rotate(Math.PI/4)
+    }
+    ctx.restore()
+    disc(374, 145, 19, '#b2c8bf')
+    disc(374, 145, 10, ink)
+    scrub.value = t
+    document.querySelector('output').textContent = String(t).padStart(5, '0') + ' ms'
+}
+function seek(t) {
+    cancelAnimationFrame(timer)
+    play.textContent = 'Play'
+    draw(t)
+}
+scrub.oninput = () => seek(Number(scrub.value))
+play.onclick = () => {
+    if (play.textContent === 'Pause') return seek(Number(scrub.value))
+    const start = performance.now() - Number(scrub.value) % 10000
+    play.textContent = 'Pause'
+    function tick(now) {
+        const t = Math.round(now - start)
+        if (t >= 10000) return seek(10000)
+        draw(t)
+        timer = requestAnimationFrame(tick)
+    }
+    timer = requestAnimationFrame(tick)
+}
+seek(0)
+</script>
