@@ -9,6 +9,7 @@
  */
 
 import { CONTROL_TIMEOUT_MS, hasLoaded, pageGone, pageLoaded, pageUp, sendControl, waitForLoad } from "./send-control.js";
+import { napUnlessStopped } from "./action-wait.js";
 import { record } from "./app-recording.js";
 import { actionWaitMs } from "./iframe-bridge.js";
 import { TEST_APPS_ORIGIN, frameOrigin, isFromAppFrame, replyToApp, setFrameOrigin } from "./apps-origin.js";
@@ -819,24 +820,6 @@ const _keys = (bag, store) => {
     const n = Object.keys(bag).length;
     return `${n} ${store} key${n === 1 ? "" : "s"}`;
 };
-
-/** Sleep `ms`, or until `signal` aborts: then throw its reason.
- *  @param {number} ms @param {AbortSignal | null} signal @returns {Promise<void>} */
-function napUnlessStopped(ms, signal) {
-    if (signal === null) return new Promise((r) => setTimeout(r, ms));
-    signal.throwIfAborted();
-    return new Promise((resolve, reject) => {
-        const stop = () => {
-            clearTimeout(timer);
-            reject(signal.reason);
-        };
-        const timer = setTimeout(() => {
-            signal.removeEventListener("abort", stop);
-            resolve();
-        }, ms);
-        signal.addEventListener("abort", stop, { once: true });
-    });
-}
 
 /**
  * `work`, unless `signal` aborts first: then the signal's reason. The

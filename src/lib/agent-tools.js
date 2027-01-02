@@ -26,7 +26,7 @@ export const agentTools = (session) => [
  * @param {import("@agex-ts/world").Workspace} ws
  */
 export function delegateTools(ws) {
-    const session = { name: ws.session, delegate: true };
+    const session = { name: ws.session, ws, delegate: true };
     return [
         testAppTool({ ws, name: ws.session.split(".")[0] ?? ws.session, delegate: true }),
         setVariablesTool(session),

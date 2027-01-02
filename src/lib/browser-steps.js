@@ -12,6 +12,9 @@
  * (`request_sites`): a page that goes on to another is stopped.
  */
 
+import { napUnlessStopped } from "./action-wait.js";
+import { withCaptures } from "./capture-files.js";
+import { formatResults } from "./capture-results.js";
 import { ExtensionError } from "./browser-error.js";
 import { findRefs } from "./browser-tabs.js";
 import { errorText } from "./errors.js";
@@ -33,7 +36,7 @@ export const ACTIONS_MAX = 20;
 const allReads = new Map();
 
 /** What an action can be. */
-const KINDS = ["open", "read", "click", "type", "select", "press", "scroll", "goto", "waitFor", "screenshot", "tabs", "close", "handoff"];
+const KINDS = ["open", "read", "click", "type", "select", "press", "scroll", "goto", "waitFor", "wait", "screenshot", "tabs", "close", "handoff"];
 
 /** What the tool says of itself. @param {boolean} hub */
 export const browserDescription = (hub) => `${hub
@@ -48,7 +51,8 @@ tab: the tab to work in (an id from open or tabs); actions: a list, run in order
 - a ref by name, in place of its number: {click: {name: "24", after: "February 2027"}} is the first ref whose name holds "24" shown after "February 2027" in your latest read (kind: "button" narrows it to one kind), so it can't be the wrong number
 - {press: 12, key: "Enter"}: a key pressed with that ref focused (Enter, Space, Escape, Tab, ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Home, End, PageDown, PageUp): for a control a click doesn't reach, a list to move through, a menu to close
 - {goto: "https://..."} · {waitFor: "text on the page"} or {waitFor: {selector: "css"}, timeout: ms} (10s by default, up to 60s)
-- {screenshot: true}: an image of the tab as it renders
+- {wait: 500}: pause in milliseconds (up to 60000). Prefer waitFor when you know what will appear
+- {screenshot: true}: the rendered tab. Add grid: "comparison", label: "before" to tile up to 12 shots together. To share, add path: "shots/view.jpg" to one screenshot or once per grid, then link the saved workspace file
 - {tabs: true}: the session's tabs · {close: true}: close the tab
 ${hub
     ? `- {handoff: "what the person should do"}: a step only the person can take (a CAPTCHA, a login, a second factor): a card in the chat opens the tab for them in Studio, and the call waits until they say it's done (read the tab again then) or skip it. A login they make stays for your tabs after
@@ -113,6 +117,9 @@ export function checkAction(action) {
     if ((kind === "open" || kind === "goto") && !url(a[kind])) return { error: `${kind}: an http or https URL` };
     if (kind === "read" && a.read !== true && (typeof a.read !== "object" || a.read === null)) return { error: "read: true, or {maxChars, hrefs}" };
     if ((kind === "screenshot" || kind === "tabs" || kind === "close") && a[kind] !== true) return { error: `${kind}: true, {${kind}: true}` };
+    if (kind === "wait" && (!Number.isInteger(a.wait) || a.wait < 0 || a.wait > 60000)) return { error: "wait: milliseconds from 0 to 60000" };
+    if (a.grid !== undefined && (kind !== "screenshot" || typeof a.grid !== "string" || !a.grid.trim())) return { error: "give a screenshot grid a name" };
+    if (a.label !== undefined && a.grid !== undefined && typeof a.label !== "string") return { error: "label: a grid frame's caption as text" };
     if (kind === "scroll" && a.scroll !== true && a.scroll !== "down" && a.scroll !== "bottom") return { error: 'scroll: "down" (a screenful) or "bottom"' };
     if ((kind === "click" || kind === "type" || kind === "select" || kind === "press") && !ref(a[kind])) {
         return { error: `${kind}: a ref from the latest read, like {${kind}: 12}, or one by name, like {${kind}: {name: "Search", after: "Where"}}` };
@@ -129,17 +136,18 @@ export function checkAction(action) {
  * The tool, for session `session` (a delegate's works in its top
  * session's tabs).
  *
- * @param {{ name: string, delegate?: boolean }} session
+ * @param {{ name: string, ws?: import("@agex-ts/world").Workspace | null, delegate?: boolean }} session
  * @param {{
  *   browser: import("./browser-tabs.js").Browser,
  *   asks: Pick<import("./browser-asks.svelte.js").BrowserAsks, "confirm"> & Partial<import("./browser-asks.svelte.js").BrowserAsks>,
  *   reads?: Reads,
  *   hub?: boolean,
+ *   tile?: typeof import("./grid.js").tileGrid,
  * }} deps
  *   `hub`: the tabs are a Hub's own, which the person sees in Studio:
  *   no asking whether to go on
  */
-export function browserSteps(session, { browser, asks, reads = allReads, hub = false }) {
+export function browserSteps(session, { browser, asks, reads = allReads, hub = false, tile = undefined }) {
     const delegate = session.delegate === true;
     return {
         name: "browser",
@@ -173,123 +181,142 @@ export function browserSteps(session, { browser, asks, reads = allReads, hub = f
                 };
             }
 
-            /** The tab's title and URL, for a card. @param {number} id */
-            const onTab = async (id) => {
-                const t = (await browser.tabs(name).catch(() => [])).find((x) => x.id === id);
-                return { tab: id, title: t?.title ?? "", url: t?.url ?? "" };
-            };
-            /** The person's answer, or the turn's end. @param {Promise<boolean>} asked */
-            const answered = (asked) =>
-                asked.catch((e) => {
-                    throw new Error(opts.signal?.aborted ? "the turn ended before the person answered" : errorText(e));
-                });
-
-            let tab = /** @type {number | undefined} */ (args.tab);
-            /** @type {string[]} */
-            const lines = [];
-            /** @type {import("@agex-ts/world").ToolImage[]} */
-            const images = [];
-            const name = session.name;
-            for (const [i, c] of /** @type {{ kind: string, a: Record<string, any> }[]} */ (checked).entries()) {
-                const { kind, a } = c;
-                const step = `${i + 1}. ${kind}`;
-                /** The step, run; what to return when it ends the call. @returns {Promise<import("@agex-ts/world").ToolOutput | void>} */
-                const run = async () => {
-                    if (kind === "open") {
-                        tab = await browser.open(name, a.open);
-                        lines.push(`${step} ${a.open}: tab ${tab}`);
-                        return;
-                    }
-                    if (kind === "tabs") {
-                        const list = await browser.tabs(name);
-                        lines.push(list.length === 0 ? `${step}: none open` : `${step}:`, ...list.map(tabLine));
-                        return;
-                    }
-                    if (tab === undefined) throw new Error("no tab: name one (tab: id) or open one first");
-                    if (kind === "read") {
-                        const o = await browser.read(name, tab, a.read === true ? {} : pick(a.read, ["maxChars", "hrefs", "settle"]));
-                        reads.set(`${name} ${tab}`, { version: o.version, text: o.text, refs: o.refs });
-                        lines.push(`${step} tab ${tab} (outline ${o.version}, ${o.refs.length} refs): ${o.title} · ${o.url}${outlineNotes(o)}`, o.text);
-                    } else if (kind === "click" || kind === "type" || kind === "select" || kind === "press") {
-                        const extra = kind === "type" ? pick(a, ["text", "submit", "clear"]) : kind === "select" ? { value: a.value } : kind === "press" ? { key: a.key } : {};
-                        const read = reads.get(`${name} ${tab}`);
-                        const ref = byName(a[kind]) ? refNamed(read, a[kind], tab) : a[kind];
-                        const at = `${step} [${ref}]${byName(a[kind]) ? ` ${JSON.stringify(a[kind].name)}` : ""}`;
-                        const version = read?.version;
-                        /** @type {import("./browser-tabs.js").ActResult} */
-                        let r;
-                        try {
-                            r = await browser.act(name, tab, kind, version, ref, extra);
-                        } catch (e) {
-                            if (delegate || !(e instanceof ExtensionError) || e.code !== "confirm") throw e;
-                            // a step that commits: the person's yes, or it isn't taken
-                            const yes = await answered(asks.confirm(name, { step: stepText(e.message), ...(await onTab(tab)) }, opts.signal));
-                            if (!yes) {
-                                lines.push(`${at}: the person said no to it (${e.message}). Don't take it another way; ask them what they'd like instead.`);
-                                return { text: lines.join("\n"), images, isError: false };
-                            }
-                            r = await browser.act(name, tab, kind, version, ref, extra, { confirmed: true });
-                            lines.push(`${at}: the person confirmed it`);
-                        }
-                        lines.push(`${at}${kind === "select" ? ` ${JSON.stringify(r.chosen)}` : kind === "press" ? ` ${a.key}` : ""}: ${actNotes(r)}`);
-                    } else if (kind === "scroll") {
-                        const r = await browser.scroll(name, tab, a.scroll === true ? "down" : a.scroll);
-                        lines.push(`${step} tab ${tab}: ${r.below > 0 ? `${Math.round(r.below)}px more below` : "at the bottom"}. Read it again to see what loaded.`);
-                    } else if (kind === "goto") {
-                        const r = await browser.goto(name, tab, a.goto);
-                        lines.push(`${step} ${a.goto}: ${r.title} · ${r.url}${r.loading ? " (still loading)" : ""}`);
-                    } else if (kind === "waitFor") {
-                        const what = typeof a.waitFor === "string" ? { text: a.waitFor } : pick(a.waitFor, ["text", "selector"]);
-                        const r = await browser.waitFor(name, tab, { ...what, ...(Number.isInteger(a.timeout) && { timeout: a.timeout }) });
-                        lines.push(`${step}: there after ${r.ms}ms`);
-                    } else if (kind === "screenshot") {
-                        const shot = await browser.screenshot(name, tab);
-                        images.push({ data: shot.data, format: shot.mime === "image/png" ? "png" : "jpeg" });
-                        lines.push(`${step} tab ${tab}: image ${images.length}`);
-                    } else if (kind === "handoff") {
-                        const on = await onTab(tab);
-                        // the tab in front for the person's hands (a tab that can't be shown fails the step, with no card);
-                        // what the agent read of it is the page as it was
-                        await browser.show(name, tab);
-                        reads.delete(`${name} ${tab}`);
-                        const done = await answered(/** @type {NonNullable<typeof asks.handoff>} */ (asks.handoff).call(asks, name, { what: a.handoff.trim(), ...on }, opts.signal));
-                        if (!done) {
-                            lines.push(`${step} tab ${tab}: the person skipped it. Go on without this tab's site if you can, or say what you needed there.`);
-                            return { text: lines.join("\n"), images, isError: false };
-                        }
-                        lines.push(`${step} tab ${tab}: the person says it's done. Read the tab again before acting in it.`);
-                    } else if (kind === "close") {
-                        await browser.close(name, tab);
-                        reads.delete(`${name} ${tab}`);
-                        lines.push(`${step} tab ${tab}`);
-                        tab = undefined;
-                    }
-                };
-                try {
-                    let ended;
-                    try {
-                        ended = await run();
-                    } catch (e) {
-                        if (delegate || !asks.goOn || !(e instanceof ExtensionError) || e.code !== "stopped") throw e;
-                        // Chrome's debugging bar cancelled: the person's word whether the agent goes on
-                        const go = await answered(asks.goOn(name, opts.signal));
-                        if (!go) {
-                            lines.push(`${step}: the person keeps the browser stopped. Don't use it until they say so; tell them where you'd got to.`);
-                            return { text: lines.join("\n"), images, isError: false };
-                        }
-                        await browser.resume();
-                        lines.push(`${step}: the person let you go on (Chrome's debugging bar had been cancelled)`);
-                        ended = await run();
-                    }
-                    if (ended) return ended;
-                } catch (e) {
-                    lines.push(`${step} failed: ${refusalText(e, delegate)}`);
-                    return { text: lines.join("\n"), images, isError: true };
-                }
-            }
-            return { text: lines.join("\n"), images, isError: false };
+            const steps = /** @type {{ kind: string, a: Record<string, any> }[]} */ (checked);
+            return withCaptures(session.ws, { actions }, () => runSteps(args, steps, opts), opts.signal, "browser");
         },
     };
+
+    /**
+     * @param {Record<string, unknown>} args
+     * @param {{ kind: string, a: Record<string, any> }[]} checked
+     * @param {{ signal?: AbortSignal }} opts
+     */
+    async function runSteps(args, checked, opts) {
+        /** The tab's title and URL, for a card. @param {number} id */
+        const onTab = async (id) => {
+            const t = (await browser.tabs(name).catch(() => [])).find((x) => x.id === id);
+            return { tab: id, title: t?.title ?? "", url: t?.url ?? "" };
+        };
+        /** The person's answer, or the turn's end. @param {Promise<boolean>} asked */
+        const answered = (asked) =>
+            asked.catch((e) => {
+                throw new Error(opts.signal?.aborted ? "the turn ended before the person answered" : errorText(e));
+            });
+
+        let tab = /** @type {number | undefined} */ (args.tab);
+        /** @type {Array<string | object>} */
+        const lines = [];
+        async function finish(failed = false) {
+            const out = await formatResults(lines, { gridFormat: "jpeg", tile });
+            return { ...out, isError: failed || out.isError };
+        }
+        const name = session.name;
+        for (const [i, c] of checked.entries()) {
+            const { kind, a } = c;
+            opts.signal?.throwIfAborted();
+            const step = `${i + 1}. ${kind}`;
+            /** The step, run; what to return when it ends the call. @returns {Promise<true | void>} */
+            const run = async () => {
+                if (kind === "open") {
+                    tab = await browser.open(name, a.open);
+                    lines.push(`${step} ${a.open}: tab ${tab}`);
+                    return;
+                }
+                if (kind === "tabs") {
+                    const list = await browser.tabs(name);
+                    lines.push(list.length === 0 ? `${step}: none open` : `${step}:`, ...list.map(tabLine));
+                    return;
+                }
+                if (tab === undefined) throw new Error("no tab: name one (tab: id) or open one first");
+                if (kind === "read") {
+                    const o = await browser.read(name, tab, a.read === true ? {} : pick(a.read, ["maxChars", "hrefs", "settle"]));
+                    reads.set(`${name} ${tab}`, { version: o.version, text: o.text, refs: o.refs });
+                    lines.push(`${step} tab ${tab} (outline ${o.version}, ${o.refs.length} refs): ${o.title} · ${o.url}${outlineNotes(o)}`, o.text);
+                } else if (kind === "click" || kind === "type" || kind === "select" || kind === "press") {
+                    const extra = kind === "type" ? pick(a, ["text", "submit", "clear"]) : kind === "select" ? { value: a.value } : kind === "press" ? { key: a.key } : {};
+                    const read = reads.get(`${name} ${tab}`);
+                    const ref = byName(a[kind]) ? refNamed(read, a[kind], tab) : a[kind];
+                    const at = `${step} [${ref}]${byName(a[kind]) ? ` ${JSON.stringify(a[kind].name)}` : ""}`;
+                    const version = read?.version;
+                    /** @type {import("./browser-tabs.js").ActResult} */
+                    let r;
+                    try {
+                        r = await browser.act(name, tab, kind, version, ref, extra);
+                    } catch (e) {
+                        if (delegate || !(e instanceof ExtensionError) || e.code !== "confirm") throw e;
+                        // a step that commits: the person's yes, or it isn't taken
+                        const yes = await answered(asks.confirm(name, { step: stepText(e.message), ...(await onTab(tab)) }, opts.signal));
+                        if (!yes) {
+                            lines.push(`${at}: the person said no to it (${e.message}). Don't take it another way; ask them what they'd like instead.`);
+                            return true;
+                        }
+                        r = await browser.act(name, tab, kind, version, ref, extra, { confirmed: true });
+                        lines.push(`${at}: the person confirmed it`);
+                    }
+                    lines.push(`${at}${kind === "select" ? ` ${JSON.stringify(r.chosen)}` : kind === "press" ? ` ${a.key}` : ""}: ${actNotes(r)}`);
+                } else if (kind === "scroll") {
+                    const r = await browser.scroll(name, tab, a.scroll === true ? "down" : a.scroll);
+                    lines.push(`${step} tab ${tab}: ${r.below > 0 ? `${Math.round(r.below)}px more below` : "at the bottom"}. Read it again to see what loaded.`);
+                } else if (kind === "goto") {
+                    const r = await browser.goto(name, tab, a.goto);
+                    lines.push(`${step} ${a.goto}: ${r.title} · ${r.url}${r.loading ? " (still loading)" : ""}`);
+                } else if (kind === "waitFor") {
+                    const what = typeof a.waitFor === "string" ? { text: a.waitFor } : pick(a.waitFor, ["text", "selector"]);
+                    const r = await browser.waitFor(name, tab, { ...what, ...(Number.isInteger(a.timeout) && { timeout: a.timeout }) });
+                    lines.push(`${step}: there after ${r.ms}ms`);
+                } else if (kind === "wait") {
+                    await napUnlessStopped(a.wait, opts.signal ?? null);
+                    lines.push(`${step}: ${a.wait}ms`);
+                } else if (kind === "screenshot") {
+                    const shot = await browser.screenshot(name, tab);
+                    lines.push({
+                        type: "screenshot", step: `${step} tab ${tab}`, data: shot.data,
+                        format: shot.mime === "image/png" ? "png" : "jpeg",
+                        grid: a.grid, label: a.label, save: a.path === undefined ? undefined : i,
+                    });
+                } else if (kind === "handoff") {
+                    const on = await onTab(tab);
+                    // the tab in front for the person's hands (a tab that can't be shown fails the step, with no card);
+                    // what the agent read of it is the page as it was
+                    await browser.show(name, tab);
+                    reads.delete(`${name} ${tab}`);
+                    const done = await answered(/** @type {NonNullable<typeof asks.handoff>} */ (asks.handoff).call(asks, name, { what: a.handoff.trim(), ...on }, opts.signal));
+                    if (!done) {
+                        lines.push(`${step} tab ${tab}: the person skipped it. Go on without this tab's site if you can, or say what you needed there.`);
+                        return true;
+                    }
+                    lines.push(`${step} tab ${tab}: the person says it's done. Read the tab again before acting in it.`);
+                } else if (kind === "close") {
+                    await browser.close(name, tab);
+                    reads.delete(`${name} ${tab}`);
+                    lines.push(`${step} tab ${tab}`);
+                    tab = undefined;
+                }
+            };
+            try {
+                let ended;
+                try {
+                    ended = await run();
+                } catch (e) {
+                    if (delegate || !asks.goOn || !(e instanceof ExtensionError) || e.code !== "stopped") throw e;
+                    // Chrome's debugging bar cancelled: the person's word whether the agent goes on
+                    const go = await answered(asks.goOn(name, opts.signal));
+                    if (!go) {
+                        lines.push(`${step}: the person keeps the browser stopped. Don't use it until they say so; tell them where you'd got to.`);
+                        return finish();
+                    }
+                    await browser.resume();
+                    lines.push(`${step}: the person let you go on (Chrome's debugging bar had been cancelled)`);
+                    ended = await run();
+                }
+                if (ended) break;
+            } catch (e) {
+                lines.push(`${step} failed: ${refusalText(e, delegate)}`);
+                return finish(true);
+            }
+        }
+        return finish();
+    }
 }
 
 /**

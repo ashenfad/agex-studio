@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { browserSteps } from "./browser-steps.js";
 import { Browser, topOf } from "./browser.js";
 import { ExtensionError } from "./browser-extension.svelte.js";
 import { BrowserAsks } from "./browser-asks.svelte.js";
@@ -342,5 +343,62 @@ describe("a handoff", () => {
         const out = await setup({}, true).tool.call({ tab: 7, actions: [{ handoff: "log in" }] });
         expect(out.isError).toBe(true);
         expect(out.text).toMatch(/^a delegate can't hand a tab to the person/);
+    });
+});
+
+describe("browser captures", () => {
+    const jpeg = { mime: "image/jpeg", data: "/9j/AA==" };
+    function captures() {
+        const { ext, browser } = setup({ screenshot: jpeg, goto: new ExtensionError("not-granted", "no grant") });
+        const tile = vi.fn(async () => "/9j/AQ==");
+        const write = vi.fn();
+        const ws = { root: "/workspace", files: { write } };
+        const tool = browserSteps({ name: "s1", ws }, { browser, asks: {}, tile });
+        return { tool, tile, write, ext };
+    }
+
+    it("saves original JPEGs and tiles earlier frames even when a later step fails", async () => {
+        const { tool, tile, write, ext } = captures();
+        const out = await tool.call({ tab: 7, actions: [
+            { screenshot: true, path: "view.jpeg" },
+            { screenshot: true, grid: "sizes", label: "one", path: "shots/grid.jpg" },
+            { wait: 1 }, { screenshot: true, grid: "sizes", label: "two" },
+            { goto: "https://other.test/" },
+        ] });
+        expect(out.isError).toBe(true);
+        expect(out.text).toContain("5. goto failed");
+        expect(out.text).toContain("grid sizes: 2 frames (1 one · 2 two)");
+        expect(out.images).toEqual([{ format: "jpeg", data: jpeg.data }, { format: "jpeg", data: "/9j/AQ==" }]);
+        expect(write.mock.calls.map(([path, bytes]) => [path, bytes.at(-1)])).toEqual([["/workspace/view.jpeg", 0], ["/workspace/shots/grid.jpg", 1]]);
+        expect(ext.calls[0].args).toEqual({ session: "s1", tab: 7 });
+        expect(tile).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ format: "jpeg" })]), "jpeg");
+    });
+
+    it("checks waits, names and workspace paths before the first step", async () => {
+        const { tool, ext } = captures();
+        for (const action of [{ wait: -1 }, { wait: 60001 }, { wait: "5" }, { screenshot: true, grid: "" },
+            { screenshot: true, path: "x.png" }, { screenshot: true, path: "../x.jpg" }]) {
+            const out = await tool.call({ tab: 7, actions: [{ read: true }, action] });
+            expect(out.isError).toBe(true);
+        }
+        expect(ext.calls).toHaveLength(0);
+    });
+
+    it("stops a timed wait without acting again", async () => {
+        const { tool, ext } = captures();
+        const stop = new AbortController();
+        const pending = tool.call({ tab: 7, actions: [{ wait: 60000 }, { read: true }] }, { signal: stop.signal });
+        stop.abort();
+        expect((await pending).isError).toBe(true);
+        expect(ext.calls).toHaveLength(0);
+    });
+
+    it("doesn't return a grid's full-size frames when tiling fails", async () => {
+        const { tool, tile } = captures();
+        tile.mockRejectedValue(new Error("canvas unavailable"));
+        const out = await tool.call({ tab: 7, actions: [{ screenshot: true, grid: "one" }] });
+        expect(out.isError).toBe(true);
+        expect(out.text).toContain("canvas unavailable");
+        expect(out.images).toHaveLength(0);
     });
 });

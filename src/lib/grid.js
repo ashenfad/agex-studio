@@ -1,11 +1,18 @@
 /**
- * Screenshot grids: the frames a `test_app` call took under one grid
+ * Screenshot grids: the frames a `test_app` or `browser` call took under one grid
  * name, tiled into one captioned image, so checking a video's scenes
  * (or an app's states) costs the model one image rather than one per
  * frame.
  */
 
 import { bytesToBase64 } from "./bytes.js";
+
+/** @typedef {{ data: string, label: string, format?: "jpeg" | "png" }} GridFrame */
+
+/** @param {Pick<GridFrame, "data" | "format">} frame */
+async function decode({ data, format = "png" }) {
+    return createImageBitmap(await (await fetch(`data:image/${format};base64,${data}`)).blob());
+}
 
 /** The most frames one grid holds. */
 export const GRID_MAX = 12;
@@ -54,17 +61,16 @@ export function gridLayout(sizes) {
 }
 
 /**
- * The frames tiled into one PNG, each with its label under it; base64,
+ * The frames tiled into one image, each with its label under it; base64,
  * no data-URL prefix (as screenshots come). Needs a browser: it decodes
  * and draws with `createImageBitmap` and an `OffscreenCanvas`.
  *
- * @param {readonly { data: string, label: string }[]} frames base64 PNGs
+ * @param {readonly GridFrame[]} frames base64 PNGs or JPEGs
+ * @param {"png" | "jpeg"} [format]
  * @returns {Promise<string>}
  */
-export async function tileGrid(frames) {
-    const bitmaps = await Promise.all(
-        frames.map(async (f) => createImageBitmap(await (await fetch(`data:image/png;base64,${f.data}`)).blob())),
-    );
+export async function tileGrid(frames, format = "png") {
+    const bitmaps = await Promise.all(frames.map(decode));
     const layout = gridLayout(bitmaps.map((b) => ({ width: b.width, height: b.height })));
     const canvas = new OffscreenCanvas(layout.width, layout.height);
     const g = /** @type {OffscreenCanvasRenderingContext2D} */ (canvas.getContext("2d"));
@@ -80,7 +86,8 @@ export async function tileGrid(frames) {
         g.fillStyle = "#e8e8ee";
         g.fillText(fit(g, label, cell.captionWidth - 8), cell.x + 4, cell.captionY + CAPTION / 2);
     });
-    const blob = await canvas.convertToBlob({ type: "image/png" });
+    const blob = await canvas.convertToBlob({ type: `image/${format}`, quality: 0.8 });
+    if (blob.type !== `image/${format}`) throw new Error(`could not encode a ${format} grid`);
     return bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
 }
 

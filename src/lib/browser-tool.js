@@ -16,7 +16,7 @@ export const BROWSER_DESCRIPTION = browserDescription(false);
  * The tool, for session `session` (a delegate's works in its top
  * session's tabs).
  *
- * @param {{ name: string, delegate?: boolean }} session
+ * @param {{ name: string, ws?: import("@agex-ts/world").Workspace | null, delegate?: boolean }} session
  * @param {{ browser?: import("./browser.js").Browser, asks?: import("./browser-asks.svelte.js").BrowserAsks }} [deps]
  */
 export const browserTool = (session, { browser = deviceBrowser, asks = deviceAsks } = {}) => browserSteps(session, { browser, asks });

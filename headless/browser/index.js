@@ -5,6 +5,7 @@
 import { chromium } from "playwright";
 import { browserSteps } from "../../src/lib/browser-steps.js";
 import { Browser } from "../../src/lib/browser-tabs.js";
+import { gridRenderer } from "../chromium/images.js";
 import { BrowserPool } from "../browser-pool.mjs";
 import { OwnBrowser } from "./own-browser.js";
 import { openProxy } from "./proxy.js";
@@ -23,14 +24,16 @@ import { BrowserViews } from "./views.js";
  *
  * @param {string} name @param {SessionTabs} tabs @param {Pick<SiteApprovals, "confirm" | "handoff" | "heard"> | undefined} asks
  * @param {BrowserViews} views
+ * @param {import("@agex-ts/world").Workspace} ws
+ * @param {ReturnType<typeof gridRenderer>} tile
  * @returns {import("@agex-ts/world").Tool}
  */
-function browsing(name, tabs, asks, views) {
+function browsing(name, tabs, asks, views, ws, tile) {
     const reads = new Map();
-    const session = { name, delegate: !asks };
+    const session = { name, ws, delegate: !asks };
     /** @param {AbortSignal} [signal] */
     const steps = (signal) => browserSteps(session, {
-        browser: new Browser(tabs.port(signal)), reads, hub: true,
+        browser: new Browser(tabs.port(signal)), reads, hub: true, tile,
         asks: {
             confirm: (_, question, stop) => tabs.keep(question.tab, () => asks.confirm(name, question, stop)),
             handoff: (_, question, stop) => tabs.keep(question.tab, () => views.asking(question.tab, () => asks.handoff(name, question, stop), () => asks.heard(name))),
@@ -109,7 +112,7 @@ export function createManagedBrowser({ directory, window, executablePath, adRule
             names.set(mine.key, name);
             if (asks) sessions.set(name, mine);
             tabs?.set(name, mine);
-            return [testAppTool({ newContext: (about) => newContext(Object.assign(about, { session: name })), ws, reach, serveApps, pages, lookMs }), browsing(name, mine, asks, views)];
+            return [testAppTool({ newContext: (about) => newContext(Object.assign(about, { session: name })), ws, reach, serveApps, pages, lookMs }), browsing(name, mine, asks, views, ws, gridRenderer(async () => tests))];
         },
         /** The owner's view of the browser, from a device.
          *  @param {MessagePort} port @param {string} device */

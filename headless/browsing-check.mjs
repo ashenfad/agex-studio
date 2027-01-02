@@ -42,7 +42,11 @@ const model = new ScriptedProvider((turns) => {
     const said = JSON.stringify(turns);
     const last = JSON.stringify(turns.at(-1));
     if (last.includes("bookings do I have")) return use("browser", { actions: [{ open: "https://example.org/account" }, { handoff: "Sign in to example.org" }, { read: true }] });
-    if (last.includes("this page")) return use("browser", { tab: shared(turns), actions: [{ read: true }] });
+    if (last.includes("this page")) return use("browser", { tab: shared(turns), actions: [
+        { read: true }, { screenshot: true, path: "shots/view.jpeg" },
+        { screenshot: true, grid: "rooms", label: "first", path: "shots/rooms.jpg" },
+        { wait: 25 }, { screenshot: true, grid: "rooms", label: "second" },
+    ] });
     return step({ text: said.includes("Your bookings: 3") ? "You have 3 bookings." : "It lists rooms to let." });
 });
 
@@ -54,7 +58,7 @@ const spot = async (canvas, x, y, width) => {
 };
 
 try {
-    await withStudio({ model, hub: { browser, allowedSites: ["example.org"] }, seed: async (store) => { const home = await store.open("home"); await home.commit({}); await home.close(); } }, async ({ storage, newPage, open }) => {
+    await withStudio({ model, hub: { browser, allowedSites: ["example.org"] }, seed: async (store) => { const home = await store.open("home"); await home.commit({}); await home.close(); } }, async ({ storage, newPage, open, runtime }) => {
         const desk = await newPage();
         await open(desk);
         await download(desk, "home");
@@ -113,6 +117,11 @@ try {
         await d.button("Send").click();
         await desk.getByText("It lists rooms to let.").waitFor();
         assert.match(JSON.stringify(model.seen), /Rooms to let/);
+        assert.match(JSON.stringify(model.seen), /grid rooms: 2 frames/);
+        for (const file of ["view.jpeg", "rooms.jpg"]) {
+            const bytes = await runtime.studio.opened("home").ws.files.read("shots/" + file);
+            assert.deepEqual([...bytes.slice(0, 3)], [255, 216, 255]);
+        }
 
         // From a phone, do the sign-in the agent asks for.
         const { page: phone, close } = await touchPage(desk);
