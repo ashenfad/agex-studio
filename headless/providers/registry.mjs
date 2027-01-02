@@ -10,6 +10,7 @@ import { isModelSpec } from "../../src/lib/hub/protocol.js";
 import { anthropicBaseUrl, conversationKey } from "../../src/lib/affinity.js";
 import { fittingImages } from "../../src/lib/image-fit.js";
 import { ROUTER_LIST, anthropicList, bare } from "../../src/lib/model-catalog.js";
+import { unstoredResponses } from "../../src/lib/plan-responses.js";
 import { createCatalog } from "./catalog.mjs";
 
 /** The Hub's `.env`, as `readConfig` gives it. @typedef {Record<string, string | undefined>} Env */
@@ -105,6 +106,36 @@ function chatGPTFailure(raw, statusCode) {
     }
 }
 
+// API errors, early stream failures and errors after a delta carry
+// different envelopes. Only fixed recovery hints may enter history.
+/** @param {any} raw @param {number | null} statusCode */
+function openAIFailure(raw, statusCode) {
+    const event = raw?.data ?? raw?.value ?? raw;
+    const error = event?.response?.error ?? event?.error ?? event;
+    /** @param {string} message */
+    const failure = message => new StreamError(message, { statusCode, isRetryable: false });
+    switch (error?.code) {
+        case "stream_interrupted":
+            return failure("The OpenAI response was interrupted. Check the conversation before sending again.");
+        case "context_length_exceeded":
+            return failure("The request exceeds the OpenAI model's context window. Fold the conversation or choose a model with a larger window.");
+        case "model_not_found":
+            return failure("This model is unavailable to the Hub's OpenAI API key. Check model access or choose another model.");
+        case "invalid_function_parameters":
+            return failure("OpenAI rejected a tool definition. Choose another model or report the issue to the Hub owner.");
+        case "unsupported_parameter":
+        case "unsupported_value":
+            return failure("OpenAI does not support a request setting for this model. Try another model that supports Responses and function calls.");
+    }
+    if (statusCode !== 400) return;
+    if (error?.param === "reasoning" || error?.param === "reasoning.effort") {
+        return failure("OpenAI rejected the reasoning settings. Try a different reasoning model.");
+    }
+    if (error?.param === "tools" || error?.param === "tool_choice") {
+        return failure("OpenAI rejected the tool configuration. Try another model that supports function calls.");
+    }
+}
+
 // agex-ts records errors in session history. Preserve its retry decision,
 // never provider messages, response bodies, request details or causes.
 /** @param {any} raw  whatever was thrown @param {LanguageModel} [model] */
@@ -115,6 +146,10 @@ export function safeProviderError(raw, model) {
     const statusCode = Number.isInteger(status) && status >= 100 && status <= 599 ? status : null;
     if (model?.provider === "chatgpt.responses") {
         const known = chatGPTFailure(raw, statusCode);
+        if (known) return known;
+    }
+    if (model?.provider === "openai.responses") {
+        const known = openAIFailure(raw, statusCode);
         if (known) return known;
     }
     return new StreamError(statusCode ? `Provider request failed (HTTP ${statusCode})` : "Provider request failed", {
@@ -226,7 +261,7 @@ export function createRegistry(env, { plan, fetch = globalThis.fetch, fitImage }
     const openaiOwn = openaiKey(env);
     if (openaiOwn) {
         const direct = createOpenAI({ baseURL: OPENAI, apiKey: openaiOwn, fetch: send });
-        factories.set("openai", id => direct.chat(id));
+        factories.set("openai", id => unstoredResponses(direct.responses(id), "OpenAI"));
         lists.set("openai", { shape: "openai", url: OPENAI + "/models", headers: { authorization: "Bearer " + openaiOwn } });
     }
     if (legacy || compatible) {

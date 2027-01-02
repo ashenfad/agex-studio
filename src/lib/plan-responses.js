@@ -2,11 +2,19 @@ import { createOpenAI } from "@ai-sdk/openai";
 
 /**
  * Both Studio and the Hub send Responses through the plan handler.
- * Disable storage at the SDK boundary so reasoning is replayed in full.
  * @param {string} modelId @param {string} baseURL @param {typeof fetch} transport @param {string} [name]
  */
 export function planResponses(modelId, baseURL, transport, name) {
     const model = createOpenAI({ name, apiKey: "chatgpt-helper", baseURL, fetch: transport }).responses(modelId);
+    return unstoredResponses(model, "ChatGPT");
+}
+
+/**
+ * Disable storage at the SDK boundary so reasoning is replayed in full.
+ * @param {ReturnType<ReturnType<typeof createOpenAI>["responses"]>} model
+ * @param {"ChatGPT" | "OpenAI"} label
+ */
+export function unstoredResponses(model, label) {
     const unstored = (/** @type {any} */ options) => ({
         ...options,
         providerOptions: { ...options.providerOptions, openai: { ...options.providerOptions?.openai, store: false } },
@@ -16,7 +24,7 @@ export function planResponses(modelId, baseURL, transport, name) {
         // The SDK flushes a finish even on a clean EOF without a final
         // Responses event. Its initial reason then survives unchanged.
         // Don't let an incomplete reply commit (or run its tools).
-        const interrupted = () => Object.assign(new Error("The ChatGPT response was interrupted. Check the conversation before sending again."), {
+        const interrupted = () => Object.assign(new Error(`The ${label} response was interrupted. Check the conversation before sending again.`), {
             code: "stream_interrupted", isRetryable: false,
         });
         let result;

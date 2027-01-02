@@ -84,7 +84,8 @@ it("keeps the credentials and URLs scoped even with ambient SDK configuration", 
         body: { model: "some/org:free" },
     });
     expect(await request("openai:gpt")).toMatchObject({
-        url: "https://api.openai.com/v1/chat/completions", bearer: "Bearer secret-openai", key: null,
+        url: "https://api.openai.com/v1/responses", bearer: "Bearer secret-openai", key: null,
+        body: { store: false },
     });
     expect(await request("compatible:local:3b")).toMatchObject({
         url: "http://localhost:11434/v1/chat/completions", bearer: "Bearer secret-local", key: null,
@@ -196,12 +197,64 @@ it("redacts exceptions, streamed error events and failed stream reads", async ()
     await expect(broken.stream.getReader().read()).rejects.toThrow(/^Provider request failed$/);
 });
 
+function eventsResponse(events) {
+    const body = events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
+    return new Response(body, { headers: { "content-type": "text/event-stream" } });
+}
+
+it("disables storage even for direct generation outside the agent loop", async () => {
+    let body;
+    const registry = createRegistry(env, { fetch: async (_, init) => {
+        body = JSON.parse(init.body);
+        return Response.json({ error: { message: "secret" } }, { status: 400 });
+    } });
+    const model = registry.model("openai:mock", "home");
+    await expect(model.doGenerate({ prompt, providerOptions: { openai: { store: true } } })).rejects.toThrow("HTTP 400");
+    expect(body.store).toBe(false);
+});
+
+it("replays encrypted OpenAI reasoning and the tool result without stored item references", async () => {
+    const reasoning = { type: "reasoning", id: "rs_1" };
+    const call = { type: "function_call", id: "fc_1", call_id: "call_1", name: "read", arguments: "{}" };
+    const responses = [
+        eventsResponse([
+            { type: "response.output_item.added", output_index: 0, item: reasoning },
+            { type: "response.output_item.done", output_index: 0, item: { ...reasoning, encrypted_content: "opaque" } },
+            { type: "response.output_item.added", output_index: 1, item: { ...call, arguments: "" } },
+            { type: "response.output_item.done", output_index: 1, item: { ...call, status: "completed" } },
+            { type: "response.completed", response: {} },
+        ]),
+        eventsResponse([{ type: "response.completed", response: {} }]),
+    ];
+    const requests = [];
+    const registry = createRegistry(env, { fetch: async (_, init) => {
+        requests.push(JSON.parse(init.body));
+        return responses.shift();
+    } });
+    const provider = aiSdk(registry.model("openai:gpt-6-luna", "home"));
+    const tools = [{ name: "read", description: "Read", parameters: { type: "object", properties: {} } }];
+    const messages = [{ role: "user", parts: [{ kind: "text", text: "Read" }] }];
+    const first = await Array.fromAsync(provider.stream(messages, tools, {}));
+    messages.push(first.at(-1).message, { role: "tool", parts: [
+        { kind: "tool_result", callId: "call_1", name: "read", content: "ok", isError: false },
+    ] });
+    await Array.fromAsync(provider.stream(messages, tools, {}));
+    expect(requests[0]).toMatchObject({ store: false, include: ["reasoning.encrypted_content"],
+        tools: [{ type: "function", name: "read" }] });
+    expect(requests[1].store).toBe(false);
+    expect(requests[1].input.slice(1)).toMatchObject([
+        { type: "reasoning", encrypted_content: "opaque" },
+        { type: "function_call", name: "read", call_id: "call_1" },
+        { type: "function_call_output", call_id: "call_1", output: "ok" },
+    ]);
+});
+
 // Pass real SDK errors through the Hub boundary, including the different
 // shapes produced by the first event and by errors after text has arrived.
-async function planFailure(response) {
+async function providerFailure(response, spec = "chatgpt:mock") {
     const plan = { models: [], model: id => planResponses(id, "https://fake.invalid", async () => response, "chatgpt") };
-    const registry = createRegistry({ HUB_MODEL: "chatgpt:mock", CHATGPT_ENABLED: "true" }, { plan });
-    const model = registry.model("chatgpt:mock", "home");
+    const registry = createRegistry({ ...env, CHATGPT_ENABLED: "true" }, { plan, fetch: async () => response });
+    const model = registry.model(spec, "home");
     const provider = aiSdk(model);
     try {
         await Array.fromAsync(provider.stream([{ role: "user", parts: [{ kind: "text", text: "hello" }] }], [], {}));
@@ -210,8 +263,33 @@ async function planFailure(response) {
         expect(JSON.stringify(error)).not.toContain("secret");
         return [error.message, provider.transient(error)];
     }
-    throw new Error("expected a plan error");
+    throw new Error("expected a provider error");
 }
+
+it.each([
+    ["invalid_function_parameters", "secret", /tool definition/],
+    ["unsupported_parameter", "secret", /request setting/],
+    [null, "tools", /tool configuration/],
+    [null, "reasoning.effort", /reasoning settings/],
+    ["context_length_exceeded", "secret", /context window/],
+    ["model_not_found", "secret", /model access/],
+    ["secret", "secret", /^Provider request failed \(HTTP 400\)$/],
+])("redacts OpenAI refusal %s while retaining its recovery action", async (code, param, hint) => {
+    const error = { code, param, type: "invalid_request_error", message: "secret" };
+    const response = Response.json({ error }, { status: code === "model_not_found" ? 404 : 400 });
+    expect(await providerFailure(response, "openai:mock")).toEqual([expect.stringMatching(hint), false]);
+});
+
+it("rejects a truncated OpenAI stream and recognizes streamed refusals", async () => {
+    const delta = { type: "response.output_text.delta", item_id: "demo", delta: "hi", output_index: 0, content_index: 0, sequence_number: 0 };
+    const failed = { type: "response.failed", sequence_number: 1, response: {
+        error: { code: "context_length_exceeded", message: "secret" },
+    } };
+    for (const events of [[failed], [delta, failed]]) {
+        expect(await providerFailure(eventsResponse(events), "openai:mock")).toEqual([expect.stringMatching(/context window/), false]);
+    }
+    expect(await providerFailure(eventsResponse([delta]), "openai:mock")).toEqual([expect.stringMatching(/interrupted/), false]);
+});
 
 it.each([
     ["sign_in_required", 401, /chatgpt login/, false],
@@ -228,16 +306,15 @@ it.each([
     const helper = ["sign_in_required", "plan_not_enabled", "refresh_unavailable"].includes(code);
     const error = helper ? code : { code, type: "invalid_request_error", message: "secret", param: "secret" };
     const response = Response.json({ error, detail: "secret" }, { status });
-    expect(await planFailure(response)).toEqual([expect.stringMatching(action), retry]);
+    expect(await providerFailure(response)).toEqual([expect.stringMatching(action), retry]);
 });
 
 it.each([false, true])("redacts ChatGPT stream interruptions (text already received: %s)", async started => {
     const delta = { type: "response.output_text.delta", item_id: "demo", delta: "hi", output_index: 0, content_index: 0, sequence_number: 0 };
     const end = { type: "error", error: { code: "stream_interrupted", message: "secret" } };
     const events = started ? [delta, end] : [end];
-    const body = events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
-    const response = new Response(body, { headers: { "content-type": "text/event-stream" } });
-    expect(await planFailure(response)).toEqual([expect.stringMatching(/interrupted/), false]);
+    const response = eventsResponse(events);
+    expect(await providerFailure(response)).toEqual([expect.stringMatching(/interrupted/), false]);
 });
 
 it("passes successful streamed replies through to an agex-ts run", async () => {
