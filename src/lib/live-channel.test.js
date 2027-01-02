@@ -218,11 +218,13 @@ describe("a GPT-Live call", () => {
         await channel.note("progress", "Writing the page.", "item_1");
         await channel.note("answer", "The timer is ready.", "item_1");
         await channel.note("context", "The person stepped away.");
+        await channel.note("settled", "", "item_2");
         await channel.respond("Greet the person.");
         expect(dc.sent).toEqual([
             { type: "session.thinking.append", delegation_id: "item_1", content: "Writing the page." },
             { type: "session.commentary.append", delegation_id: "item_1", content: "The timer is ready." },
             { type: "session.thinking.append", delegation_id: null, content: "The person stepped away." },
+            { type: "session.thinking.append", delegation_id: "item_2", content: "" },
             { type: "session.instructions.append", delegation_id: null, content: "Greet the person." },
         ]);
     });

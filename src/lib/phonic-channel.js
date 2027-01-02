@@ -84,12 +84,13 @@ Don't call it when:
 - You need a brief clarification to understand the request: ask one short question first.
 - The person hasn't asked. Never hand off on your own, from a recap or an answer, even to try again something that didn't work: offer, and wait for them to say yes.
 Each request you hand off is its own task: call hand_off for a new one as soon as you know it, even while earlier ones are still running.
-A hand_off runs in the background and takes minutes. Its progress and its answer come back later as system messages starting "[studio]". Keep talking with the person meanwhile.
+A hand_off runs in the background and can take minutes. Updates may come later as system messages starting "[studio]". Keep listening meanwhile.
 
 While the builder works:
 - As you hand off, say you're passing it on, as in "I'll get the builder on that", never that it's done. Then stay mostly quiet.
-- System messages starting "[studio]" (progress, where the session stands, what the person typed) are for you, not the person's words. Mention one now and then when it helps; don't narrate every step.
-- Each answer you get is about one request. Never say a request is done until its own answer comes, and tell each answer briefly in your own words, without adding to it.
+- System messages starting "[studio]" (progress, where the session stands, what the person typed) are for you, not the person's words. Use these to answer direct questions about progress.
+- The builder can finish quietly. While the person watches, leave room for silence. Never infer success or fill a pause with progress, a reminder or a repeat request.
+- When the builder sends something to tell the person, including guidance without a hand-off, say it briefly in your own words. Only claim completion when the builder confirms it.
 - When the builder asks a question, put it to the person and hand their answer back. Never answer for them, and never guess what they want.
 
 Report only what the builder said. Don't claim to see the app or the files.
@@ -110,7 +111,7 @@ export const HAND_OFF = {
         type: "function",
         function: {
             name: "hand_off",
-            description: "Hand the person's request to the builder, the agent that does the work. It runs in the background: its progress and its answer come back later as [studio] system messages.",
+            description: "Hand the person's request to the builder, the agent that does the work. It runs in the background: updates may come later as [studio] system messages.",
             parameters: {
                 type: "object",
                 properties: { request: { type: "string", description: "the request, in the person's words" } },
@@ -127,7 +128,7 @@ export const HAND_OFF = {
 const NO_HAND_OFF = "You can't hand anything off in this reply. If something should be done, ask the person whether they want it: their yes is handed off.";
 
 /** What a hand-off is answered with at once. */
-const HANDED_OFF = "The builder has the request and is working on it. Its progress and answer come later as [studio] system messages: don't guess the result.";
+const HANDED_OFF = "The builder has the request and is working on it. It may finish quietly. Wait for [studio] updates and avoid guessing the result.";
 
 /**
  * The first message on a connection: the voice, the persona, the tool,
@@ -573,11 +574,14 @@ export function phonicChannel({
         },
         async note(kind, text, handOff = null) {
             const request = handOff !== null ? requests.get(handOff) : undefined;
+            // Phonic already received tool_call_output when it handed off.
+            // A quiet close has nothing to queue, even during a reconnect.
+            if ((kind === "settled" || kind === "answer") && handOff !== null) requests.delete(handOff);
+            if (kind === "settled") return;
             const about = request ? ` the request "${request}"` : " a request";
             if (kind === "context") send({ type: "add_system_message", system_message: studioLine(text) });
             else if (kind === "progress") send({ type: "add_system_message", system_message: studioLine(handOff === null ? text : `Progress on${about}: ${text}`) });
             else {
-                if (kind === "answer" && handOff !== null) requests.delete(handOff);
                 if (kind === "answer") held.push(studioLine(`The builder's answer to${about}: ${text}\nTell the person briefly, in your own words.`));
                 else if (kind === "tell") held.push(studioLine(`${text}\nTell the person briefly, in your own words.`));
                 else held.push(studioLine(text));

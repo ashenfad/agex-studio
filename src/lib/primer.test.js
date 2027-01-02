@@ -88,6 +88,8 @@ describe("primer", () => {
         expect(onCall).toContain("starts with `[via: voice call]`");
         expect(onCall).toContain("The person is on a voice call with Meridian right now");
         expect(onCall).toContain("goes through `say`, which Meridian tells them");
+        expect(onCall).toContain("Use `say` to answer a spoken question");
+        expect(onCall).toContain("Your final reply stays on screen");
     });
 
     it("offers web and media beside a model of the person's own, given an OpenRouter key", () => {

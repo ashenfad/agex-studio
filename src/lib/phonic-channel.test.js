@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { HAND_OFF, configOf, endWords, phonicReader, resumable } from "./phonic-channel.js";
+import { HAND_OFF, configOf, endWords, phonicChannel, phonicReader, resumable } from "./phonic-channel.js";
 
 /** A reader with fake timers, the events it emitted, and its hooks' calls. */
 function readerFor() {
@@ -115,4 +115,62 @@ describe("a Phonic call's setup", () => {
         expect(resumable(1001, "")).toBe(false);
         expect(resumable(1000, "")).toBe(false);
     });
+});
+
+vi.mock("./pcm-audio.js", () => ({
+    playback: () => ({ resume() {}, busy: () => false, close() {} }),
+    startCapture: async () => ({ stop() {} }),
+    base64Of: () => "",
+}));
+
+it("acknowledges each Phonic tool immediately and never queues a quiet close across reconnect", async () => {
+    vi.useFakeTimers();
+    const sent = /** @type {any[]} */ ([]);
+    class Socket extends EventTarget {
+        readyState = WebSocket.OPEN;
+        send(/** @type {string} */ data) {
+            sent.push(JSON.parse(data));
+        }
+        close() {}
+        receive(/** @type {object} */ data) {
+            this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(data) }));
+        }
+    }
+    const sockets = [new Socket(), new Socket()];
+    let next = 0;
+    const channel = phonicChannel({
+        mint: async () => "token",
+        getUserMedia: async () => /** @type {any} */ ({ getTracks: () => [] }),
+        socket: () => /** @type {any} */ (sockets[next++]),
+    });
+    try {
+        const connecting = channel.connect();
+        await vi.advanceTimersByTimeAsync(0);
+        const [first, resumed] = sockets;
+        first.receive({ type: "conversation_created", conversation_id: "conv" });
+        first.receive({ type: "ready_to_start_conversation" });
+        await connecting;
+        for (const id of ["a", "b", "c"]) {
+            first.receive({ type: "tool_call", tool_name: "hand_off", tool_call_id: id, parameters: { request: "Request " + id } });
+        }
+        expect(sent.map(m => [m.type, m.tool_call_id])).toEqual([
+            ["tool_call_output", "a"],
+            ["tool_call_output", "b"],
+            ["tool_call_output", "c"],
+        ]);
+        await channel.note("settled", "", "a");
+        first.dispatchEvent(Object.assign(new Event("close"), { code: 1006 }));
+        await channel.note("settled", "", "b");
+        await vi.advanceTimersByTimeAsync(500);
+        resumed.receive({ type: "conversation_reconnected" });
+        await vi.advanceTimersByTimeAsync(HAND_OFF.tool_call_output_timeout_ms + 10_000);
+        expect(sent).toHaveLength(3);
+        await channel.note("answer", "It ticks.", "c");
+        expect(sent.filter(m => m.type === "generate_reply")).toEqual([
+            expect.objectContaining({ system_message: expect.stringContaining('the request "Request c": It ticks.') }),
+        ]);
+    } finally {
+        await channel.disconnect();
+        vi.useRealTimers();
+    }
 });

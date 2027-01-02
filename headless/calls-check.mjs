@@ -222,8 +222,8 @@ await withStudio({ model, hub, args: ["--disable-audio-output"] }, async ({ orig
     await button("Send").click();
     await told("add_system_message", "With roman numerals");
 
-    // The connection drops while the agent works. The call goes on, and is
-    // told how it ended once it's back.
+    // The Hub connection drops while the agent works. Its ordinary reply
+    // appears in chat after reconnecting, without prompting speech.
     ask("Make the hands red");
     await page.locator(".bubble").getByText("Make the hands red").waitFor();
     await hangUp();
@@ -233,10 +233,10 @@ await withStudio({ model, hub, args: ["--disable-audio-output"] }, async ({ orig
     await listen();
     await button("Settings").click();
     await connect();
-    await told("generate_reply", "The hands are red now.");
-    await shot("back");
     await page.keyboard.press("Escape");
     await band.waitFor();
+    await page.getByText("The hands are red now.").waitFor();
+    await shot("back");
 
     // Held while another session shows, until it moves there.
     await button("+ New session").click();
@@ -248,8 +248,10 @@ await withStudio({ model, hub, args: ["--disable-audio-output"] }, async ({ orig
     await page.locator("nav li.current").getByRole("img", { name: "On a call with Grant" }).waitFor();
     ask("Draw a tram");
     await page.getByText("Answer to Voice: I'll get the builder on it.").waitFor();
-    // Not the answer the first session's turn gave.
-    await told("generate_reply", "Answer to Voice");
+    // Each tool call was already answered once. Neither quiet result nor
+    // the reply to the typed request should reach Phonic.
+    assert.deepEqual(voice.heard.filter(m => m.type === "tool_call_output").map(m => m.tool_call_id), ["h1", "h2", "h3"]);
+    assert.ok(!voice.heard.some(({ system_message }) => /The hands are red|Answer to Voice|Answer to With roman/.test(system_message)));
 
     // This browser's own sessions show the Hub's call on hold, and the way
     // back to it. Only one on the Hub can take it.
@@ -320,6 +322,14 @@ await withStudio({ model, hub, args: ["--disable-audio-output"] }, async ({ orig
     });
     await heard("Your clock is ready.");
     assert.ok(await openai.evaluate(() => window.heard.some(({ type, delegation_id, content }) => type === "session.commentary.append" && delegation_id === "d1" && content.includes("Your clock is ready."))));
+    await openai.evaluate(() => {
+        window.send({ type: "session.input_transcript.delta", delta: "Draw a star" });
+        window.send({ type: "session.delegation.created", delegation: { id: "d2", target: "client" } });
+    });
+    await openai.waitForFunction(() => window.heard.some(event => event.delegation_id === "d2"));
+    assert.deepEqual(await openai.evaluate(() => window.heard.filter(event => event.delegation_id === "d2")), [
+        { type: "session.thinking.append", delegation_id: "d2", content: "" },
+    ]);
     await shot("call-gpt-live");
     await button("Hang up").click();
     await live.waitFor({ state: "detached" });

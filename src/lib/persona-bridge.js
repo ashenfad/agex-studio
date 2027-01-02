@@ -2,9 +2,9 @@
  * The bridge between a call with the live persona and the studio's
  * sessions: a hand-off becomes a message to the call's session (the one
  * it was started in, or moved to), the turn that takes it is told to the
- * persona quietly as it runs, and its answer is given to the persona to
- * say. A hand-off made before the call moved is still answered, named by
- * its session's title.
+ * persona quietly as it runs, and only the agent's explicit `say` asks
+ * the persona to speak for it. If the call moves, the old session's
+ * words are still passed on, named by its title.
  *
  * It speaks to the call through its channel (`calls.js`), whatever the
  * service. The persona hands off with no task named, so the
@@ -21,10 +21,10 @@
  * Whichever turn takes it (the one it starts, the one it reaches as a
  * note, or the next when it came too late for that one) reports back
  * under the hand-off's id: progress notes while it runs, at most one
- * per `PROGRESS_EVERY_MS`, and an answer when it ends, which closes the
- * hand-off. What the agent asks for on screen (a key, sites, a step to
- * confirm) is put to the persona by the call, as the ask opens
- * (`call-asks.js`).
+ * per `PROGRESS_EVERY_MS`, and a quiet close when it finishes.
+ * Studio still reports a failure or interruption. What the agent asks
+ * for on screen (a key, sites, a step to confirm) is put to the
+ * persona by the call, as the ask opens (`call-asks.js`).
  *
  * A line of the person's the studio has acted on itself (sites allowed
  * out loud) is `handled`: a hand-off carrying only such lines is
@@ -34,16 +34,9 @@
  * While a call runs, the agent of the call's session can say something
  * itself (the `say` tool, `persona-say.js`): it answers
  * the hand-offs its turn has taken, which then end; with none open it is
- * told to the person all the same. A turn that ends without saying
- * anything answers with its reply's first lines.
- *
- * The call's own session is followed from the start, not only once a
- * hand-off goes to it: what the person types to it during the call is
- * told to the persona, quietly, and a turn of it that answered no
- * hand-off and said nothing (one already running when the call began,
- * one the person typed, one its delegates' answers woke) is told when it
- * ends, as its reply's first lines. So work that outlives one call is
- * told on the next.
+ * told to the person all the same. The final reply stays in chat.
+ * The bridge follows the call's session from the start so it can pass
+ * along what the person types as quiet context too.
  */
 
 import { errorText } from "./errors.js";
@@ -70,7 +63,6 @@ const HANDLED_MS = 2000;
 export const WINDOW_LINES = 40;
 
 export const NO_SESSION = "There's no session open in the studio to pass this to. Ask the person to open one, or start a new one, and then ask again.";
-export const TOGETHER = "The builder took this request together with the one after it, and answers both there.";
 /** What the `say` tool tells the agent once its words are on their way. */
 export const SAID = "The voice will tell the person, in its own words.";
 /** What it tells the agent when the call ended before it spoke. */
@@ -285,19 +277,17 @@ export function doingWords(name, args) {
 }
 
 /**
- * What the persona is given to say when a turn ends.
+ * Studio reports a turn that stopped early. A completed turn has no
+ * announcement, even when the agent left its reply empty.
  *
- * @param {string} status  the turn's
- * @param {string} reply  the agent's last words
+ * @param {string} status
  * @param {string | null} error
- * @returns {string}
  */
-export function outcome(status, reply, error) {
+export function outcome(status, error) {
+    if (status === "completed") return null;
     if (status === "cancelled") return "The builder was stopped before it finished.";
-    if (status === "interrupted") return "The builder was cut off before it finished; the person can resume it on screen.";
-    if (status !== "completed") return `The builder stopped before finishing${error ? `: ${speakable(error)}` : "."}`;
-    const words = speakable(reply);
-    return words ? `The builder says: ${words}` : "The builder finished without a word about it; the preview shows what changed.";
+    if (status === "interrupted") return "The builder was cut off before it finished. The person can resume it on screen.";
+    return `The builder stopped before finishing${error ? `: ${speakable(error)}` : "."}`;
 }
 
 /** @param {string} content */
@@ -429,7 +419,7 @@ export class PersonaBridge {
         if (this.#closed) return NO_CALL;
         this.#spoke.add(session);
         const taken = this.#open.filter((handOff) => handOff.session === session && handOff.taken);
-        if (taken.length > 0) this.#answer(taken, words);
+        if (taken.length > 0) this.#settleHandOffs(taken, words);
         else void this.#note("tell", this.#named(session, words));
         return SAID;
     }
@@ -588,10 +578,13 @@ export class PersonaBridge {
         } else if (happening.type === "event") {
             this.#progress(session, mine, happening.event);
         } else {
-            const answered = this.#ended(mine, happening);
-            // a turn of the call's session that no hand-off started, and that said nothing, is told as it ends
-            if (!answered && !this.#spoke.has(session) && this.#home() === session.name) {
-                void this.#note("tell", outcome(happening.status, happening.reply, happening.error));
+            const failure = outcome(happening.status, happening.error);
+            // A completed turn leaves late requests for the next turn. A
+            // stopped turn returns them to the person to edit instead.
+            const done = failure === null ? mine.filter((handOff) => handOff.taken) : mine;
+            if (done.length > 0) this.#settleHandOffs(done, failure);
+            else if (failure !== null && !this.#spoke.has(session) && this.#home() === session.name) {
+                void this.#note("tell", failure);
             }
             this.#spoke.delete(session);
         }
@@ -673,31 +666,18 @@ export class PersonaBridge {
     }
 
     /**
-     * Answers the hand-offs a turn's end settles; whether there were any.
-     *
-     * @param {HandOff[]} mine
-     * @param {Extract<TurnHappening, { type: "ended" }>} ended
-     */
-    #ended(mine, { status, reply, error }) {
-        // a turn that didn't complete leaves what it missed with the person,
-        // to edit: every hand-off to the session ends with it
-        const done = status === "completed" ? mine.filter((handOff) => handOff.taken) : mine;
-        if (done.length > 0) this.#answer(done, outcome(status, reply, error));
-        return done.length > 0;
-    }
-
-    /**
-     * End `done`, oldest first: the last with `content`, the rest with a
-     * line saying it answers them too.
+     * Close every id but ask for speech at most once, under the latest.
+     * A quiet close carries no words, even after a move to another session.
      *
      * @param {HandOff[]} done
-     * @param {string} content
+     * @param {string | null} words
      */
-    #answer(done, content) {
-        for (const handOff of done) this.#drop(handOff);
-        for (const handOff of done.slice(0, -1)) void this.#note("answer", this.#named(handOff.session, TOGETHER), handOff.id);
-        const last = done.at(-1);
-        if (last !== undefined) void this.#note("answer", this.#named(last.session, content), last.id);
+    #settleHandOffs(done, words) {
+        for (const handOff of done) {
+            this.#drop(handOff);
+            if (handOff === done.at(-1) && words !== null) void this.#note("answer", this.#named(handOff.session, words), handOff.id);
+            else void this.#note("settled", "", handOff.id);
+        }
     }
 
     /** @param {HandOff} handOff */

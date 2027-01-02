@@ -38,7 +38,7 @@ agent that runs for minutes is that kind of work.
 - **The bridge** (`persona-bridge.js`): a hand-off becomes a message
   to the session (`ChatSession.say`, which makes it a note when a turn
   is running); the turn's progress becomes quiet context for the
-  persona; the turn's answer becomes something for it to say.
+  persona. Only `say` asks it to speak for the agent.
 - **The agent's side**: a primer section while a call is live, a `say`
   tool for what should be spoken, and a marker on each message that
   came by voice.
@@ -46,8 +46,8 @@ agent that runs for minutes is that kind of work.
 ## Decisions
 
 1. **The persona is a channel, not someone the agent works for.** The
-   agent is told the person is on a voice call and an assistant speaks
-   its replies to them in its own words. It writes for the person. Told
+   agent is told the person is on a voice call and an assistant relays
+   its `say` messages to them in its own words. It writes for the person. Told
    it was talking to another agent, it drifts: more literal, less
    deferential, "please tell the user…".
 2. **Client delegation, the person's words verbatim.** With `client`
@@ -76,7 +76,7 @@ agent that runs for minutes is that kind of work.
    refuses saying why. Its reply stays whole, for the screen and the
    record. What it says answers the hand-offs its turn has taken,
    which end; said with none open, it is told all the same. A turn
-   that ends without `say` has its reply's first lines spoken.
+   that finishes without `say` closes its hand-offs quietly.
    The persona's appends hold 2,000 characters and are refused when
    they hold another script; a phone number in a tool result can end
    the call.
@@ -126,9 +126,9 @@ agent that runs for minutes is that kind of work.
   at; [calls-design.md](calls-design.md) bound calls to a session).
   The turn that takes its
   message (the one it starts, the one it reaches as a note, or the
-  next when it came after that turn's last tool call) answers it; a
-  turn that takes several answers the last with its reply and the rest
-  with a line saying so. A turn that fails or is stopped ends every
+  next when it came after that turn's last tool call) settles it. A
+  turn that takes several answers the last with `say`, if used, and
+  settles the rest quietly. A turn that fails or is stopped ends every
   hand-off to its session, as it leaves what it missed with the
   person. Progress is a `thinking` line at most every 20 seconds;
   what the agent asks on screen is an `instructions` line as it opens.

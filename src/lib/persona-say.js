@@ -17,7 +17,8 @@ export const SAY_MAX = 600;
 /** What the tool says it does, naming the voice on the call. @param {string} name */
 export const sayDescription = (name) =>
     `Have ${name}, the assistant on the person's voice call, tell them something, in its own words. ` +
-    "A sentence or two of plain English: what you did or what you need from them, as you finish; in a turn that will take a while, a short word as you start. " +
+    "Use this to answer spoken questions and report requested results in a sentence or two of plain English. Your final reply stays on screen. " +
+    "While watching, speak only when a cue or correction helps. " +
     "No code, file paths, addresses or long numbers: those are for your reply, on screen.";
 
 /**
