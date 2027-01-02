@@ -20,9 +20,9 @@ const done = step({ text: "Seen" });
 const looks = Promise.withResolvers();
 const model = new ScriptedProvider([
     use("test_app", { live: true, actions: [
-        { read: "#name", prop: "value" }, { startRecording: "h1", path: "shots/live.png" },
+        { read: "#name", prop: "value" }, { startRecording: "h1", path: "shots/live.jpg" },
         { click: "button" }, { read: "h1" }, { wait: 400 }, { endRecording: true },
-        { eval: "innerWidth + 'x' + innerHeight", label: "size" }, { screenshot: true, path: "shots/page.png" },
+        { eval: "innerWidth + 'x' + innerHeight", label: "size" }, { screenshot: true, path: "shots/page.jpeg" },
     ] }), done,
     look, done, look, done,
     use("file_write", { path: "app/index.html", content: app("After") }), looks.promise, done,
@@ -97,10 +97,10 @@ await withStudio({ model, seed, hub: { browser }, args: site.args }, async ({ ru
     await desk.frame.getByRole("heading", { name: "Clicked" }).waitFor();
     assert.match(first.content, /grid recording: \d+ frames .*ms/);
     assert.equal(first.images.length, 2);
-    for (const name of ["live", "page"]) {
-        assert.ok(first.content.includes("saved /workspace/shots/" + name + ".png"), first.content);
-        const png = await runtime.studio.opened("home").ws.files.read("shots/" + name + ".png");
-        assert.equal(Buffer.from(png).toString("latin1", 1, 4), "PNG");
+    for (const name of ["live.jpg", "page.jpeg"]) {
+        assert.ok(first.content.includes("saved /workspace/shots/" + name), first.content);
+        const jpeg = await runtime.studio.opened("home").ws.files.read("shots/" + name);
+        assert.equal(Buffer.from(jpeg).toString("hex", 0, 3), "ffd8ff");
     }
     const open1 = sizes({ ...first, images: first.images.slice(0, 1) });
     assert.ok(open1.picture > 300, "The picture was blank");

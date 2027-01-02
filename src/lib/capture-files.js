@@ -10,6 +10,9 @@ import { inWorkspace } from "./ws-paths.js";
 /** @typedef {{ index: number, data: string, second?: boolean }} Capture */
 /** @typedef {import("@agex-ts/world").ToolOutput & { captures?: Capture[] }} TestOutput */
 
+/** @param {unknown} path */
+export const jpegPath = (path) => typeof path === "string" && /\.jpe?g$/i.test(path.trim());
+
 /** @param {string} path */
 const nextPage = (path) => path.replace(/(\.[^.]+)$/, "-2$1");
 
@@ -44,9 +47,9 @@ function destinations(ws, args, tool) {
         if (recording && step?.reload !== undefined) throw new Error("endRecording before reloading the page");
         if (path === undefined) continue;
         if (screenshot === undefined && startRecording === undefined) throw new Error("put path on screenshot or startRecording");
-        const jpeg = tool === "browser";
-        if (typeof path !== "string" || !(jpeg ? /\.jpe?g$/i : /\.png$/i).test(path.trim())) {
-            throw new Error(`use a ${jpeg ? ".jpg" : ".png"} path for a screenshot or recording`);
+        const png = tool === "test_app" && typeof path === "string" && /\.png$/i.test(path.trim());
+        if (!jpegPath(path) && !png) {
+            throw new Error(`use .jpg or .jpeg for a screenshot or recording${tool === "test_app" ? ", or .png for lossless output" : ""}`);
         }
         if (grid) {
             if (grids.has(grid)) throw new Error("give a grid a path just once");
@@ -90,7 +93,7 @@ export async function withCaptures(ws, args, run, signal, tool = "test_app") {
         attempted.add(path);
         signal?.throwIfAborted();
         try {
-            if (tool === "browser") {
+            if (jpegPath(path)) {
                 if (!data.startsWith("/9j/")) throw new Error("expected a JPEG");
             } else if (!data.startsWith("iVBORw0KGgo")) throw new Error("expected a PNG");
             const bytes = base64ToBytes(data);

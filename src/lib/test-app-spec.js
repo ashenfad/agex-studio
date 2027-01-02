@@ -45,7 +45,7 @@ actions: a list of plain objects, run in order:
 - {screenshot: true} or {screenshot: "#sel"}: an image of the page (or of that element), attached to this result
 - {screenshot: true | "#sel", grid: "name", label: "1.5s title"}: held, and every frame of a grid comes back tiled into ONE captioned image at the end (also when an action fails); up to ${GRID_MAX} frames a grid. Use it to check several states (scenes, steps) for the cost of one image
 - {startRecording: true | "#sel", fps: ${DEFAULT_FPS}}: sample during the following actions (also live), through {endRecording: true} or the end of the call. One recording in actions, up to ${FRAME_LIMIT} frames in timestamped grids, ${DEFAULT_FPS} fps by default (1–${MAX_FPS}, best effort). End before reload
-- To show the person, add path: "shots/demo.png" on screenshot, once on a grid, or on startRecording. Saves a PNG in /workspace (second grid: demo-2.png). Link the returned paths in your reply
+- Omit path for your own checks. To share, add path: "shots/demo.jpg" to screenshot, once per grid, or to startRecording. Link the saved /workspace files (demo-2.jpg for a second grid). Prefer compressed JPEG (.jpg or .jpeg). Use .png for lossless detail or transparency
 - {viewport: "mobile" | "tablet" | "desktop" | {width, height}}: resize (not live)
 - {reload: true}: reload the page (rebuilt from the same files), keeping what this test wrote to localStorage, sessionStorage and agex.db, and wait for it to load again: checks what survives a reload. The person's storage and database are never written (not live)
 

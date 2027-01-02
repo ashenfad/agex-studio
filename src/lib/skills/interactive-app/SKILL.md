@@ -479,10 +479,10 @@ and the result says so.
 - `{read: "#sel"}` or `{read: "#sel", prop: "value"}`: its `innerText` (the text as shown), or a property (`prop: "textContent"` for the raw text)
 - `{eval: "expr", label: "setup"}`: a JS expression in the app's page; a Promise is awaited, so async work fits in one action. The optional `label` names it in the result in place of its code
 - `{assert: "expr", message: "..."}`: silent when it holds; a failing one ends the call with an error naming it. With `soft: true` a failure is reported and the actions go on; the call then ends as an error saying how many soft asserts failed
-- `{screenshot: true}` or `{screenshot: "#sel"}`: a PNG of the page (or an element), **attached to this result**: you see it on your next step, in the same turn
+- `{screenshot: true}` or `{screenshot: "#sel"}`: an image of the page (or an element), **attached to this result**: you see it on your next step, in the same turn
 - `{screenshot: true | "#sel", grid: "name", label: "after save"}`: held, and at the end of the call every frame of that grid comes back tiled into **one** image, each frame numbered and captioned with its label (up to 12 a grid; it comes back when an action fails too)
 - `{startRecording: true | "#sel", fps: 4}` samples the page or element during the next actions, including waits. `{endRecording: true}` ends it early. One recording per call, in `actions`, also with `live: true`. End before `reload`.
-- Add `path: "shots/demo.png"` to a screenshot or startRecording to save a PNG in the workspace. Give a named grid a path once, on its first screenshot, to save the tiled image.
+- To share a capture, prefer a compressed JPEG. Add `path: "shots/demo.jpg"` to a screenshot or `startRecording`. Give a named grid a path once, on its first screenshot, to save the tiled image.
 - `{viewport: "mobile" | "tablet" | "desktop" | {width, height}}`: resize between actions
 - `{reload: true}`: reload the page (rebuilt from the same files), keeping what this test wrote to `localStorage`, `sessionStorage` and its `agex.db`, and wait for it to load again: checks that what the app saves comes back. The person's storage and database are never written
 
@@ -616,7 +616,7 @@ the interaction. For example, to show the person a launch:
 
 ```json
 {"actions": [
-  {"startRecording": "#stage", "path": "shots/launch.png"},
+  {"startRecording": "#stage", "path": "shots/launch.jpg"},
   {"click": "#launch"},
   {"wait": 1500},
   {"endRecording": true}
@@ -631,9 +631,11 @@ steps out. Otherwise the call ends the recording, even on a failed
 action.
 
 Omit `path` for your own checks. To share, link the saved paths reported
-by the tool, e.g. `[launch](/workspace/shots/launch.png)`. A second grid
-is saved as `launch-2.png` when needed. These are PNGs. Reusing a path
-replaces its file. A live recording can include the person's data.
+by the tool, e.g. `[launch](/workspace/shots/launch.jpg)`. A second grid
+is saved as `launch-2.jpg` when needed. Prefer `.jpg` or `.jpeg` for
+sharing. JPEG puts transparent areas on white. Use `.png` when you
+need transparency or lossless detail. Reusing a path replaces its file.
+A live recording can include the person's data.
 
 **What a screenshot is:** the page's DOM drawn again into an image (an
 SVG `foreignObject`), not a capture of the screen. It is close, not

@@ -150,16 +150,16 @@ export async function shrinkImage(image, limit) {
     }
 }
 
-/** @param {ImageBitmap} bitmap @param {number} scale @param {number} [quality] @returns {Promise<Img>} */
-async function encode(bitmap, scale, quality = QUALITY) {
+/** @param {ImageBitmap} bitmap @param {number} scale @param {number} [quality] @param {boolean} [jpeg] @returns {Promise<Img>} */
+async function encode(bitmap, scale, quality = QUALITY, jpeg = false) {
     const width = Math.max(1, Math.round(bitmap.width * scale));
     const height = Math.max(1, Math.round(bitmap.height * scale));
     const canvas = new OffscreenCanvas(width, height);
     const g = /** @type {OffscreenCanvasRenderingContext2D} */ (canvas.getContext("2d"));
     g.drawImage(bitmap, 0, 0, width, height);
-    let blob = await canvas.convertToBlob({ type: "image/webp", quality });
-    if (blob.type !== "image/webp") {
-        // no WebP writer: JPEG, over white, since it has no transparency
+    let blob = jpeg ? null : await canvas.convertToBlob({ type: "image/webp", quality });
+    if (blob?.type !== "image/webp") {
+        // JPEG export or no WebP writer: flatten transparency onto white.
         g.globalCompositeOperation = "destination-over";
         g.fillStyle = "#fff";
         g.fillRect(0, 0, width, height);
@@ -169,19 +169,19 @@ async function encode(bitmap, scale, quality = QUALITY) {
 }
 
 /**
- * `image` decoded and encoded again as WebP (JPEG on white where the
- * browser can't write WebP), at `quality`, its longest side scaled down
+ * `image` decoded and encoded again as WebP (JPEG on white when
+ * explicitly requested or the browser can't write WebP), at `quality`, its longest side scaled down
  * to `maxSide` if past it. Needs a browser: it decodes and draws with
  * `createImageBitmap` and an `OffscreenCanvas`.
  *
  * @param {Img} image
- * @param {{ maxSide?: number, quality?: number }} [opts]
+ * @param {{ maxSide?: number, quality?: number, jpeg?: boolean }} [opts]
  * @returns {Promise<Img>}
  */
-export async function reencode(image, { maxSide = Number.POSITIVE_INFINITY, quality = QUALITY } = {}) {
+export async function reencode(image, { maxSide = Number.POSITIVE_INFINITY, quality = QUALITY, jpeg = false } = {}) {
     const bitmap = await createImageBitmap(await (await fetch(`data:${image.mediaType};base64,${image.data}`)).blob());
     try {
-        return await encode(bitmap, Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height)), quality);
+        return await encode(bitmap, Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height)), quality, jpeg);
     } finally {
         bitmap.close();
     }

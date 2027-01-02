@@ -423,7 +423,11 @@ checks the whole video:
 
 The screenshots that name a `grid` come back as **one** image, each frame
 captioned with its `label`: up to 12 frames, so a long video still fits
-one call. What to cover, with the times changed to your video's:
+one call. Omit `path` for your own checks. To share a compressed preview,
+add `"path": "shots/scenes.jpg"` to the first screenshot in the grid and
+link the saved JPEG. Use `.png` when lossless detail matters.
+
+Adjust the times to cover these points in your video.
 
 - **The middle of each scene and the last second,** each a frame in the
   grid. Look at the image, not only at the asserts: that is where text
