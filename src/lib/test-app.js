@@ -14,6 +14,7 @@ import { read as readAppStorage } from "./app-storage.js";
 import { appAgent } from "./app-tasks.svelte.js";
 import { actOnPreview } from "./live-app.js";
 import { HIDDEN_NOTE, watchHidden } from "./page-hidden.js";
+import { withCaptures } from "./test-app-captures.js";
 import { testApp } from "./test-app-run.js";
 import { listOf, notLive, testAppSpec } from "./test-app-spec.js";
 import { liveVariables } from "./variables.js";
@@ -33,7 +34,9 @@ export function testAppTool(session) {
         async call(args, opts = {}) {
             // a page hidden at any point makes the test's timing suspect: said with the result
             const wasHidden = watchHidden();
-            const out = await runTest(session, args, opts.signal ?? null);
+            const signal = opts.signal ?? null;
+            if (!session.ws) return { text: "the session isn't open", images: [], isError: true };
+            const out = await withCaptures(session.ws, args, () => runTest(session, args, signal), signal);
             return wasHidden() ? { ...out, text: `${out.text}\n${HIDDEN_NOTE}` } : out;
         },
     };
@@ -53,7 +56,6 @@ export function testAppTool(session) {
  */
 async function runTest(session, args, signal = null) {
     const ws = session.ws;
-    if (ws === null) return { text: "the session isn't open", images: [], isError: true };
     if (args.live === true) {
         const refused = notLive(args);
         if (refused !== null) return { text: refused, images: [], isError: true };

@@ -9,6 +9,7 @@
  */
 
 import { CONTROL_TIMEOUT_MS, hasLoaded, pageGone, pageLoaded, pageUp, sendControl, waitForLoad } from "./send-control.js";
+import { record } from "./app-recording.js";
 import { actionWaitMs } from "./iframe-bridge.js";
 import { TEST_APPS_ORIGIN, frameOrigin, isFromAppFrame, replyToApp, setFrameOrigin } from "./apps-origin.js";
 import { hostInit } from "./app-assets.js";
@@ -297,10 +298,45 @@ function _endsTheRun(e) {
  *  @param {{ allowViewport?: boolean, reload?: (() => Promise<object[]>) | null, signal?: AbortSignal | null }} [opts]
  */
 export async function executeActions(iframe, actions, opts = {}) {
-    const { allowViewport = false, reload = null, signal = null } = opts;
     const results = [];
-    for (const action of actions) {
+    /** @type {ReturnType<typeof record> | undefined} */
+    let recording;
+    async function finish() {
+        if (!recording) return;
+        results.push(await recording.finish());
+        recording = undefined;
+    }
+    try {
+        await runActions(iframe, actions, opts, results, async (action, index) => {
+            if (action.startRecording !== undefined) {
+                recording = record(iframe, action, index, opts.signal ?? null);
+                await recording.first;
+            } else {
+                await finish();
+            }
+        });
+        return results;
+    } finally {
+        // A failed action carries this very array out as e.results.
+        await finish();
+    }
+}
+
+/**
+ * @param {HTMLIFrameElement} iframe
+ * @param {object[]} actions
+ * @param {Parameters<typeof executeActions>[2]} opts
+ * @param {any[]} results
+ * @param {(action: any, index: number) => Promise<void>} recordingAction
+ */
+async function runActions(iframe, actions, opts, results, recordingAction) {
+    const { allowViewport = false, reload = null, signal = null } = opts;
+    for (const [index, action] of actions.entries()) {
         signal?.throwIfAborted();
+        if (action.startRecording !== undefined || action.endRecording !== undefined) {
+            await recordingAction(action, index);
+            continue;
+        }
         if (action.wait !== undefined) {
             await napUnlessStopped(action.wait, signal);
             continue;
@@ -352,7 +388,15 @@ export async function executeActions(iframe, actions, opts = {}) {
         }
         try {
             // a waiting action gets its wait on top of the usual time to answer
-            const data = await sendControl(iframe, action, { timeoutMs: CONTROL_TIMEOUT_MS + actionWaitMs(action) });
+            // Ask for an uncompacted PNG as for a grid, keeping workspace
+            // paths out of the app frame (also works with older previews).
+            const saving = action.screenshot !== undefined && action.path !== undefined;
+            const request = saving ? { screenshot: action.screenshot, grid: "" } : action;
+            const data = await sendControl(iframe, request, { timeoutMs: CONTROL_TIMEOUT_MS + actionWaitMs(action) });
+            if (data?.type === "screenshot") {
+                delete data.save;
+                if (saving) data.save = index;
+            }
             // a screenshot for a grid keeps its grid and label, to be tiled with the rest
             if (data?.type === "screenshot" && typeof action.grid === "string" && action.grid !== "") {
                 data.grid = action.grid;
@@ -376,7 +420,6 @@ export async function executeActions(iframe, actions, opts = {}) {
             await waitForIdle(iframe, 10000);
         }
     }
-    return results;
 }
 
 /** How long `collectResults` waits for the app's logs: reading them is
@@ -410,7 +453,8 @@ export async function collectResults(iframe, actionResults, leading = []) {
 /** The bounds on what one testApp / liveApp call returns: 200 entries,
  *  then the overall size. */
 export function capResults(entries) {
-    const capped = entries.slice(0, 200);
+    // Logs precede the actions. Keep the latter, including captures to save.
+    const capped = entries.slice(-200);
     // Final overall-size backstop. Per-entry caps in iframe-bridge
     // (eval/read) and the console interceptor (logs) already keep
     // individual items at <=50 KB, but a session that emits 100

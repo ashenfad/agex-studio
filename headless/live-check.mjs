@@ -19,7 +19,11 @@ const done = step({ text: "Seen" });
 /** Held until the agent is to look. */
 const looks = Promise.withResolvers();
 const model = new ScriptedProvider([
-    use("test_app", { live: true, actions: [{ read: "#name", prop: "value" }, { click: "button" }, { read: "h1" }, { eval: "innerWidth + 'x' + innerHeight", label: "size" }, { screenshot: true }] }), done,
+    use("test_app", { live: true, actions: [
+        { read: "#name", prop: "value" }, { startRecording: "h1", path: "shots/live.png" },
+        { click: "button" }, { read: "h1" }, { wait: 400 }, { endRecording: true },
+        { eval: "innerWidth + 'x' + innerHeight", label: "size" }, { screenshot: true, path: "shots/page.png" },
+    ] }), done,
     look, done, look, done,
     use("file_write", { path: "app/index.html", content: app("After") }), looks.promise, done,
     look, done,
@@ -91,7 +95,14 @@ await withStudio({ model, seed, hub: { browser }, args: site.args }, async ({ ru
     assert.match(first.content, /read #name → Ada/);
     assert.match(first.content, /read h1 → Clicked/);
     await desk.frame.getByRole("heading", { name: "Clicked" }).waitFor();
-    const open1 = sizes(first);
+    assert.match(first.content, /grid recording: \d+ frames .*ms/);
+    assert.equal(first.images.length, 2);
+    for (const name of ["live", "page"]) {
+        assert.ok(first.content.includes("saved /workspace/shots/" + name + ".png"), first.content);
+        const png = await runtime.studio.opened("home").ws.files.read("shots/" + name + ".png");
+        assert.equal(Buffer.from(png).toString("latin1", 1, 4), "PNG");
+    }
+    const open1 = sizes({ ...first, images: first.images.slice(0, 1) });
     assert.ok(open1.picture > 300, "The picture was blank");
     await shot(desk.page, "live-desk");
 
