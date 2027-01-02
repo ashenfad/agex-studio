@@ -4,7 +4,7 @@
  * (`test-app-run.js`) on pages of their own.
  */
 
-import { DEFAULT_FPS, FRAME_LIMIT, MAX_FPS } from "./app-recording.js";
+import { DEFAULT_FPS, FRAME_LIMIT, MAX_FPS } from "./recording.js";
 import { GRID_MAX } from "./grid.js";
 import { STAND_INS_MAX } from "./stand-ins.js";
 

@@ -66,6 +66,27 @@ describe("an agent's tab in the owner's hands", () => {
         return done;
     };
 
+    it("interrupts a recording on takeover and never resumes it on return", async () => {
+        const { views } = start(200);
+        const view = viewer((...args) => views.open(...args));
+        const interrupt = vi.fn(), other = vi.fn();
+        const release = views.recording(1, interrupt);
+        const releaseOther = views.recording(2, other);
+        view.say("show", { tab: 1, size: null });
+        view.say("take", { tab: 1 });
+        await view.when("tabs", ({ tabs }) => tabs[0].mine);
+        expect(interrupt).toHaveBeenCalledOnce();
+        expect(other).not.toHaveBeenCalled();
+        expect(() => views.recording(1, vi.fn())).toThrow("using this tab");
+        view.say("give", { tab: 1 });
+        await views.free(1);
+        release();
+        releaseOther();
+        expect(interrupt).toHaveBeenCalledOnce();
+        view.close();
+        views.close();
+    });
+
     it("keeps the agent out until it's given back, or left", async () => {
         const { views } = start(150);
         const view = viewer((...args) => views.open(...args));

@@ -17,6 +17,7 @@ import { withCaptures } from "./capture-files.js";
 import { formatResults } from "./capture-results.js";
 import { ExtensionError } from "./browser-error.js";
 import { findRefs } from "./browser-tabs.js";
+import { DEFAULT_FPS, FRAME_LIMIT, MAX_FPS, record } from "./recording.js";
 import { errorText } from "./errors.js";
 
 /** The most actions one call takes. */
@@ -36,7 +37,7 @@ export const ACTIONS_MAX = 20;
 const allReads = new Map();
 
 /** What an action can be. */
-const KINDS = ["open", "read", "click", "type", "select", "press", "scroll", "goto", "waitFor", "wait", "screenshot", "tabs", "close", "handoff"];
+const KINDS = ["open", "read", "click", "type", "select", "press", "scroll", "goto", "waitFor", "wait", "screenshot", "startRecording", "endRecording", "tabs", "close", "handoff"];
 
 /** What the tool says of itself. @param {boolean} hub */
 export const browserDescription = (hub) => `${hub
@@ -53,6 +54,7 @@ tab: the tab to work in (an id from open or tabs); actions: a list, run in order
 - {goto: "https://..."} · {waitFor: "text on the page"} or {waitFor: {selector: "css"}, timeout: ms} (10s by default, up to 60s)
 - {wait: 500}: pause in milliseconds (up to 60000). Prefer waitFor when you know what will appear
 - {screenshot: true}: the rendered tab. Add grid: "comparison", label: "before" to tile up to 12 shots together. To share, add path: "shots/view.jpg" to one screenshot or once per grid, then link the saved workspace file
+- {startRecording: true, fps: ${DEFAULT_FPS}, path: "shots/demo.jpg"}: sample this tab during the next steps through {endRecording: true} or call end. Optional path and fps (1–${MAX_FPS}, best effort), one recording per call, up to ${FRAME_LIMIT} frames in timestamped grids. Stops on open, close, handoff, confirmation or takeover. Avoid sign-ins and private data${hub ? "" : ". Keep Studio focused"}
 - {tabs: true}: the session's tabs · {close: true}: close the tab
 ${hub
     ? `- {handoff: "what the person should do"}: a step only the person can take (a CAPTCHA, a login, a second factor): a card in the chat opens the tab for them in Studio, and the call waits until they say it's done (read the tab again then) or skip it. A login they make stays for your tabs after
@@ -116,7 +118,7 @@ export function checkAction(action) {
     const ref = (/** @type {unknown} */ r) => (Number.isInteger(r) && /** @type {number} */ (r) > 0) || byName(r);
     if ((kind === "open" || kind === "goto") && !url(a[kind])) return { error: `${kind}: an http or https URL` };
     if (kind === "read" && a.read !== true && (typeof a.read !== "object" || a.read === null)) return { error: "read: true, or {maxChars, hrefs}" };
-    if ((kind === "screenshot" || kind === "tabs" || kind === "close") && a[kind] !== true) return { error: `${kind}: true, {${kind}: true}` };
+    if ((kind === "screenshot" || kind === "startRecording" || kind === "endRecording" || kind === "tabs" || kind === "close") && a[kind] !== true) return { error: `${kind}: true, {${kind}: true}` };
     if (kind === "wait" && (!Number.isInteger(a.wait) || a.wait < 0 || a.wait > 60000)) return { error: "wait: milliseconds from 0 to 60000" };
     if (a.grid !== undefined && (kind !== "screenshot" || typeof a.grid !== "string" || !a.grid.trim())) return { error: "give a screenshot grid a name" };
     if (a.label !== undefined && a.grid !== undefined && typeof a.label !== "string") return { error: "label: a grid frame's caption as text" };
@@ -143,11 +145,13 @@ export function checkAction(action) {
  *   reads?: Reads,
  *   hub?: boolean,
  *   tile?: typeof import("./grid.js").tileGrid,
+ *   frames?: import("./browser-tabs.js").Browser,
+ *   watch?: (tab: number, interrupt: Parameters<import("./recording.js").Watch>[0]) => () => void,
  * }} deps
  *   `hub`: the tabs are a Hub's own, which the person sees in Studio:
  *   no asking whether to go on
  */
-export function browserSteps(session, { browser, asks, reads = allReads, hub = false, tile = undefined }) {
+export function browserSteps(session, { browser, asks, reads = allReads, hub = false, tile, frames = browser, watch }) {
     const delegate = session.delegate === true;
     return {
         name: "browser",
@@ -206,17 +210,31 @@ export function browserSteps(session, { browser, asks, reads = allReads, hub = f
         let tab = /** @type {number | undefined} */ (args.tab);
         /** @type {Array<string | object>} */
         const lines = [];
+        /** @type {ReturnType<typeof record> | undefined} */
+        let recording;
+        async function endRecording() {
+            if (!recording) return;
+            lines.push(await recording.finish());
+            recording = undefined;
+        }
         async function finish(failed = false) {
+            await endRecording();
             const out = await formatResults(lines, { gridFormat: "jpeg", tile });
             return { ...out, isError: failed || out.isError };
         }
         const name = session.name;
         for (const [i, c] of checked.entries()) {
             const { kind, a } = c;
-            opts.signal?.throwIfAborted();
+            if (opts.signal?.aborted) {
+                await endRecording();
+                throw opts.signal.reason;
+            }
+            if (recording?.failed) return finish(true);
             const step = `${i + 1}. ${kind}`;
             /** The step, run; what to return when it ends the call. @returns {Promise<true | void>} */
             const run = async () => {
+                if (["open", "close", "handoff", "endRecording"].includes(kind)) await endRecording();
+                if (kind === "endRecording") return;
                 if (kind === "open") {
                     tab = await browser.open(name, a.open);
                     lines.push(`${step} ${a.open}: tab ${tab}`);
@@ -228,7 +246,17 @@ export function browserSteps(session, { browser, asks, reads = allReads, hub = f
                     return;
                 }
                 if (tab === undefined) throw new Error("no tab: name one (tab: id) or open one first");
-                if (kind === "read") {
+                if (kind === "startRecording") {
+                    const target = tab;
+                    recording = record(async () => {
+                        const shot = await frames.screenshot(name, target);
+                        if (!shot?.data || shot.mime !== "image/jpeg") throw new Error("expected a JPEG screenshot");
+                        return { data: shot.data, format: "jpeg" };
+                    }, a, i, opts.signal ?? null, watch && ((interrupt) => watch(target, interrupt)));
+                    await recording.first;
+                    lines.push(`${step} tab ${target}`);
+                    if (recording.failed) return true;
+                } else if (kind === "read") {
                     const o = await browser.read(name, tab, a.read === true ? {} : pick(a.read, ["maxChars", "hrefs", "settle"]));
                     reads.set(`${name} ${tab}`, { version: o.version, text: o.text, refs: o.refs });
                     lines.push(`${step} tab ${tab} (outline ${o.version}, ${o.refs.length} refs): ${o.title} · ${o.url}${outlineNotes(o)}`, o.text);
@@ -244,6 +272,7 @@ export function browserSteps(session, { browser, asks, reads = allReads, hub = f
                         r = await browser.act(name, tab, kind, version, ref, extra);
                     } catch (e) {
                         if (delegate || !(e instanceof ExtensionError) || e.code !== "confirm") throw e;
+                        await endRecording();
                         // a step that commits: the person's yes, or it isn't taken
                         const yes = await answered(asks.confirm(name, { step: stepText(e.message), ...(await onTab(tab)) }, opts.signal));
                         if (!yes) {
@@ -299,6 +328,7 @@ export function browserSteps(session, { browser, asks, reads = allReads, hub = f
                     ended = await run();
                 } catch (e) {
                     if (delegate || !asks.goOn || !(e instanceof ExtensionError) || e.code !== "stopped") throw e;
+                    await endRecording();
                     // Chrome's debugging bar cancelled: the person's word whether the agent goes on
                     const go = await answered(asks.goOn(name, opts.signal));
                     if (!go) {

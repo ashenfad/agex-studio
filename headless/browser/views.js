@@ -78,6 +78,27 @@ export class BrowserViews {
      *  goes back should that device not show it.
      *  @type {Map<number, { device: string, back: PromiseWithResolvers<void>, leaving?: NodeJS.Timeout }>} */
     #taken = new Map();
+    /** @type {Map<number, Set<(reason: string) => void>>} */
+    #recordings = new Map();
+
+    /** A recording stops even on a takeover shorter than its frame interval.
+     * @param {number} tab @param {(reason: string) => void} interrupt */
+    recording(tab, interrupt) {
+        if (this.#taken.has(tab) || this.#asked.has(tab)) throw new Error("the person is using this tab");
+        const active = this.#recordings.get(tab) ?? new Set();
+        this.#recordings.set(tab, active);
+        active.add(interrupt);
+        return () => {
+            active.delete(interrupt);
+            if (!active.size) this.#recordings.delete(tab);
+        };
+    }
+
+    /** @param {number} tab */
+    #interrupt(tab) {
+        for (const stop of this.#recordings.get(tab) ?? []) stop("the person took over this tab");
+    }
+
     /** Tabs an agent asked the owner to take over, until they say they're
      *  done, and who hears that they have. @type {Map<number, () => void>} */
     #asked = new Map();
@@ -161,6 +182,7 @@ export class BrowserViews {
      *  the agent's again after. `taken` hears that they took it over.
      *  @template T @param {number} tab @param {() => Promise<T>} ask @param {() => void} taken */
     async asking(tab, ask, taken) {
+        this.#interrupt(tab);
         this.#asked.set(tab, taken);
         try {
             return await ask();
@@ -194,6 +216,7 @@ export class BrowserViews {
     /** @param {number} tab @param {string} device */
     #take(tab, device) {
         return this.#inTurn(tab, async () => {
+            this.#interrupt(tab);
             const taken = this.#taken.get(tab);
             if (taken) taken.device = device;
             else {
@@ -393,6 +416,9 @@ export class BrowserViews {
             if (data?.closed || data?.type === "disconnect") return close();
             if (over || !Object.hasOwn(handlers, data?.type)) return;
             try {
+                // Shared tabs are already in the owner's hands. Stop before
+                // input or a change of access, even without an explicit take.
+                if (["input", "go", "close", "unshare", "mode"].includes(data.type)) this.#interrupt(data.tab);
                 await handlers[data.type](data);
             } catch (error) {
                 say({ type: "failed", text: errorText(error) });
