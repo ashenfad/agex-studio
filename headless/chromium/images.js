@@ -55,10 +55,19 @@ export function shrinking(launched, run) {
     });
 }
 
+/** Browser grids use the same canvas as a local Studio, offline and
+ * isolated from the sites in the session's tabs.
+ * @param {Launched} launched @returns {typeof import("../../src/lib/grid.js").tileGrid} */
+export function gridRenderer(launched) {
+    return (frames, format) => inPage(launched, (page) => page.step(
+        async ([frames, format]) => (await import("/grid.js")).tileGrid(frames, format),
+        /** @type {[typeof frames, typeof format]} */ ([frames, format])));
+}
+
 /** @template T @param {Launched} launched @param {(page: Page) => Promise<T>} run */
 async function inPage(launched, run) {
     const page = await openPage(await launched(), {
-        policy: POLICY, serve: (at) => at === "/image-fit.js" || at === "/bytes.js" ? lib(at.slice(1)) : null,
+        policy: POLICY, serve: (at) => at === "/grid.js" || at === "/image-fit.js" || at === "/bytes.js" ? lib(at.slice(1)) : null,
     });
     try {
         return await run(page);

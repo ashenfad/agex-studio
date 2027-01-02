@@ -5,9 +5,9 @@ import { appDigest, hasApp, readApp } from './app-files.js'
 import { GRID_MAX, gridLayout } from './grid.js'
 import { COMPACT_MIN } from './image-compact.js'
 import { HIDDEN_NOTE, watchHidden } from './page-hidden.js'
-import { withCaptures } from './test-app-captures.js'
+import { withCaptures } from './capture-files.js'
 import { testAppTool } from './test-app.js'
-import { compactShot, formatResults } from './test-app-run.js'
+import { compactShot, formatResults } from './capture-results.js'
 import { actionsSummary } from './test-app-spec.js'
 
 describe('the app’s files', () => {

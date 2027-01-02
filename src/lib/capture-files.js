@@ -1,4 +1,4 @@
-/** The workspace end of test_app, shared by local Studio and the Hub.
+/** The workspace end of test_app and browser, shared by local Studio and the Hub.
  * A page (including a remote live preview) returns pixels by action
  * number. Only the original tool call can name a destination. */
 import { MAX_FPS } from "./app-recording.js";
@@ -11,11 +11,11 @@ import { inWorkspace } from "./ws-paths.js";
 /** @typedef {import("@agex-ts/world").ToolOutput & { captures?: Capture[] }} TestOutput */
 
 /** @param {string} path */
-const nextPage = (path) => path.slice(0, -4) + "-2.png";
+const nextPage = (path) => path.replace(/(\.[^.]+)$/, "-2$1");
 
 /** Check the whole script before a live action can change the preview.
- * @param {import("@agex-ts/world").Workspace} ws @param {Record<string, unknown>} args */
-function destinations(ws, args) {
+ * @param {import("@agex-ts/world").Workspace | null | undefined} ws @param {Record<string, unknown>} args @param {string} tool */
+function destinations(ws, args, tool) {
     for (const step of listOf(args.setup)) {
         if (step?.startRecording !== undefined || step?.endRecording !== undefined || step?.path !== undefined) {
             throw new Error("put recordings and screenshot paths in actions, not setup");
@@ -44,12 +44,16 @@ function destinations(ws, args) {
         if (recording && step?.reload !== undefined) throw new Error("endRecording before reloading the page");
         if (path === undefined) continue;
         if (screenshot === undefined && startRecording === undefined) throw new Error("put path on screenshot or startRecording");
-        if (typeof path !== "string" || !/\.png$/i.test(path.trim())) throw new Error("use a .png path for a screenshot or recording");
+        const jpeg = tool === "browser";
+        if (typeof path !== "string" || !(jpeg ? /\.jpe?g$/i : /\.png$/i).test(path.trim())) {
+            throw new Error(`use a ${jpeg ? ".jpg" : ".png"} path for a screenshot or recording`);
+        }
         if (grid) {
             if (grids.has(grid)) throw new Error("give a grid a path just once");
             grids.add(grid);
         }
-        const dest = inWorkspace("test_app", ws.root, path);
+        if (!ws) throw new Error("the session isn’t open to save a screenshot");
+        const dest = inWorkspace(tool, ws.root, path);
         for (const name of startRecording === undefined ? [dest] : [dest, nextPage(dest)]) {
             if (names.has(name)) throw new Error(`duplicate capture path: ${name}`);
             names.add(name);
@@ -60,16 +64,17 @@ function destinations(ws, args) {
 }
 
 /**
- * @param {import("@agex-ts/world").Workspace} ws
+ * @param {import("@agex-ts/world").Workspace | null | undefined} ws
  * @param {Record<string, unknown>} args
  * @param {() => Promise<TestOutput>} run
  * @param {AbortSignal | null} [signal]
+ * @param {"test_app" | "browser"} [tool]
  * @returns {Promise<import("@agex-ts/world").ToolOutput>}
  */
-export async function withCaptures(ws, args, run, signal) {
+export async function withCaptures(ws, args, run, signal, tool = "test_app") {
     let paths;
     try {
-        paths = destinations(ws, args);
+        paths = destinations(ws, args, tool);
     } catch (e) {
         return { text: errorText(e), images: [], isError: true };
     }
@@ -85,10 +90,12 @@ export async function withCaptures(ws, args, run, signal) {
         attempted.add(path);
         signal?.throwIfAborted();
         try {
-            if (!data.startsWith("iVBORw0KGgo")) throw new Error("expected a PNG");
-            const png = base64ToBytes(data);
+            if (tool === "browser") {
+                if (!data.startsWith("/9j/")) throw new Error("expected a JPEG");
+            } else if (!data.startsWith("iVBORw0KGgo")) throw new Error("expected a PNG");
+            const bytes = base64ToBytes(data);
             // Only queue the write and commit. A long test holds no workspace lock.
-            await ws.files.write(path, png);
+            await ws.files.write(path, bytes);
             lines.push(`saved ${path}`);
         } catch (e) {
             lines.push(`couldn't save ${path}: ${errorText(e)}`);

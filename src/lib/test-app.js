@@ -14,7 +14,7 @@ import { read as readAppStorage } from "./app-storage.js";
 import { appAgent } from "./app-tasks.svelte.js";
 import { actOnPreview } from "./live-app.js";
 import { HIDDEN_NOTE, watchHidden } from "./page-hidden.js";
-import { withCaptures } from "./test-app-captures.js";
+import { withCaptures } from "./capture-files.js";
 import { testApp } from "./test-app-run.js";
 import { listOf, notLive, testAppSpec } from "./test-app-spec.js";
 import { liveVariables } from "./variables.js";

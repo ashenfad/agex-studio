@@ -8,7 +8,7 @@ import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { hasApp, readApp } from "../../src/lib/app-files.js";
-import { withCaptures } from "../../src/lib/test-app-captures.js";
+import { withCaptures } from "../../src/lib/capture-files.js";
 import { listOf, notLive, testAppSpec } from "../../src/lib/test-app-spec.js";
 import { Ahead, Pages } from "./ahead.mjs";
 import { heldClock, pausePage } from "./pause.mjs";
