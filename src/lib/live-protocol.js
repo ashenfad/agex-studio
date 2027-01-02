@@ -9,12 +9,14 @@
  */
 
 /** Each note's append. @type {Record<import("./calls.js").NoteKind, "thinking" | "commentary" | "instructions">} */
-const APPENDS = { context: "thinking", progress: "thinking", answer: "commentary", tell: "commentary", instruct: "instructions" };
+const APPENDS = { context: "thinking", progress: "thinking", settled: "thinking", answer: "commentary", tell: "commentary", instruct: "instructions" };
 
 /**
  * The event a note is sent as: context and progress are `thinking`, an
  * answer and something to tell are `commentary`, naming the hand-off
  * where there is one, and something to act on now is `instructions`.
+ * A quiet close sends empty `thinking` with the id. That clears pending
+ * automatic acknowledgments across the session without requesting speech.
  *
  * @param {import("./calls.js").NoteKind} kind
  * @param {string} text

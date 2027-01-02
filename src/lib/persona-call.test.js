@@ -445,8 +445,9 @@ describe("a call on hold", () => {
         sessions.s1.tell({ type: "started", prompt: sessions.s1.say.mock.calls[0][0] });
         call.looking("s2");
         await call.move("s2");
-        sessions.s1.tell({ type: "ended", status: "completed", reply: "The clock is ready.", error: null });
-        expect(fake.notes()).toContainEqual(["answer", "del_1", 'In the session "Clock app": The builder says: The clock is ready.']);
+        liveCall.bridge?.speak(sessions.s1, "The clock is ready.");
+        sessions.s1.tell({ type: "ended", status: "completed", reply: "See the clock.", error: null });
+        expect(fake.notes()).toContainEqual(["answer", "del_1", 'In the session "Clock app": The clock is ready.']);
     });
 
     it("ends once quiet a while on hold, counted from the end of its work", async () => {
@@ -464,8 +465,10 @@ describe("a call on hold", () => {
         await settle();
         expect(fake.channel.disconnect).not.toHaveBeenCalled();
         sessions.s1.tell({ type: "ended", status: "completed", reply: "Done.", error: null });
-        expect(fake.notes()).toContainEqual(["answer", "del_1", "The builder says: Done."]);
-        // the quiet counts from the answer, not from the hold's start
+        expect(fake.notes()).toContainEqual(["settled", "del_1", ""]);
+        expect(call.pending).toBe(0);
+        expect(call.lines.some(line => line.who === "note" && (line.text === "" || line.text.includes("Done.")))).toBe(false);
+        // the quiet counts from completion
         vi.advanceTimersByTime(HOLD_MS - HOLD_CHECK_MS);
         await settle();
         expect(fake.channel.disconnect).not.toHaveBeenCalled();

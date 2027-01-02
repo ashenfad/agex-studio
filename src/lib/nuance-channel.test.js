@@ -81,9 +81,11 @@ describe("a Nuance Live channel", () => {
     it("sends the studio's notes as appends, and asks the persona to speak", async () => {
         const { fake, channel } = channelOn();
         await channel.note("answer", "Done.", "del_1");
+        await channel.note("settled", "", "del_2");
         await channel.respond("Greet the person.");
         expect(fake.conversation.sendInterfaceEvent.mock.calls.map(([e]) => e)).toEqual([
             { type: "session.commentary.append", delegation_id: "del_1", content: "Done." },
+            { type: "session.thinking.append", delegation_id: "del_2", content: "" },
             { type: "response.create", response: { instructions: "Greet the person." } },
         ]);
     });

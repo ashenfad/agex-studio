@@ -30,8 +30,7 @@ Three shapes, each a step up from the last, all behind one seam (below):
 
 1. **Direct.** Speech in and out on the agent itself: the person's
    words become a message (held to talk, or an open microphone), and
-   what the agent `say`s, its progress and its replies' first lines are
-   read out. Speaking while a turn runs is a note, as typing is. Speech
+   what the agent sends through `say` is read out. Speaking while a turn runs is a note, as typing is. Speech
    to text and text to speech run in the browser (Whisper or Moonshine,
    Kokoro or KittenTTS, Silero for voice detection, on WebGPU): no key,
    no server. It is the baseline any front has to beat.
@@ -56,8 +55,9 @@ What the studio needs of a voice service, whichever it is:
 - **Out of the call:** what was said, by whom, as it settles; and that
   the front handed something off, with an id.
 - **Into the call:** quiet context (the recap, the person stepped
-  away); progress on a hand-off; its answer, which closes it; something
-  to say now (a key asked for on screen); something to tell unprompted.
+  away), progress on a hand-off, a spoken answer or a quiet close,
+  something to say now (a key asked for on screen), something to tell
+  unprompted.
 - **Media:** the voice's audio, its video when it has a face, and the
   person's microphone, muted and unmuted.
 
@@ -65,11 +65,34 @@ What the studio needs of a voice service, whichever it is:
 |---|---|---|---|
 | Nuance Live | `session.delegation.created` | `thinking` append, with the id | `commentary` append, with the id |
 | OpenAI GPT-Live | the same, event for event | the same | the same |
+| Phonic | `hand_off`, acknowledged immediately | `add_system_message` | `generate_reply` |
 | OpenAI Realtime (and xAI) | a tool the model calls; it talks on while the call is pending | a conversation item, no reply asked | the tool's output, then a reply |
 | Gemini Live | a tool call, non-blocking | a function response, `SILENT` | a function response, `WHEN_IDLE` |
 | ElevenLabs Agents | a client tool, run in the page | `sendContextualUpdate` | the tool's return |
 | Tavus | `conversation.tool_call` | `conversation.append_llm_context` | `conversation.echo` |
 | Anam | a client tool | (its own model, or ours) | (its own model, or ours) |
+
+**What the person hears.** Only `say` asks the voice to speak for the
+session agent. Use it to answer a spoken question or offer a timely cue.
+A final reply stays in chat, even if a hand-off started the turn. An empty
+reply makes no announcement either. The front can still converse, greet
+the person and handle Studio's prompts for permission or reports of failure.
+
+**How a hand-off ends.** The bridge closes the ids the turn took and
+cancels their progress timers. If the agent used `say`, only the latest
+id carries its words. Further `say` calls work without an open request.
+A late request waits for the next turn. A failed or stopped turn closes
+all its session's requests and reports the problem once.
+
+- GPT-Live and Nuance receive an empty `session.thinking.append` for each
+  quiet close with its original delegation id. This asks for no speech and
+  clears pending automatic acknowledgments across the session. The bridge
+  owns completion. The service can still speak independently. See
+  [GPT-Live client delegation](https://developers.openai.com/api/docs/guides/live-delegation#suppress-automatic-acknowledgments-while-tools-run)
+  and Nuance's SDK documentation for `Conversation.append`.
+- Phonic already received its `tool_call_output` when it handed off.
+  The adapter drops the saved request without queuing a reply, including
+  when the socket is reconnecting.
 
 Where the front writes the request into a tool's arguments, the bridge
 still sends the call's own words (the lines since the last hand-off),
@@ -138,8 +161,7 @@ A server is needed only where a service refuses pages:
    It is kept in the page for the session's head, so calling straight
    back costs nothing. A new session's recap is a fixed line.
 5. **Work outlives a call.** A turn still running when the person hangs
-   up is told on their next call in that session, as it ends or in the
-   recap.
+   up stays in the session. The next call can cover it in the recap.
 6. **Leaving the call's session puts it on hold.** The microphone mutes
    (what is said while looking at another session is likely about that
    one); the front is told the person stepped away, hears nothing, and
@@ -154,8 +176,8 @@ A server is needed only where a service refuses pages:
 7. **One call at a time; moving it is explicit.** Calling from another
    session while a call runs offers to move it there or keep it. Moved,
    the front is told the person moved and given the new session's
-   recap; new hand-offs go there, and the old session's open ones are
-   still told, by its name. Deleting the call's session ends the call.
+   recap. New hand-offs go there. Spoken updates from the old session
+   include its name. Deleting the call's session ends the call.
 8. **The chat stays.** Exact text is easier typed; what is typed during
    a call goes straight to the agent, and the front is told. The key,
    site and confirmation cards stay on screen, and a key is never said
@@ -270,17 +292,15 @@ A server is needed only where a service refuses pages:
    session's plane (`calls/<id>`, the latest's id at `calls/last`),
    not a file: the agent's code and tools never see it, and commits,
    forks and undos carry it. A moved call leaves its part in the
-   session it left. Work outlives a call because the bridge follows the
-   call's session from the start: a turn no hand-off started and that
-   said nothing (running when the call began, typed, woken) is told as
-   it ends, and what the person types during a call is told to the
-   front (decision 8).
+   session it left. The bridge follows the call's session from the start
+   and passes what the person types to the front (decision 8).
 4. **The seam** (done): the channel object
    and a Nuance adapter; the minter's setups name their service;
    Settings → Calls with its tabs, Nuance's the first. `calls.js` holds
    the channel's terms: its events (words heard and said, a hand-off,
-   the call's course) and the five notes the studio sends (context,
-   progress, an answer, something to tell, something to say now).
+   the call's course) and the six notes the studio sends (context,
+   progress, a quiet close, an answer, something to tell, something to
+   say now).
    `nuance-channel.js` maps them to Nuance's events and appends, and
    holds its words for a failed start or an end; `call-services.js`
    lists the services. Nuance's SDK (with LiveKit, a few hundred
@@ -481,7 +501,8 @@ goes to the Hub (`headless/calls.mjs`, `hub/hub-calls.svelte.js`):
   its words, which could quote the key.
 - **A hand-off is a message**, sent under one request ID however often
   the connection drops. Its session's turns are followed whichever
-  session shows. What ended during a drop is told from the record.
+  session shows. After a drop the bridge settles any hand-offs that
+  ended in the meantime from the record, without reading replies aloud.
 - **`say` and `view` reach the device over a port** it holds open while
   the call is about the session. A turn has them if the port is open as
   it starts. The port closes with the connection, and the agent is then

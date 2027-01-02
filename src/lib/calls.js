@@ -27,11 +27,12 @@ export function voiceName(voice) {
  * - `context`: quiet, about no hand-off (a recap, the person stepped
  *   away, what they typed)
  * - `progress`: quiet, about a hand-off still open
- * - `answer`: a hand-off's answer, which closes it
+ * - `settled`: close a hand-off quietly, with empty text
+ * - `answer`: a spoken answer, which closes the hand-off
  * - `tell`: something for the person, about no hand-off
  * - `instruct`: something to act on now, in a turn of its own
  *
- * @typedef {"context" | "progress" | "answer" | "tell" | "instruct"} NoteKind
+ * @typedef {"context" | "progress" | "settled" | "answer" | "tell" | "instruct"} NoteKind
  */
 
 /**

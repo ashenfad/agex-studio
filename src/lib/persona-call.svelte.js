@@ -84,7 +84,7 @@ export const STEPPED_AWAY =
 export const BACK = "The person is back on the call.";
 /** @param {string} title */
 export const MOVED = (title) =>
-    `The person moved the call to another session, "${title}": what they ask from now on goes there. A request still open in the session before is told by its name when it's done.`;
+    `The person moved the call to another session, "${title}": what they ask from now on goes there. Updates from the previous session will include its name.`;
 /**
  * A call as its session keeps it: what was said and what the persona
  * was told, while the call was in that session. A call moved between
@@ -598,8 +598,7 @@ export class PersonaCall {
     }
 
     /**
-     * Has the bridge follow session `name`, the call's: the turns it runs
-     * that no hand-off started are told too.
+     * Follow the call's session from the start, including typed requests.
      *
      * @param {string} name
      * @param {PersonaBridge} bridge
