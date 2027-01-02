@@ -1,12 +1,13 @@
 import { Memory } from '@agex-ts/kvgit/backends/memory'
 import { Store } from '@agex-ts/world'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { appDigest, hasApp, readApp } from './app-files.js'
 import { GRID_MAX, gridLayout } from './grid.js'
 import { COMPACT_MIN } from './image-compact.js'
 import { HIDDEN_NOTE, watchHidden } from './page-hidden.js'
 import { withCaptures } from './capture-files.js'
 import { testAppTool } from './test-app.js'
+import { resultOf } from './test-app-run.js'
 import { compactShot, formatResults } from './capture-results.js'
 import { actionsSummary } from './test-app-spec.js'
 
@@ -339,9 +340,53 @@ describe('test_app captures', () => {
         await ws.close()
     })
 
+    it('preserves the JPEG suffix for a second recording grid', async () => {
+        const written = []
+        const ws = { root: '/workspace', files: { write: async path => written.push(path) } }
+        const actions = [{ startRecording: true, path: ' shots/flow.jpeg ' }]
+        const out = await withCaptures(ws, { actions }, async () => ({
+            text: 'seen', images: [], captures: [
+                { index: 0, data: '/9j/AA==' },
+                { index: 0, data: '/9j/AQ==', second: true },
+            ],
+        }))
+        expect(out.isError, out.text).toBeFalsy()
+        expect(written).toEqual(['/workspace/shots/flow.jpeg', '/workspace/shots/flow-2.jpeg'])
+    })
+
+    it('keeps other exports and model attachments when JPEG encoding fails', async () => {
+        const actions = [{ screenshot: true, path: 'one.jpg' }, { screenshot: true, path: 'two.png' }]
+        const results = actions.map((_, save) => ({ type: 'screenshot', format: 'png', data: png, save }))
+        vi.stubGlobal('createImageBitmap', async () => { throw Error('decode failed') })
+        try {
+            const out = await resultOf(async () => results, null, () => actions)
+            expect(out.isError).toBe(true)
+            expect(out.text).toContain('JPEG export failed for one.jpg: decode failed')
+            expect(out.images.map(i => i.data)).toEqual([png, png])
+            expect(out.captures).toEqual([{ index: 1, data: png }])
+        } finally {
+            vi.unstubAllGlobals()
+        }
+    })
+
+    it('refuses mismatched formats from a live preview and keeps the attached image', async () => {
+        const ws = { root: '/workspace', files: { write: vi.fn() } }
+        const actions = [{ screenshot: true, path: 'one.jpg' }, { screenshot: true, path: 'two.png' }]
+        const images = [{ data: png, format: 'png' }]
+        const out = await withCaptures(ws, { actions }, async () => ({
+            text: 'seen', images, captures: [{ index: 0, data: png }, { index: 1, data: '/9j/AA==' }],
+        }))
+        expect(ws.files.write).not.toHaveBeenCalled()
+        expect(out.isError).toBe(true)
+        expect(out.text).toContain('one.jpg: expected a JPEG')
+        expect(out.text).toContain('two.png: expected a PNG')
+        expect(out.images).toEqual(images)
+    })
+
     it('rejects invalid actions and paths before touching a live app', async () => {
         for (const actions of [
             [{ screenshot: true, path: '../outside.png' }],
+            [{ screenshot: true, path: '../outside.jpg' }],
             [{ startRecording: true, path: 'movie.mp4' }],
             [{ startRecording: '#a', fps: 0 }],
             [{ startRecording: true }, { startRecording: true }],

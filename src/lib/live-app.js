@@ -39,7 +39,7 @@ export async function actOnPreview(name, actions, signal = null) {
             signal?.throwIfAborted();
             size = `The preview is ${iframe.clientWidth}×${iframe.clientHeight}.\n`;
             return runLiveApp({ iframe, actions, signal });
-        }, signal);
+        }, signal, () => actions);
         return { ...out, text: size + out.text };
     } finally {
         layout.previewUses -= 1;
