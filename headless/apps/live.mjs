@@ -23,7 +23,13 @@ function checked({ output, app }) {
     const images = output?.images;
     if (typeof output?.text !== "string" || typeof app !== "string" || !Array.isArray(images) || images.length > IMAGES_MAX
         || !images.every(image => typeof image?.data === "string" && FORMATS.includes(image.format))) throw new Error("the device sent an answer the Hub can't read");
-    return { app, output: { text: output.text, images: images.map(({ data, format }) => ({ data, format })), isError: output.isError === true } };
+    const captures = output.captures ?? [];
+    if (!Array.isArray(captures) || captures.length > IMAGES_MAX ||
+        !captures.every(c => Number.isSafeInteger(c?.index) && typeof c.data === "string")) throw new Error("the device sent invalid captures");
+    return { app, output: {
+        text: output.text, images: images.map(({ data, format }) => ({ data, format })), isError: output.isError === true,
+        ...(captures.length && { captures: captures.map(({ index, data, second }) => ({ index, data, second: second === true })) }),
+    } };
 }
 
 /** The port host's `Live`. */

@@ -8,6 +8,7 @@ import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { hasApp, readApp } from "../../src/lib/app-files.js";
+import { withCaptures } from "../../src/lib/test-app-captures.js";
 import { listOf, notLive, testAppSpec } from "../../src/lib/test-app-spec.js";
 import { Ahead, Pages } from "./ahead.mjs";
 import { heldClock, pausePage } from "./pause.mjs";
@@ -358,23 +359,28 @@ export function testAppTool({ newContext, ws, reach = {}, serveApps, pages = new
                 const steps = args[name];
                 if ((steps !== undefined || name === "actions") && (!Array.isArray(steps) || steps.length > ACTIONS_MAX)) return failed(`${name}: a list of up to ${ACTIONS_MAX}`);
             }
-            const actions = listOf(args.actions);
-            if (args.live) {
-                if (!reach.live) return failed("live acts on the preview of the session that asked you, not on your app: test without live");
-                if (!reach.attended?.()) return failed("live: the person didn't start this turn, and may be using the app: test without live");
-                const refused = notLive(args);
-                return refused ? failed(refused) : reach.live(actions, { signal });
-            }
-            const given = await read();
-            if (!hasApp(given.app)) return failed("there is no app yet: write /workspace/app/index.html (or app/main.js) first");
-            const { setup, viewport, fresh, standIns } = args;
-            const wanted = { setup, viewport, fresh, standIns };
-            const test = await ahead.take(wanted, given) ?? startTest(host, wanted, given);
-            const out = await test.run(actions, signal);
-            if (!listOf(setup).length || test.took === null) return out;
-            if (test.acted) return { ...out, text: `${out.text}\nThe next test's page isn't set up ahead, since getting there ${test.acted}` };
-            ahead.prepare(wanted, given);
-            return out;
+            return withCaptures(ws, args, () => run(args, signal), signal);
         },
     };
+
+    /** @param {Record<string, unknown>} args @param {AbortSignal} [signal] */
+    async function run(args, signal) {
+        const actions = listOf(args.actions);
+        if (args.live) {
+            if (!reach.live) return failed("live acts on the preview of the session that asked you, not on your app: test without live");
+            if (!reach.attended?.()) return failed("live: the person didn't start this turn, and may be using the app: test without live");
+            const refused = notLive(args);
+            return refused ? failed(refused) : reach.live(actions, { signal });
+        }
+        const given = await read();
+        if (!hasApp(given.app)) return failed("there is no app yet: write /workspace/app/index.html (or app/main.js) first");
+        const { setup, viewport, fresh, standIns } = args;
+        const wanted = { setup, viewport, fresh, standIns };
+        const test = await ahead.take(wanted, given) ?? startTest(host, wanted, given);
+        const out = await test.run(actions, signal);
+        if (!listOf(setup).length || test.took === null) return out;
+        if (test.acted) return { ...out, text: `${out.text}\nThe next test's page isn't set up ahead, since getting there ${test.acted}` };
+        ahead.prepare(wanted, given);
+        return out;
+    }
 }

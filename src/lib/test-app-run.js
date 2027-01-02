@@ -29,7 +29,7 @@ const failed = (text) => ({ text, images: [], isError: true });
  *
  * @param {() => Promise<any[]>} run
  * @param {AbortSignal | null} [signal]
- * @returns {Promise<import("@agex-ts/world").ToolOutput>}
+ * @returns {Promise<import("./test-app-captures.js").TestOutput>}
  */
 export async function resultOf(run, signal = null) {
     try {
@@ -41,7 +41,7 @@ export async function resultOf(run, signal = null) {
         const before = /** @type {any} */ (e)?.results;
         if (!Array.isArray(before) || before.length === 0) return failed(message);
         const out = await formatResults(before);
-        return { text: `${out.text}\n${message}`, images: out.images, isError: true };
+        return { ...out, text: `${out.text}\n${message}`, isError: true };
     }
 }
 
@@ -101,7 +101,7 @@ export async function compactShot(image, opts = {}) {
  *
  * @param {any[]} results
  * @param {{ tile?: (frames: { data: string, label: string }[]) => Promise<string>, compact?: (image: ToolImage) => Promise<ToolImage> }} [opts]
- * @returns {Promise<import("@agex-ts/world").ToolOutput>}
+ * @returns {Promise<import("./test-app-captures.js").TestOutput>}
  */
 export async function formatResults(results, { tile = tileGrid, compact = compactShot } = {}) {
     /** @type {string[]} */
@@ -111,8 +111,11 @@ export async function formatResults(results, { tile = tileGrid, compact = compac
     /** Whether each image is kept as it came. @type {boolean[]} */
     const settled = [];
     /** The grids' frames, by name, in the order each grid began. */
-    /** @type {Map<string, { data: string, label: string }[]>} */
+    /** @type {Map<string | symbol, { name: string, frames: { data: string, label: string }[], save?: number, second?: boolean }>} */
     const grids = new Map();
+    /** Original PNGs, before the model's copy is compacted. @type {import("./test-app-captures.js").Capture[]} */
+    const captures = [];
+    let captureFailed = false;
     let softFailed = 0;
     for (const r of results) {
         const named = r?.type === "eval" && typeof r.label === "string" ? `[${r.label}]` : null;
@@ -129,11 +132,24 @@ export async function formatResults(results, { tile = tileGrid, compact = compac
             lines.push(String(r.message));
         } else if (r?.type === "read") {
             lines.push(`read ${r.selector} → ${shown(r.value)}`);
+        } else if (r?.type === "recording") {
+            for (let i = 0; i < r.frames.length; i += GRID_MAX) {
+                const name = i === 0 ? "recording" : "recording 2";
+                // A named screenshot grid may itself be called "recording".
+                grids.set(Symbol(), { name, frames: r.frames.slice(i, i + GRID_MAX), save: r.save, second: i > 0 });
+            }
+            if (r.truncated) lines.push(`recording truncated at ${r.frames.length} frames`);
+            if (r.error) {
+                captureFailed = true;
+                lines.push(`recording stopped: ${shown(r.error)}`);
+            }
         } else if (r?.type === "screenshot" && !(typeof r.data === "string" && r.data !== "")) {
             lines.push(`screenshot failed: ${shown(r.error ?? "no image")}`);
         } else if (r?.type === "screenshot" && typeof r.grid === "string") {
-            const frames = grids.get(r.grid) ?? [];
-            grids.set(r.grid, frames);
+            const grid = grids.get(r.grid) ?? { name: r.grid, frames: [], save: undefined };
+            grids.set(r.grid, grid);
+            if (r.save !== undefined) grid.save = r.save;
+            const { frames } = grid;
             const label = typeof r.label === "string" ? r.label : "";
             if (frames.length < GRID_MAX) {
                 frames.push({ data: r.data, label });
@@ -144,19 +160,23 @@ export async function formatResults(results, { tile = tileGrid, compact = compac
         } else if (r?.type === "screenshot") {
             const format = r.format === "webp" || r.format === "png" ? r.format : null;
             images.push({ data: r.data, format: format ?? "png" });
-            settled.push(format !== null);
+            if (r.save !== undefined && format === "png") captures.push({ index: r.save, data: r.data });
+            settled.push(format !== null && r.save === undefined);
             lines.push(`screenshot ${images.length}: attached`);
         } else {
             lines.push(shown(r));
         }
     }
-    for (const [name, frames] of grids) {
+    for (const { name, frames, save, second } of grids.values()) {
         const labels = frames.map((f, i) => `${i + 1} ${f.label}`.trim()).join(" · ");
         try {
-            images.push({ data: await tile(frames), format: "png" });
+            const data = await tile(frames);
+            if (save !== undefined) captures.push({ index: save, data, second });
+            images.push({ data, format: "png" });
             settled.push(false);
             lines.push(`grid ${name}: ${frames.length} frame${frames.length === 1 ? "" : "s"} (${labels}), attached as image ${images.length}`);
         } catch (e) {
+            if (save !== undefined) captureFailed = true;
             // a grid that couldn't be drawn still shows its frames, one by one
             for (const f of frames) {
                 images.push({ data: f.data, format: "png" });
@@ -175,6 +195,7 @@ export async function formatResults(results, { tile = tileGrid, compact = compac
     return {
         text: lines.length === 0 ? "(no console output, and no action gave a result)" : lines.join("\n"),
         images: kept,
-        isError: softFailed > 0,
+        isError: softFailed > 0 || captureFailed,
+        ...(captures.length && { captures }),
     };
 }

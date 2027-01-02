@@ -86,6 +86,23 @@ describe.runIf(process.env.CHROME)("test_app", () => {
         // the first to run builds the page the rest share, slow on a busy machine
     }, 120000);
 
+    it("records across actions and returns the PNGs even when an assertion ends the test", async () => {
+        const ws = appOf({ "index.html": '<button onclick="this.textContent = 2">1</button>' });
+        ws.root = "/workspace";
+        ws.files.write = vi.fn();
+        const result = await hub.tools({ ws, reach })[0].call({ actions: [
+            { screenshot: true, path: "shots/before.png" },
+            { startRecording: "button", path: "shots/flow.png" },
+            { click: "button" }, { wait: 400 }, { assert: "false", message: "failed step" },
+        ] });
+        expect(result.isError, result.text).toBe(true);
+        expect(result.text).toMatch(/grid recording: \d+ frames .*ms/);
+        expect(result.text).toContain("failed step");
+        expect(result.images).toHaveLength(2);
+        expect(ws.files.write.mock.calls.map(([path]) => path)).toEqual(["/workspace/shots/before.png", "/workspace/shots/flow.png"]);
+        for (const [, bytes] of ws.files.write.mock.calls) expect(Buffer.from(bytes).toString("latin1", 1, 4)).toBe("PNG");
+    }, 120000);
+
     it("gives the app a copy of its database, the cache and its agent, and refuses its frame anything else", async () => {
         const result = await run({ "index.html": "<p>App</p>" }, { fresh: true, actions: [
             { eval: "agex.db.query('SELECT 1').then((r) => r.rows[0].empty)", label: "db" },

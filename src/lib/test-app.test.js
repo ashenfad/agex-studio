@@ -5,6 +5,7 @@ import { appDigest, hasApp, readApp } from './app-files.js'
 import { GRID_MAX, gridLayout } from './grid.js'
 import { COMPACT_MIN } from './image-compact.js'
 import { HIDDEN_NOTE, watchHidden } from './page-hidden.js'
+import { withCaptures } from './test-app-captures.js'
 import { testAppTool } from './test-app.js'
 import { compactShot, formatResults } from './test-app-run.js'
 import { actionsSummary } from './test-app-spec.js'
@@ -300,5 +301,81 @@ describe('test_app in the call table', () => {
         const stopped = tool.call({ fresh: true, actions: [{ click: '#go' }] }, { signal: AbortSignal.abort(new Error('killed')) })
         await expect(stopped).rejects.toThrow('killed')
         await ws.close()
+    })
+})
+
+describe('test_app captures', () => {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEBgIAp/tpTQAAAABJRU5ErkJggg=='
+
+    it('keeps original PNGs in the workspace and sends compact copies, splitting a recording after 12 frames', async () => {
+        const ws = await (await Store.open(new Memory())).open('s')
+        const actions = [
+            { screenshot: true, path: 'shots/start.png' },
+            { screenshot: '#stage', grid: 'recording', path: 'shots/steps.png' },
+            { startRecording: '#stage', path: '/workspace/shots/flow.png' },
+        ]
+        const frames = Array.from({ length: 24 }, (_, i) => ({ data: png, label: i * 250 + 'ms' }))
+        const tiles = []
+        const out = await withCaptures(ws, { actions }, () => formatResults([
+            { type: 'screenshot', data: png, format: 'png', save: 0 },
+            { type: 'screenshot', data: png, grid: 'recording', save: 1 },
+            { type: 'recording', frames, save: 2, truncated: true },
+        ], {
+            tile: async f => { tiles.push(f); return png },
+            compact: async () => ({ format: 'webp', data: 'small' }),
+        }))
+        expect(out.isError, out.text).toBe(false)
+        expect(tiles.map(t => t.length)).toEqual([1, 12, 12])
+        expect(tiles.slice(1).flat()).toEqual(frames)
+        expect(out.text).toContain('recording truncated at 24 frames')
+        expect(out.text).toContain('grid recording 2: 12 frames (1 3000ms')
+        expect(out.images.map(i => i.data)).toEqual(['small', 'small', 'small', 'small'])
+        expect(out).not.toHaveProperty('captures')
+        for (const name of ['start', 'steps', 'flow', 'flow-2']) {
+            const path = '/workspace/shots/' + name + '.png'
+            expect(out.text).toContain('saved ' + path)
+            expect(Buffer.from(await ws.files.read(path)).toString('base64')).toBe(png)
+        }
+        await ws.close()
+    })
+
+    it('rejects invalid actions and paths before touching a live app', async () => {
+        for (const actions of [
+            [{ screenshot: true, path: '../outside.png' }],
+            [{ startRecording: true, path: 'movie.mp4' }],
+            [{ startRecording: '#a', fps: 0 }],
+            [{ startRecording: true }, { startRecording: true }],
+            [{ endRecording: true }],
+            [{ startRecording: true }, { reload: true }],
+            [{ startRecording: true, path: 'x.png' }, { screenshot: true, path: 'x-2.png' }],
+        ]) {
+            const out = await withCaptures({ root: '/workspace' }, { actions, live: true }, () => { throw Error('ran') })
+            expect(out.isError).toBe(true)
+        }
+    })
+
+    it('only saves the requested action, ignoring filenames and extra pages supplied by a device', async () => {
+        const written = []
+        const ws = { root: '/workspace', files: { write: async path => written.push(path) } }
+        const actions = [{ screenshot: true, path: 'ok.png' }, { screenshot: true }]
+        const out = await withCaptures(ws, { actions }, async () => ({
+            text: 'seen', images: [], captures: [
+                { index: 0, path: '/workspace/wrong.png', data: png },
+                { index: 0, second: true, data: png },
+                { index: 1, data: png },
+            ],
+        }))
+        expect(written).toEqual(['/workspace/ok.png'])
+        expect(out.text).toContain('saved /workspace/ok.png')
+    })
+
+    it('reports a save failure without losing the attached image', async () => {
+        const ws = { root: '/workspace', files: { write: async () => { throw Error('full') } } }
+        const out = await withCaptures(ws, { actions: [{ screenshot: true, path: 'out.png' }] }, async () => ({
+            text: 'seen', images: [{ data: png, format: 'png' }], captures: [{ index: 0, data: png }],
+        }))
+        expect(out.isError).toBe(true)
+        expect(out.text).toContain("couldn't save /workspace/out.png: full")
+        expect(out.images).toHaveLength(1)
     })
 })

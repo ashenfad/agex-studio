@@ -245,7 +245,9 @@ describe("executeActions — viewport action", () => {
 });
 
 describe("capResults", () => {
-    it("keeps the first 200 entries, then bounds the total size", () => {
+    it("keeps the last 200 entries including captures, then bounds the total size", () => {
+        const capture = { type: "recording", frames: [] };
+        expect(capResults([...makeLogs(200, 10), capture]).at(-1)).toBe(capture);
         expect(capResults(makeLogs(250, 10))).toHaveLength(200);
         const big = capResults(makeLogs(10, 50_000));
         expect(big[0].message).toMatch(/^\[truncated: dropped/);
@@ -861,5 +863,73 @@ describe("a stopped test", () => {
             vi.useRealTimers();
             vi.unstubAllGlobals();
         }
+    });
+});
+
+describe("recording during test_app actions", () => {
+    it("samples while another action is pending, ends explicitly, and skips missed ticks", async () => {
+        vi.useFakeTimers();
+        try {
+            const calls = [];
+            vi.mocked(sendControl).mockImplementation(async (_, action) => {
+                if (action.eval) return new Promise(resolve => setTimeout(() => resolve(null), 600));
+                calls.push(action.screenshot);
+                // First frame quick, second takes longer than the interval.
+                await new Promise(resolve => setTimeout(resolve, calls.length === 2 ? 330 : 20));
+                return { type: "screenshot", data: "PNG" };
+            });
+            const run = executeActions({}, [
+                { startRecording: "#stage", path: "flow.png" }, { eval: "animate()" },
+                { endRecording: true }, { wait: 1000 },
+            ]);
+            await vi.runAllTimersAsync();
+            const [result] = await run;
+            expect(result.frames.map(frame => frame.label)).toEqual(["20ms", "580ms"]);
+            expect(result.save).toBe(0);
+            expect(calls).toEqual(["#stage", "#stage"]);
+        } finally { vi.useRealTimers(); }
+    });
+
+    it("limits a long recording, then still runs the rest of the actions", async () => {
+        vi.useFakeTimers();
+        try {
+            vi.mocked(sendControl).mockImplementation(async (_, action) => action.screenshot
+                ? { type: "screenshot", data: "PNG" } : { type: "read", value: "done" });
+            const run = executeActions({}, [{ startRecording: true, fps: 2 }, { wait: 14000 }, { read: "#status" }]);
+            await vi.runAllTimersAsync();
+            const [read, recording] = await run;
+            expect(read.value).toBe("done");
+            expect(recording.frames).toHaveLength(24);
+            expect(recording.frames.at(-1).label).toBe("11500ms");
+            expect(recording.truncated).toBe(true);
+        } finally { vi.useRealTimers(); }
+    });
+
+    it("returns the frames already drawn on failure and leaves no timer behind", async () => {
+        vi.useFakeTimers();
+        try {
+            vi.mocked(sendControl).mockImplementation(async (_, action) => {
+                if (action.assert) throw new Error("AssertionError: expected more");
+                return { type: "screenshot", data: "PNG" };
+            });
+            const run = executeActions({}, [{ startRecording: true }, { wait: 300 }, { assert: "false" }]).catch(e => e);
+            await vi.advanceTimersByTimeAsync(300);
+            const failure = await run;
+            expect(failure.results[0].frames).toHaveLength(2);
+            expect(vi.getTimerCount()).toBe(0);
+        } finally { vi.useRealTimers(); }
+    });
+
+    it("cancels a recording when the test is stopped", async () => {
+        vi.useFakeTimers();
+        try {
+            const stop = new AbortController();
+            vi.mocked(sendControl).mockResolvedValue({ type: "screenshot", data: "PNG" });
+            const run = executeActions({}, [{ startRecording: true }, { wait: 10000 }], { signal: stop.signal });
+            await vi.advanceTimersByTimeAsync(300);
+            stop.abort(new Error("killed"));
+            await expect(run).rejects.toThrow("killed");
+            expect(vi.getTimerCount()).toBe(0);
+        } finally { vi.useRealTimers(); }
     });
 });

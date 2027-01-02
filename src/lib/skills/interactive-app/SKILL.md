@@ -481,6 +481,8 @@ and the result says so.
 - `{assert: "expr", message: "..."}`: silent when it holds; a failing one ends the call with an error naming it. With `soft: true` a failure is reported and the actions go on; the call then ends as an error saying how many soft asserts failed
 - `{screenshot: true}` or `{screenshot: "#sel"}`: a PNG of the page (or an element), **attached to this result**: you see it on your next step, in the same turn
 - `{screenshot: true | "#sel", grid: "name", label: "after save"}`: held, and at the end of the call every frame of that grid comes back tiled into **one** image, each frame numbered and captioned with its label (up to 12 a grid; it comes back when an action fails too)
+- `{startRecording: true | "#sel", fps: 4}` samples the page or element during the next actions, including waits. `{endRecording: true}` ends it early. One recording per call, in `actions`, also with `live: true`. End before `reload`.
+- Add `path: "shots/demo.png"` to a screenshot or startRecording to save a PNG in the workspace. Give a named grid a path once, on its first screenshot, to save the tiled image.
 - `{viewport: "mobile" | "tablet" | "desktop" | {width, height}}`: resize between actions
 - `{reload: true}`: reload the page (rebuilt from the same files), keeping what this test wrote to `localStorage`, `sessionStorage` and its `agex.db`, and wait for it to load again: checks that what the app saves comes back. The person's storage and database are never written
 
@@ -608,6 +610,30 @@ screenshot into the grid, act again. A grid's frames are scaled down to
 fit together, all by the same factor, so a phone beside a desktop keeps
 its size against it; for a detail, take a plain screenshot of that
 element.
+
+**Watch motion during a test** with a short recording. Start just before
+the interaction. For example, to show the person a launch:
+
+```json
+{"actions": [
+  {"startRecording": "#stage", "path": "shots/launch.png"},
+  {"click": "#launch"},
+  {"wait": 1500},
+  {"endRecording": true}
+]}
+```
+
+The first frame precedes the click. The rest arrive as grids of up to
+12 frames each, 24 frames total. Labels give elapsed milliseconds.
+Drawing a frame takes time, so sampling can fall behind the requested
+rate (default 4 fps, range 1–12). Use `endRecording` to leave later
+steps out. Otherwise the call ends the recording, even on a failed
+action.
+
+Omit `path` for your own checks. To share, link the saved paths reported
+by the tool, e.g. `[launch](/workspace/shots/launch.png)`. A second grid
+is saved as `launch-2.png` when needed. These are PNGs. Reusing a path
+replaces its file. A live recording can include the person's data.
 
 **What a screenshot is:** the page's DOM drawn again into an image (an
 SVG `foreignObject`), not a capture of the screen. It is close, not

@@ -4,6 +4,7 @@
  * (`test-app-run.js`) on pages of their own.
  */
 
+import { DEFAULT_FPS, FRAME_LIMIT, MAX_FPS } from "./app-recording.js";
 import { GRID_MAX } from "./grid.js";
 import { STAND_INS_MAX } from "./stand-ins.js";
 
@@ -43,6 +44,8 @@ actions: a list of plain objects, run in order:
 - {assert: "expr", message: "..."}: a failing assertion ends the call with an error. With soft: true a failure is reported and the actions go on; the call then ends as an error saying how many soft asserts failed
 - {screenshot: true} or {screenshot: "#sel"}: an image of the page (or of that element), attached to this result
 - {screenshot: true | "#sel", grid: "name", label: "1.5s title"}: held, and every frame of a grid comes back tiled into ONE captioned image at the end (also when an action fails); up to ${GRID_MAX} frames a grid. Use it to check several states (scenes, steps) for the cost of one image
+- {startRecording: true | "#sel", fps: ${DEFAULT_FPS}}: sample during the following actions (also live), through {endRecording: true} or the end of the call. One recording in actions, up to ${FRAME_LIMIT} frames in timestamped grids, ${DEFAULT_FPS} fps by default (1–${MAX_FPS}, best effort). End before reload
+- To show the person, add path: "shots/demo.png" on screenshot, once on a grid, or on startRecording. Saves a PNG in /workspace (second grid: demo-2.png). Link the returned paths in your reply
 - {viewport: "mobile" | "tablet" | "desktop" | {width, height}}: resize (not live)
 - {reload: true}: reload the page (rebuilt from the same files), keeping what this test wrote to localStorage, sessionStorage and agex.db, and wait for it to load again: checks what survives a reload. The person's storage and database are never written (not live)
 
@@ -54,7 +57,7 @@ The result lists the app's console output, then each action's result. The app's 
 
 /** The words of a test_app action, in the order the summary of an
  *  action holding more than one names them. */
-const ACTION_VERBS = ["goto", "click", "type", "select", "press", "read", "eval", "assert", "screenshot", "waitFor", "waitUntil", "wait", "viewport", "reload"];
+const ACTION_VERBS = ["goto", "click", "type", "select", "press", "read", "eval", "assert", "screenshot", "startRecording", "endRecording", "waitFor", "waitUntil", "wait", "viewport", "reload"];
 
 /** The most of an action's argument the summary of a test shows. */
 const ACTION_ARG = 24;
@@ -91,7 +94,7 @@ export function actionsSummary(args) {
 
 /**
  * The tool, but for its `call`: a row in the call table, and (holding no
- * workspace: it reads the app's files and keeps none of what it writes)
+ * workspace lock while the test runs, even when saving at the end)
  * one that can run on in the background once the person speaks.
  *
  * @param {{ hub?: boolean }} [opts]
