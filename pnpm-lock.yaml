@@ -36,8 +36,8 @@ importers:
         specifier: 3.1.0
         version: 3.1.0(ai@7.0.138(zod@4.6.5))(zod@4.6.5)
       agex-ts:
-        specifier: ^0.26.2
-        version: 0.26.2
+        specifier: ^0.26.3
+        version: 0.26.3
       dompurify:
         specifier: ^3.4.12
         version: 3.4.17
@@ -722,8 +722,8 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
-  agex-ts@0.26.2:
-    resolution: {integrity: sha512-GR1if3/MxqjanI87ylXE3vYayYwLEdd1qOvSEH0BUxqlUI5Qu/Vy3zyLRF3oiTW1anShxf7osE61gfpF+EQMVg==}
+  agex-ts@0.26.3:
+    resolution: {integrity: sha512-S6kHN10UzFOb9mFI5Di1xr+6SwOU+NSrQi0uCtrFA2T27WhAte8soQVhvh6kj2oFMaBlQfxOgVglJ8J+HWBIMQ==}
     engines: {node: '>=22'}
 
   ai@7.0.138:
@@ -1750,7 +1750,7 @@ snapshots:
 
   acorn@8.19.0: {}
 
-  agex-ts@0.26.2:
+  agex-ts@0.26.3:
     dependencies:
       '@agex-ts/kvgit': 0.7.0
       '@agex-ts/world': 0.23.2
