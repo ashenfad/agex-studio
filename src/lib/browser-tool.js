@@ -19,4 +19,18 @@ export const BROWSER_DESCRIPTION = browserDescription(false);
  * @param {{ name: string, ws?: import("@agex-ts/world").Workspace | null, delegate?: boolean }} session
  * @param {{ browser?: import("./browser.js").Browser, asks?: import("./browser-asks.svelte.js").BrowserAsks }} [deps]
  */
-export const browserTool = (session, { browser = deviceBrowser, asks = deviceAsks } = {}) => browserSteps(session, { browser, asks });
+export const browserTool = (session, { browser = deviceBrowser, asks = deviceAsks } = {}) => browserSteps(session, {
+    browser, asks,
+    // Real local tabs can come to the front without an explicit handoff.
+    // Stop even if the person switches away and back between two frames.
+    watch(_, interrupt) {
+        if (!document.hasFocus() || document.hidden) throw new Error("keep Studio focused to record a browser tab");
+        const stop = () => interrupt("Studio lost focus");
+        window.addEventListener("blur", stop);
+        document.addEventListener("visibilitychange", stop);
+        return () => {
+            window.removeEventListener("blur", stop);
+            document.removeEventListener("visibilitychange", stop);
+        };
+    },
+});

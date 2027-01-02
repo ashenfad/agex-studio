@@ -1,7 +1,7 @@
 /** The workspace end of test_app and browser, shared by local Studio and the Hub.
  * A page (including a remote live preview) returns pixels by action
  * number. Only the original tool call can name a destination. */
-import { MAX_FPS } from "./app-recording.js";
+import { MAX_FPS } from "./recording.js";
 import { base64ToBytes } from "./bytes.js";
 import { errorText } from "./errors.js";
 import { listOf } from "./test-app-spec.js";
@@ -30,7 +30,7 @@ function destinations(ws, args, tool) {
     for (const [index, step] of listOf(args.actions).entries()) {
         const { startRecording, endRecording, fps, path, screenshot, grid } = step ?? {};
         if (startRecording !== undefined) {
-            if (started) throw new Error("only one recording per test_app call");
+            if (started) throw new Error(`only one recording per ${tool} call`);
             if (startRecording !== true && !(typeof startRecording === "string" && startRecording.trim())) {
                 throw new Error("startRecording takes true or a selector");
             }

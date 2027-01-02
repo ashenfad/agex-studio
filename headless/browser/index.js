@@ -34,6 +34,9 @@ function browsing(name, tabs, asks, views, ws, tile) {
     /** @param {AbortSignal} [signal] */
     const steps = (signal) => browserSteps(session, {
         browser: new Browser(tabs.port(signal)), reads, hub: true, tile,
+        // A regular step waits for a taken tab. A recording never resumes.
+        frames: new Browser(tabs.port(signal, false)),
+        watch: (tab, interrupt) => views.recording(tab, interrupt),
         asks: {
             confirm: (_, question, stop) => tabs.keep(question.tab, () => asks.confirm(name, question, stop)),
             handoff: (_, question, stop) => tabs.keep(question.tab, () => views.asking(question.tab, () => asks.handoff(name, question, stop), () => asks.heard(name))),

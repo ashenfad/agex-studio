@@ -50,6 +50,28 @@ or the first frame of a grid a workspace path ending in `.jpg` or
 `.jpeg`, then link the reported file, e.g. `[details](/workspace/shots/details.jpg)`.
 Reusing a path replaces the file. Check for private information first.
 
+For motion, start a short recording just before the interaction.
+For example, with button 12 from the latest read of tab 7:
+
+```json
+{"tab": 7, "actions": [
+  {"startRecording": true, "fps": 4, "path": "shots/transition.jpg"},
+  {"click": 12}, {"wait": 1500}, {"endRecording": true}
+]}
+```
+
+This samples the tab during subsequent steps. You get timestamped JPEG
+grids (12 frames each, up to 24 frames total, second file
+`transition-2.jpg` if needed). The rate is best effort, 1–12 fps,
+default 4. One recording per call. End it early with `endRecording`,
+or let the call end it. Earlier frames survive a later step failing.
+
+Avoid recording sign-ins or private information. Opening or closing
+a tab, asking for confirmation, or handing a tab to the person ends
+the recording. <!--tab-->Keep Studio focused while recording.
+<!--/tab--><!--hub-->A takeover or the person's input on a shared
+tab interrupts it.<!--/hub-->
+
 ## 1. Ask for every site at once
 
 Before you open anything, ask for all the domains the task needs in one

@@ -10,7 +10,7 @@
 
 import { CONTROL_TIMEOUT_MS, hasLoaded, pageGone, pageLoaded, pageUp, sendControl, waitForLoad } from "./send-control.js";
 import { napUnlessStopped } from "./action-wait.js";
-import { record } from "./app-recording.js";
+import { record } from "./recording.js";
 import { actionWaitMs } from "./iframe-bridge.js";
 import { TEST_APPS_ORIGIN, frameOrigin, isFromAppFrame, replyToApp, setFrameOrigin } from "./apps-origin.js";
 import { hostInit } from "./app-assets.js";
@@ -310,7 +310,11 @@ export async function executeActions(iframe, actions, opts = {}) {
     try {
         await runActions(iframe, actions, opts, results, async (action, index) => {
             if (action.startRecording !== undefined) {
-                recording = record(iframe, action, index, opts.signal ?? null);
+                recording = record(async () => {
+                    const shot = await sendControl(iframe, { screenshot: action.startRecording, grid: "recording" });
+                    if (shot?.type !== "screenshot" || !shot.data) throw new Error(shot?.message ?? "no screenshot");
+                    return { data: shot.data };
+                }, action, index, opts.signal ?? null);
                 await recording.first;
             } else {
                 await finish();

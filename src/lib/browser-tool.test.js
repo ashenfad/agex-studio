@@ -402,3 +402,108 @@ describe("browser captures", () => {
         expect(out.images).toHaveLength(0);
     });
 });
+
+describe("browser recordings", () => {
+    function run(answers = {}, asks = {}) {
+        const { ext, browser } = setup({ screenshot: { data: "/9j/AA==", mime: "image/jpeg" }, tabs: [], ...answers });
+        const tile = vi.fn(async () => "/9j/AQ==");
+        const write = vi.fn();
+        const release = vi.fn();
+        const watch = vi.fn(() => release);
+        const ws = { root: "/workspace", files: { write } };
+        const tool = browserSteps({ name: "s1", ws }, { browser, asks, tile, watch });
+        const act = (...actions) => tool.call({ tab: 7, actions });
+        return { act, tile, write, watch, release, ext, tool };
+    }
+
+    it("samples during waits, stops at 24 frames, and saves both pages as JPEG", async () => {
+        vi.useFakeTimers();
+        try {
+            const { act, write, tile, ext, release } = run();
+            const pending = act({ startRecording: true, path: "motion.jpeg" }, { wait: 7000 }, { endRecording: true }, { wait: 1000 });
+            await vi.runAllTimersAsync();
+            const out = await pending;
+            expect(out.isError, out.text).toBe(false);
+            expect(out.text).toContain("truncated at 24");
+            expect(out.images.map(i => i.format)).toEqual(["jpeg", "jpeg"]);
+            expect(write.mock.calls.map(([path]) => path)).toEqual(["/workspace/motion.jpeg", "/workspace/motion-2.jpeg"]);
+            expect(tile.mock.calls[1][0][0].label).toBe("3000ms");
+            expect(ext.calls).toHaveLength(24);
+            expect(ext.calls.every(({ op, args }) => op === "screenshot" && args.tab === 7)).toBe(true);
+            expect(release).toHaveBeenCalledOnce();
+        } finally { vi.useRealTimers(); }
+    });
+
+    it("drops a frame in flight on takeover, and doesn't sample again", async () => {
+        vi.useFakeTimers();
+        try {
+            const late = Promise.withResolvers();
+            const shot = vi.fn().mockReturnValueOnce({ mime: "image/jpeg", data: "before" }).mockReturnValue(late.promise);
+            const { act, watch, release, tile } = run({ screenshot: shot });
+            const pending = act({ startRecording: true }, { wait: 1500 }, { read: true });
+            await vi.advanceTimersByTimeAsync(275);
+            expect(shot).toHaveBeenCalledTimes(2);
+            watch.mock.calls[0][1]("taken over");
+            late.resolve({ mime: "image/jpeg", data: "private" });
+            await vi.runAllTimersAsync();
+            const out = await pending;
+            expect(out.isError).toBe(true);
+            expect(out.text).toContain("taken over");
+            expect(tile.mock.calls[0][0].map(f => f.data)).toEqual(["before"]);
+            expect(shot).toHaveBeenCalledTimes(2);
+            expect(release).toHaveBeenCalledOnce();
+        } finally { vi.useRealTimers(); }
+    });
+
+    it("stops before handoff or a confirmation card", async () => {
+        for (const handoff of [true, false]) {
+            const answer = vi.fn(async () => true);
+            const { act, release } = run({ click: new ExtensionError("confirm", "Confirm") }, { confirm: answer, handoff: answer });
+            await act({ read: true }, { startRecording: true }, handoff ? { handoff: "Sign in" } : { click: 1 });
+            expect(answer).toHaveBeenCalledOnce();
+            expect(release.mock.invocationCallOrder[0]).toBeLessThan(answer.mock.invocationCallOrder[0]);
+        }
+    });
+
+    it("keeps partial results when a site grant is lost and stops further actions", async () => {
+        const shot = vi.fn().mockReturnValueOnce({ mime: "image/jpeg", data: "before" })
+            .mockReturnValue(new ExtensionError("not-granted", "access revoked"));
+        const { act, ext, tile } = run({ screenshot: shot });
+        const out = await act({ startRecording: true, fps: 12 }, { wait: 250 }, { read: true });
+        expect(out.isError).toBe(true);
+        expect(out.text).toContain("access revoked");
+        expect(tile.mock.calls[0][0]).toHaveLength(1);
+        expect(ext.calls.map(c => c.op)).toEqual(["screenshot", "screenshot"]);
+    });
+
+    it("validates the entire recording before beginning", async () => {
+        const { act, ext } = run();
+        for (const a of [{ startRecording: "#target" }, { endRecording: true }, { startRecording: true, fps: 100 }]) {
+            expect((await act({ read: true }, a)).isError).toBe(true);
+        }
+        expect(ext.calls).toEqual([]);
+    });
+});
+
+describe("a local tab recording", () => {
+    it("stops when Studio loses focus even if the person comes right back", async () => {
+        vi.useFakeTimers();
+        const page = new EventTarget();
+        const win = new EventTarget();
+        vi.stubGlobal("document", Object.assign(page, { hasFocus: () => true, hidden: false }));
+        vi.stubGlobal("window", win);
+        try {
+            const { tool, ext } = setup({ screenshot: { mime: "image/jpeg", data: "/9j/AA==" } });
+            const result = tool.call({ tab: 7, actions: [{ startRecording: true }, { wait: 1000 }] });
+            await vi.advanceTimersByTimeAsync(100);
+            win.dispatchEvent(new Event("blur"));
+            win.dispatchEvent(new Event("focus"));
+            await vi.runAllTimersAsync();
+            expect((await result).text).toContain("Studio lost focus");
+            expect(ext.calls.map(c => c.op)).toEqual(["screenshot"]);
+        } finally {
+            vi.unstubAllGlobals();
+            vi.useRealTimers();
+        }
+    });
+});

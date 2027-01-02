@@ -46,6 +46,7 @@ const model = new ScriptedProvider((turns) => {
         { read: true }, { screenshot: true, path: "shots/view.jpeg" },
         { screenshot: true, grid: "rooms", label: "first", path: "shots/rooms.jpg" },
         { wait: 25 }, { screenshot: true, grid: "rooms", label: "second" },
+        { startRecording: true, path: "shots/flow.jpg" }, { wait: 750 }, { endRecording: true },
     ] });
     return step({ text: said.includes("Your bookings: 3") ? "You have 3 bookings." : "It lists rooms to let." });
 });
@@ -118,7 +119,8 @@ try {
         await desk.getByText("It lists rooms to let.").waitFor();
         assert.match(JSON.stringify(model.seen), /Rooms to let/);
         assert.match(JSON.stringify(model.seen), /grid rooms: 2 frames/);
-        for (const file of ["view.jpeg", "rooms.jpg"]) {
+        assert.match(JSON.stringify(model.seen), /grid recording: \d+ frames .*ms/);
+        for (const file of ["view.jpeg", "rooms.jpg", "flow.jpg"]) {
             const bytes = await runtime.studio.opened("home").ws.files.read("shots/" + file);
             assert.deepEqual([...bytes.slice(0, 3)], [255, 216, 255]);
         }
